@@ -333,10 +333,14 @@ static func _tie_before(a: GameAction, b: GameAction) -> bool:
 	return a.param_int(GameAction.P_UNIT, 0) < b.param_int(GameAction.P_UNIT, 0)
 
 
-# The digest of what a turn actually applied: the ordered (actor, seq) keys of the applied
-# actions, packed. Two peers comparing state must also compare this, because two peers can reach
-# the same state through different action sets, and only the digest shows it.
-static func batch_digest(state: GameState, player: int, actions: Array[GameAction]) -> PackedInt32Array:
+# The digest of what a turn WOULD apply: the ordered (actor, seq) keys of the actions in `batch`
+# that validate against `state`.
+#
+# The `player` parameter is gone. It was never read -- validation depends on a unit's owner, not
+# on which player is asking -- and an unused parameter on a frozen-looking API is worse than no
+# parameter, because a caller reasonably assumes it does something. Compare this against the
+# digest `run_turn` returns to confirm a batch resolved exactly as predicted.
+static func batch_digest(state: GameState, actions: Array[GameAction]) -> PackedInt32Array:
 	var ordered := _break_ties(actions.duplicate())
 	var digest := PackedInt32Array()
 	for action: GameAction in ordered:

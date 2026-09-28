@@ -59,5 +59,7 @@ func _on_option_chosen(id: StringName) -> void:
 	match id:
 		&"quit":
 			pass # StartMenuScreen quits itself.
+		&"new_game":
+			show_screen(MapScreen.new())
 		_:
 			print("start menu: chose \"%s\" (no screen implemented yet)" % id)

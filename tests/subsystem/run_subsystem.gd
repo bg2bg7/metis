@@ -258,6 +258,7 @@ const IMPLEMENTED: Array[String] = [
 	"res://core/sim/action.gd",
 	"res://core/sim/city.gd",
 	"res://core/sim/gamestate.gd",
+	"res://core/sim/session.gd",
 	"res://core/sim/turn.gd",
 	"res://core/util/fixedpoint.gd",
 ]

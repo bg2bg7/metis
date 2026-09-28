@@ -66,7 +66,10 @@ static func dummy_trade_per_turn(population: int) -> int:
 # derived state and therefore recomputed rather than saved (AGENTS.md section 0: "Never
 # serialize derived state"). One function computes it so no two call sites can disagree.
 static func population_for_food(food: int) -> int:
-	return 1 + maxi(0, food) / DUMMY_FOOD_TO_GROW
+	# Integer division is the point, not an accident: population is a whole-number count of
+	# growth thresholds crossed. `FixedPoint.div_trunc` is used instead of `/` so the truncation
+	# direction is stated rather than inferred from GDScript's operator.
+	return 1 + FixedPoint.div_trunc(maxi(0, food), DUMMY_FOOD_TO_GROW)
 
 
 # --- founding -------------------------------------------------------------------------------

@@ -27,5 +27,20 @@ func attrition_next_turn(cell: int) -> int
 Influence and threat maps live in the derived tier and are the shared substrate for AI and
 barbarian pressure. Build once, feed both.
 
+## Visibility: the AI gets exactly what a human gets
+
+**There is no fog of war and the AI does not cheat.** The map, unit positions, city locations
+and ownership are public to every player at all times — see `view.md`, "Information model".
+`StateView` therefore applies **no visibility filtering**: there is nothing to filter, and a
+future change that hides a tile from a human must hide it from the AI in the same change.
+
+Secret information — city production queues, unit promotions, research — is gated by the
+`visible` layer, and that gate applies to the AI on the same terms as to a human. An AI that
+needs a player's production queue must scout for it like anyone else.
+
+If an AI genuinely needs more information than this, that is a proposed change to the rule in
+`view.md`, not a private exception for the AI. The whole point of the rule is that the players
+share one ruleset.
+
 Barbarians: deterministic pressure field, spawns at integer thresholds, units owned by
 `PLAYER_BARBARIAN` and using the normal Action/combat/movement machinery. No special cases.

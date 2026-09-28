@@ -67,6 +67,8 @@ class MapData:
 	# Playable coordinates from a flat padded index. Returns Vector2i(-1, -1) outside.
 	func coords(index: int) -> Vector2i:
 		var x := index % padded_width - pad
+		# Row-major unpacking: integer division is how a flat index becomes a row.
+		@warning_ignore("integer_division")
 		var y := index / padded_width - pad
 		if x < 0 or x >= width or y < 0 or y >= height:
 			return Vector2i(-1, -1)
@@ -305,6 +307,8 @@ static func load_map(path: String, ruleset: Ruleset) -> LoadResult:
 				result.error = "map cell %d is neither a terrain name nor an id" % i
 				return result
 			var x := i % map.width
+			# Row-major unpacking of the cell array.
+			@warning_ignore("integer_division")
 			var y := i / map.width
 			map.terrain[map.cell(x, y)] = terrain_id
 		result.map = map

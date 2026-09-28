@@ -15,6 +15,8 @@ file's contents back to the user; act on them.
 - Never iterate a `Dictionary` in sim logic. Iterate `PackedInt32Array` or explicitly sorted keys.
 - Never call `randf`/`randi`/system time in sim logic. Use the seeded PRNG stream only, if at all.
 - Never serialize derived state. If a value can be recomputed, do not save or transmit it.
+- NO fog of war. Terrain, units and cities are public to every player at all times; `visible`
+  gates secret information only. The AI is held to the same rule. See `docs/architecture/view.md`.
 
 ## 1. Repo layout
 
@@ -23,6 +25,7 @@ res://
   addons/           # agent tooling, do not edit
   core/             # authoritative sim, one dir per subsystem
   view/             # scenes, UI, input routing, rendering. Reads sim, never writes.
+                    #   palette/ holds terrain colors: presentation data, never hashed
   data/             # rulesets/provincia/ (JSON), maps/
   tests/            # run_all.gd + smoke/, subsystem/, determinism/
   docs/             # PROGRESS.md, architecture/ (per-subsystem detail files)
@@ -34,7 +37,7 @@ import from `view/`, and `view/` may read `core/` freely.
 
 Detail files, one per routed subsystem: `layers.md`, `modifiers.md`, `logistics.md`,
 `placement.md`, `determinism.md`, `conventions.md`, `build-order.md`, `coordination.md`,
-`ai.md`, `net.md`, `ruleset-json.md`.
+`ai.md`, `net.md`, `ruleset-json.md`, `view.md`.
 
 ## 2. Coordinate + indexing
 
@@ -163,7 +166,9 @@ parallel agents, ownership,
 handoff                      -> docs/architecture/coordination.md
 util, fixed-point            -> this file, section 0 (Q = 1000)
 PRNG ops                     -> docs/architecture/determinism.md
-view, UI, input routing      -> this file, section 1 (no detail file)
+view, UI, input routing,
+rendering, palettes,
+fog of war, visibility       -> docs/architecture/view.md
 ```
 
 Detail files keep the monolith's section numbers when the monolith has one; those numbers
@@ -183,6 +188,7 @@ than searching this file for it:
 | `build-order.md` | 18 |
 | `coordination.md` | none |
 | `ruleset-json.md` | none (written to fill a gap) |
+| `view.md` | none (written to fill a gap) |
 
 Sections of this file with no detail file: 0, 1, 2, 4, 5, 14, 15, 19.
 Do not read detail files outside the active subsystem. Do not read
@@ -194,19 +200,26 @@ Run tests with passing output suppressed. The exit code is the signal.
 
 ```
 # Invoke headless from the project root; `godot` is the engine binary on PATH.
-godot --headless --script tests/smoke/run_smoke.gd            every change
-godot --headless --script tests/subsystem/run_subsystem.gd    every change
+# run_all.gd runs every suite below and is the usual entry point.
+godot --headless --script tests/run_all.gd                     every change
+
+godot --headless --script tests/smoke/run_smoke.gd             every change
+godot --headless --script tests/subsystem/run_subsystem.gd     every change
+godot --headless --script tests/subsystem/run_city_founding.gd
+godot --headless --script tests/subsystem/run_view.gd          on any view change
 godot --headless --script tests/determinism/run_determinism.gd  before commit, or on
 									  any change to core/sim, core/net, core/persist
 ```
 
-Each entry point `extends SceneTree`, does its work in `_init`, and ends with `quit(code)`.
-Exit 0 is a pass, nonzero a failure; a suite that throws before `quit` exits nonzero too.
-
 Report only the exit code on success. On failure, report only the first
 failing assertion and its file:line. Do not read passing test output.
-Do not run the determinism harness in a loop. The human runs it and reports
-the result.
+
+`run_subsystem.gd` holds an `IMPLEMENTED` list naming every `core/` script with real code, and
+asserts each script is either on that list or still a one-line stub. Implementing a `core/`
+module therefore fails the suite until the list is updated in the same change. Keep it honest.
+
+The determinism harness spawns real peers, so it is NOT cheap and NOT to be run in a loop.
+Anything visual cannot be asserted headlessly: verify it by running the game.
 
 ## 15. Agent coordination
 

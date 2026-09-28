@@ -217,7 +217,10 @@ func cell(x: int, y: int) -> int:
 
 
 func coords(index: int) -> Vector2i:
-	return Vector2i(index % padded_width - pad, index / padded_width - pad)
+	# Row-major unpacking: integer division is how a flat index becomes a row.
+	@warning_ignore("integer_division")
+	var y := index / padded_width - pad
+	return Vector2i(index % padded_width - pad, y)
 
 
 func in_bounds(x: int, y: int) -> bool:

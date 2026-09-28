@@ -85,29 +85,29 @@ func _init(action_type: int = TYPE_NONE, action_actor: int = -1) -> void:
 # One factory per action type, so a call site cannot misspell a param key. Each returns an
 # Action with `actor` set; `seq` is assigned later by the command queue (AGENTS.md section 4).
 
-static func move_unit(actor: int, unit: int, dir: int) -> GameAction:
-	var a := new(TYPE_MOVE_UNIT, actor)
+static func move_unit(owner: int, unit: int, dir: int) -> GameAction:
+	var a := new(TYPE_MOVE_UNIT, owner)
 	a.params[P_UNIT] = unit
 	a.params[P_DIR] = dir
 	return a
 
 
-static func found_city(actor: int, unit: int) -> GameAction:
-	var a := new(TYPE_FOUND_CITY, actor)
+static func found_city(owner: int, unit: int) -> GameAction:
+	var a := new(TYPE_FOUND_CITY, owner)
 	a.params[P_UNIT] = unit
 	return a
 
 
-static func create_unit(actor: int, unit_type_id: int, x: int, y: int) -> GameAction:
-	var a := new(TYPE_CREATE_UNIT, actor)
+static func create_unit(owner: int, unit_type_id: int, x: int, y: int) -> GameAction:
+	var a := new(TYPE_CREATE_UNIT, owner)
 	a.params[P_UNIT_TYPE] = unit_type_id
 	a.params[P_X] = x
 	a.params[P_Y] = y
 	return a
 
 
-static func end_turn(actor: int) -> GameAction:
-	return new(TYPE_END_TURN, actor)
+static func end_turn(owner: int) -> GameAction:
+	return new(TYPE_END_TURN, owner)
 
 
 # --- param reads ---------------------------------------------------------------------------

@@ -4,25 +4,27 @@ See `docs/architecture/build-order.md` for the 15 phases.
 
 ## Status
 
-**City founding works end to end.** The engine loads the Provincia ruleset and a map from
-disk, creates a unit through the Action pipeline, moves it, founds a city with it, consumes the
-settler (leaving a dead handle), and advances a turn — every state change through
-`Action -> validate -> apply`. `tests/subsystem/run_city_founding.gd` asserts it; a green run
-prints the founded city's handle, position and yields.
+**City founding works end to end, and it is now visible.** The engine loads the Provincia
+ruleset and a map from disk, creates a unit through the Action pipeline, moves it, founds a city
+with it, consumes the settler (leaving a dead handle), and advances a turn — every state change
+through `Action -> validate -> apply`. `tests/subsystem/run_city_founding.gd` asserts the sim
+half; `view/ui/map_screen.gd` draws it: Start Menu -> New Game shows the map with the settler at
+5,5, clickable tiles, a selection panel, order buttons, and wheel-zoom / middle-drag pan.
 
-Four test entry points under `tests/` run headlessly and pass — `run_all.gd` plus five suites:
+Five test entry points under `tests/` run headlessly and pass — `run_all.gd` plus five suites:
 `run_smoke.gd` (scaffold shape and doc invariants), `run_subsystem.gd` (module contracts, plus
-the implemented-set guard described below), `run_city_founding.gd` (the city-founding
-scenario), and `run_determinism.gd`. The determinism harness now runs the **real** engine —
-`GameState` + `TurnPipeline` over 64 turns in three separate OS processes — and compares
-per-turn `Checkpoint.hash_state` values byte for byte.
+the implemented-set guard described below), `run_city_founding.gd` (the city-founding scenario),
+`run_view.gd` (palette, canvas camera math, session requests, and the visibility rule), and
+`run_determinism.gd`. The determinism harness runs the **real** engine — `GameState` +
+`TurnPipeline` over 64 turns in three separate OS processes — and compares per-turn
+`Checkpoint.hash_state` values byte for byte.
 
 | phase | deliverable | status |
 |---|---|---|
 | 1 | static map blob + layers + hash | **done** |
 | 2 | `GameState` + `Action` + validate/apply (`MOVE_UNIT` only) | **done** (plus `FOUND_CITY`, `CREATE_UNIT`, `END_TURN`) |
 | 3 | generational handles | **done** |
-| 4 | `StateView` + `ActionApi` + trivial AI | TODO |
+| 4 | `StateView` + `ActionApi` + trivial AI | **partial**: `GameSession` provides the request/validate seam; `StateView` and `ActionApi` themselves are still stubs |
 | 5 | command queue + canonical ordering + per-turn hash | **partial**: canonical ordering + per-turn hash done; command queue is not |
 | 6 | binary serializer + lobby map exchange + reconnect | **partial**: `Action` binary form + map/ruleset/state hashes done; lobby exchange and reconnect are not |
 | 7 | deterministic combat resolver | TODO |
@@ -33,7 +35,7 @@ per-turn `Checkpoint.hash_state` values byte for byte.
 | 12 | `REL_DELTAS` + map padding + `SENTINEL` | **partial**: padding + `SENTINEL` done in `GameState`; `REL_DELTAS` is not (the 8-way delta table lives in `core/sim/turn.gd`) |
 | 13 | `TileSelector` + `PlacementRule` schema | TODO |
 | 14 | `can_place_improvement` + `placement_failures` + lints | TODO |
-| 15 | placement in validate + UI highlight + city founding distance | **partial**: founding distance is a one-line Manhattan check in `core/sim/city.gd`, labelled `TODO(phase 14)` for routing through `can_place_improvement`; no UI |
+| 15 | placement in validate + UI highlight + city founding distance | **partial**: founding distance is a one-line Manhattan check in `core/sim/city.gd`, labelled `TODO(phase 14)` for routing through `can_place_improvement`; the map screen highlights the selection but not placement legality |
 
 Gate: do not proceed past phases 5 and 6 without green determinism tests (build-order.md).
 The determinism harness exercises the real engine and is green, so the gate is met for the
@@ -41,21 +43,39 @@ parts of 5 and 6 that exist.
 
 ### What is implemented
 
-Nine scripts in `core/` carry real code: `core/util/fixedpoint.gd`, `core/ruleset/ruleset.gd`,
+Ten scripts in `core/` carry real code: `core/util/fixedpoint.gd`, `core/ruleset/ruleset.gd`,
 `core/ruleset/loader.gd`, `core/ruleset/linter.gd`, `core/sim/gamestate.gd`,
-`core/sim/action.gd`, `core/sim/city.gd`, `core/sim/turn.gd`, `core/net/checkpoint.gd`.
-Everything else under `core/` is still a one-line stub.
+`core/sim/action.gd`, `core/sim/city.gd`, `core/sim/session.gd`, `core/sim/turn.gd`,
+`core/net/checkpoint.gd`. Everything else under `core/` is still a one-line stub.
 
-`core/combat/modifier.gd` is deliberately still a stub. The modifier algebra (AGENTS.md section
-6) has no consumer until phases 7 and 11, and the city economy's numbers are placeholders rather
-than `Modifier` rows — see the DUMMY banner in `core/sim/city.gd`. Building the evaluator now
-would mean guessing at its contexts.
+In `view/`: `palette/terrain_palette.gd` and `world/map_canvas.gd` are new, and
+`ui/map_screen.gd` is the game itself. `main.gd` routes Start Menu -> New Game to it.
+
+`core/combat/modifier.gd` is deliberately still a stub. The modifier algebra has no consumer
+until phases 7 and 11, and the city economy's numbers are placeholders rather than `Modifier`
+rows — see the DUMMY banner in `core/sim/city.gd`. Building the evaluator now would mean
+guessing at its contexts.
 
 ## Notes
 
 - Empty directories are carried in git by a `README.md` placeholder, not a `.gitkeep`. As of the
-  city-founding change only `view/ui/` and `view/input/` still need one; `data/maps/` now holds
-  `test_map.json` and has no placeholder, and `view/world/` is still empty and still needs one.
+  view change: `data/maps/` holds `test_map.json`, `view/world/` holds `map_canvas.gd` and
+  `view/ui/` holds `map_screen.gd` and `start_menu.gd`, so none of those needs a placeholder.
+  `view/input/` holds real scripts. `data/rulesets/base/` is still an empty stale directory.
+- **There is no fog of war.** This is a design commitment, not an unimplemented feature: the
+  whole map, every unit and every city are public to every player at all times, and `visible`
+  gates secret information only (production queues, promotions, research). Recorded in
+  `AGENTS.md`'s non-negotiables, explained in `docs/architecture/view.md`, and applied to the AI
+  in `docs/architecture/ai.md`. **`explored` is vestigial** under this rule and should be
+  considered for removal at the next save-schema bump.
+- **Terrain colors live in `view/palette/`, not in a ruleset.** Colors are presentation, so they
+  must never be hashed, saved or sent. A ruleset manifest names a palette by relative path
+  (`"palette": "terrain/default.json"`), which keeps "which palette belongs to this ruleset" in
+  one place without putting colors into hashed data. Keyed by interned terrain id, so `view/`
+  never touches a string.
+- The map canvas draws immediate-mode. Measured cost at zoom 1.0: ~1240 draw calls at 60 FPS
+  (each tile is a fill plus a grid border). Recorded in `view.md`; batching the grid lines is the
+  first thing to try if a low-end target struggles.
 - `data/rulesets/base/` is a stale empty directory left over from the layout comment that named
   it. Nothing references it; it should be removed with `rmdir` (it holds no tracked file, so it
   was never in git). AGENTS.md section 1 now reads `rulesets/provincia/`.

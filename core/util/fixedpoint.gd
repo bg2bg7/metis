@@ -29,6 +29,9 @@ const Q := 1000
 
 # Convenience literals for the values that appear constantly in ruleset data.
 const ONE := Q
+# Half of Q, as a whole number. Q is even so this is exact, which is why HALF can be a constant
+# rather than computed at each use.
+@warning_ignore("integer_division")
 const HALF := Q / 2
 const ZERO := 0
 
@@ -60,6 +63,10 @@ static func div_floor(a: int, b: int) -> int:
 		# sim total (no crash mid-turn on one peer and not another) while making the failure
 		# visible in a test rather than as a silently invented number.
 		return 0
+	# Truncation toward zero is intended here: this IS the truncating division. The annotation
+	# says so, because otherwise this line looks like every accidental integer division the lint
+	# is meant to catch.
+	@warning_ignore("integer_division")
 	var q := a / b
 	# GDScript's integer division truncates toward zero, so correct the negative case.
 	if (a % b != 0) and ((a < 0) != (b < 0)):
@@ -71,6 +78,7 @@ static func div_floor(a: int, b: int) -> int:
 static func div_trunc(a: int, b: int) -> int:
 	if b == 0:
 		return 0
+	@warning_ignore("integer_division")
 	return a / b
 
 

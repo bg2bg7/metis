@@ -1,0 +1,8 @@
+{
+  "name": "test_map",
+  "width": 64,
+  "height": 48,
+  "pad": 4,
+  "terrain": "GRASS",
+  "note": "All-grassland test map matching the fixed grid of AGENTS.md section 2 (W=64, H=48, PAD=4). Terrain is given by a single key rather than 3072 cells: every cell is the same, so the file reads as what it is. The loader expands `terrain` to width*height cells of the interned id and pads the margin with SENTINEL."
+}

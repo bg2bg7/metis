@@ -32,6 +32,16 @@ Required top-level keys: `schema_version`, `ruleset_version`, `engine_min`, `ent
 Every other top-level key is a **table**: the string-id keys of one entity category, mapping
 to an object of that entity's fields.
 
+**Optional top-level scalars** are the exception: they are cross-cutting values with no entity
+to hang off. Today there is one.
+
+| key | meaning | default |
+|---|---|---|
+| `min_city_distance` | Minimum Manhattan distance between two cities, in cells. `3` means two empty tiles between cities on a shared row or column (the Civ 4 rule). | `3` |
+
+A scalar's value must be an integer. `core/ruleset/linter.gd` rejects a `min_city_distance`
+below 1, which would let a city collide with itself.
+
 ## Entity registry and integer interning
 
 This is the rule that keeps strings out of the simulation (AGENTS.md, "Non-negotiables").
@@ -61,6 +71,24 @@ This is the rule that keeps strings out of the simulation (AGENTS.md, "Non-negot
   them with `bitops.gd`. They are the compact form used in hot paths.
 - **`logistics_cost` is integer, and non-military entities default to `0`**
   (`logistics.md`, "Logistics").
+
+## Entity fields, and why the set is closed
+
+`core/ruleset/loader.gd` **rejects an unknown field** rather than ignoring it. A typo in a
+ruleset would otherwise be a silent behaviour change — the class of bug that costs a day of
+desync hunting — so the field sets below are the complete list of what a manifest may carry.
+Adding a field means adding it here, to the loader's list, and to `Ruleset`'s integer-indexed
+table in the same change.
+
+| category | fields | notes |
+|---|---|---|
+| `terrain` | `is_water` (0/1), `has_river` (0/1) | |
+| `unit` | `movement`, `found_city` (0/1), `logistics_cost`, `roles` | `movement` is in movement points, an integer |
+| `building` | *(none yet)* | declared with no members today; the first real field arrives with the building system |
+
+Everything omitted takes the inert default `Ruleset` declares for it, which is why a unit that
+does not say `found_city` cannot found one. An omitted field is always "this behavior is off",
+never "this behavior is on by default".
 
 ## Modifier rows
 
@@ -110,6 +138,33 @@ Load-time invariants the linter enforces, from `placement.md`, "Invariants (enfo
   member improvements at load.
 - A `R_RADIUS_2` / `R_FAT_CROSS` rule must fit inside `PAD` (AGENTS.md, "Coordinate +
   indexing"), or the padded grid will read `SENTINEL` cells as if they were real ones.
+
+## Map blobs (`data/maps/*.json`)
+
+Loaded by `RulesetLoader.load_map(path, ruleset)`. A map is JSON, but it is a **static-tier
+blob** rather than data in the ruleset sense: it is hashed once at load and assumed equal across
+peers (`layers.md`, the layer model), so it is exchanged at lobby time rather than referenced by
+id.
+
+| key | required | meaning |
+|---|---|---|
+| `width`, `height` | yes | Playable size in cells. Must match the fixed grid of the engine's coordinate conventions for a shipping map; `GameState.configure` accepts any size. |
+| `pad` | yes | Margin in cells. `4`, matching `PAD`. |
+| `terrain` | yes | Either a single terrain **name** (a uniform map, expanded to `width * height` cells) or an explicit `width * height` array of names or interned ids, row-major. |
+| `name` | no | For diagnostics only. Never hashed. |
+| `note` | no | For diagnostics only. Never hashed. |
+
+`terrain` values are **string ids from the ruleset**, interned at load by the same rules that
+apply to entity cross-references. A map therefore cannot be read without its ruleset, which is
+why `load_map` takes one.
+
+The loader allocates `(width + 2*pad) x (height + 2*pad)` cells and fills the margin with
+`SENTINEL`, so neighbor iteration needs no bounds check. A 64x48 map is 4032 cells, 960 of them
+margin. Cell index is `(y + pad) * padded_width + (x + pad)`.
+
+Only `terrain` is populated from a map file today. `feature`, `resource`, `river_edges` and
+`elevation` exist in `GameState` as empty layers; when a map may set them, they are added here
+and to the loader together.
 
 ## Versioning
 

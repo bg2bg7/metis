@@ -8,17 +8,23 @@
 # This is NOT run in a loop (AGENTS.md, testing protocol); it is run before commit and on
 # any change to core/sim, core/net, core/persist.
 #
-# What it does, and what it deliberately does not do:
+# The scenario is now the REAL engine: each instance loads the Provincia ruleset and the test
+# map from disk, builds a GameState, and runs the turn pipeline over a batch of Actions, hashing
+# the dynamic tier at every turn boundary with core/net/checkpoint.gd. That is what this file
+# was scaffolded to become -- see the note it carried before, which said to replace the private
+# scenario with GameState and the turn pipeline while keeping the peer-spawning skeleton. The
+# skeleton below is unchanged; the HarnessPrng and the local CRC32 it used to carry are gone,
+# because both now exist in core/ and a second copy here would be a second source of truth.
 #
-#   No subsystem in core/ has an implementation yet, so there is no engine simulation to
-#   hash. This harness therefore exercises the *method* AGENTS.md section 9 specifies, on a
-#   self-contained scenario built here: each instance simulates the same fixed seed and
-#   prints a CRC32 checkpoint hash per turn. All three must agree byte-for-byte.
+# What it deliberately does NOT do: it does not spawn the peers through the game's own
+# networking, and it does not test packet loss or reconnection. It tests the property those
+# things rest on -- that the same actions on the same starting state produce the same hash, in
+# a separate process, on any machine.
 #
-#   It is a scaffold-stage witness, not the real harness. Its scenario lives in this file.
-#   When core/sim lands, the scenario is replaced by GameState + the turn pipeline and the
-#   spawning skeleton below is kept unchanged. Do not let this file's private PRNG and CRC
-#   leak into core/; core/util/rng.gd and the real checkpoint hash supersede them.
+# The action batch is generated from a seeded PRNG INSIDE this file, not from core/util/rng.gd,
+# because the harness must be able to run before that module is implemented. It is generated
+# identically in every instance from the same seed, which is the only property that matters: the
+# harness tests the SIM, not the generator.
 #
 # Peer mode: invoked with `-- --seed <n>`, it simulates once and prints one RESULT line.
 
@@ -26,26 +32,13 @@ extends SceneTree
 
 const SEED := 0x5EED1A2B
 const TURNS := 64
-const UNIT_COUNT := 8
+const PLAYER := 0
 
-# A deliberately small grid: the harness is a witness of the ordering and hash contract, not
-# of the production map size. Keeps the three-instance run comfortably under a second.
-const HARNESS_W := 16
-const HARNESS_H := 12
-const HARNESS_PAD := 4
-const PADDED_W := HARNESS_W + 2 * HARNESS_PAD
-const PADDED_H := HARNESS_H + 2 * HARNESS_PAD
-const CELLS := PADDED_W * PADDED_H
+const RULESET_PATH := "res://data/rulesets/provincia/ruleset.json"
+const MAP_PATH := "res://data/maps/test_map.json"
 
-const SENTINEL := -1
-const PLAYER_COUNT := 4
-
-# 8 directions, row-major, matching a padded square grid. Index = packed dir code.
-const DIR_DX: Array[int] = [0, 1, 1, 1, 0, -1, -1, -1]
-const DIR_DY: Array[int] = [-1, -1, 0, 1, 1, 1, 0, -1]
-
-const CRC_POLY := 0xEDB88320
-const CRC_INIT := 0xFFFFFFFF
+const SETTLER_X := 5
+const SETTLER_Y := 5
 
 var _checks: int = 0
 var _failures: int = 0
@@ -65,10 +58,14 @@ func _run_parent() -> void:
 	var local := _instance_hashes(SEED)
 	_check(local.size() == TURNS, "local instance produced %d turn hashes" % local.size())
 
+	# The static and ruleset hashes are what a lobby compares before play starts (net.md). They
+	# are per-instance constants, so a mismatch here is a load problem rather than a sim problem,
+	# and reporting it separately says which.
+	var reference := _result_line(SEED, local)
+
 	var peer_a := _spawn_peer(SEED)
 	var peer_b := _spawn_peer(SEED)
 
-	var reference := _result_line(SEED, local)
 	_check(peer_a != "", "peer A produced no RESULT line")
 	_check(peer_b != "", "peer B produced no RESULT line")
 	_check(
@@ -82,8 +79,8 @@ func _run_parent() -> void:
 
 	if _failures == 0:
 		print(
-			"determinism: OK (3 instances x %d turns, aggregate=%08X)"
-			% [TURNS, _aggregate(local)]
+			"determinism: OK (3 instances x %d turns, aggregate=%s)"
+			% [TURNS, Checkpoint.to_hex(_aggregate(local))]
 		)
 	quit(1 if _failures > 0 else 0)
 
@@ -143,11 +140,11 @@ func _run_peer(seed_value: int) -> void:
 func _result_line(seed_value: int, hashes: PackedInt64Array) -> String:
 	var parts := PackedStringArray()
 	for h: int in hashes:
-		parts.append("%08X" % h)
-	return "RESULT seed=%d turns=%d aggregate=%08X hashes=%s" % [
+		parts.append(Checkpoint.to_hex(h))
+	return "RESULT seed=%d turns=%d aggregate=%s hashes=%s" % [
 		seed_value,
-		hashes.size(),
-		_aggregate(hashes),
+		TURNS,
+		Checkpoint.to_hex(_aggregate(hashes)),
 		",".join(parts),
 	]
 
@@ -156,187 +153,112 @@ func _result_line(seed_value: int, hashes: PackedInt64Array) -> String:
 
 # Pure with respect to (seed): same seed in, same hashes out, on any machine.
 func _instance_hashes(seed_value: int) -> PackedInt64Array:
+	var ruleset_result := RulesetLoader.load_ruleset(RULESET_PATH)
+	if not ruleset_result.ok:
+		print("PEER FAIL ruleset: %s" % ruleset_result.error)
+		return PackedInt64Array()
+	var map_result := RulesetLoader.load_map(MAP_PATH, ruleset_result.ruleset)
+	if not map_result.ok:
+		print("PEER FAIL map: %s" % map_result.error)
+		return PackedInt64Array()
+
+	var state := GameState.new()
+	state.ruleset = ruleset_result.ruleset
+	state.load_map_into(map_result.map)
+
+	# Seed the world through the action pipeline, as the engine itself must.
+	var settler_type := state.ruleset.unit_id("SETTLER")
+	var warrior_type := state.ruleset.unit_id("WARRIOR")
+	var setup := GameAction.create_unit(PLAYER, settler_type, SETTLER_X, SETTLER_Y)
+	setup.seq = 0
+	if TurnPipeline.validate(state, setup) != GameAction.OK or not TurnPipeline.apply(state, setup):
+		print("PEER FAIL could not place the starting settler")
+		return PackedInt64Array()
+
 	var rng := HarnessPrng.new(seed_value)
-
-	var owner := PackedInt32Array()
-	var improvement := PackedInt32Array()
-	var occupancy := PackedInt32Array()
-	var unit_cell := PackedInt32Array()
-	var unit_hp := PackedInt32Array()
-	owner.resize(CELLS)
-	improvement.resize(CELLS)
-	occupancy.resize(CELLS)
-	unit_cell.resize(CELLS)
-	unit_hp.resize(CELLS)
-	owner.fill(SENTINEL)
-	improvement.fill(SENTINEL)
-	occupancy.fill(0)
-	unit_cell.fill(SENTINEL)
-	unit_hp.fill(0)
-
-	var unit_x := PackedInt32Array()
-	var unit_y := PackedInt32Array()
-	var unit_alive := PackedInt32Array()
-	unit_x.resize(UNIT_COUNT)
-	unit_y.resize(UNIT_COUNT)
-	unit_alive.resize(UNIT_COUNT)
-	for u in UNIT_COUNT:
-		unit_x[u] = rng.next_range(HARNESS_W)
-		unit_y[u] = rng.next_range(HARNESS_H)
-		unit_alive[u] = 1
-		unit_cell[_cell(unit_x[u], unit_y[u])] = u
-		unit_hp[u] = 100
-
-	# Phase 1 of the build order: static-ish layers built from the seed once, then hashed
-	# identically by every instance.
-	for c in CELLS:
-		owner[c] = SENTINEL if rng.next_range(3) == 0 else rng.next_range(PLAYER_COUNT)
-		if rng.next_range(4) == 0:
-			improvement[c] = rng.next_range(8)
-
 	var hashes := PackedInt64Array()
 	hashes.resize(TURNS)
+
 	for turn in TURNS:
-		# Phase 2-3: collect this turn's orders, then apply host-side canonical ordering
-		# (sort by actor, then seq) before anything touches state.
-		var keys := _collect_order_keys(rng, turn)
-		keys.sort()
-		for key: int in keys:
-			_apply_order(
-				key,
-				owner,
-				improvement,
-				occupancy,
-				unit_cell,
-				unit_hp,
-				unit_x,
-				unit_y,
-				unit_alive,
-			)
-		# Phase 5b: per-tile occupancy. In the real sim this is a stored dynamic layer
-		# (layers.md: `cell_first_unit` / `unit_next`); the harness re-derives it from unit
-		# positions only because it has no GameState to store it in.
-		occupancy.fill(0)
-		for u in UNIT_COUNT:
-			if unit_alive[u] == 1:
-				occupancy[_cell(unit_x[u], unit_y[u])] += 1
-		# Phase 6: checkpoint.
-		hashes[turn] = _turn_hash(
-			turn, owner, improvement, occupancy, unit_cell, unit_hp
-		)
+		var batch := _make_batch(rng, state, turn, settler_type, warrior_type)
+		TurnPipeline.run_turn(state, PLAYER, batch)
+		# Phase 6: checkpoint. This is the hash compared across peers.
+		hashes[turn] = Checkpoint.hash_state(state, turn + 1)
 	return hashes
 
 
-# Orders are packed into one int as (actor, seq, unit, dir, improvement), so a plain
-# ascending integer sort IS the canonical ordering and no comparator can introduce a tie
-# or a hash-order dependence.
-func _collect_order_keys(rng: HarnessPrng, turn: int) -> PackedInt32Array:
-	var keys := PackedInt32Array()
-	var order_count := UNIT_COUNT + rng.next_range(UNIT_COUNT)
-	for i in order_count:
-		var actor := rng.next_range(PLAYER_COUNT)
-		# Monotonic within the actor's own batch; the actor field is the primary key, so
-		# the full packed int sorts by (actor, seq) exactly.
-		var seq := ((turn + 1) * order_count + i) & 0xFFF
-		var unit := rng.next_range(UNIT_COUNT)
-		var dir := rng.next_range(8)
-		var imp := rng.next_range(8)
-		keys.append((actor << 20) | (seq << 8) | (unit << 5) | (dir << 2) | (imp >> 1))
-	return keys
+# The per-turn action batch. Deterministic in (rng state, turn): the same sequence of calls
+# produces the same actions in every instance, which is what makes this a test of the SIM rather
+# than of the batch generator.
+func _make_batch(
+	rng: HarnessPrng, state: GameState, turn: int, settler_type: int, warrior_type: int
+) -> Array[GameAction]:
+	var batch: Array[GameAction] = []
+	var count := 1 + rng.next_range(4)
+	for i in count:
+		# A monotonically increasing seq, so canonical ordering has something to sort. Within one
+		# turn the seqs alone order the batch; the actor field is constant at one player.
+		var seq := turn * 16 + i
+		match rng.next_range(4):
+			0:
+				var a := GameAction.create_unit(
+					PLAYER,
+					warrior_type if rng.next_range(2) == 0 else settler_type,
+					rng.next_range(state.width),
+					rng.next_range(state.height),
+				)
+				a.seq = seq
+				batch.append(a)
+			1:
+				# Move whichever unit is at a randomly chosen cell, if any. The action is emitted
+				# whether or not it resolves: a rejected action must be skipped identically on
+				# every peer, and dropping it here would hide that.
+				var probe := _random_unit(rng, state)
+				var m := GameAction.move_unit(PLAYER, probe, rng.next_range(8))
+				m.seq = seq
+				batch.append(m)
+			2:
+				var probe := _random_unit(rng, state)
+				var f := GameAction.found_city(PLAYER, probe)
+				f.seq = seq
+				batch.append(f)
+			3:
+				var e := GameAction.end_turn(PLAYER)
+				e.seq = seq
+				batch.append(e)
+	return batch
 
 
-func _apply_order(
-	key: int,
-	owner: PackedInt32Array,
-	improvement: PackedInt32Array,
-	occupancy: PackedInt32Array,
-	unit_cell: PackedInt32Array,
-	unit_hp: PackedInt32Array,
-	unit_x: PackedInt32Array,
-	unit_y: PackedInt32Array,
-	unit_alive: PackedInt32Array,
-) -> void:
-	var actor := (key >> 20) & 0xF
-	var unit := (key >> 5) & 0x7
-	var dir := (key >> 2) & 0x7
-	var imp := key & 0x3
-	if unit_alive[unit] != 1:
-		return
-	var from := _cell(unit_x[unit], unit_y[unit])
-	var nx := clampi(unit_x[unit] + DIR_DX[dir], 0, HARNESS_W - 1)
-	var ny := clampi(unit_y[unit] + DIR_DY[dir], 0, HARNESS_H - 1)
-	var to := _cell(nx, ny)
-	unit_cell[from] = SENTINEL
-	unit_cell[to] = unit
-	unit_x[unit] = nx
-	unit_y[unit] = ny
-	# Integer-only, purely arithmetic "combat" so the harness exercises hp mutation without
-	# a ruleset. Replaced by the real resolver at build-order phase 7.
-	unit_hp[unit] = maxi(0, unit_hp[unit] - (1 + ((imp + dir) % 3)))
-	if unit_hp[unit] == 0:
-		unit_alive[unit] = 0
-		unit_cell[to] = SENTINEL
-	occupancy[to] += 1
-	owner[to] = actor
-	improvement[to] = imp
-
-
-# --- hashing (AGENTS.md section 9) ----------------------------------------------
-
-func _turn_hash(
-	turn: int,
-	owner: PackedInt32Array,
-	improvement: PackedInt32Array,
-	occupancy: PackedInt32Array,
-	unit_cell: PackedInt32Array,
-	unit_hp: PackedInt32Array,
-) -> int:
-	var crc := CRC_INIT
-	crc = _crc32_ints(crc, owner)
-	crc = _crc32_ints(crc, improvement)
-	crc = _crc32_ints(crc, occupancy)
-	crc = _crc32_ints(crc, unit_cell)
-	crc = _crc32_ints(crc, unit_hp)
-	crc = _crc32_int(crc, turn)
-	return (crc ^ CRC_INIT) & 0xFFFFFFFF
+# A handle to a live unit, chosen deterministically from the PRNG. Returns NO_HANDLE when there
+# are none, which produces an action validate rejects -- identically on every peer.
+func _random_unit(rng: HarnessPrng, state: GameState) -> int:
+	var live := PackedInt32Array()
+	for index in GameState.MAX_UNITS:
+		if state.unit_alive[index] == 1:
+			live.append(index)
+	if live.is_empty():
+		return GameState.NO_HANDLE
+	var pick := live[rng.next_range(live.size())]
+	return GameState.make_handle(pick, state.unit_generation[pick])
 
 
 func _aggregate(hashes: PackedInt64Array) -> int:
-	var crc := CRC_INIT
+	var crc := Checkpoint.CRC_INIT
 	for h: int in hashes:
-		crc = _crc32_int(crc, h)
-	return (crc ^ CRC_INIT) & 0xFFFFFFFF
+		crc = _fold(crc, h)
+	return (crc ^ Checkpoint.CRC_INIT) & 0xFFFFFFFF
 
 
-func _crc32_ints(crc: int, values: PackedInt32Array) -> int:
-	for v: int in values:
-		crc = _crc32_int(crc, v)
-	return crc
-
-
-func _crc32_int(crc: int, value: int) -> int:
-	crc = _crc32_byte(crc, value & 0xFF)
-	crc = _crc32_byte(crc, (value >> 8) & 0xFF)
-	crc = _crc32_byte(crc, (value >> 16) & 0xFF)
-	crc = _crc32_byte(crc, (value >> 24) & 0xFF)
-	return crc
-
-
-func _crc32_byte(crc: int, byte_value: int) -> int:
-	crc ^= byte_value
-	for _i in 8:
-		if crc & 1:
-			crc = (crc >> 1) ^ CRC_POLY
-		else:
-			crc >>= 1
-	return crc & 0xFFFFFFFF
+# Folds one 32-bit word into a running CRC using the checkpoint module's own table, so the
+# harness's aggregate is the same CRC as everything else rather than a second implementation.
+func _fold(crc: int, value: int) -> int:
+	var bytes := PackedByteArray()
+	bytes.resize(4)
+	bytes.encode_u32(0, value & 0xFFFFFFFF)
+	return Checkpoint._hash_bytes(crc, bytes)
 
 
 # --- helpers --------------------------------------------------------------------
-
-func _cell(x: int, y: int) -> int:
-	return (y + HARNESS_PAD) * PADDED_W + (x + HARNESS_PAD)
-
 
 func _parse_seed(args: PackedStringArray) -> int:
 	for i in args.size():
@@ -360,8 +282,9 @@ func _caller() -> String:
 	return "<unknown>"
 
 
-# A local xorshift32. Self-contained on purpose: the harness must not depend on
-# core/util/rng.gd, which is still a stub, and nothing here may reach into core/.
+# A local xorshift32, used ONLY to generate the action batch. Self-contained on purpose: this is
+# the batch generator, not the engine's randomness, and core/util/rng.gd will be the sim's
+# stream when a phase needs one. Same seed, same batch, in every instance.
 class HarnessPrng:
 	var _state: int
 

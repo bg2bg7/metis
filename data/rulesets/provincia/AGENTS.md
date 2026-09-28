@@ -5,23 +5,38 @@ Scope: the JSON data for the default ruleset. The engine is `core/`, which is ru
 
 ## Status
 
-Scaffold. `ruleset.json` carries only the required top-level keys and an EMPTY `entities`
-block. The real Provincia data does not exist yet, and `core/ruleset/loader.gd` and
-`core/ruleset/linter.gd` have no implementation to consume it.
+**First real data.** `ruleset.json` carries three declared categories and one cross-cutting
+scalar:
+
+| category | base | keys |
+|---|---|---|
+| `terrain` | 0 | `GRASS` |
+| `unit` | 1000 | `SETTLER`, `WARRIOR` |
+| `building` | 2000 | *(declared, no members yet)* |
+
+Plus `min_city_distance: 3` — Manhattan, two empty tiles between cities, the Civ 4 rule.
+
+This is the minimum that exercises the whole load path end to end: entity interning, a closed
+field set, a cross-cutting scalar, and a map that names terrain by id. It is not a playable
+ruleset — there are no buildings, no improvements, no techs, and the city economy's numbers are
+placeholders in `core/sim/city.gd`, not here.
+
+The `building` category is declared with **no members on purpose**: it pins the category's
+integer base before any building exists, so the first real building appends at id 2000 rather
+than forcing a re-numbering of everything after it. A category's ids are its identity —
+reordering or inserting `keys` changes behaviour (AGENTS.md section 0, `ruleset-json.md`).
 
 Do not read this file as authoritative for the data model. The schema is specified in
 `docs/architecture/ruleset-json.md`; this directory is one conforming instance of it.
-
-The empty `entities` block is deliberate and is in line with the entity-registry rule in
-that spec: absent categories normalize to an empty table, so a manifest with no entities
-loads successfully and registers no ids. It becomes a linter error only once `entities`
-declares a category that has no corresponding top-level table.
 
 ## Adding data
 
 1. Read `docs/architecture/ruleset-json.md`.
 2. Add a category to `entities` and its keyed table at the top level, in the same change.
-3. Run `godot --headless --script tests/subsystem/run_subsystem.gd`; the manifest and the
-   entity-registry invariant are asserted there.
-4. Keep every cross-reference by string id. The loader interns ids to integers at load time
+3. If the entry needs a field the loader does not know, add it to the loader's closed field
+   list and to the schema doc **in the same change** — an unknown field is a load error, not a
+   warning.
+4. Run `godot --headless --script tests/subsystem/run_subsystem.gd`; the manifest, the category
+   bases and the registry invariant are asserted there.
+5. Keep every cross-reference by string id. The loader interns ids to integers at load time
    and nothing downstream sees a string (AGENTS.md sections 0 and 19).

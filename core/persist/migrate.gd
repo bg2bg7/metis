@@ -1,1 +1,1 @@
-# Schema migrators, one per schema version. Purpose: upgrade old saves, never mutate them in place.
+# Schema migrators, one per schema version. Upgrades old saves, never mutates them in place.

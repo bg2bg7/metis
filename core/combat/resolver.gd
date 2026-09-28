@@ -1,1 +1,1 @@
-# Deterministic combat resolver. Purpose: integer-only damage resolution with no rolls.
+# Deterministic combat resolver. Integer-only damage resolution, no rolls.

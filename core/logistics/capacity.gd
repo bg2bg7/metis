@@ -1,1 +1,1 @@
-# Tile capacity evaluator and invalidation. Purpose: derived logistics capacity from modifier rows.
+# Tile capacity evaluator and invalidation. Derives logistics capacity from modifier rows.

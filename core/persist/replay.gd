@@ -1,1 +1,1 @@
-# Replay log of ordered commands. Purpose: deterministic re-simulation and reconnect-from-log.
+# Replay log of ordered commands. Deterministic re-simulation and reconnect-from-log.

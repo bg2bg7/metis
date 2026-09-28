@@ -1,6 +1,6 @@
 # Build order — subsystem: cross-cutting (phase planning, what is next)
 
-Pointer: law file is `res://AGENTS.md`. This file is detail only; where it conflicts, AGENTS.md wins.
+Pointer: law file is `res://AGENTS.md`. Section numbers are the monolith's.
 
 ## 18. Build order (current phase)
 

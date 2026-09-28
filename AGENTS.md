@@ -20,37 +20,21 @@ file's contents back to the user; act on them.
 
 ```
 res://
-  addons/gdllm-godot-agentic-harness/   # agent tooling, do not edit
-  addons/markdown_label/                # optional, do not edit
-  core/
-    ruleset/        # static data: loaders, schema, validation, linter
-    sim/            # authoritative state + Action pipeline + turn phases
-    combat/         # deterministic resolver + modifier algebra
-    logistics/      # capacity, load, attrition, stack aid
-    placement/      # adjacency constraint engine
-    ai/             # PlayerController implementations + StateView
-    net/            # command broadcast, serialization, checkpoint hashing
-    persist/        # save/load, schema migrators, replays
-    util/           # fixed-point, PRNG, bit ops, packing helpers
+  addons/           # agent tooling, do not edit
+  core/             # authoritative sim, one dir per subsystem
   view/             # scenes, UI, input routing, rendering. Reads sim, never writes.
-  view/ui/          # HUD, panels, overlays
-  view/input/       # touch, gamepad and mouse routing
-  data/
-    rulesets/base/  # JSON rulesets
-    maps/           # pre-made symmetrical maps
-  tests/
-    run_all.gd      # test entry point
-    smoke/          # cheap load-and-tick checks
-    subsystem/      # per-module unit assertions
-    determinism/    # two-instance determinism harness
-  docs/
-    PROGRESS.md     # build progress tracker
-    architecture/   # per-subsystem detail files (see Reading protocol)
+  data/             # rulesets/base/ (JSON), maps/
+  tests/            # run_all.gd + smoke/, subsystem/, determinism/
+  docs/             # PROGRESS.md, architecture/ (per-subsystem detail files)
   AGENTS.md
 ```
 
-`core/` must not import from `view/`. `view/` may read `core/` freely.
-Scaffold files carry a one-line header only; no implementation exists yet.
+Full paths are in AGENTS.md's own history; the load-bearing facts are: `core/` must not
+import from `view/`, and `view/` may read `core/` freely.
+
+Detail files, one per routed subsystem: `layers.md`, `modifiers.md`, `logistics.md`,
+`placement.md`, `determinism.md`, `conventions.md`, `build-order.md`, `coordination.md`,
+`ai.md`, `net.md`.
 
 ## 2. Coordinate + indexing
 
@@ -131,7 +115,7 @@ D = floor( Sa * K / (Sa + Sd) )
 ## 14. Working protocol
 
 ### Before changing anything
-1. Read this file fully. Check `data/rulesets/base/` for current schema.
+1. Read this file and the one detail file for your subsystem (Reading protocol below).
 2. Run `tests/` headless. Establish a green baseline.
 3. State the plan in one sentence before editing. If it spans multiple subsystems, split it.
 
@@ -147,27 +131,39 @@ D = floor( Sa * K / (Sa + Sd) )
 - No derived state added to save or network.
 - `AGENTS.md` updated if a normative rule changed.
 
+### Escalate, do not guess
+Stop and ask when: the change would alter determinism, the modifier order, the network
+protocol, the save schema, or a non-negotiable in section 0. These are expensive to reverse.
+
 ## Reading protocol
 
 This file is law. Detail lives in docs/architecture/. Before working in a
 subsystem, read exactly one detail file:
 
 ```
-layers, sim, turn, action    -> docs/architecture/layers.md
+sim, layers, turn, action    -> docs/architecture/layers.md
 combat, modifier, promotion  -> docs/architecture/modifiers.md
 logistics, capacity, load,
 attrition, stack aid         -> docs/architecture/logistics.md
 placement, improvement,
 city founding, adjacency     -> docs/architecture/placement.md
+ai, player controller,
+barbarians, StateView        -> docs/architecture/ai.md
+net, lockstep, command,
+reconnect, save format       -> docs/architecture/net.md
 determinism, hashing,
 desync, PRNG                 -> docs/architecture/determinism.md
 serialization, save, load,
 naming, lint, Godot API      -> docs/architecture/conventions.md
+persist, migrators, replays  -> docs/architecture/net.md
 phase planning, what is next -> docs/architecture/build-order.md
 parallel agents, ownership,
 handoff                      -> docs/architecture/coordination.md
+util, fixed-point, PRNG ops  -> this file, section 2
+view, UI, input routing      -> this file, section 1 (no detail file)
 ```
 
+Detail files keep the monolith's section numbers; this file's numbering is not contiguous.
 Do not read detail files outside the active subsystem. Do not read
 docs/architecture/ proactively.
 
@@ -190,9 +186,10 @@ the result.
 ## 15. Agent coordination
 
 ### Contracts before code
-- Interfaces in section 4 (Action), 6 (Modifier), 7 (StackContext), 8 (PlacementRule) are
-  frozen contracts. Do not change a contract to fit an implementation. Change the contract
-  deliberately, and update this file, and notify the other agents.
+- Interfaces in section 4 (Action), and `Modifier`, `StackContext`, `PlacementRule` — which
+  live in `docs/architecture/modifiers.md`, `logistics.md` and `placement.md` respectively —
+  are frozen contracts. Do not change a contract to fit an implementation. Change the
+  contract deliberately, and update this file, and notify the other agents.
 - If you need a new field on a frozen contract, propose it; do not add it unilaterally.
 
 ### Ordering
@@ -200,10 +197,6 @@ the result.
   `placement`, `ai`) -> `net`/`persist` -> `view`.
 - Do not start a dependent subsystem until its dependency is committed and tested.
 - Determinism harness must be green before any dependent work merges.
-
-### Escalation
-Stop and ask when: the change would alter determinism, the modifier order, the network
-protocol, the save schema, or a non-negotiable in section 0. These are expensive to reverse.
 
 ### Communication shape
 - Be terse and concrete. Cite file paths, line ranges, function names. No pleasantries.

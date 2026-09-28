@@ -1,1 +1,1 @@
-# Smoke suite entry point. Purpose: cheap load-and-tick checks, run on every change.
+# Smoke suite entry point. Cheap load-and-tick checks, run on every change.

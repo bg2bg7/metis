@@ -1,6 +1,6 @@
 # Placement constraints — subsystem: placement (adjacency, improvements, city founding)
 
-Pointer: law file is `res://AGENTS.md`. This file is detail only; where it conflicts, AGENTS.md wins.
+Pointer: law file is `res://AGENTS.md`. Section numbers are the monolith's.
 
 ## 8. Placement constraints
 

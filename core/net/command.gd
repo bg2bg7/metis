@@ -1,1 +1,1 @@
-# Command queue entry: ordered Action batch with canonical ordering. Purpose: lockstep ordering across peers.
+# Command queue entry: ordered Action batch with canonical ordering. Lockstep ordering across peers.

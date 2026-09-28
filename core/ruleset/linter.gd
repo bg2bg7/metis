@@ -1,1 +1,1 @@
-# Ruleset linter for load-time invariants. Purpose: fail loudly on cycles, unsatisfiable rules, unconditional modifiers.
+# Ruleset linter for load-time invariants. Fails loudly on cycles, unsatisfiable rules, unconditional modifiers.

@@ -1,6 +1,6 @@
 # Layer model — subsystem: sim (state layers, occupancy, handles)
 
-Pointer: law file is `res://AGENTS.md`. This file is detail only; where it conflicts, AGENTS.md wins.
+Pointer: law file is `res://AGENTS.md`. Section numbers are the monolith's.
 
 ## 3. Layer model
 

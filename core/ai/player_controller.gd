@@ -1,1 +1,1 @@
-# PlayerController interface (take_turn) for host-side AI. Purpose: the tier-2 AI entry point.
+# PlayerController interface (take_turn) for host-side AI. The tier-2 AI entry point.

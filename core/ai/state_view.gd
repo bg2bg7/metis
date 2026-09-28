@@ -1,1 +1,1 @@
-# Read-only projected view of GameState for AI and barbarian logic. Purpose: never hand raw state to scripts.
+# Read-only projected view of GameState for AI and barbarian logic. Never hand raw state to scripts.

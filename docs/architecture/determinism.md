@@ -1,6 +1,6 @@
 # Determinism and hazards — subsystem: cross-cutting (hashing, desync, PRNG)
 
-Pointer: law file is `res://AGENTS.md`. This file is detail only; where it conflicts, AGENTS.md wins.
+Pointer: law file is `res://AGENTS.md`. Section numbers are the monolith's.
 
 ## 9. Determinism contract
 

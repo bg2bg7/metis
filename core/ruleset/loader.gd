@@ -1,1 +1,1 @@
-# Ruleset JSON loader and schema/load-time normalization. Purpose: build the immutable Ruleset at startup.
+# Ruleset JSON loader and load-time schema normalization. Builds the immutable Ruleset at startup.

@@ -1,6 +1,6 @@
 # Coordination — subsystem: cross-cutting (parallel agents, ownership, handoff)
 
-Pointer: law file is `res://AGENTS.md`. This file is detail only; where it conflicts, AGENTS.md wins.
+Pointer: law file is `res://AGENTS.md`. Section numbers are the monolith's.
 
 ## Ownership
 - One agent owns one subsystem at a time. Declare ownership before editing.
@@ -21,3 +21,7 @@ Pointer: law file is `res://AGENTS.md`. This file is detail only; where it confl
 - On a contract disagreement, the more restrictive interpretation wins until resolved.
 - On a determinism disagreement, the more conservative choice wins. Always.
 - Record the decision and the reasoning in the handoff summary.
+
+## Escalation
+Moved to `AGENTS.md`, section 14 ("Escalate, do not guess"). It is law, not coordination
+detail, so it lives there; it is not repeated here.

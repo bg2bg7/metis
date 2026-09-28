@@ -1,1 +1,1 @@
-# Two-instance determinism harness entry point. Purpose: byte-identical turn hashes across peers.
+# Two-instance determinism harness entry point. Byte-identical turn hashes across peers.

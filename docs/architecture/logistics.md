@@ -1,6 +1,6 @@
 # Logistics — subsystem: logistics (capacity, load, attrition, stack aid)
 
-Pointer: law file is `res://AGENTS.md`. This file is detail only; where it conflicts, AGENTS.md wins.
+Pointer: law file is `res://AGENTS.md`. Section numbers are the monolith's.
 
 ## 7. Logistics
 

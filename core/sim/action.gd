@@ -1,1 +1,1 @@
-# Action type, params and binary (de)serialization. Purpose: the single unit of state change.
+# Action type, params and binary (de)serialization. The single unit of state change.

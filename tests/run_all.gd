@@ -1,1 +1,1 @@
-# Test entry point for all suites. Purpose: run smoke, subsystem and determinism harnesses headlessly.
+# Test entry point for all suites. Runs smoke, subsystem and determinism harnesses headlessly.

@@ -1,6 +1,7 @@
 # Conventions — subsystem: cross-cutting (serialization, Godot API, lint)
 
-Pointer: law file is `res://AGENTS.md`. Section numbers are the monolith's.
+Pointer: law file is `res://AGENTS.md`. Section numbers are the monolith's, not this file's;
+see the cross-reference table in `AGENTS.md`, "Reading protocol".
 
 ## 12. Serialization
 

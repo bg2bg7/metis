@@ -1,6 +1,7 @@
 # Coordination — subsystem: cross-cutting (parallel agents, ownership, handoff)
 
-Pointer: law file is `res://AGENTS.md`. Section numbers are the monolith's.
+Pointer: law file is `res://AGENTS.md`. Section numbers are the monolith's, not this file's;
+see the cross-reference table in `AGENTS.md`, "Reading protocol".
 
 ## Ownership
 - One agent owns one subsystem at a time. Declare ownership before editing.
@@ -23,5 +24,6 @@ Pointer: law file is `res://AGENTS.md`. Section numbers are the monolith's.
 - Record the decision and the reasoning in the handoff summary.
 
 ## Escalation
-Moved to `AGENTS.md`, section 14 ("Escalate, do not guess"). It is law, not coordination
+Moved to `AGENTS.md`, under the working protocol, heading "Escalate, do not guess". It is
+law, not coordination
 detail, so it lives there; it is not repeated here.

@@ -1,6 +1,7 @@
 # Modifier algebra — subsystem: combat (single evaluator, modifier rows, deterministic resolver)
 
-Pointer: law file is `res://AGENTS.md`. Section numbers are the monolith's.
+Pointer: law file is `res://AGENTS.md`. Section numbers are the monolith's, not this file's;
+see the cross-reference table in `AGENTS.md`, "Reading protocol".
 
 ## 6. Modifier algebra (single evaluator, many contexts)
 

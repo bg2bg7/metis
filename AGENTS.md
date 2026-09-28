@@ -23,7 +23,7 @@ res://
   addons/           # agent tooling, do not edit
   core/             # authoritative sim, one dir per subsystem
   view/             # scenes, UI, input routing, rendering. Reads sim, never writes.
-  data/             # rulesets/base/ (JSON), maps/
+  data/             # rulesets/provincia/ (JSON), maps/
   tests/            # run_all.gd + smoke/, subsystem/, determinism/
   docs/             # PROGRESS.md, architecture/ (per-subsystem detail files)
   AGENTS.md
@@ -34,7 +34,7 @@ import from `view/`, and `view/` may read `core/` freely.
 
 Detail files, one per routed subsystem: `layers.md`, `modifiers.md`, `logistics.md`,
 `placement.md`, `determinism.md`, `conventions.md`, `build-order.md`, `coordination.md`,
-`ai.md`, `net.md`.
+`ai.md`, `net.md`, `ruleset-json.md`.
 
 ## 2. Coordinate + indexing
 
@@ -126,7 +126,7 @@ D = floor( Sa * K / (Sa + Sd) )
 - If you touch a pipeline phase or the modifier order, update this file in the same change.
 
 ### Definition of done
-- Tests pass, including the two-instance determinism harness.
+- Tests pass, including the three-instance determinism harness.
 - No floats, no dictionary iteration, no unordered containers in `core/sim/`.
 - No derived state added to save or network.
 - `AGENTS.md` updated if a normative rule changed.
@@ -156,14 +156,35 @@ desync, PRNG                 -> docs/architecture/determinism.md
 serialization, save, load,
 naming, lint, Godot API      -> docs/architecture/conventions.md
 persist, migrators, replays  -> docs/architecture/net.md
+ruleset data, JSON schema,
+entity ids, ruleset fields   -> docs/architecture/ruleset-json.md
 phase planning, what is next -> docs/architecture/build-order.md
 parallel agents, ownership,
 handoff                      -> docs/architecture/coordination.md
-util, fixed-point, PRNG ops  -> this file, section 2
+util, fixed-point            -> this file, section 0 (Q = 1000)
+PRNG ops                     -> docs/architecture/determinism.md
 view, UI, input routing      -> this file, section 1 (no detail file)
 ```
 
-Detail files keep the monolith's section numbers; this file's numbering is not contiguous.
+Detail files keep the monolith's section numbers when the monolith has one; those numbers
+are not this file's own numbering, which is not contiguous. Resolve a number here rather
+than searching this file for it:
+
+| detail file | section numbers it carries |
+|---|---|
+| `layers.md` | 3 |
+| `modifiers.md` | 6 |
+| `logistics.md` | 7 |
+| `placement.md` | 8 |
+| `determinism.md` | 9, 17 |
+| `net.md` | 10 |
+| `ai.md` | 11 |
+| `conventions.md` | 12, 13, 16 |
+| `build-order.md` | 18 |
+| `coordination.md` | none |
+| `ruleset-json.md` | none (written to fill a gap) |
+
+Sections of this file with no detail file: 0, 1, 2, 4, 5, 14, 15, 19.
 Do not read detail files outside the active subsystem. Do not read
 docs/architecture/ proactively.
 
@@ -172,11 +193,15 @@ docs/architecture/ proactively.
 Run tests with passing output suppressed. The exit code is the signal.
 
 ```
-tests/smoke/run_smoke.gd          every change
-tests/subsystem/run_subsystem.gd  every change
-tests/determinism/run_determinism.gd  before commit, or on any change
-                                      to core/sim, core/net, core/persist
+# Invoke headless from the project root; `godot` is the engine binary on PATH.
+godot --headless --script tests/smoke/run_smoke.gd            every change
+godot --headless --script tests/subsystem/run_subsystem.gd    every change
+godot --headless --script tests/determinism/run_determinism.gd  before commit, or on
+                                      any change to core/sim, core/net, core/persist
 ```
+
+Each entry point `extends SceneTree`, does its work in `_init`, and ends with `quit(code)`.
+Exit 0 is a pass, nonzero a failure; a suite that throws before `quit` exits nonzero too.
 
 Report only the exit code on success. On failure, report only the first
 failing assertion and its file:line. Do not read passing test output.

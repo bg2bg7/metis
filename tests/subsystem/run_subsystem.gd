@@ -1,1 +1,205 @@
 # Subsystem unit suite entry point. Per-module assertions, run on every change.
+#
+# Run:  godot --headless --script tests/subsystem/run_subsystem.gd
+# Exit 0 = pass, nonzero = fail. Failures print as "subsystem: FAIL <what>  (<file>:<line>)".
+#
+# Scope today: no core/ module has an implementation, so there are no units to test. These
+# checks assert the contracts of AGENTS.md that are decidable from files, and pin the
+# scaffolding invariants a later reader would otherwise have to assume:
+#   1. the default ruleset dir agrees with AGENTS.md section 19, and its data parses;
+#   2. the section cross-reference pointer in every detail file is the current one;
+#   3. detail files contain no stale section citations (no "section N" prose);
+#   4. every core/*.gd is still an unimplemented one-line-header stub (scaffold stage);
+#   5. the pinned modifier order has not silently drifted.
+
+extends SceneTree
+
+const DETAIL_DIR := "res://docs/architecture"
+const DETAIL_FILES: Array[String] = [
+	"layers.md",
+	"modifiers.md",
+	"logistics.md",
+	"placement.md",
+	"determinism.md",
+	"conventions.md",
+	"ai.md",
+	"build-order.md",
+	"coordination.md",
+	"net.md",
+]
+
+# Must match the pointer sentence the detail files carry, verbatim.
+const POINTER_LINE_A := "Pointer: law file is `res://AGENTS.md`. Section numbers are the monolith's, not this file's;"
+const POINTER_LINE_B := "see the cross-reference table in `AGENTS.md`, \"Reading protocol\"."
+const STALE_POINTER := "Pointer: law file is `res://AGENTS.md`. Section numbers are the monolith's."
+
+const RULESET_MANIFEST := "res://data/rulesets/provincia/ruleset.json"
+const MANIFEST_KEYS: Array[String] = ["schema_version", "ruleset_version", "engine_min", "entities"]
+
+# AGENTS.md section 6, and docs/architecture/modifiers.md. Immutable: never reorder.
+const MODIFIER_ORDER: Array[String] = [
+	"Base values",
+	"Stack aid modifiers",
+	"ADD_FLAT",
+	"ADD_PCT",
+	"MUL_PCT",
+	"MIN / MAX clamps",
+	"Ratio + resolution",
+]
+
+var _checks: int = 0
+var _failures: int = 0
+
+
+func _init() -> void:
+	_check_ruleset_manifest()
+	_check_detail_pointers()
+	_check_no_stale_section_citations()
+	_check_core_stubs()
+	_check_modifier_order()
+	if _failures == 0:
+		print("subsystem: OK (%d checks)" % _checks)
+	quit(1 if _failures > 0 else 0)
+
+
+# --- checks ---------------------------------------------------------------------
+
+func _check_ruleset_manifest() -> void:
+	var text := FileAccess.get_file_as_string(RULESET_MANIFEST)
+	_check(text != "", "ruleset manifest missing: %s" % RULESET_MANIFEST)
+	if text == "":
+		return
+	var parsed: Variant = JSON.parse_string(text)
+	_check(parsed is Dictionary, "ruleset manifest is not a JSON object")
+	if not parsed is Dictionary:
+		return
+	var manifest: Dictionary = parsed
+	for key: String in MANIFEST_KEYS:
+		_check(manifest.has(key), "ruleset manifest missing required key: %s" % key)
+
+
+func _check_detail_pointers() -> void:
+	for name: String in DETAIL_FILES:
+		var path := "%s/%s" % [DETAIL_DIR, name]
+		var lines := FileAccess.get_file_as_string(path).split("\n")
+		_check(lines.size() >= 4, "%s is too short to carry the pointer" % path)
+		if lines.size() < 4:
+			continue
+		_check(lines[2] == POINTER_LINE_A, "%s: line 3 must be the cross-reference pointer" % path)
+		_check(lines[3] == POINTER_LINE_B, "%s: line 4 must be the cross-reference pointer" % path)
+		_check(
+			not FileAccess.get_file_as_string(path).contains(STALE_POINTER),
+			"%s still carries the stale pointer sentence" % path,
+		)
+
+
+# The invariant AGENTS.md's reading protocol now claims: a section number is resolved
+# through the pointer table, never cited as prose inside a detail file.
+#
+# Walked in GDScript rather than grepped. `git grep` was the obvious tool and the wrong one:
+# it silently skips untracked files, so it reported clean while a freshly written doc had
+# exactly the citation it was looking for.
+func _check_no_stale_section_citations() -> void:
+	var regex := RegEx.new()
+	var err := regex.compile("section[s]? +[0-9]")
+	_check(err == OK, "could not compile the section-citation pattern")
+	if err != OK:
+		return
+	for name: String in _list_detail_files():
+		var path := "%s/%s" % [DETAIL_DIR, name]
+		var line_number := 0
+		for line: String in FileAccess.get_file_as_string(path).split("\n"):
+			line_number += 1
+			var found := regex.search(line)
+			_check(
+				found == null,
+				"%s:%d cites a section number in prose: %s" % [path, line_number, line.strip_edges()],
+			)
+
+
+func _list_detail_files() -> PackedStringArray:
+	var found := PackedStringArray()
+	var dir := DirAccess.open(DETAIL_DIR)
+	_check(dir != null, "cannot open %s" % DETAIL_DIR)
+	if dir == null:
+		return found
+	var names := dir.get_files()
+	names.sort()
+	for file_name: String in names:
+		if file_name.ends_with(".md"):
+			found.append(file_name)
+	return found
+
+
+func _check_core_stubs() -> void:
+	var scripts := _collect_gd("res://core")
+	_check(scripts.size() >= 20, "core/ should hold the scaffolded subsystem scripts")
+	for path: String in scripts:
+		var text := FileAccess.get_file_as_string(path)
+		var first := _first_non_empty_line(text)
+		_check(
+			first.begins_with("#"),
+			"%s is no longer a one-line-header stub; update this suite when implementing it" % path,
+		)
+
+
+# Pins AGENTS.md section 6 / modifiers.md ordering. A deliberate change to the order must
+# update MODIFIER_ORDER here in the same change (AGENTS.md, working protocol).
+func _check_modifier_order() -> void:
+	var text := FileAccess.get_file_as_string("%s/modifiers.md" % DETAIL_DIR)
+	var start := text.find("1. Base values")
+	_check(start != -1, "modifiers.md lost the canonical order block")
+	if start == -1:
+		return
+	var block := text.substr(start, text.find("```", start) - start)
+	var steps := PackedStringArray()
+	for line: String in block.split("\n"):
+		var trimmed := line.strip_edges()
+		if trimmed.length() > 2 and trimmed[1] == "." and trimmed[0].is_valid_int():
+			steps.append(trimmed)
+	_check(steps.size() == MODIFIER_ORDER.size(), "modifier order block has %d steps" % steps.size())
+	for i in mini(steps.size(), MODIFIER_ORDER.size()):
+		_check(
+			steps[i].contains(MODIFIER_ORDER[i]),
+			"modifier step %d drifted: %s" % [i + 1, steps[i]],
+		)
+
+
+# --- helpers --------------------------------------------------------------------
+
+func _collect_gd(dir_path: String) -> PackedStringArray:
+	var found := PackedStringArray()
+	var dir := DirAccess.open(dir_path)
+	if dir == null:
+		return found
+	for file_name: String in dir.get_files():
+		if file_name.ends_with(".gd"):
+			found.append("%s/%s" % [dir_path, file_name])
+	for sub: String in dir.get_directories():
+		if sub.begins_with("."):
+			continue
+		found.append_array(_collect_gd("%s/%s" % [dir_path, sub]))
+	return found
+
+
+func _first_non_empty_line(text: String) -> String:
+	for line: String in text.split("\n"):
+		var trimmed := line.strip_edges()
+		if trimmed != "":
+			return trimmed
+	return ""
+
+
+func _check(condition: bool, what: String) -> void:
+	_checks += 1
+	if condition:
+		return
+	_failures += 1
+	print("subsystem: FAIL %s  (%s)" % [what, _caller()])
+
+
+func _caller() -> String:
+	var frames: Array = get_stack()
+	if frames.size() >= 3:
+		return "%s:%d" % [frames[2]["source"], frames[2]["line"]]
+	return "<unknown>"

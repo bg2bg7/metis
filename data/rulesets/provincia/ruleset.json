@@ -1,0 +1,6 @@
+{
+  "schema_version": 1,
+  "ruleset_version": "0.1.0-scaffold",
+  "engine_min": "4.7",
+  "entities": {}
+}

@@ -29,11 +29,6 @@ const PALETTE_DIR := "res://view/palette/"
 # magenta rather than a plausible green: a missing palette should be obvious, not plausible.
 const MISSING_COLOR := Color(1.0, 0.0, 1.0, 1.0)
 
-# Palette entries, by interned terrain id. A PackedInt32Array of ids would not help here --
-# this is looked up once per visible tile per redraw, and a Dictionary read by key is exactly
-# what a palette is for. It is never iterated in a sim path, because this is not a sim path.
-var _terrain: Dictionary = {}
-
 # Chrome: grid lines, city and unit markers, selection. Same file, so a palette is one complete
 # visual identity rather than half of one.
 var background: Color = Color(0.06, 0.08, 0.06, 1.0)
@@ -47,12 +42,26 @@ var city_border: Color = Color(0.94, 0.82, 0.38, 1.0)
 var unit_border: Color = Color(0.0, 0.0, 0.0, 1.0)
 var selection: Color = Color(0.32, 0.69, 0.69, 1.0)
 
+# City NAME text, drawn under the city marker at the bottom of its tile. Separate from
+# `city_text` (which is the glyph ON the marker) because the name sits over terrain rather than
+# over the city fill, so it needs to contrast with the grass, not with the gold badge.
+var city_name: Color = Color(0.97, 0.97, 0.90, 1.0)
+# A dark outline behind that text, so a name stays legible over any terrain colour. A name is
+# data-driven and a ruleset may add bright terrain; baking the contrast into the text colour
+# alone would make it unreadable on some future palette.
+var city_name_shadow: Color = Color(0.0, 0.0, 0.0, 0.75)
+
 # Label toggles. The map screen may override these per session.
 var show_terrain_labels: bool = false
 var show_coord_labels: bool = false
 
 var name: String = ""
 var loaded: bool = false
+
+# Palette entries, by interned terrain id. A PackedInt32Array of ids would not help here --
+# this is looked up once per visible tile per redraw, and a Dictionary read by key is exactly
+# what a palette is for. It is never iterated in a sim path, because this is not a sim path.
+var _terrain: Dictionary = {}
 
 
 # Loads a palette by the manifest's relative path. Never fails hard: a missing or malformed
@@ -124,6 +133,8 @@ func _read(json: Dictionary) -> void:
 		city_border = _color_of(c, "city_border", city_border)
 		unit_border = _color_of(c, "unit_border", unit_border)
 		selection = _color_of(c, "selection", selection)
+		city_name = _color_of(c, "city_name", city_name)
+		city_name_shadow = _color_of(c, "city_name_shadow", city_name_shadow)
 
 	var labels: Variant = json.get("labels", {})
 	if labels is Dictionary:

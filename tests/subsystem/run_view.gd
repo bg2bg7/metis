@@ -29,10 +29,12 @@ var _failures: int = 0
 
 func _init() -> void:
 	_test_palette_loads()
+	_test_palette_city_name_keys()
 	_test_palette_resolution()
 	_test_canvas_hit_testing()
 	_test_canvas_zoom()
 	_test_canvas_pan_clamp()
+	_test_canvas_grid_lines()
 	_test_session_new_game()
 	_test_session_requests()
 	_test_documented_visibility()
@@ -54,6 +56,32 @@ func _test_palette_loads() -> void:
 	_check(
 		missing.terrain_color(0) == TerrainPalette.MISSING_COLOR,
 		"an unloaded palette did not return the missing color",
+	)
+	# The two city-name colours must survive a palette that omits them, because the renderer
+	# draws with them unconditionally and a missing key must not crash or paint an invisible name.
+	_check(
+		missing.city_name != Color(0, 0, 0, 0),
+		"an unloaded palette has no city name color",
+	)
+	_check(
+		missing.city_name_shadow.a > 0.0,
+		"an unloaded palette has a fully transparent city name shadow",
+	)
+
+
+func _test_palette_city_name_keys() -> void:
+	# The shipped palette names the two new chrome keys, and they must actually reach the object
+	# rather than silently falling back -- a fallback that happens to look fine is exactly how a
+	# typo'd key survives review.
+	var palette := TerrainPalette.load_palette(PALETTE_PATH)
+	_check(palette.loaded, "palette failed to load: %s" % PALETTE_PATH)
+	_check(
+		palette.city_name == Color.html("#f7f7e6"),
+		"the palette's `city_name` key did not load (got %s)" % palette.city_name,
+	)
+	_check(
+		palette.city_name != palette.city_name_shadow,
+		"the city name and its shadow are the same color",
 	)
 
 
@@ -260,6 +288,101 @@ func _test_canvas_pan_clamp() -> void:
 	canvas.queue_free()
 
 
+# --- the batched grid ------------------------------------------------------------------
+
+# `grid_line_points` is the batched-grid geometry, and it is the one part of the new drawing
+# path that is decidable without a renderer. An off-by-one here produces a grid that is subtly
+# wrong at exactly one edge -- the kind of bug that lives for months.
+func _test_canvas_grid_lines() -> void:
+	var canvas := _make_canvas()
+
+	# A 4x3 span of tiles, at a camera offset that is NOT zero, so a sign error in the offset
+	# cannot pass by cancelling out against an origin of zero.
+	var first_x := 2
+	var first_y := 3
+	var last_x := 6
+	var last_y := 6
+	var tile := MapCanvas.TILE_SIZE
+	var offset := Vector2(-97.0, -41.0)
+
+	var points := canvas.grid_line_points(first_x, first_y, last_x, last_y, tile, offset)
+
+	# Segment count: one per column boundary INCLUSIVE of the far edge (that is what draws the
+	# outer border), plus one per row boundary likewise. `draw_multiline` takes consecutive
+	# pairs, so the point array is twice the segment count.
+	var columns := last_x - first_x + 1
+	var rows := last_y - first_y + 1
+	var segments := columns + rows
+	_check(
+		points.size() == segments * 2,
+		"grid points is %d, expected %d (%d segments x 2)" % [points.size(), segments * 2, segments],
+	)
+
+	# Every column boundary is a vertical segment at its own x, spanning the full height; every
+	# row boundary is a horizontal segment at its own y, spanning the full width. Checked as
+	# properties rather than by index arithmetic, so this does not just re-implement the function.
+	var expected_left := first_x * tile + offset.x
+	var expected_right := last_x * tile + offset.x
+	var expected_top := first_y * tile + offset.y
+	var expected_bottom := last_y * tile + offset.y
+
+	var verticals := 0
+	var horizontals := 0
+	var index := 0
+	while index + 1 < points.size():
+		var a: Vector2 = points[index]
+		var b: Vector2 = points[index + 1]
+		if is_equal_approx(a.x, b.x):
+			verticals += 1
+			# A vertical line spans exactly the span's top to bottom.
+			_check(
+				is_equal_approx(minf(a.y, b.y), expected_top)
+				and is_equal_approx(maxf(a.y, b.y), expected_bottom),
+				"a vertical grid line spans %f..%f, expected %f..%f"
+				% [minf(a.y, b.y), maxf(a.y, b.y), expected_top, expected_bottom],
+			)
+			# And its x is ON a column boundary, not between two.
+			var column := (a.x - offset.x) / tile
+			_check(
+				is_equal_approx(column, roundf(column)),
+				"a vertical grid line is at x=%f, which is not a tile boundary" % a.x,
+			)
+		else:
+			horizontals += 1
+			_check(
+				is_equal_approx(minf(a.x, b.x), expected_left)
+				and is_equal_approx(maxf(a.x, b.x), expected_right),
+				"a horizontal grid line spans %f..%f, expected %f..%f"
+				% [minf(a.x, b.x), maxf(a.x, b.x), expected_left, expected_right],
+			)
+			_check(
+				is_equal_approx(a.y, b.y),
+				"a horizontal grid line's endpoints have different y (%f, %f)" % [a.y, b.y],
+			)
+		index += 2
+
+	_check(verticals == columns, "%d vertical lines, expected %d" % [verticals, columns])
+	_check(horizontals == rows, "%d horizontal lines, expected %d" % [horizontals, rows])
+
+	# The visible span's own edges are included, which is the property that keeps the map's
+	# outer border drawn. Without it the grid would be missing its right and bottom edges.
+	var has_right_edge := false
+	var has_bottom_edge := false
+	for point: Vector2 in points:
+		if is_equal_approx(point.x, expected_right):
+			has_right_edge = true
+		if is_equal_approx(point.y, expected_bottom):
+			has_bottom_edge = true
+	_check(has_right_edge, "the batched grid is missing its right edge")
+	_check(has_bottom_edge, "the batched grid is missing its bottom edge")
+
+	# A degenerate span (one tile) still yields a closed cell: 2 columns + 2 rows = 4 segments.
+	var single := canvas.grid_line_points(0, 0, 1, 1, tile, Vector2.ZERO)
+	_check(single.size() == 8, "a single-tile grid has %d points, expected 8" % single.size())
+
+	canvas.queue_free()
+
+
 # --- session ---------------------------------------------------------------------------
 
 func _test_session_new_game() -> void:
@@ -373,16 +496,26 @@ func _test_documented_visibility() -> void:
 			"an enumerable unit has no owner",
 		)
 
-	# The `visible` and `explored` layers exist but gate SECRET fields, not tiles. On a fresh
-	# game nothing has set them, so they are zero -- and the map is still fully displayed. This
-	# assertion exists to pin that: if a later change makes the renderer consult `visible`, this
-	# suite still passes but the doc and this comment are what a reader will find.
+	# The `visible` layer exists but gates SECRET fields, not tiles. On a fresh game nothing has
+	# set it, so it is zero -- and the map is still fully displayed. This assertion exists to
+	# pin that: if a later change makes the renderer consult `visible`, this suite still passes
+	# but the doc and this comment are what a reader will find.
 	var all_zero := true
 	for index in session.state.visible.size():
 		if session.state.visible[index] != 0:
 			all_zero = false
 			break
 	_check(all_zero, "a fresh game has a non-zero visibility layer")
+
+	# `visible` is the ONLY such layer: `explored` was removed, because with no fog of war
+	# nothing is ever unexplored and so it could never hold a meaningful value. Asserted by
+	# absence so that re-introducing the layer has to face this check.
+	#
+	# `"explored" in state` is the `Variant` `in` operator against an Object, which resolves a
+	# script member by name; it is used here in preference to `state.get("explored") == null`
+	# because a member that exists but IS null would pass the `get` form. Both were verified to
+	# work for a script member on a plain `RefCounted` in Godot 4.7.
+	_check(not ("explored" in session.state), "GameState still carries an `explored` layer")
 
 
 func _foreign_create(type_id: int) -> GameAction:

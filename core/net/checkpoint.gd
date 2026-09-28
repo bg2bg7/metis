@@ -48,12 +48,20 @@ static func hash_state(state: GameState, turn: int) -> int:
 	# Dynamic layers, in the fixed order below. Each is hashed as its own typed buffer, and the
 	# order is part of the hash's meaning -- reordering these lines invalidates every recorded
 	# hash, so it is a deliberate act rather than a tidy-up.
+	#
+	# REMOVED (prototype stage): the `explored` layer used to be hashed here, between `visible`
+	# and the unit table. It was deleted on purpose -- the no-fog-of-war rule (AGENTS.md section
+	# 0, view.md) means nothing is ever unexplored, so the layer was vestigial. Doing it by
+	# DELETION rather than by a reorder is what keeps the rule above true: the layers that
+	# remain are still hashed in the order they always were, so nothing was reordered to make
+	# room. There was no hash to invalidate: no save file exists and no recorded hash exists at
+	# this stage, and `core/persist/save.gd` is a stub, so no schema bump or migrator was needed
+	# for this change.
 	crc = _hash_ints(crc, state.owner)
 	crc = _hash_ints(crc, state.improvement)
 	crc = _hash_ints(crc, state.route)
 	crc = _hash_ints(crc, state.city_id)
 	crc = _hash_longs(crc, state.visible)
-	crc = _hash_longs(crc, state.explored)
 
 	# The unit table. Only LIVE slots contribute, but their slot INDEX is hashed too, so a unit
 	# that silently changed slot is caught even if the multiset of units is unchanged.
@@ -61,6 +69,12 @@ static func hash_state(state: GameState, turn: int) -> int:
 
 	# The city table, same treatment.
 	crc = _hash_cities(crc, state)
+
+	# The player table: each player's nation and how many cities they have founded. Hashed
+	# because it is the cursor that decides the NEXT city's name, so two peers whose counters
+	# disagree would hand different names to their next cities -- a genuine behavioural
+	# divergence, not a cosmetic one.
+	crc = _hash_players(crc, state)
 
 	# The occupancy stack, derived-but-stored: it is a dynamic layer in layers.md and a desync in
 	# it would desync movement, so it is hashed rather than trusted.
@@ -113,6 +127,20 @@ static func hash_ruleset(ruleset: Ruleset) -> int:
 	crc = _hash_ints(crc, ruleset.unit_found_city)
 	crc = _hash_ints(crc, ruleset.unit_logistics_cost)
 	crc = _hash_ints(crc, ruleset.unit_roles)
+	# The nation tables. The COUNTS are hashed but the name STRINGS are not, and the split is
+	# deliberate rather than an omission:
+	#
+	#   - A count is behaviour. The sim's rule is "a nation's Nth city takes names[N]", so the
+	#     count bounds which cities get a name at all -- two peers whose counts differ can reach
+	#     different states, so the count belongs in the hash exactly like every other integer
+	#     table above.
+	#   - A name is presentation. The sim stores a name INDEX and never the text, so the same
+	#     index means the same state on both peers no matter what either spells it. Hashing the
+	#     strings would make two peers with cosmetically different name lists fail a lobby check
+	#     for a difference that cannot change a single turn's outcome -- the same mistake as
+	#     hashing a palette, which this file's palette rule forbids for the same reason. It also
+	#     keeps the "only category NAMES reach `_hash_string`" property stated above true.
+	crc = _hash_ints(crc, ruleset.nation_city_name_count)
 	crc = _hash_int(crc, ruleset.min_city_distance)
 	return (crc ^ CRC_INIT) & 0xFFFFFFFF
 
@@ -168,6 +196,22 @@ static func _hash_cities(crc: int, state: GameState) -> int:
 		crc = _hash_int(crc, state.city_food[index])
 		crc = _hash_int(crc, state.city_production[index])
 		crc = _hash_int(crc, state.city_trade[index])
+		# The name INDEX, not the name. It is state that is fixed at founding and never changes,
+		# so a peer that assigned the wrong one has diverged and must be caught here -- but the
+		# text it resolves to is ruleset data, and hashing it would mean hashing a string, which
+		# `hash_ruleset` above deliberately does not do.
+		crc = _hash_int(crc, state.city_name_index[index])
+	return crc
+
+
+# The per-player nation and city-name cursor. A separate group from the city table because it is
+# indexed by PLAYER, and it is hashed unconditionally over the whole fixed table -- including
+# slots no player occupies -- so the hash cannot depend on how many players a game happens to
+# have.
+static func _hash_players(crc: int, state: GameState) -> int:
+	for index in GameState.MAX_PLAYERS:
+		crc = _hash_int(crc, state.player_nation[index])
+		crc = _hash_int(crc, state.player_cities_founded[index])
 	return crc
 
 

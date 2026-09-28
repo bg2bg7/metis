@@ -38,6 +38,11 @@ const UNIT_FIELDS: Array[String] = [
 ]
 const BUILDING_FIELDS: Array[String] = []
 
+# The nation category. Note both fields are STRINGS or string arrays -- the format's first
+# non-integer field kind. See `ruleset-json.md`, "String fields": the loader interns them at
+# load, so what leaves this file is still integers plus an index-addressed string table.
+const NATION_FIELDS: Array[String] = ["leader", "city_names"]
+
 const DEFAULT_PAD := 4
 
 
@@ -175,12 +180,17 @@ static func load_ruleset(path: String) -> LoadResult:
 		ruleset.bases.get("building", Ruleset.BASE_BUILDING),
 		ruleset.keys_by_category.get("building", []),
 	)
+	ruleset._nation_by_name = Ruleset._intern(
+		ruleset.bases.get("nation", Ruleset.BASE_NATION),
+		ruleset.keys_by_category.get("nation", []),
+	)
 
 	# Pass 2: fill the integer-indexed tables. Field sets are closed: an unknown field is an
 	# error, so a schema drift cannot hide.
 	var terrain_keys: Array = ruleset.keys_by_category.get("terrain", [])
 	var unit_keys: Array = ruleset.keys_by_category.get("unit", [])
 	var building_keys: Array = ruleset.keys_by_category.get("building", [])
+	var nation_keys: Array = ruleset.keys_by_category.get("nation", [])
 
 	ruleset.terrain_count = terrain_keys.size()
 	ruleset.terrain_is_water.resize(ruleset.terrain_count)
@@ -222,6 +232,54 @@ static func load_ruleset(path: String) -> LoadResult:
 		if bad != "":
 			result.error = bad
 			return result
+
+	# Nations. The only category with string-valued fields, and the only place a string list is
+	# interned: this block is what turns the manifest's display text into the two index-addressed
+	# tables `Ruleset` exposes, so that nothing downstream handles a string by name.
+	#
+	# `offset` accumulates as we walk the keys in DECLARATION order, so nation i's names occupy
+	# `[offset, offset + count)` in the flat `nation_city_names` array. Walking declaration order
+	# (rather than the table's own key order) is what makes the offsets a pure function of the
+	# manifest, which is required: they are the addressing scheme every later read depends on.
+	ruleset.nation_count = nation_keys.size()
+	ruleset.nation_leaders.resize(ruleset.nation_count)
+	ruleset.nation_city_name_count.resize(ruleset.nation_count)
+	ruleset.nation_city_name_offset.resize(ruleset.nation_count)
+	var city_name_offset := 0
+	for i in ruleset.nation_count:
+		var name: String = str(nation_keys[i])
+		var entry: Dictionary = (json["nation"] as Dictionary)[name]
+		var bad := _unknown_field(entry, NATION_FIELDS, "nation", name)
+		if bad != "":
+			result.error = bad
+			return result
+
+		var leader: Variant = entry.get("leader", null)
+		if not leader is String or str(leader).strip_edges() == "":
+			result.error = "ruleset nation `%s` needs a non-empty `leader` string" % name
+			return result
+		ruleset.nation_leaders[i] = str(leader)
+
+		var city_names: Variant = entry.get("city_names", null)
+		if not city_names is Array:
+			result.error = "ruleset nation `%s` needs a `city_names` array" % name
+			return result
+		var names: Array = city_names
+		# An empty list is LEGAL and means "this nation can never name a city": the sim's rule
+		# is "the Nth city takes names[N]", so with no names the Nth city simply has none and the
+		# view draws nothing. Rejecting it here would forbid a nameless barbarian-style nation,
+		# which is a legitimate thing for a ruleset to declare.
+		ruleset.nation_city_name_count[i] = names.size()
+		ruleset.nation_city_name_offset[i] = city_name_offset
+		for j in names.size():
+			var value: Variant = names[j]
+			if not value is String or str(value).strip_edges() == "":
+				result.error = (
+					"ruleset nation `%s` city_names[%d] is not a non-empty string" % [name, j]
+				)
+				return result
+			ruleset.nation_city_names.append(str(value))
+		city_name_offset += names.size()
 
 	# Load-time invariants live in the linter, so every entry point gets them.
 	var lint := RulesetLinter.lint(ruleset)
@@ -322,7 +380,7 @@ static func load_map(path: String, ruleset: Ruleset) -> LoadResult:
 # The three categories the engine knows how to read. A new category is a change here, to
 # `Ruleset`, and to docs/architecture/ruleset-json.md, together.
 static func _category_names() -> Array[String]:
-	return ["terrain", "unit", "building"]
+	return ["terrain", "unit", "building", "nation"]
 
 
 static func _bases_overlap(base: int, count: int, existing: Dictionary) -> bool:

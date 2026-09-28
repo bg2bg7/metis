@@ -36,7 +36,9 @@ future change that hides a tile from a human must hide it from the AI in the sam
 
 Secret information — city production queues, unit promotions, research — is gated by the
 `visible` layer, and that gate applies to the AI on the same terms as to a human. An AI that
-needs a player's production queue must scout for it like anyone else.
+needs a player's production queue must scout for it like anyone else. `visible` is the only such
+layer: the vestigial `explored` layer was removed (see `view.md`, "Consequences for the code"),
+so there is nothing an AI could read about who has "seen" a tile.
 
 If an AI genuinely needs more information than this, that is a proposed change to the rule in
 `view.md`, not a private exception for the AI. The whole point of the rule is that the players

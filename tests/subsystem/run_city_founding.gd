@@ -39,6 +39,7 @@ func _init() -> void:
 	_test_settler_spawn()
 	_test_movement()
 	_test_city_founding()
+	_test_city_naming()
 	_test_settler_consumed()
 	_test_min_city_distance()
 	_test_turn_pipeline()
@@ -74,6 +75,29 @@ func _test_ruleset_loads() -> void:
 	_check(not rs.unit_can_found_city(1001), "WARRIOR can found a city")
 	_check(rs.unit_movement[0] == 2, "SETTLER movement is %d, expected 2" % rs.unit_movement[0])
 	_check(rs.unit_movement[1] == 1, "WARRIOR movement is %d, expected 1" % rs.unit_movement[1])
+
+	# Nations. The category's ids follow the same base+index rule, and the strings it carries are
+	# reachable ONLY through the index-addressed accessors -- which is the property that keeps a
+	# string out of sim state, so it is checked here rather than assumed.
+	_check(rs.nation_id("TESTING") == 3000, "TESTING did not intern to 3000")
+	_check(rs.nation_id("NOPE") == Ruleset.NO_ENTITY, "unknown nation did not resolve to NO_ENTITY")
+	_check(rs.nation_count == 1, "nation_count is %d, expected 1" % rs.nation_count)
+	_check(rs.nation_local(3000) == 0, "TESTING did not resolve to local id 0")
+	_check(rs.nation_local(9999) == Ruleset.NO_ENTITY, "an unknown nation id had a local id")
+	_check(rs.nation_leader(3000) == "Kernel Panic", "the nation leader is not `Kernel Panic`")
+	_check(rs.nation_leader(9999) == "", "an unknown nation returned a leader")
+	_check(rs.nation_city_name_count_of(3000) == 50, "nation name count is not 50")
+	_check(rs.nation_city_name_count_of(9999) == 0, "an unknown nation declared names")
+	# The first and last names, as literals: the list is ordered data, so its ENDS are the
+	# cheapest check that interning preserved order and that the offset arithmetic reads the
+	# right element at both extremes.
+	_check(rs.nation_city_name(3000, 0) == "Kernel", "names[0] is not `Kernel`")
+	_check(rs.nation_city_name(3000, 49) == "Hypervisor", "names[49] is not `Hypervisor`")
+	# Out of range on either side, and an unknown nation, must all be empty rather than wrapping
+	# into a neighbouring nation's range.
+	_check(rs.nation_city_name(3000, 50) == "", "names[50] was not empty")
+	_check(rs.nation_city_name(3000, -1) == "", "names[-1] was not empty")
+	_check(rs.nation_city_name(9999, 0) == "", "an unknown nation returned a city name")
 
 
 func _test_map_loads() -> void:
@@ -253,6 +277,91 @@ func _test_city_founding() -> void:
 	_check(CityRules.population_for_food(0) == 1, "a new city is not size 1")
 	_check(CityRules.dummy_food_per_turn(1) == 2, "dummied food for size 1 is not 2")
 
+
+# --- city naming -----------------------------------------------------------------------------
+
+# The "the owner's Nth city takes names[N]" rule, on a state of its own so the assertions do not
+# depend on what earlier cases left behind. Built the same way the suite's shared state is: load
+# ruleset and map, then a bare GameState.
+func _test_city_naming() -> void:
+	var ruleset_result := RulesetLoader.load_ruleset(RULESET_PATH)
+	if not ruleset_result.ok:
+		return
+	var rs := ruleset_result.ruleset
+	var map_result := RulesetLoader.load_map(MAP_PATH, rs)
+	if not map_result.ok:
+		return
+	var state := GameState.new()
+	state.ruleset = rs
+	state.load_map_into(map_result.map)
+	# No nation yet: a city founded by a player with no nation must be UNNAMED rather than
+	# failing, because that is the state a game is in before nations are assigned.
+	var settler := GameAction.create_unit(PLAYER, 1000, 10, 10)
+	TurnPipeline.apply(state, settler)
+	var no_nation_city := CityRules.assign_city_name(state, 0, PLAYER)
+	_check(no_nation_city == Ruleset.NO_ENTITY, "a nationless player's city got a name index")
+	_check(state.city_name_index[0] == Ruleset.NO_ENTITY, "a nationless city stored a name index")
+
+	# Assign the nation, as the session does at game start.
+	state.player_nation[PLAYER] = rs.nation_id("TESTING")
+	_check(state.player_cities_founded[PLAYER] == 0, "the founded counter did not start at 0")
+
+	# The core rule, at four successive foundings: the Nth city takes names[N], in order. Each
+	# slot's OWNER is set first, because that is the order `_apply_found_city` writes them in and
+	# because resolving a name needs the owner: the index is into the OWNER's nation list.
+	var expected: Array[String] = ["Kernel", "Daemon", "Buffer", "Cache"]
+	for i in expected.size():
+		state.city_owner[i] = PLAYER
+		var index := CityRules.assign_city_name(state, i, PLAYER)
+		_check(index == i, "city %d took name index %d, expected %d" % [i, index, i])
+		_check(
+			CityRules.city_display_name(state, i) == expected[i],
+			"city %d is named `%s`, expected `%s`"
+			% [i, CityRules.city_display_name(state, i), expected[i]],
+		)
+	_check(
+		state.player_cities_founded[PLAYER] == 4,
+		"the founded counter is %d after 4 foundings, expected 4" % state.player_cities_founded[PLAYER],
+	)
+
+	# Append-only: the counter, not the set of live cities, decides the next name. Making city 1
+	# "disappear" from the owner's point of view must NOT hand its name to the next city -- a
+	# lowest-free-index scan would do exactly that, and this is the assertion that forbids it.
+	state.city_alive[1] = 0
+	state.city_owner[4] = PLAYER
+	var after_removal := CityRules.assign_city_name(state, 4, PLAYER)
+	_check(after_removal == 4, "a founded-then-removed city shifted the next name to %d" % after_removal)
+	_check(
+		CityRules.city_display_name(state, 4) == "Stack",
+		"the fifth city is named `%s`, expected `Stack`" % CityRules.city_display_name(state, 4),
+	)
+	state.city_alive[1] = 1
+
+	# Running out of names yields an UNNAMED city rather than wrapping, and the counter keeps
+	# advancing so a nation does not pin every later city to the last name.
+	state.player_cities_founded[PLAYER] = 50
+	state.city_owner[5] = PLAYER
+	_check(
+		CityRules.assign_city_name(state, 5, PLAYER) == Ruleset.NO_ENTITY,
+		"the 51st city was given a name",
+	)
+	_check(CityRules.city_display_name(state, 5) == "", "an unnamed city returned display text")
+	_check(state.player_cities_founded[PLAYER] == 51, "the counter did not advance past the list end")
+	state.city_owner[6] = PLAYER
+	_check(
+		CityRules.assign_city_name(state, 6, PLAYER) == Ruleset.NO_ENTITY,
+		"the 52nd city was given a name",
+	)
+
+	# The name is an INDEX in sim state and text only at the point of display: this is the
+	# assertion that the sim half never holds a string, which is what AGENTS.md section 0 requires.
+	_check(
+		typeof(state.city_name_index[3]) == TYPE_INT,
+		"the stored city name is not an integer",
+	)
+
+
+# --- settler consumption ---------------------------------------------------------------------
 
 func _test_settler_consumed() -> void:
 	if _state == null:

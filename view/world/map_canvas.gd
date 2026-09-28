@@ -303,42 +303,124 @@ func _draw() -> void:
 
 	var font := ThemeDB.get_fallback_font()
 	var font_size := maxi(8, int(tile * 0.3))
-	var show_labels := labels_enabled and tile >= 24.0
+	# Labels are OFF by default in two independent switches, and BOTH must be on:
+	#   - `show_terrain_labels` (palette) is the DATA default, so a palette can ship with labels
+	#     on or off;
+	#   - `labels_enabled` (canvas) is the runtime toggle a screen flips.
+	# ANDing them means neither can turn labels on against the other's wish, which is the property
+	# worth having: a player-visible toggle can never be overridden by a data file. `tile >= 24.0`
+	# stays because a 10px-wide tile has no room for text at all.
+	var show_labels := labels_enabled and _palette.show_terrain_labels and tile >= 24.0
 
+	# 1. Terrain fills. One draw call per visible tile, and this is irreducible without moving to
+	#    a TileMapLayer -- see the note at the top of this file for why that trade is refused.
 	for y in range(first_y, last_y):
 		for x in range(first_x, last_x):
 			var cell_index := _state.cell(x, y)
 			var origin := _world_of_cell(x, y) - _scroll
-			var rect := Rect2(origin, Vector2.ONE * tile)
 			var terrain_id: int = _state.terrain[cell_index]
-			draw_rect(rect, _palette.terrain_color(terrain_id), true)
+			draw_rect(Rect2(origin, Vector2.ONE * tile), _palette.terrain_color(terrain_id), true)
 
-			# Grid line, drawn as a 1px border on the tile's own rect rather than as separate
-			# line primitives: one call per tile instead of four.
-			if _palette.grid_line_width > 0 and tile >= 8.0:
-				draw_rect(rect, _palette.grid_line, false, float(_palette.grid_line_width))
+	# 2. Grid lines, BATCHED into a single call for the whole visible span.
+	#
+	#    This was a `draw_rect(rect, grid_line, false, w)` per tile, i.e. roughly one extra draw
+	#    call per visible tile, which on a full viewport was about HALF of every call this canvas
+	#    made. Now the entire grid is one `draw_multiline`.
+	#
+	#    It also fixes something the per-tile border got wrong: each tile's rect redrew the four
+	#    edges it shared with its neighbours, so every INTERNAL grid line was drawn twice and the
+	#    map's outer border was drawn once. Emitting one segment per column boundary and one per
+	#    row boundary draws each line exactly once, edges included, so the batched version is
+	#    both cheaper and tidier.
+	#
+	#    Draw-call count for a span of `w` x `h` visible tiles: was `1 + w * h` (fill plus
+	#    border per tile); now `1 + 1` (one batched fill loop is still w*h, but the GRID half
+	#    collapses from w*h calls to one).
+	if _palette.grid_line_width > 0 and tile >= 8.0:
+		draw_multiline(
+			grid_line_points(first_x, first_y, last_x, last_y, tile, -_scroll),
+			_palette.grid_line,
+			float(_palette.grid_line_width)
+		)
 
-			if show_labels:
+	# 3. The selection ring, BEFORE the markers rather than after. It is chrome around the tile
+	#    edge while a city badge is inset and a unit is a circle at the centre, so the two barely
+	#    meet -- but where they do, the tile's CONTENT winning the overlap reads better than the
+	#    ring sitting on top of a city name, and the ring is still fully visible regardless.
+	if _selected >= 0 and _state.is_playable(_selected):
+		var sel_coords := _state.coords(_selected)
+		var sel_rect := Rect2(
+			_world_of_cell(sel_coords.x, sel_coords.y) - _scroll, Vector2.ONE * tile
+		)
+		draw_rect(sel_rect, _palette.selection, false, maxf(2.0, tile * 0.06))
+
+	# 4. Labels, if they are on at all. The SELECTED tile's label is right-aligned against the
+	#    tile's right edge so it is not obscured by the selection ring or by a unit marker; every
+	#    other tile keeps the centred label.
+	if show_labels:
+		for y in range(first_y, last_y):
+			for x in range(first_x, last_x):
+				var label_cell := _state.cell(x, y)
+				var label_origin := _world_of_cell(x, y) - _scroll
+				var terrain_id: int = _state.terrain[label_cell]
 				var label := _palette.terrain_label(terrain_id)
 				if _palette.show_coord_labels:
 					label = "%d,%d" % [x, y]
-				_draw_centered_text(font, origin, tile, label, _palette.terrain_text_color(terrain_id), font_size)
+				var label_color := _palette.terrain_text_color(terrain_id)
+				if label_cell == _selected:
+					_draw_right_aligned_text(font, label_origin, tile, label, label_color, font_size)
+				else:
+					_draw_centered_text(font, label_origin, tile, label, label_color, font_size)
 
-	# Cities and units are drawn after all tiles, so a marker is never buried under a
-	# neighbouring tile's fill.
+	# 5. Cities and units last, so a marker is never buried under a neighbouring tile's fill.
 	_draw_cities(first_x, first_y, last_x, last_y, tile, font)
 	_draw_units(first_x, first_y, last_x, last_y, tile, font)
 
-	if _selected >= 0 and _state.is_playable(_selected):
-		var coords := _state.coords(_selected)
-		var rect := Rect2(_world_of_cell(coords.x, coords.y) - _scroll, Vector2.ONE * tile)
-		draw_rect(rect, _palette.selection, false, maxf(2.0, tile * 0.06))
+
+# The batched grid geometry: one segment per column boundary and one per row boundary across the
+# visible span, in SCREEN space (`offset` is the camera scroll, negated by the caller).
+#
+# Split out from `_draw` so it can be tested headlessly -- `_draw` itself cannot be, and this is
+# the part where an off-by-one produces a grid that is subtly wrong at one edge and invisible
+# everywhere else.
+#
+# `draw_multiline` takes points as consecutive PAIRS, so a segment is `points[2i], points[2i+1]`
+# (confirmed against the engine's own documentation, not assumed): segment count is
+# `(last_x - first_x + 1) + (last_y - first_y + 1)` and the array is twice that long.
+func grid_line_points(
+	first_x: int, first_y: int, last_x: int, last_y: int, tile: float, offset: Vector2
+) -> PackedVector2Array:
+	var points := PackedVector2Array()
+	var left := first_x * tile + offset.x
+	var right := last_x * tile + offset.x
+	var top := first_y * tile + offset.y
+	var bottom := last_y * tile + offset.y
+	# Vertical lines, at every column boundary from the left edge to the right edge inclusive.
+	# `last_x` is included, which is what draws the map's outer border rather than stopping one
+	# line short of it.
+	for x in range(first_x, last_x + 1):
+		var px := x * tile + offset.x
+		points.append(Vector2(px, top))
+		points.append(Vector2(px, bottom))
+	# Horizontal lines, likewise inclusive at the bottom edge.
+	for y in range(first_y, last_y + 1):
+		var py := y * tile + offset.y
+		points.append(Vector2(left, py))
+		points.append(Vector2(right, py))
+	return points
 
 
 func _draw_cities(
 	first_x: int, first_y: int, last_x: int, last_y: int, tile: float, font: Font
 ) -> void:
 	var font_size := maxi(8, int(tile * 0.3))
+	# City names are drawn noticeably smaller than the terrain label, because a name is long
+	# relative to a 32px tile and at the label size almost nothing would fit. `tile * 0.19` at
+	# zoom 1.0 is about 6px; the floor of 7 keeps a name readable rather than a smear, and the
+	# `tile >= 40.0` gate below means names simply do not appear at low zoom, where they would be
+	# illegible anyway and where many names would overlap each other into noise.
+	var name_font_size := maxi(7, int(tile * 0.19))
+	var show_names := tile >= 40.0
 	for index in GameState.MAX_CITIES:
 		if _state.city_alive[index] == 0:
 			continue
@@ -354,6 +436,61 @@ func _draw_cities(
 		draw_rect(rect, _palette.city_border, false, maxf(1.0, tile * 0.05))
 		if tile >= 20.0:
 			_draw_centered_text(font, origin, tile, "C", _palette.city_text, font_size)
+		if show_names:
+			_draw_city_name(font, origin, tile, index, name_font_size)
+
+
+# A city's name, centred horizontally with its baseline just inside the tile's bottom edge.
+#
+# `_city_name` is the seam for the naming system: it resolves the city's stored name INDEX
+# through its owner's nation in the ruleset and returns display text, or "" when the city has no
+# name. It already resolves real names -- the sim stores an integer index and this is the single
+# step that turns it into text, which is exactly where that conversion belongs (view side, so no
+# string ever reaches sim state).
+#
+# A name too wide for the tile is SKIPPED rather than clipped. Clipping would need a visible
+# ellipsis to avoid looking like a rendering bug, and with a 50-name list a shortened name may
+# well collide with another city's full name; skipping leaves the icon and the selection panel
+# (which shows the full name) to carry the information.
+func _draw_city_name(
+	font: Font, origin: Vector2, tile: float, city_index: int, font_size: int
+) -> void:
+	var label := _city_name(city_index)
+	if label == "":
+		return
+	var text_size := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size)
+	if text_size.x > tile:
+		return
+	var baseline := origin + Vector2((tile - text_size.x) * 0.5, tile - maxf(1.0, tile * 0.06))
+	# The shadow first, offset by a pixel, so the name stays legible over bright terrain. Drawn
+	# rather than handled with an outline font because the fallback font has no outline support
+	# and a palette may be swapped without guaranteeing one.
+	draw_string(
+		font,
+		baseline + Vector2.ONE,
+		label,
+		HORIZONTAL_ALIGNMENT_LEFT,
+		-1,
+		font_size,
+		_palette.city_name_shadow
+	)
+	draw_string(
+		font,
+		baseline,
+		label,
+		HORIZONTAL_ALIGNMENT_LEFT,
+		-1,
+		font_size,
+		_palette.city_name
+	)
+
+
+# A city's display name, or "" when it has none. The ONE place a city's stored integer name index
+# becomes text, and it never touches sim state.
+func _city_name(city_index: int) -> String:
+	if _state == null:
+		return ""
+	return CityRules.city_display_name(_state, city_index)
 
 
 func _draw_units(
@@ -416,6 +553,36 @@ func _draw_centered_text(
 	draw_string(
 		font,
 		origin + Vector2((tile - text_size.x) * 0.5, (tile + text_size.y) * 0.5 - text_size.y * 0.25),
+		text,
+		HORIZONTAL_ALIGNMENT_LEFT,
+		-1,
+		font_size,
+		color
+	)
+
+
+# The same label, flush against the tile's RIGHT edge. Used for the selected tile so its label
+# clears the selection ring and any unit marker sitting in the middle of the tile.
+#
+# Positioned by measuring the string rather than by using `draw_string`'s `alignment` parameter
+# against a `width` box. That is deliberate: the alignment box is positioned by `pos` and the
+# semantics of how it interacts with `width` are easy to get subtly wrong, whereas measuring and
+# offsetting is the same arithmetic as `_draw_centered_text` above and stays symmetric with it.
+# The same "does not fit" guard applies, for the same reason -- a label spilling over its
+# neighbours is worse than no label.
+func _draw_right_aligned_text(
+	font: Font, origin: Vector2, tile: float, text: String, color: Color, font_size: int
+) -> void:
+	if text == "":
+		return
+	var text_size := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size)
+	if text_size.x > tile:
+		return
+	# Inset by a quarter of the grid line so the text does not sit ON the tile border.
+	var inset := maxf(1.0, tile * 0.06)
+	draw_string(
+		font,
+		origin + Vector2(tile - text_size.x - inset, (tile + text_size.y) * 0.5 - text_size.y * 0.25),
 		text,
 		HORIZONTAL_ALIGNMENT_LEFT,
 		-1,

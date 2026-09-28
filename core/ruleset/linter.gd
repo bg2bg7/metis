@@ -63,6 +63,43 @@ static func _check_density(ruleset: Ruleset) -> String:
 		return "linter: unit_roles is %d long, expected %d" % [
 			ruleset.unit_roles.size(), ruleset.unit_count,
 		]
+	return _check_nation_density(ruleset)
+
+
+# Nation tables, indexed by LOCAL id like the others. The offset table gets an extra check: the
+# offsets are the addressing scheme for the flat `nation_city_names` array, so a wrong offset
+# would silently read ANOTHER nation's names rather than failing -- the class of bug that shows
+# up as "city A is called city B's name" long after the change that caused it.
+static func _check_nation_density(ruleset: Ruleset) -> String:
+	if ruleset.nation_leaders.size() != ruleset.nation_count:
+		return "linter: nation_leaders is %d long, expected %d" % [
+			ruleset.nation_leaders.size(), ruleset.nation_count,
+		]
+	if ruleset.nation_city_name_count.size() != ruleset.nation_count:
+		return "linter: nation_city_name_count is %d long, expected %d" % [
+			ruleset.nation_city_name_count.size(), ruleset.nation_count,
+		]
+	if ruleset.nation_city_name_offset.size() != ruleset.nation_count:
+		return "linter: nation_city_name_offset is %d long, expected %d" % [
+			ruleset.nation_city_name_offset.size(), ruleset.nation_count,
+		]
+	# The offsets must tile the name array exactly and in order: each nation's range starts where
+	# the previous one ended, and the last one ends at the array's length. Checked in index order
+	# (not over any dictionary), so the result is a pure function of the tables.
+	var expected_offset := 0
+	for i in ruleset.nation_count:
+		var count: int = ruleset.nation_city_name_count[i]
+		if count < 0:
+			return "linter: nation %d has a negative city name count" % i
+		if ruleset.nation_city_name_offset[i] != expected_offset:
+			return "linter: nation %d city names start at %d, expected %d" % [
+				i, ruleset.nation_city_name_offset[i], expected_offset,
+			]
+		expected_offset += count
+	if expected_offset != ruleset.nation_city_names.size():
+		return "linter: nation city names total %d, but %d are stored" % [
+			expected_offset, ruleset.nation_city_names.size(),
+		]
 	return ""
 
 

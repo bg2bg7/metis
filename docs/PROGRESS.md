@@ -62,12 +62,37 @@ guessing at its contexts.
   view change: `data/maps/` holds `test_map.json`, `view/world/` holds `map_canvas.gd` and
   `view/ui/` holds `map_screen.gd` and `start_menu.gd`, so none of those needs a placeholder.
   `view/input/` holds real scripts. `data/rulesets/base/` is still an empty stale directory.
+- **Nations exist in the ruleset.** A `nation` category (base 3000) carries a `leader` string and
+  an ordered `city_names` string list — the format's first non-integer fields. They are interned
+  at load into index-addressed tables on `Ruleset`, so nothing downstream of the loader sees a
+  string. Provincia declares one nation, `TESTING`, with leader `"Kernel Panic"` and 50
+  computer-term city names. See `docs/architecture/ruleset-json.md`, "String fields".
+- **Cities are named from their owner's nation, in order.** `GameState.city_name_index[i]` is an
+  INTEGER index into the owner's nation list, and `GameState.player_cities_founded` is the
+  monotonic cursor that makes "the Nth city takes names[N]" deterministic and append-only. There
+  is no custom-name mechanism, deliberately: a name is never text in the engine. The view turns
+  the index into a display string (`CityRules.city_display_name`), and the map draws it in small
+  text at the bottom of the city's tile.
+- **Each player holds one nation, and two players cannot hold the same one.** That exclusivity is
+  what makes the per-player name counter equivalent to a per-nation one, so no cross-player
+  reconciliation is needed. Nations are assigned at game start in `GameSession.new_game` — there
+  is no lobby or nation-select screen yet (build-order phase 6).
+- **The map renderer's grid lines are batched.** A single `draw_multiline` for the whole visible
+  span replaced a per-tile border. Measured: **~1240 draw calls before, ~18-22 after**, at 60 FPS
+  in an 852x648 viewport on a Quadro M2000M. Terrain text labels are off by default; units and
+  cities are icons, and a city's name is small text at the bottom of its tile. A Civ-4-style
+  tile-label system (yield toggles and so on) is deliberately deferred. See `view.md`.
 - **There is no fog of war.** This is a design commitment, not an unimplemented feature: the
   whole map, every unit and every city are public to every player at all times, and `visible`
   gates secret information only (production queues, promotions, research). Recorded in
   `AGENTS.md`'s non-negotiables, explained in `docs/architecture/view.md`, and applied to the AI
-  in `docs/architecture/ai.md`. **`explored` is vestigial** under this rule and should be
-  considered for removal at the next save-schema bump.
+  in `docs/architecture/ai.md`. **`explored` has been REMOVED** as of this change: it was
+  vestigial under this rule, and at prototype stage there was nothing to migrate — no save file
+  exists (`core/persist/save.gd` is a stub) and no checkpoint hash has been recorded, so the
+  layer was deleted from `GameState` (section "dynamic tier"), from `Checkpoint.hash_state`, and
+  from the dynamic-tier lists in `layers.md`. No `schema_version` bump and no migrator were
+  written, because there was no artifact of the old shape to upgrade. `tests/subsystem/run_view.gd`
+  now asserts the property is absent, so a re-introduction is caught.
 - **Terrain colors live in `view/palette/`, not in a ruleset.** Colors are presentation, so they
   must never be hashed, saved or sent. A ruleset manifest names a palette by relative path
   (`"palette": "terrain/default.json"`), which keeps "which palette belongs to this ruleset" in

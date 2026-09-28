@@ -53,13 +53,17 @@ Three reasons, in the order they matter:
 - **No renderer may test `visible` before drawing.** The map canvas draws every tile, every
   unit and every city unconditionally. `tests/subsystem/run_view.gd` pins this: it asserts that
   a fresh game has an all-zero `visible` layer *and* that the full map is enumerable.
-- **`visible` and `explored` gate secret fields, not tiles.** They remain dynamic layers
-  (`layers.md`), but a zero bit means "you cannot see what this unit is building", never "this
-  tile is hidden".
-- **`explored` is therefore vestigial under this rule.** Nothing is ever unexplored. It is kept
-  in the layer list because removing a layer is a save-schema change, and the schema is frozen
-  at `schema_version` 1 until migrations exist (`core/persist/migrate.gd` is a stub). A future
-  schema bump should consider dropping it.
+- **`visible` gates secret fields, not tiles.** It is a dynamic layer (`layers.md`), but a zero
+  bit means "you cannot see what this unit is building", never "this tile is hidden".
+- **`explored` was removed.** Its vestigial companion in the layer list, it is now deleted from
+  `GameState` and from the checkpoint hash in `core/net/checkpoint.gd`. Under this rule nothing
+  is ever unexplored, so the layer could never carry a meaningful value, and the previous reason
+  to keep it — that dropping a layer is a save-schema change — does not apply yet: no save file
+  exists (`core/persist/save.gd` is a one-line stub), so there is no serialized layer to migrate,
+  no recorded hash to invalidate, and no `schema_version` bump or migrator was required. The
+  schema is only frozen once artifacts of it exist; removing the layer now is a clean edit rather
+  than a migration. A future change that wanted an exploration/fog mechanism would add the layer
+  back deliberately, and that WOULD be a schema change.
 - **The AI interface reflects this.** `core/ai/state_view.gd` projects a state for the AI with
   no visibility filtering, because there is nothing to filter. Its secret-information subset,
   when it exists, must apply to every player including the AI.
@@ -115,10 +119,58 @@ per-tile nodes:
 
 Only the visible span of cells is drawn, so zooming in does not walk all 3072 cells per frame.
 
-**Known cost.** Each tile is two draw calls (fill plus grid border). At zoom 1.0 in an 852x648
-viewport that measured **~1240 draw calls at 60 FPS** on a Quadro M2000M. It holds, but this is
-the first thing to optimize if a low-end target ever struggles: batching the grid lines into one
-call, or drawing them as a shader pattern, would remove roughly half of them.
+### What a tile shows
+
+In draw order: the terrain fill, the batched grid, the selection ring, any terrain label, then
+city and unit markers.
+
+- **Terrain colour is the primary signal.** Text labels over every tile are OFF by default, and
+  are gated by two switches that must BOTH be on: `show_terrain_labels` in the palette (the data
+  default) and `labels_enabled` on the canvas (the runtime toggle). Neither can override the
+  other, so a data file can never turn on a label the player turned off.
+- **When labels are on, the selected tile's label is right-aligned** against that tile's right
+  edge, so it is not obscured by the selection ring or by a unit marker at the tile's centre.
+  Every other tile keeps a centred label. A label too wide for its tile is skipped rather than
+  clipped or allowed to spill over its neighbours.
+- **Units and cities are icons over the terrain**: a unit is a circle with the first letter of
+  its ruleset type, a city an inset square badge. These carry the per-tile information that text
+  labels used to.
+- **A city's name is drawn in small text at the bottom of its tile**, centred, with a one-pixel
+  shadow so it stays legible over any terrain colour. Names appear only at zoom levels where
+  they are legible (`tile >= 40.0`), and a name too wide for its tile is skipped — with a
+  50-name list a shortened name could collide with another city's, and the selection panel shows
+  the full name anyway.
+
+**A Civ-4-style tile-label system is deliberately deferred.** Toggling tile yields, toggling
+production, and switching the label source are a later feature with its own design; what exists
+now is the minimum: colour for terrain, icons for units and cities, and names for cities. The
+palette's `labels` block is where that system's switches will live.
+
+### City names cross the sim/view boundary as an integer
+
+The sim stores a city's name as an **index** into its owner's nation's `city_names` list
+(`GameState.city_name_index`), never as text — a string in a hashed field is forbidden by the
+non-negotiables. `MapCanvas._city_name` and the map screen's selection panel are the two places
+that turn that index into display text, via `CityRules.city_display_name`. That is the only
+crossing, and it happens on the view side.
+
+**Known cost, and the fix that was applied.** Each tile used to cost two draw calls (fill plus
+grid border). At zoom 1.0 in an 852x648 viewport that measured **~1240 draw calls at 60 FPS** on
+a Quadro M2000M. The predicted fix — batching the grid lines — has been done: the whole visible
+grid is now a single `draw_multiline` call, and the per-tile border is gone.
+
+Measured after the change, same viewport, same hardware, via the engine's own Performance
+monitors: **~18-22 draw calls at 60 FPS**, against the ~1240 baseline. That is a larger win than
+the "roughly half" predicted, because the grid had been costing one call per visible tile rather
+than half of every call — the fill loop remains one call per tile, but the entire grid collapsed
+from ~600 calls to one.
+
+The batching also fixed a correctness wart: the per-tile border redrew each edge shared with a
+neighbour, so every internal grid line was drawn twice. The batched version emits one segment per
+column boundary and one per row boundary, inclusive of the far edges, so each line is drawn
+exactly once. `grid_line_points` builds that geometry and `tests/subsystem/run_view.gd` pins its
+invariants — segment count, that verticals span the full height, that horizontals span the full
+width, and that the map's outer right and bottom edges are included.
 
 Sprites can replace immediate mode later without touching the camera, the selection or the
 coordinate math, which is what a sprite renderer also needs.

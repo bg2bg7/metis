@@ -84,6 +84,18 @@ func new_game() -> String:
 	turn = 1
 	last_error = GameAction.OK
 
+	# The local player's nation. There is no lobby or civilisation-select yet (build-order phase
+	# 6), so the hello world's scenario picks the first nation the ruleset declares and assigns
+	# it to player 0. This is scenario glue of the same kind as the starting settler below, and
+	# it is why it is here rather than in `GameState` -- a real game would assign nations at
+	# lobby time and could just as well let two human players pick from the list.
+	#
+	# Note it is NOT an Action: nations are lobby-time setup, not a turn-time order, and there is
+	# no player yet who could have ordered it. The assignment is still deterministic (the first
+	# declared nation), so it cannot diverge between peers.
+	if ruleset.nation_count > 0:
+		state.player_nation[local_player] = ruleset.BASE_NATION
+
 	# The starting settler, placed through the action pipeline rather than injected: the same
 	# path a player's CREATE_UNIT would take, so the scenario exercises the engine's own rules.
 	var settler_type := ruleset.unit_id("SETTLER")

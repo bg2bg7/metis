@@ -72,6 +72,60 @@ static func population_for_food(food: int) -> int:
 	return 1 + FixedPoint.div_trunc(maxi(0, food), DUMMY_FOOD_TO_GROW)
 
 
+# --- city names -----------------------------------------------------------------------------
+
+# Gives a newly founded city its name, as an INDEX into its owner's nation's city name list.
+# Stores no text: `state.city_name_index[i]` is an integer and the view resolves it through
+# `Ruleset.nation_city_name` at draw time, which is what keeps strings out of sim state.
+#
+# The rule is "the owner's Nth city takes names[N]", implemented as a monotonic per-player
+# counter rather than a scan. See the comment on `GameState.player_cities_founded` for why that
+# is the deterministic choice: a name is fixed at founding and never reassigned, so it does not
+# depend on which cities are currently alive.
+#
+# Total and side-effect-bounded: it always writes a defined index, and an unknown nation, a
+# nation with no names, or a player past the end of their list all yield NO_ENTITY -- an
+# UNNAMED city, which the view renders as no label rather than as a placeholder.
+static func assign_city_name(state: GameState, city_index: int, owner: int) -> int:
+	state.city_name_index[city_index] = Ruleset.NO_ENTITY
+	if state.ruleset == null:
+		return Ruleset.NO_ENTITY
+	if owner < 0 or owner >= GameState.MAX_PLAYERS:
+		return Ruleset.NO_ENTITY
+	var nation_id: int = state.player_nation[owner]
+	if nation_id == Ruleset.NO_ENTITY:
+		return Ruleset.NO_ENTITY
+	var available := state.ruleset.nation_city_name_count_of(nation_id)
+	var index: int = state.player_cities_founded[owner]
+	# The counter advances whether or not a name was available, so a nation that runs out of
+	# names keeps counting rather than handing names[last] to every subsequent city. Advancing
+	# also keeps the counter a pure function of how many cities were founded, which is what the
+	# determinism argument above rests on.
+	if index < 0:
+		index = 0
+	state.player_cities_founded[owner] = index + 1
+	if index >= available:
+		return Ruleset.NO_ENTITY
+	state.city_name_index[city_index] = index
+	return index
+
+
+# A city's name as display text, or "" when it has none. VIEW-FACING: this is the one step that
+# turns the stored integer into a string, and it happens outside the sim.
+static func city_display_name(state: GameState, city_index: int) -> String:
+	if state == null or state.ruleset == null:
+		return ""
+	if city_index < 0 or city_index >= GameState.MAX_CITIES:
+		return ""
+	var index: int = state.city_name_index[city_index]
+	if index == Ruleset.NO_ENTITY:
+		return ""
+	var owner: int = state.city_owner[city_index]
+	if owner < 0 or owner >= GameState.MAX_PLAYERS:
+		return ""
+	return state.ruleset.nation_city_name(state.player_nation[owner], index)
+
+
 # --- founding -------------------------------------------------------------------------------
 
 # Why a unit may not found a city here, or GameAction.OK. One predicate, one reason string.

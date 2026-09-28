@@ -206,6 +206,10 @@ static func _apply_found_city(state: GameState, action: GameAction) -> bool:
 	state.city_food[city_index] = 0
 	state.city_production[city_index] = 0
 	state.city_trade[city_index] = 0
+	# Name the city from its owner's nation list. This writes only an INTEGER -- the index of the
+	# name -- so no string enters the sim, and the counter it advances is what makes "the Nth
+	# city takes names[N]" deterministic. See `CityRules.assign_city_name`.
+	CityRules.assign_city_name(state, city_index, action.actor)
 
 	# The settler is consumed. A settler that founded a city is gone in Civ 4, and modelling it
 	# as "consumed" rather than "still standing under the city" is what makes the handle go

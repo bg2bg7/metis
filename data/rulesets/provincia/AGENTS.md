@@ -13,8 +13,19 @@ scalar:
 | `terrain` | 0 | `GRASS` |
 | `unit` | 1000 | `SETTLER`, `WARRIOR` |
 | `building` | 2000 | *(declared, no members yet)* |
+| `nation` | 3000 | `TESTING` |
 
 Plus `min_city_distance: 3` — Manhattan, two empty tiles between cities, the Civ 4 rule.
+
+The `TESTING` nation is the player's nation in the hello-world scenario. It carries a leader,
+`"Kernel Panic"`, and 50 computer-term city names (`Kernel`, `Daemon`, `Buffer`, …). Cities take
+those names in order: a player's first city is `Kernel`, the second `Daemon`, and so on, via the
+monotonic counter described in `docs/architecture/ruleset-json.md`, "String fields". There is
+deliberately **no custom-name mechanism** — a name is an index into this list, so the engine
+never holds the text and `AGENTS.md` section 0's integer-only rule is not bent for a label.
+
+The list is longer than any real game will need, which is fine: a player who somehow founds more
+than 50 cities simply gets unnamed cities from the 51st on, rather than an error.
 
 This is the minimum that exercises the whole load path end to end: entity interning, a closed
 field set, a cross-cutting scalar, and a map that names terrain by id. It is not a playable

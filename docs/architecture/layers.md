@@ -27,7 +27,6 @@ var improvement:      PackedInt32Array  # improvement id, -1 none
 var route:            PackedInt32Array  # road/rail id, -1 none
 var city_id:         PackedInt32Array  # city handle, -1 none
 var visible:         PackedInt64Array  # bit i = secrets of player i are revealed at this cell
-var explored:        PackedInt64Array  # bit i = ever seen by player i (vestigial; see view.md)
 ```
 
 `improvement` and `route` are separate layers. A tile may hold both.
@@ -36,8 +35,15 @@ var explored:        PackedInt64Array  # bit i = ever seen by player i (vestigia
 every unit position and every city is public information to every player at all times (see
 `view.md`, "Information model"). `visible` marks whether a player has a unit close enough to
 learn a tile's SECRETS — a city's production queue, a unit's promotions, research in progress.
-A zero bit never suppresses terrain, units or cities. `explored` is correspondingly vestigial:
-nothing is ever unexplored, and it is kept only because dropping a layer is a save-schema change.
+A zero bit never suppresses terrain, units or cities.
+
+`explored` was the vestigial companion of `visible`, and it has been **REMOVED** — see `view.md`
+and `PROGRESS.md`. Under the no-fog-of-war rule nothing is ever unexplored, so the layer could
+never hold a meaningful value. It is gone from `GameState`, from the checkpoint hash in
+`core/net/checkpoint.gd`, and from the dynamic tier above. The removal was safe because no save
+artifact exists at this stage: `core/persist/save.gd` is a stub, so there was no serialized layer
+to migrate and no recorded checkpoint hash to invalidate, and no `schema_version` bump was needed.
+`view.md`'s "Consequences for the code" has the longer account.
 
 ### Occupancy: linked-list stack, not per-cell id
 

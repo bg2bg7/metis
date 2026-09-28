@@ -18,6 +18,7 @@ extends Resource
 const BASE_TERRAIN := 0
 const BASE_UNIT := 1000
 const BASE_BUILDING := 2000
+const BASE_NATION := 3000
 
 # Id used wherever the JSON has no entity: an unowned tile, an empty layer cell. Strictly less
 # than every real id, so "no entity" can never collide with one.
@@ -69,6 +70,31 @@ var unit_roles: PackedInt32Array = PackedInt32Array()
 
 var building_count: int = 0
 
+# --- nation ----------------------------------------------------------------------
+#
+# A nation carries the two pieces of DISPLAY data a ruleset may hold as strings: a leader
+# name and an ordered list of city names. This is the format's first non-integer field kind,
+# and it is kept safe by the same rule as every other category -- the strings are interned
+# once at load and NOTHING downstream addresses them by anything but an integer index.
+#
+# Storage is a flat pair of arrays with a per-nation OFFSET rather than an array of
+# PackedStringArrays in a Dictionary. Two reasons:
+#
+#   1. Reading a name is `city_name_offset[local] + index` into one flat array -- a single
+#      index expression, no nested lookup, and no container that a sim path could be tempted
+#      to iterate (AGENTS.md section 0 forbids dictionary iteration in sim logic).
+#   2. It mirrors how every other category here stores its data: parallel arrays addressed by
+#      local id. A nation is a "row" like a terrain or a unit is.
+#
+# The offset trick works because city names are never removed: an empty nation (0 names) gets
+# an offset equal to the running total, so its range is empty rather than aliasing the next
+# nation's names. Sum of `city_name_count` equals `city_names.size()`.
+var nation_count: int = 0
+var nation_leaders: PackedStringArray = PackedStringArray()
+var nation_city_name_count: PackedInt32Array = PackedInt32Array()
+var nation_city_name_offset: PackedInt32Array = PackedInt32Array()
+var nation_city_names: PackedStringArray = PackedStringArray()
+
 # --- cross-cutting ---------------------------------------------------------------
 
 var min_city_distance: int = DEFAULT_MIN_CITY_DISTANCE
@@ -79,6 +105,7 @@ var min_city_distance: int = DEFAULT_MIN_CITY_DISTANCE
 var _terrain_by_name: Dictionary = {}
 var _unit_by_name: Dictionary = {}
 var _building_by_name: Dictionary = {}
+var _nation_by_name: Dictionary = {}
 
 
 # Interns a category's declared keys. Ids are base + index, which is the identity of the
@@ -109,6 +136,10 @@ func building_id(name: String) -> int:
 	return _building_by_name.get(name, NO_ENTITY)
 
 
+func nation_id(name: String) -> int:
+	return _nation_by_name.get(name, NO_ENTITY)
+
+
 # Local id (0..count-1) from a global interned id, or NO_ENTITY. The parallel arrays above are
 # indexed by local id, so this is the step from "the id in a grid" to "the row for it".
 func terrain_local(id: int) -> int:
@@ -126,6 +157,11 @@ func building_local(id: int) -> int:
 	return local if local >= 0 and local < building_count else NO_ENTITY
 
 
+func nation_local(id: int) -> int:
+	var local := id - BASE_NATION
+	return local if local >= 0 and local < nation_count else NO_ENTITY
+
+
 func is_water(id: int) -> bool:
 	var local := terrain_local(id)
 	return local != NO_ENTITY and terrain_is_water[local] != 0
@@ -134,3 +170,39 @@ func is_water(id: int) -> bool:
 func unit_can_found_city(id: int) -> bool:
 	var local := unit_local(id)
 	return local != NO_ENTITY and unit_found_city[local] != 0
+
+
+# --- nation reads (VIEW-FACING) -------------------------------------------------------------
+#
+# These are the ONLY functions in this class that return a String, and they exist for the
+# view: the sim addresses a city's name by an integer index and never needs the text itself.
+# `CityRules`/`TurnPipeline` must never call them -- a name reaching sim state would put a
+# string in a hashed field, which AGENTS.md section 0 forbids outright.
+#
+# Both are total: an unknown nation or an out-of-range index returns "", so a caller renders
+# nothing rather than crashing or inventing a placeholder.
+
+# How many names a nation declares. Public so the sim's "Nth city takes names[N]" rule can be
+# implemented as a bound check rather than by probing for an empty string.
+func nation_city_name_count_of(nation_id_value: int) -> int:
+	var local := nation_local(nation_id_value)
+	if local == NO_ENTITY:
+		return 0
+	return nation_city_name_count[local]
+
+
+# The display name for the `index`-th city of a nation. "" for an unknown nation or an index
+# outside that nation's list.
+func nation_city_name(nation_id_value: int, index: int) -> String:
+	var local := nation_local(nation_id_value)
+	if local == NO_ENTITY or index < 0 or index >= nation_city_name_count[local]:
+		return ""
+	return nation_city_names[nation_city_name_offset[local] + index]
+
+
+# The display name of a nation's leader. "" for an unknown nation.
+func nation_leader(nation_id_value: int) -> String:
+	var local := nation_local(nation_id_value)
+	if local == NO_ENTITY:
+		return ""
+	return nation_leaders[local]

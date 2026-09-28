@@ -20,11 +20,13 @@ here first.
   "entities": {
     "terrain":     { "base": 0, "keys": ["GRASS", "PLAINS"] },
     "unit":        { "base": 1000, "keys": ["WARRIOR"] },
-    "improvement": { "base": 2000, "keys": ["FARM"] }
+    "improvement": { "base": 2000, "keys": ["FARM"] },
+    "nation":      { "base": 3000, "keys": ["TESTING"] }
   },
   "terrain":     { "GRASS": { }, "PLAINS": { } },
   "unit":        { "WARRIOR": { } },
-  "improvement": { "FARM": { } }
+  "improvement": { "FARM": { } },
+  "nation":      { "TESTING": { "leader": "Kernel Panic", "city_names": ["Kernel", "Daemon"] } }
 }
 ```
 
@@ -50,8 +52,8 @@ This is the rule that keeps strings out of the simulation (AGENTS.md, "Non-negot
   `base + i`, and that assignment is part of the ruleset's identity: reordering `keys`
   changes integer ids and therefore changes behaviour. Append; never reorder or delete a key
   that shipped.
-- Bases are spaced by 1000 (`terrain` 0, `unit` 1000, `improvement` 2000, …) to leave room
-  for small relative sub-ids where a category needs them. A category's ids must not overlap
+- Bases are spaced by 1000 (`terrain` 0, `unit` 1000, `building` 2000, `nation` 3000, …) to leave
+  room for small relative sub-ids where a category needs them. A category's ids must not overlap
   another's.
 - Absent category = empty table. A category listing a key with no corresponding entry in its
   top-level table is a load error.
@@ -85,10 +87,42 @@ table in the same change.
 | `terrain` | `is_water` (0/1), `has_river` (0/1) | |
 | `unit` | `movement`, `found_city` (0/1), `logistics_cost`, `roles` | `movement` is in movement points, an integer |
 | `building` | *(none yet)* | declared with no members today; the first real field arrives with the building system |
+| `nation` | `leader` (string), `city_names` (array of strings) | the format's only non-integer fields; see "String fields" below |
 
 Everything omitted takes the inert default `Ruleset` declares for it, which is why a unit that
 does not say `found_city` cannot found one. An omitted field is always "this behavior is off",
-never "this behavior is on by default".
+never "this behavior is on by default". The two `nation` fields are the exception in that they
+have no inert default: a nation that omits either is a **load error**, because a nation exists
+precisely to carry them.
+
+## String fields
+
+`nation.leader` and `nation.city_names` are the first non-integer fields in this format, so the
+rule that makes them safe is stated once here and applies to any future string field:
+
+**A string is interned at load and addressed by an integer index from then on.** The loader reads
+the strings once and builds index-addressed tables on `Ruleset`
+(`nation_leaders`, `nation_city_names` with a per-nation `nation_city_name_offset`); nothing
+downstream of the loader sees a string. The non-negotiable that strings never appear in hot paths
+or on the wire therefore still holds, because a string never leaves load.
+
+Consequences, all load-bearing:
+
+- **Sim state stores an index, never text.** `GameState.city_name_index[i]` is an integer; the
+  view resolves it through `Ruleset.nation_city_name(nation_id, index)` at draw time. Storing the
+  text would put a string in a hashed field, which is forbidden outright.
+- **The only string-returning functions on `Ruleset` are the nation accessors**
+  (`nation_leader`, `nation_city_name`), and they are documented as view-facing. Sim code must
+  not call them.
+- **City names are an ordered list with no custom-name mechanism**, deliberately. The rule is
+  "a player's Nth founded city takes `city_names[N]`", implemented as a monotonic per-player
+  counter (`GameState.player_cities_founded`). This is append-only, needs no scan, and cannot
+  desync on a dead-city edge case. A nation may legally declare an EMPTY list, which means its
+  cities are simply unnamed; a player past the end of the list founds an unnamed city rather
+  than wrapping.
+- **A string field is never a cross-reference.** Entity references remain string ids that the
+  loader interns to integers (below). `leader` and `city_names` are display data with no entity
+  behind them, which is why they are read by index rather than resolved to an id.
 
 ## Modifier rows
 

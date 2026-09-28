@@ -44,6 +44,7 @@ const MANIFEST_CATEGORIES: Dictionary = {
 	"terrain": 0,
 	"unit": 1000,
 	"building": 2000,
+	"nation": 3000,
 }
 
 # The test map, and the shape AGENTS.md section 2 fixes: 64x48 of playable cells inside a
@@ -70,6 +71,7 @@ var _failures: int = 0
 
 func _init() -> void:
 	_check_ruleset_manifest()
+	_check_nation_data()
 	_check_test_map()
 	_check_detail_pointers()
 	_check_no_stale_section_citations()
@@ -138,6 +140,75 @@ func _check_ruleset_manifest() -> void:
 			var a: Array = ranges[i]
 			var b: Array = ranges[j]
 			_check(a[1] <= b[0] or b[1] <= a[0], "ruleset entity ids overlap: %s vs %s" % [a, b])
+
+
+# The nation data. Nations are the format's first category whose fields are STRINGS, so this
+# checks the two things that make that safe at the data end: the list is the length the engine
+# expects, and the leader is actually present. Asserting the COUNT rather than any particular
+# name keeps this a check on the shape rather than on the naming taste of whoever edited the
+# ruleset.
+const NATION_CITY_NAME_COUNT := 50
+
+
+func _check_nation_data() -> void:
+	var text := FileAccess.get_file_as_string(RULESET_MANIFEST)
+	if text == "":
+		_check(false, "cannot read the ruleset manifest for nation checks")
+		return
+	var parsed: Variant = JSON.parse_string(text)
+	if not parsed is Dictionary:
+		_check(false, "ruleset manifest is not a JSON object")
+		return
+	var manifest: Dictionary = parsed
+
+	var nations: Variant = manifest.get("nation", {})
+	_check(nations is Dictionary, "ruleset manifest has no `nation` table")
+	if not nations is Dictionary:
+		return
+	# The category is declared AND the table exists -- the loader requires both, so a manifest
+	# with one and not the other would fail to load at all.
+	var entities: Variant = manifest.get("entities", {})
+	_check(
+		entities is Dictionary and (entities as Dictionary).has("nation"),
+		"the `nation` table exists but the category is not declared in `entities`",
+	)
+
+	var testing: Variant = (nations as Dictionary).get("TESTING", null)
+	_check(testing is Dictionary, "the ruleset declares no TESTING nation")
+	if not testing is Dictionary:
+		return
+	var entry: Dictionary = testing
+
+	var leader := str(entry.get("leader", ""))
+	_check(leader != "", "the TESTING nation has an empty leader")
+
+	var city_names: Variant = entry.get("city_names", null)
+	_check(city_names is Array, "the TESTING nation has no `city_names` array")
+	if not city_names is Array:
+		return
+	var names: Array = city_names
+	_check(
+		names.size() == NATION_CITY_NAME_COUNT,
+		"the TESTING nation has %d city names, expected %d"
+		% [names.size(), NATION_CITY_NAME_COUNT],
+	)
+	# Every entry must be a non-empty string: the loader rejects anything else, and a blank name
+	# would render as an invisible label on the map.
+	for i in names.size():
+		var value: Variant = names[i]
+		_check(
+			value is String and str(value).strip_edges() != "",
+			"TESTING city_names[%d] is not a non-empty string" % i,
+		)
+	# Distinct: a duplicate would give two cities the same name, which is confusing rather than
+	# fatal, but it is never intended and is trivially avoidable.
+	var seen := {}
+	for value: Variant in names:
+		seen[str(value)] = true
+	_check(
+		seen.size() == names.size(),
+		"the TESTING city names contain duplicates (%d distinct of %d)" % [seen.size(), names.size()],
+	)
 
 
 # The test map is the map half of the same "does the engine load real data" question. It must

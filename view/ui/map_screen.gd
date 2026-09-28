@@ -230,7 +230,11 @@ func _refresh() -> void:
 	var city := _session.city_at(coords.x, coords.y)
 	if city != GameState.NO_CITY:
 		var city_index := GameState.handle_index(city)
-		lines.append("City, owner %d" % _session.state.city_owner[city_index])
+		# The city's name, which the sim stores as an index into its nation's list. The screen is
+		# the right place to show the FULL name: the map label is small and skipped when it will
+		# not fit, so this panel is where a long name is always readable.
+		var city_name := CityRules.city_display_name(_session.state, city_index)
+		lines.append("City %s, owner %d" % [city_name, _session.state.city_owner[city_index]])
 		lines.append(
 			"food %d  production %d  trade %d" % [
 				_session.state.city_food[city_index],

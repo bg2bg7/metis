@@ -37,6 +37,11 @@ const NO_HANDLE := -1
 const MAX_UNITS := 256
 const MAX_CITIES := 64
 
+# Player slots. Small and fixed for the same reason as the unit and city tables: a player id is
+# a stable index into per-player state, so the checkpoint hash cannot change shape mid-game.
+# Eight is the Civ 4 ceiling and more than the hello world needs.
+const MAX_PLAYERS := 8
+
 # -1 in an owner or city layer, and "no player". Player 0 is the first real player.
 const NO_PLAYER := -1
 const NO_CITY := -1
@@ -65,7 +70,6 @@ var improvement: PackedInt32Array = PackedInt32Array()
 var route: PackedInt32Array = PackedInt32Array()
 var city_id: PackedInt32Array = PackedInt32Array()
 var visible: PackedInt64Array = PackedInt64Array()
-var explored: PackedInt64Array = PackedInt64Array()
 
 # Occupancy: a linked-list stack per cell, not a per-cell id (layers.md section 3). The head is
 # indexed by flat padded cell; `unit_next` threads the rest. Iteration is a while loop over the
@@ -109,6 +113,39 @@ var city_food: PackedInt32Array = PackedInt32Array()
 var city_production: PackedInt32Array = PackedInt32Array()
 var city_trade: PackedInt32Array = PackedInt32Array()
 
+# Each city's NAME as an integer index into its owner's nation's `city_names` list, or NO_ENTITY
+# for "this city has no name". The name TEXT is deliberately not here and never will be: storing
+# a string would put one in a hashed field, which AGENTS.md section 0 forbids. The view turns
+# this index into a display name by asking the ruleset (see `Ruleset.nation_city_name`), so a
+# city's identity is an integer all the way to the renderer and becomes text only at the last
+# possible moment.
+var city_name_index: PackedInt32Array = PackedInt32Array()
+
+# --- player table ---------------------------------------------------------------------------
+
+# Which nation each player is running, as an interned ruleset nation id, or NO_ENTITY before a
+# player has picked one. Two players can never hold the same nation, so a nation id identifies
+# its player and the city-name sequence below needs no cross-player reconciliation.
+var player_nation: PackedInt32Array = PackedInt32Array()
+
+# How many cities each player has FOUNDED (not how many they still hold), which is the cursor
+# into their nation's name list. A counter rather than a scan of live cities, and that is the
+# whole design:
+#
+#   - It is append-only, so city 1 is always names[0] and city 2 is always names[1], no matter
+#     which cities have since been captured, razed or kept. A name is fixed at founding and
+#     never moves to another city.
+#   - It is a single integer per player, so nothing has to be iterated and no dead-city edge
+#     case can change the answer. A "lowest unused index" scan would depend on which cities are
+#     currently alive, making a name depend on history in a way two peers could disagree about.
+#   - It is bounded by the ruleset: `Ruleset.nation_city_name_count_of` caps it, and a player
+#     past the end of their list founds an UNNAMED city rather than wrapping or failing.
+#
+# Per PLAYER rather than per nation, which is safe precisely because nations are exclusive -- a
+# nation belongs to at most one player, so "this player's Nth city" and "this nation's Nth city"
+# are the same city.
+var player_cities_founded: PackedInt32Array = PackedInt32Array()
+
 # The ruleset this state was built against, held so consumers get interned ids from one place.
 # Not hashed and not serialized: it is static, and rulesets.md has the checkpoint hash the
 # integer tables rather than the state carrying a copy of them.
@@ -141,7 +178,6 @@ func configure(map_width: int, map_height: int, map_pad: int) -> void:
 	route.resize(cells)
 	city_id.resize(cells)
 	visible.resize(cells)
-	explored.resize(cells)
 	cell_first_unit.resize(cells)
 	terrain.fill(SENTINEL)
 	feature.fill(SENTINEL)
@@ -153,7 +189,6 @@ func configure(map_width: int, map_height: int, map_pad: int) -> void:
 	route.fill(SENTINEL)
 	city_id.fill(NO_CITY)
 	visible.fill(0)
-	explored.fill(0)
 	cell_first_unit.fill(NO_HANDLE)
 
 	unit_next.resize(MAX_UNITS)
@@ -186,6 +221,7 @@ func configure(map_width: int, map_height: int, map_pad: int) -> void:
 	city_food.resize(MAX_CITIES)
 	city_production.resize(MAX_CITIES)
 	city_trade.resize(MAX_CITIES)
+	city_name_index.resize(MAX_CITIES)
 	city_alive.fill(0)
 	city_generation.fill(0)
 	city_owner.fill(NO_PLAYER)
@@ -195,6 +231,12 @@ func configure(map_width: int, map_height: int, map_pad: int) -> void:
 	city_food.fill(0)
 	city_production.fill(0)
 	city_trade.fill(0)
+	city_name_index.fill(Ruleset.NO_ENTITY)
+
+	player_nation.resize(MAX_PLAYERS)
+	player_cities_founded.resize(MAX_PLAYERS)
+	player_nation.fill(Ruleset.NO_ENTITY)
+	player_cities_founded.fill(0)
 
 	_unit_next_free = 0
 	_city_next_free = 0
@@ -384,6 +426,7 @@ func alloc_city() -> int:
 			city_food[index] = 0
 			city_production[index] = 0
 			city_trade[index] = 0
+			city_name_index[index] = Ruleset.NO_ENTITY
 			return make_handle(index, city_generation[index])
 	return NO_HANDLE
 

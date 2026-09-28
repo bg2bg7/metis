@@ -25,11 +25,13 @@
     "city_border": "#f0d060",
     "unit_border": "#000000",
     "selection": "#51afb0",
-    "note": "Chrome is the non-terrain presentation: grid lines, city and unit markers, selection ring. Kept in the same file as terrain colors so a palette is one complete visual identity rather than half of one."
+    "city_name": "#f7f7e6",
+    "city_name_shadow": "#000000bf",
+    "note": "Chrome is the non-terrain presentation: grid lines, city and unit markers, selection ring, and city name text. Kept in the same file as terrain colors so a palette is one complete visual identity rather than half of one. `city_name` is the text under a city marker, which sits over TERRAIN rather than over the gold badge, so it needs to contrast with the grass and not with the city fill; `city_name_shadow` is a translucent outline drawn behind it so a name stays readable over any future terrain colour."
   },
   "labels": {
     "show_terrain": false,
     "show_coords": false,
-    "note": "Text labels over tiles. Terrain labels are off by default because the color already encodes it; coords are off because they are a debugging aid. The map screen can toggle both."
+    "note": "Text labels over tiles. Terrain labels are off by default: the tile colour already encodes the terrain, and the per-tile information that IS worth reading (a unit, a city, a city's name) is drawn as an icon and a name instead of as text over every tile. A Civ-4-style tile-label system with toggles for yields and so on is a later feature; when it lands it will drive these switches. When terrain labels ARE on, the SELECTED tile's label is drawn right-aligned against its right edge so it stays readable under the selection ring."
   }
 }

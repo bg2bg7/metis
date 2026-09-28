@@ -47,7 +47,7 @@ const PADDED_H := H + 2 * PAD
 const SENTINEL := -1                 # terrain id that matches no selector
 
 static func cell(x: int, y: int) -> int:
-    return (y + PAD) * PADDED_W + (x + PAD)
+	return (y + PAD) * PADDED_W + (x + PAD)
 ```
 
 Square grid, 8-directional (Civ 4). Pad all map layers with `SENTINEL` so neighbor iteration
@@ -60,10 +60,10 @@ All state change is an `Action`.
 
 ```gdscript
 class Action:
-    var type: int
-    var actor: int          # player id
-    var params: Dictionary  # primitives + handles only
-    var seq: int            # assigned by command queue
+	var type: int
+	var actor: int          # player id
+	var params: Dictionary  # primitives + handles only
+	var seq: int            # assigned by command queue
 
 func validate(state: GameState, a: Action) -> int   # OK or failure code
 func apply(state: GameState, a: Action) -> void     # deterministic, pure re: inputs
@@ -197,7 +197,7 @@ Run tests with passing output suppressed. The exit code is the signal.
 godot --headless --script tests/smoke/run_smoke.gd            every change
 godot --headless --script tests/subsystem/run_subsystem.gd    every change
 godot --headless --script tests/determinism/run_determinism.gd  before commit, or on
-                                      any change to core/sim, core/net, core/persist
+									  any change to core/sim, core/net, core/persist
 ```
 
 Each entry point `extends SceneTree`, does its work in `_init`, and ends with `quit(code)`.

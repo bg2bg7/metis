@@ -4,6 +4,7 @@ import {
   HEX_COL_STEP,
   HEX_ROW_STEP,
   hexToWorldCenter,
+  unwrapSegmentEndX,
   worldToHex,
 } from "@arete/client-sdl";
 import type { MapTopology } from "@arete/shared";
@@ -46,5 +47,22 @@ describe("flat-top Hexemplio iso-hex projection & camera", () => {
     const after = cam.screenToWorld(640, 400);
     expect(Math.abs(before.x - after.x)).toBeLessThan(0.01);
     expect(Math.abs(before.y - after.y)).toBeLessThan(0.01);
+  });
+
+  it("unwraps path line segments across the cylindrical X-wrap seam without shooting across the map", () => {
+    const mapPixelW = TOPO.width * HEX_COL_STEP;
+    const eastEdge = hexToWorldCenter({ col: TOPO.width - 1, row: 4 });
+    const westEdge = hexToWorldCenter({ col: 0, row: 4 });
+
+    // Stepping East from col (width - 1) to col 0 -> +HEX_COL_STEP
+    const unwrappedEast = unwrapSegmentEndX(eastEdge.x, westEdge.x, mapPixelW, true);
+    expect(unwrappedEast - eastEdge.x).toBe(HEX_COL_STEP);
+
+    // Stepping West from col 0 to col (width - 1) -> -HEX_COL_STEP
+    const unwrappedWest = unwrapSegmentEndX(westEdge.x, eastEdge.x, mapPixelW, true);
+    expect(unwrappedWest - westEdge.x).toBe(-HEX_COL_STEP);
+
+    // Without wrapX, returns raw x2 unchanged
+    expect(unwrapSegmentEndX(eastEdge.x, westEdge.x, mapPixelW, false)).toBe(westEdge.x);
   });
 });

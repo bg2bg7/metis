@@ -20,6 +20,7 @@ import {
   HEX_TILE_W,
   hexToWorldCenter,
   hexToWorldTopLeft,
+  unwrapSegmentEndX,
 } from "./hex-projection";
 import { LobbyRenderer, type LobbyController } from "./lobby-screen";
 import { MinimapRenderer } from "./minimap";
@@ -399,15 +400,16 @@ export class ClientRenderer {
           ? ([160, 200, 140, 190] as const)
           : ([120, 200, 230, 205] as const);
 
-      // Draw planned path segments & waypoint dots
+      // Draw planned path segments & waypoint dots (shortest wrapped segment across X seam)
       let prevCoord = { col: unit.col, row: unit.row };
       for (const step of plan.path) {
         const c1 = hexToWorldCenter(prevCoord);
         const c2 = hexToWorldCenter(step);
+        const c2x = unwrapSegmentEndX(c1.x, c2.x, mapPixelW, topology.wrapX);
         for (const shift of wrapShifts) {
           const x1 = (c1.x + shift - camera.x) * z;
           const y1 = (c1.y - camera.y) * z;
-          const x2 = (c2.x + shift - camera.x) * z;
+          const x2 = (c2x + shift - camera.x) * z;
           const y2 = (c2.y - camera.y) * z;
           if (Math.max(x1, x2) < 0 || Math.min(x1, x2) > camera.viewportW) continue;
           this.sdl.setDrawColor(pr, pg, pb, pa);

@@ -36,6 +36,24 @@ export function hexToWorldCenter(c: HexCoord): WorldPoint {
   };
 }
 
+/**
+ * Adjusts `x2` by ±`mapPixelW` when `wrapX` is true so the segment `(x1 -> x2)`
+ * takes the shortest path across the cylindrical X-wrap seam instead of shooting
+ * backwards across the entire map.
+ */
+export function unwrapSegmentEndX(
+  x1: number,
+  x2: number,
+  mapPixelW: number,
+  wrapX: boolean,
+): number {
+  if (!wrapX || mapPixelW <= 0) return x2;
+  let dx = x2 - x1;
+  if (dx > mapPixelW * 0.5) dx -= mapPixelW;
+  else if (dx < -mapPixelW * 0.5) dx += mapPixelW;
+  return x1 + dx;
+}
+
 /** Normalized distance squared to a flat-top hex center (46px half-width, 32px half-height). */
 function distSqToHexCenter(wx: number, wy: number, c: HexCoord): number {
   const center = hexToWorldCenter(c);

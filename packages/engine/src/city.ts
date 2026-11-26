@@ -17,7 +17,7 @@ import {
   type HexCoord,
   type YieldTriplet,
 } from "@arete/shared";
-import { recomputeBorders } from "./borders";
+import { processCityCultureExpansion, recomputeBorders } from "./borders";
 import type { CityEconomySummary, CityState, GameEvent, GameState, PlayerState, TileState } from "./state";
 import {
   addSpaceshipPart,
@@ -203,6 +203,9 @@ export function getWorkableTileIndices(state: GameState, city: CityState): numbe
   for (const hex of hexSpiral(city, CITY_RADIUS, state.topology)) {
     const idx = hexToIndex(hex, state.topology);
     if (idx === centerIdx) continue;
+    const tile = state.tiles[idx]!;
+    if (tile.ownerId !== city.ownerId) continue;
+    if (TERRAINS[tile.terrain].isImpassable) continue;
     if (usedByOtherCities.has(idx)) continue;
     if (enemyTiles.has(idx)) continue;
     result.push(idx);
@@ -731,10 +734,11 @@ export function processCityTurn(
   city.celebrating = summary.celebrating;
   city.inDisorder = summary.inDisorder;
 
-  // Culture accumulation (History)
+  // Culture accumulation (History) & tile-by-tile cultural border expansion
   if (summary.culturePerTurn > 0) {
     city.culture += summary.culturePerTurn;
     owner.culture += summary.culturePerTurn;
+    processCityCultureExpansion(state, city);
   }
 
   if (summary.celebrating) {

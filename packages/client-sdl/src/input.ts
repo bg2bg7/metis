@@ -247,6 +247,9 @@ export class InputHandler {
               case "tile":
                 controller.toggleCityWorkerTile(cid, hit.tileIdx);
                 break;
+              case "culture_target":
+                controller.setCityCultureTarget(cid, hit.tileIdx);
+                break;
               case "specialist":
                 controller.adjustCitySpecialist(cid, hit.specialist, hit.delta);
                 break;

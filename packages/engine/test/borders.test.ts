@@ -3,7 +3,12 @@ import {
   buildPlayerView,
   createEmptyTurnOrders,
   createGameState,
+  execSetCityCultureTarget,
+  execSetCityWorkers,
   getCityBorderRadius,
+  getCultureExpandableTileIndices,
+  getNextCultureTileThreshold,
+  getWorkableTileIndices,
   hashGameState,
   OrderDraft,
   recomputeBorders,
@@ -122,5 +127,56 @@ describe("National Borders & Culture", () => {
     const ownedVisible = p1View.tiles.filter((t) => t.ownerId === 1);
     expect(ownedVisible.length).toBeGreaterThanOrEqual(7);
     expect(hexDistance({ col: 0, row: 0 }, { col: 0, row: 1 }, state.topology)).toBe(1);
+  });
+
+  it("restricts workable tiles to cultural borders and claims player-selected culture target on expansion", () => {
+    const state = makeState(404);
+    const settler = [...state.units.values()].find((u) => u.ownerId === 1 && u.type === "settlers")!;
+    const center = { col: settler.col, row: settler.row };
+
+    const draft = new OrderDraft(state.turn);
+    draft.setUnitOrder({ unitId: settler.id, action: { kind: "found_city", name: "Athena" } });
+    resolveTurn(state, new Map([[1, draft.toTurnOrders()], [2, createEmptyTurnOrders(state.turn)]]));
+
+    const city = [...state.cities.values()].find((c) => c.ownerId === 1)!;
+    expect(city.size).toBe(1);
+    expect(getCityBorderRadius(city)).toBe(1);
+
+    // Every workable tile MUST be within cultural borders (ring 1 only at size 1)
+    const workable = getWorkableTileIndices(state, city);
+    expect(workable.length).toBeLessThanOrEqual(6);
+    for (const idx of workable) {
+      expect(state.tiles[idx]!.ownerId).toBe(1);
+      expect(hexDistance(center, state.tiles[idx]!, state.topology)).toBe(1);
+    }
+
+    // Ring-2 unowned tiles are NOT workable, and manual assignment is rejected
+    const expandable = getCultureExpandableTileIndices(state, city);
+    expect(expandable.length).toBeGreaterThan(0);
+    const targetIdx = expandable[0]!;
+    expect(workable).not.toContain(targetIdx);
+    expect(execSetCityWorkers(state, 1, city.id, [targetIdx]).ok).toBe(false);
+
+    // Selecting the next tile for culture via TurnOrders works and persists in hashGameState
+    const hashBeforeTarget = hashGameState(state);
+    const orderDraft = new OrderDraft(state.turn);
+    orderDraft.patchCityOrder(city.id, { cultureTargetTileIdx: targetIdx });
+    resolveTurn(state, new Map([[1, orderDraft.toTurnOrders()], [2, createEmptyTurnOrders(state.turn)]]));
+    expect(city.cultureTargetTileIdx).toBe(targetIdx);
+    expect(hashGameState(state)).not.toBe(hashBeforeTarget);
+
+    // Invalid target (already owned ring-1 tile) is rejected
+    expect(execSetCityCultureTarget(state, 1, city.id, workable[0]!).ok).toBe(false);
+
+    // Advance culture to the first threshold (10) -> claims the exact selected ring-2 tile!
+    city.culture = getNextCultureTileThreshold(0) - 1; // Palace gives +1/turn
+    resolveTurn(state, new Map([[1, createEmptyTurnOrders(state.turn)], [2, createEmptyTurnOrders(state.turn)]]));
+
+    expect(state.tiles[targetIdx]!.ownerId).toBe(1);
+    expect(city.claimedTileIndices).toContain(targetIdx);
+    expect(city.cultureTargetTileIdx).toBeNull();
+    // Now that cultural borders cover targetIdx, the city CAN work it!
+    expect(getWorkableTileIndices(state, city)).toContain(targetIdx);
+    expect(execSetCityWorkers(state, 1, city.id, [targetIdx]).ok).toBe(true);
   });
 });

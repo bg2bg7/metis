@@ -37,6 +37,7 @@ export type CityModalHit =
   | { readonly kind: "buy_production" }
   | { readonly kind: "catalog_scroll"; readonly delta: number }
   | { readonly kind: "tile"; readonly tileIdx: number }
+  | { readonly kind: "culture_target"; readonly tileIdx: number }
   | { readonly kind: "specialist"; readonly specialist: SpecialistId; readonly delta: number }
   | { readonly kind: "queue_up"; readonly queueIndex: number }
   | { readonly kind: "queue_remove"; readonly queueIndex: number }
@@ -123,7 +124,14 @@ export class CityModalRenderer {
     const growthTurns = turnsText(foodBox - details.foodStock, sum.foodSurplus);
     const prodTurns = turnsText(activeProd.cost - details.shieldStock, sum.shieldSurplus);
 
-    drawText(`${city.name}  (Size ${city.size})   Culture: ${details.culture} (+${sum.culturePerTurn}/t)`, mx + 18, my + 12, 250, 245, 210);
+    drawText(
+      `${city.name}  (Size ${city.size})   Culture: ${details.culture}/${details.nextCultureTileCost} (+${sum.culturePerTurn}/t)`,
+      mx + 18,
+      my + 12,
+      250,
+      245,
+      210,
+    );
     if (sum.inDisorder) {
       drawText("CIVIL DISORDER!", mx + 410, my + 12, 255, 95, 95);
     } else if (sum.celebrating) {
@@ -219,6 +227,7 @@ export class CityModalRenderer {
     const centerIdx = hexToIndex(centerCoord, view.topology);
     const workedSet = new Set(details.workedTileIndices);
     const workableSet = new Set(details.workableTileIndices);
+    const cultureExpandableSet = new Set(details.cultureExpandableTileIndices);
 
     const mapCenterX = px + pw * 0.5;
     const mapCenterY = py + ph * 0.54;
@@ -299,15 +308,35 @@ export class CityModalRenderer {
         const cx = item.sx + tileW * 0.5;
         const cy = item.sy + tileH * 0.5;
 
-        // Worked / Center highlight frame
+        const isCultureTarget = details.cultureTargetTileIdx === item.idx;
+        const isCultureExpandable = cultureExpandableSet.has(item.idx);
+
+        // Worked / Center / Culture-target highlight frame
         if (isCenter || isWorked) {
           sdl.setDrawColor(isCenter ? 100 : 255, isCenter ? 210 : 230, isCenter ? 255 : 90, 255);
+          sdl.drawRect(cx - 24, cy - 11, 48, 22);
+        } else if (isCultureTarget) {
+          sdl.setDrawColor(215, 120, 255, 255);
+          sdl.drawRect(cx - 26, cy - 13, 52, 26);
+          sdl.drawRect(cx - 25, cy - 12, 50, 24);
+        } else if (isCultureExpandable) {
+          sdl.setDrawColor(115, 78, 145, 200);
           sdl.drawRect(cx - 24, cy - 11, 48, 22);
         }
 
         sdl.setDrawColor(14, 18, 26, 200);
         sdl.fillRect(cx - 22, cy - 9, 44, 18);
-        drawText(`${y.food}/${y.shields}/${y.trade}`, cx - 18, cy - 9, isWorked || isCenter ? 255 : 195, isWorked || isCenter ? 245 : 205, 175);
+        drawText(
+          `${y.food}/${y.shields}/${y.trade}`,
+          cx - 18,
+          cy - 9,
+          isWorked || isCenter ? 255 : isCultureTarget ? 235 : isWorkable ? 195 : 145,
+          isWorked || isCenter ? 245 : isCultureTarget ? 165 : isWorkable ? 205 : 145,
+          isCultureTarget ? 255 : 175,
+        );
+        if (isCultureTarget) {
+          drawText("CULT", cx - 15, cy + 11, 225, 150, 255);
+        }
 
         if (!isCenter && (isWorked || isWorkable)) {
           this.hitBoxes.push({
@@ -316,6 +345,14 @@ export class CityModalRenderer {
             w: tileW * 0.68,
             h: tileH * 0.84,
             action: { kind: "tile", tileIdx: item.idx },
+          });
+        } else if (!isCenter && isCultureExpandable) {
+          this.hitBoxes.push({
+            x: cx - tileW * 0.34,
+            y: cy - tileH * 0.42,
+            w: tileW * 0.68,
+            h: tileH * 0.84,
+            action: { kind: "culture_target", tileIdx: item.idx },
           });
         }
       }
@@ -356,7 +393,7 @@ export class CityModalRenderer {
       this.hitBoxes.push({ x: pX, y: specBarY + 4, w: 20, h: 20, action: { kind: "specialist", specialist: s.id, delta: 1 } });
     }
 
-    drawText("Click hexes to toggle workers, or +/- to assign Specialists", px + 10, py + ph - 20, 155, 175, 200);
+    drawText("Click owned hexes: workers | unowned: next culture tile | +/- Spec", px + 10, py + ph - 20, 155, 175, 200);
   }
 
   private renderBuildPanel(

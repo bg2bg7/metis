@@ -44,6 +44,8 @@ export interface CityOrder {
   readonly workedTileIndices?: readonly number[] | null;
   readonly specialists?: Readonly<CitySpecialists>;
   readonly buyProduction?: boolean;
+  /** Next unowned tile in city radius to acquire on cultural border expansion (`null` clears selection). */
+  readonly cultureTargetTileIdx?: number | null;
 }
 
 export interface EmpireOrder {
@@ -227,6 +229,13 @@ export function parseTurnOrders(raw: unknown): TurnOrders | null {
       }
     }
     if (c.buyProduction !== undefined && typeof c.buyProduction !== "boolean") return null;
+    if (
+      c.cultureTargetTileIdx !== undefined &&
+      c.cultureTargetTileIdx !== null &&
+      (typeof c.cultureTargetTileIdx !== "number" || !Number.isInteger(c.cultureTargetTileIdx))
+    ) {
+      return null;
+    }
     cities.push({
       cityId: c.cityId,
       ...(c.production ? { production: c.production as ProductionTarget } : {}),
@@ -236,6 +245,9 @@ export function parseTurnOrders(raw: unknown): TurnOrders | null {
         : {}),
       ...(c.specialists ? { specialists: { ...(c.specialists as CitySpecialists) } } : {}),
       ...(c.buyProduction !== undefined ? { buyProduction: c.buyProduction } : {}),
+      ...(c.cultureTargetTileIdx !== undefined
+        ? { cultureTargetTileIdx: c.cultureTargetTileIdx as number | null }
+        : {}),
     });
   }
 
@@ -465,6 +477,10 @@ export function previewTurnOrders(view: PlayerView, orders: TurnOrders): Plannin
           ? true
           : c.ownDetails.manualWorkers;
     const specialists = co.specialists ? { ...co.specialists } : c.ownDetails.specialists;
+    const cultureTargetTileIdx =
+      co.cultureTargetTileIdx !== undefined
+        ? co.cultureTargetTileIdx
+        : c.ownDetails.cultureTargetTileIdx;
 
     let shieldStock = c.ownDetails.shieldStock;
     let boughtThisTurn = c.ownDetails.boughtThisTurn;
@@ -497,6 +513,7 @@ export function previewTurnOrders(view: PlayerView, orders: TurnOrders): Plannin
         production,
         buildQueue,
         workedTileIndices,
+        cultureTargetTileIdx,
         manualWorkers,
         specialists,
         shieldStock,

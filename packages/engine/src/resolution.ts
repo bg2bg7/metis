@@ -33,6 +33,7 @@ import {
   execParadropUnit,
   execProposeTreaty,
   execRespondTreaty,
+  execSetCityCultureTarget,
   execSetCityProduction,
   execSetCitySpecialists,
   execSetCityWorkers,
@@ -242,6 +243,9 @@ export function resolveTurn(
       }
       if (co.specialists !== undefined) {
         recordReject(pid, execSetCitySpecialists(state, pid, co.cityId, co.specialists));
+      }
+      if (co.cultureTargetTileIdx !== undefined) {
+        recordReject(pid, execSetCityCultureTarget(state, pid, co.cityId, co.cultureTargetTileIdx));
       }
     }
   }

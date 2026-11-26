@@ -238,6 +238,10 @@ export interface CityState {
   boughtThisTurn?: boolean;
   /** Number of times tech has been stolen from this city (increases Spy/Diplomat difficulty). */
   stealCount?: number;
+  /** Outer tiles (dist >= 2) individually claimed by this city's cultural border expansion. */
+  claimedTileIndices?: number[];
+  /** Player-selected next unowned tile within city radius to acquire on the next cultural expansion (null = auto). */
+  cultureTargetTileIdx?: number | null;
 }
 
 export interface FoggedTileSnapshot {
@@ -456,6 +460,9 @@ export interface CityView {
     readonly buildings: readonly BuildingId[];
     readonly workedTileIndices: readonly number[];
     readonly workableTileIndices: readonly number[];
+    readonly cultureTargetTileIdx: number | null;
+    readonly nextCultureTileCost: number;
+    readonly cultureExpandableTileIndices: readonly number[];
     readonly specialists: Readonly<CitySpecialists>;
     readonly manualWorkers: boolean;
     readonly culture: number;
@@ -658,8 +665,9 @@ export function hashGameState(state: GameState): string {
     const q = c.buildQueue.map((t) => `${t.kind}:${t.id}`).join(",");
     const sp = `${c.specialists.entertainer}/${c.specialists.taxman}/${c.specialists.scientist}`;
     const routes = c.tradeRoutes.map((r) => `${r.partnerCityId}:${r.tradePerTurn}:${r.intercontinental ? 1 : 0}`).join(",");
+    const claimed = (c.claimedTileIndices ?? []).join(",");
     mix(
-      `|c:${c.id},${c.ownerId},${c.col},${c.row},${c.size},${c.foodStock},${c.shieldStock},${c.culture},${c.celebrating ? 1 : 0},${c.inDisorder ? 1 : 0},${c.disorderTurns},${c.boughtThisTurn ? 1 : 0},${c.stealCount ?? 0},${sp},tr=[${routes}],${c.production.kind}:${c.production.id},q=[${q}],${bldgs}`,
+      `|c:${c.id},${c.ownerId},${c.col},${c.row},${c.size},${c.foodStock},${c.shieldStock},${c.culture},${c.celebrating ? 1 : 0},${c.inDisorder ? 1 : 0},${c.disorderTurns},${c.boughtThisTurn ? 1 : 0},${c.stealCount ?? 0},${sp},tr=[${routes}],cl=[${claimed}],ct=${c.cultureTargetTileIdx ?? ""},${c.production.kind}:${c.production.id},q=[${q}],${bldgs}`,
     );
   }
 

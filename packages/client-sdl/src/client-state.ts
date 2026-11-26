@@ -1216,6 +1216,32 @@ export class ClientController {
     this.onDraftMutated();
   }
 
+  setCityCultureTarget(cityId: number, tileIdx: number): void {
+    const v = this.getPreviewView();
+    if (!v || !this.canEditOrders()) return;
+    const city = v.cities.find((c) => c.id === cityId && c.ownerId === v.self.id);
+    if (!city?.ownDetails) return;
+
+    if (city.ownDetails.cultureTargetTileIdx === tileIdx) {
+      this.draft.patchCityOrder(cityId, { cultureTargetTileIdx: null });
+      this.statusMessage = `${city.name}: cleared next culture expansion tile (auto)`;
+      this.onDraftMutated();
+      return;
+    }
+
+    if (!city.ownDetails.cultureExpandableTileIndices.includes(tileIdx)) {
+      this.statusMessage = "Tile is not eligible for cultural border expansion";
+      return;
+    }
+
+    this.draft.patchCityOrder(cityId, { cultureTargetTileIdx: tileIdx });
+    const tile = v.tiles[tileIdx];
+    this.statusMessage = tile
+      ? `${city.name}: next culture border target set to (${tile.col},${tile.row})`
+      : `${city.name}: next culture border target selected`;
+    this.onDraftMutated();
+  }
+
   enqueueCityProduction(cityId: number, target: ProductionTarget): void {
     const v = this.getPreviewView();
     if (!v || !this.canEditOrders()) return;

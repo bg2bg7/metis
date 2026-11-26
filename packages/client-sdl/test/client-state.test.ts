@@ -77,6 +77,13 @@ describe("ClientController end-to-end flow (headless)", () => {
     expect(afterWorker.ownDetails!.manualWorkers).toBe(true);
     expect(afterWorker.ownDetails!.workedTileIndices).toContain(altTile);
 
+    // Select an unowned ring-2 tile as next cultural border expansion target -> reflected live in previewView!
+    const cultTile = ownCity.ownDetails!.cultureExpandableTileIndices[0]!;
+    expect(cultTile).toBeDefined();
+    client.setCityCultureTarget(ownCity.id, cultTile);
+    const afterCult = client.getPreviewView()!.cities.find((c) => c.id === ownCity.id)!;
+    expect(afterCult.ownDetails!.cultureTargetTileIdx).toBe(cultTile);
+
     // Enqueue Barracks and Workers, move Workers up, remove Barracks -> reflected live in previewView!
     client.enqueueCityProduction(ownCity.id, { kind: "building", id: "barracks" });
     client.enqueueCityProduction(ownCity.id, { kind: "unit", id: "workers" });

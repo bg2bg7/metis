@@ -1,5 +1,109 @@
-import { FORTRESS_BORDER_RADIUS, hexDistance, hexSpiral, hexToIndex } from "@arete/shared";
+import {
+  FORTRESS_BORDER_RADIUS,
+  hexDistance,
+  hexSpiral,
+  hexToIndex,
+  indexToHex,
+  RESOURCES,
+  TERRAINS,
+} from "@arete/shared";
 import type { CityState, GameState } from "./state";
+
+const CULTURE_CLAIM_RADIUS = 2;
+
+/**
+ * Cumulative city culture required to claim the `(claimedCount + 1)`-th individual outer tile.
+ * Incremental costs: 10, 15, 20, 25, ... (cumulative: 10, 25, 45, 70, 100, ...).
+ */
+export function getNextCultureTileThreshold(claimedCount: number): number {
+  const k = Math.max(0, claimedCount);
+  return 10 * (k + 1) + (5 * k * (k + 1)) / 2;
+}
+
+/**
+ * Returns all tile indices within the city's 2-ring workable radius that are NOT currently
+ * covered by the city owner's cultural borders and are not impassable (eligible as next culture target).
+ */
+export function getCultureExpandableTileIndices(state: GameState, city: CityState): number[] {
+  const result: number[] = [];
+  for (const hex of hexSpiral(city, CULTURE_CLAIM_RADIUS, state.topology)) {
+    const idx = hexToIndex(hex, state.topology);
+    const tile = state.tiles[idx]!;
+    if (tile.ownerId === city.ownerId) continue;
+    if (TERRAINS[tile.terrain].isImpassable) continue;
+    result.push(idx);
+  }
+  return result;
+}
+
+/**
+ * Checks whether a city has accumulated enough culture to expand its borders onto
+ * one or more additional tiles. Uses the player's selected `cultureTargetTileIdx`
+ * when valid, otherwise deterministically picks the highest-yield unowned tile in radius 2.
+ */
+export function processCityCultureExpansion(state: GameState, city: CityState): number | null {
+  if (!city.claimedTileIndices) {
+    city.claimedTileIndices = [];
+  }
+  let lastClaimed: number | null = null;
+  let expanded = false;
+
+  while (city.culture >= getNextCultureTileThreshold(city.claimedTileIndices.length)) {
+    const expandable = getCultureExpandableTileIndices(state, city);
+    if (expandable.length === 0) break;
+
+    let chosen: number | null = null;
+    if (
+      city.cultureTargetTileIdx !== undefined &&
+      city.cultureTargetTileIdx !== null &&
+      expandable.includes(city.cultureTargetTileIdx)
+    ) {
+      chosen = city.cultureTargetTileIdx;
+    } else {
+      // Deterministically pick highest raw-yield unowned tile (tie-break by lowest index)
+      let bestScore = -1;
+      for (const idx of expandable) {
+        const t = state.tiles[idx]!;
+        const tDef = TERRAINS[t.terrain];
+        const rDef = t.resource ? RESOURCES[t.resource] : null;
+        const score =
+          tDef.baseYield.food +
+          tDef.baseYield.shields +
+          tDef.baseYield.trade +
+          (rDef ? rDef.bonus.food + rDef.bonus.shields + rDef.bonus.trade + 2 : 0);
+        if (score > bestScore || (score === bestScore && (chosen === null || idx < chosen))) {
+          bestScore = score;
+          chosen = idx;
+        }
+      }
+    }
+
+    if (chosen === null) break;
+    if (!city.claimedTileIndices.includes(chosen)) {
+      city.claimedTileIndices.push(chosen);
+    }
+    if (city.cultureTargetTileIdx === chosen) {
+      city.cultureTargetTileIdx = null;
+    }
+    lastClaimed = chosen;
+    expanded = true;
+    recomputeBorders(state);
+  }
+
+  // Clear stale target if it became owned by another source (e.g. ring growth or neighbor city)
+  if (
+    city.cultureTargetTileIdx !== undefined &&
+    city.cultureTargetTileIdx !== null &&
+    state.tiles[city.cultureTargetTileIdx]?.ownerId === city.ownerId
+  ) {
+    city.cultureTargetTileIdx = null;
+  }
+
+  if (expanded) {
+    recomputeBorders(state);
+  }
+  return lastClaimed;
+}
 
 /**
  * Computes a city's border projection radius in hex rings,
@@ -86,6 +190,15 @@ export function recomputeBorders(state: GameState): void {
       const priority = dist <= 1 ? 2 : 1;
       const score = (strength * 100) / (dist * dist + 1);
       claim(idx, city.ownerId, priority, score, city.id);
+    }
+
+    // Individually culture-claimed outer tiles (dist >= 2)
+    for (const idx of city.claimedTileIndices ?? []) {
+      if (idx < 0 || idx >= n) continue;
+      const hex = indexToHex(idx, state.topology);
+      const dist = hexDistance(city, hex, state.topology);
+      const score = (strength * 100) / (dist * dist + 1);
+      claim(idx, city.ownerId, 1, score, city.id);
     }
   }
 

@@ -1,4 +1,5 @@
 import { hexDistance, hexSpiral, hexToIndex, UNIT_TYPES } from "@arete/shared";
+import { getCultureExpandableTileIndices, getNextCultureTileThreshold } from "./borders";
 import { evaluateCity, getWorkableTileIndices } from "./city";
 import { areAllied, getDiplomaticRelation, hasEmbassy, hasSharedVision } from "./diplomacy";
 import {
@@ -193,6 +194,9 @@ export function buildPlayerView(state: GameState, playerId: number): PlayerView 
             buildings: [...city.buildings],
             workedTileIndices: [...city.workedTileIndices],
             workableTileIndices: getWorkableTileIndices(state, city),
+            cultureTargetTileIdx: city.cultureTargetTileIdx ?? null,
+            nextCultureTileCost: getNextCultureTileThreshold((city.claimedTileIndices ?? []).length),
+            cultureExpandableTileIndices: getCultureExpandableTileIndices(state, city),
             specialists: { ...city.specialists },
             manualWorkers: city.manualWorkers,
             culture: city.culture,
@@ -433,6 +437,9 @@ export function buildObserverView(state: GameState, focusPlayerId?: number): Pla
               buildings: [...city.buildings],
               workedTileIndices: [...city.workedTileIndices],
               workableTileIndices: getWorkableTileIndices(state, city),
+              cultureTargetTileIdx: city.cultureTargetTileIdx ?? null,
+              nextCultureTileCost: getNextCultureTileThreshold((city.claimedTileIndices ?? []).length),
+              cultureExpandableTileIndices: getCultureExpandableTileIndices(state, city),
               specialists: { ...city.specialists },
               manualWorkers: city.manualWorkers,
               culture: city.culture,

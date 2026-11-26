@@ -88,6 +88,8 @@ export interface SerializedCity {
   readonly tradeRoutes: readonly TradeRoute[];
   readonly boughtThisTurn?: boolean;
   readonly stealCount?: number;
+  readonly claimedTileIndices?: readonly number[];
+  readonly cultureTargetTileIdx?: number | null;
 }
 
 export interface GameSaveSnapshot {
@@ -236,6 +238,10 @@ export function serializeGameState(state: GameState, savedAt = new Date().toISOS
       tradeRoutes: c.tradeRoutes.map((r) => ({ ...r })),
       ...(c.boughtThisTurn !== undefined ? { boughtThisTurn: c.boughtThisTurn } : {}),
       ...(c.stealCount !== undefined ? { stealCount: c.stealCount } : {}),
+      ...(c.claimedTileIndices && c.claimedTileIndices.length > 0
+        ? { claimedTileIndices: [...c.claimedTileIndices] }
+        : {}),
+      ...(c.cultureTargetTileIdx !== undefined ? { cultureTargetTileIdx: c.cultureTargetTileIdx } : {}),
     }));
 
   const diplomacy: [string, DiplomaticRelation][] = [...state.diplomacy.entries()]
@@ -405,6 +411,8 @@ export function deserializeGameState(raw: unknown): GameState {
       tradeRoutes: c.tradeRoutes.map((r: TradeRoute) => ({ ...r })),
       ...(c.boughtThisTurn !== undefined ? { boughtThisTurn: c.boughtThisTurn } : {}),
       ...(c.stealCount !== undefined ? { stealCount: c.stealCount } : {}),
+      ...(c.claimedTileIndices ? { claimedTileIndices: [...c.claimedTileIndices] } : {}),
+      ...(c.cultureTargetTileIdx !== undefined ? { cultureTargetTileIdx: c.cultureTargetTileIdx } : {}),
     });
   }
 

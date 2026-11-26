@@ -25,7 +25,7 @@ import {
   type HexCoord,
   type TechId,
 } from "@arete/shared";
-import { recomputeBorders } from "./borders";
+import { getCultureExpandableTileIndices, recomputeBorders } from "./borders";
 import { destroyPlayerSpaceship, evaluateVictoryConditions, resolveGoodyHutEntry } from "./world-systems";
 import {
   assignCityWorkers,
@@ -1012,6 +1012,27 @@ export function execSetCityProduction(
     if (!check.ok) return check;
   }
   city.production = production;
+  return { ok: true };
+}
+
+export function execSetCityCultureTarget(
+  state: GameState,
+  playerId: number,
+  cityId: number,
+  tileIdx: number | null,
+): ActionExecResult {
+  const city = state.cities.get(cityId);
+  if (!city || city.ownerId !== playerId) return { ok: false, reason: "City not found" };
+
+  if (tileIdx === null) {
+    city.cultureTargetTileIdx = null;
+    return { ok: true };
+  }
+  const expandable = getCultureExpandableTileIndices(state, city);
+  if (!expandable.includes(tileIdx)) {
+    return { ok: false, reason: `Tile ${tileIdx} is not eligible for cultural expansion` };
+  }
+  city.cultureTargetTileIdx = tileIdx;
   return { ok: true };
 }
 

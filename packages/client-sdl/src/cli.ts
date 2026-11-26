@@ -89,7 +89,15 @@ async function main(): Promise<void> {
   const loop = () => {
     if (!running) return;
     const events = sdl.pollEvents();
-    const res = input.processEvents(events, controller, camera, renderer.hudButtons, renderer.cityModal, renderer.optionsModal);
+    const res = input.processEvents(
+      events,
+      controller,
+      camera,
+      renderer.hudButtons,
+      renderer.cityModal,
+      renderer.techModal,
+      renderer.optionsModal,
+    );
     if (res.quit) {
       running = false;
       transport.close();

@@ -205,6 +205,15 @@ export function buildPlayerView(state: GameState, playerId: number): PlayerView 
     };
   });
 
+  let sciencePerTurn = 0;
+  if (player.government !== "anarchy") {
+    for (const city of state.cities.values()) {
+      if (city.ownerId === playerId) {
+        sciencePerTurn += evaluateCity(state, city).scienceOutput;
+      }
+    }
+  }
+
   return {
     turn: state.turn,
     turnMode: state.config.turnMode,
@@ -225,7 +234,9 @@ export function buildPlayerView(state: GameState, playerId: number): PlayerView 
       scienceRate: player.scienceRate,
       knownTechs: [...player.knownTechs],
       currentResearch: player.currentResearch,
+      researchGoal: player.researchGoal,
       researchBulbs: player.researchBulbs,
+      sciencePerTurn,
     },
     players,
     tiles,

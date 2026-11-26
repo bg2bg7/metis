@@ -97,6 +97,7 @@ export interface PlayerState {
   scienceRate: number;
   knownTechs: Set<TechId>;
   currentResearch: TechId | null;
+  researchGoal: TechId | null;
   researchBulbs: number;
   turnEnded: boolean;
   cityNameCounter: number;
@@ -209,7 +210,9 @@ export interface PlayerSelfInfo extends PlayerPublicInfo {
   readonly scienceRate: number;
   readonly knownTechs: readonly TechId[];
   readonly currentResearch: TechId | null;
+  readonly researchGoal: TechId | null;
   readonly researchBulbs: number;
+  readonly sciencePerTurn: number;
 }
 
 export interface PlayerView {
@@ -277,7 +280,7 @@ export function hashGameState(state: GameState): string {
   for (const p of sortedPlayers) {
     const techs = [...p.knownTechs].sort().join(",");
     mix(
-      `|p:${p.id},${p.alive},${p.gold},${p.government},${p.anarchyTurnsLeft},${p.currentResearch ?? ""},${p.researchBulbs},${techs}`,
+      `|p:${p.id},${p.alive},${p.gold},${p.government},${p.anarchyTurnsLeft},${p.currentResearch ?? ""},${p.researchGoal ?? ""},${p.researchBulbs},${techs}`,
     );
   }
 

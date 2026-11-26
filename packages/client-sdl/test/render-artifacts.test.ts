@@ -134,4 +134,41 @@ describe("SDL3 Hexemplio rendering artifact regression", () => {
     expect(g[0]!).toBeLessThan(60);
     expect(b[0]!).toBeLessThan(70);
   });
+
+  it("renders the Tech Tree modal with DAG nodes, hover inspection, and Close/Goal hitboxes", async () => {
+    const lib = dlopen("libSDL3.so.0", {
+      SDL_SetHint: { args: [FFIType.cstring, FFIType.cstring], returns: FFIType.bool },
+    });
+    lib.symbols.SDL_SetHint(Buffer.from("SDL_VIDEO_DRIVER\0"), Buffer.from("dummy\0"));
+    lib.symbols.SDL_SetHint(Buffer.from("SDL_RENDER_DRIVER\0"), Buffer.from("software\0"));
+
+    const sdl = Sdl3Context.create("TechModalSmoke", 1280, 800, null);
+    const atlas = new HexemplioAtlas(sdl, resolve(import.meta.dir, "../../../assets/hexemplio"));
+    const renderer = new ClientRenderer(sdl, atlas);
+    const camera = new Camera(1280, 800);
+
+    const room = new GameRoom({
+      minPlayers: 1,
+      config: { seed: 42, width: 16, height: 12, wrapX: true, wrapY: false, turnMode: "alternating", maxTurns: 20 },
+    });
+    const pair = createMemoryTransportPair("p1");
+    room.attachConnection(pair.server);
+    const ctrl = new ClientController("Human", pair.client);
+    ctrl.connect();
+    await new Promise((r) => setTimeout(r, 10));
+
+    ctrl.setResearchGoal("the_republic");
+    await new Promise((r) => setTimeout(r, 10));
+    ctrl.openTechModal();
+    renderer.techModal.hoveredTechId = "the_republic";
+    renderer.render(ctrl, camera);
+
+    expect(renderer.techModal.hitBoxes.some((b) => b.action.kind === "close")).toBe(true);
+    expect(renderer.techModal.hitBoxes.some((b) => b.action.kind === "clear_goal")).toBe(true);
+    expect(renderer.techModal.hitBoxes.filter((b) => b.action.kind === "tech").length).toBeGreaterThan(10);
+
+    renderer.destroy();
+    atlas.destroy();
+    sdl.destroy();
+  });
 });

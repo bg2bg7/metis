@@ -248,6 +248,7 @@ export function createGameState(config: GameConfig, playerSetups: readonly Playe
       scienceRate: 60,
       knownTechs: new Set(),
       currentResearch: null,
+      researchGoal: null,
       researchBulbs: 0,
       turnEnded: false,
       cityNameCounter: 0,

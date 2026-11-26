@@ -31,6 +31,7 @@ export const SDLK_M = 0x0000006d;
 export const SDLK_O = 0x0000006f;
 export const SDLK_R = 0x00000072;
 export const SDLK_S = 0x00000073;
+export const SDLK_T = 0x00000074;
 export const SDLK_W = 0x00000077;
 export const SDLK_RIGHT = 0x4000004f;
 export const SDLK_LEFT = 0x40000050;
@@ -70,6 +71,7 @@ const sdlLib = dlopen("libSDL3.so.0", {
     args: [FFIType.ptr, FFIType.f32, FFIType.f32, FFIType.f32, FFIType.f32],
     returns: FFIType.bool,
   },
+  SDL_SetRenderClipRect: { args: [FFIType.ptr, FFIType.ptr], returns: FFIType.bool },
   SDL_RenderTexture: {
     args: [FFIType.ptr, FFIType.ptr, FFIType.ptr, FFIType.ptr],
     returns: FFIType.bool,
@@ -108,6 +110,7 @@ const eventBuf = new Uint8Array(128);
 const eventView = new DataView(eventBuf.buffer);
 const srcRectBuf = new Float32Array(4);
 const dstRectBuf = new Float32Array(4);
+const clipRectBuf = new Int32Array(4);
 const sizeWBuf = new Float32Array(1);
 const sizeHBuf = new Float32Array(1);
 
@@ -192,6 +195,18 @@ export class Sdl3Context {
 
   drawLine(x1: number, y1: number, x2: number, y2: number): void {
     sdlLib.symbols.SDL_RenderLine(this.renderer, x1, y1, x2, y2);
+  }
+
+  setClipRect(x: number, y: number, w: number, h: number): void {
+    clipRectBuf[0] = Math.floor(x);
+    clipRectBuf[1] = Math.floor(y);
+    clipRectBuf[2] = Math.floor(w);
+    clipRectBuf[3] = Math.floor(h);
+    sdlLib.symbols.SDL_SetRenderClipRect(this.renderer, ptr(clipRectBuf));
+  }
+
+  clearClipRect(): void {
+    sdlLib.symbols.SDL_SetRenderClipRect(this.renderer, null);
   }
 
   loadTexture(pngPath: string): Pointer | null {

@@ -104,6 +104,16 @@ describe("ClientController end-to-end flow (headless)", () => {
     client.closeOptionsModal();
     expect(client.optionsModalOpen).toBe(false);
 
+    // Tech Tree modal & goal selection
+    client.toggleTechModal();
+    expect(client.techModalOpen).toBe(true);
+    client.setResearchGoal("the_republic");
+    await flushMicrotasks();
+    expect(client.view!.self.researchGoal).toBe("the_republic");
+    expect(client.view!.self.currentResearch).not.toBeNull();
+    client.closeTechModal();
+    expect(client.techModalOpen).toBe(false);
+
     // End turn -> bot plays -> turn advances to 2
     client.endTurn();
     await flushMicrotasks(20);

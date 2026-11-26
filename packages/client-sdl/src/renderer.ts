@@ -20,12 +20,13 @@ import {
 } from "./hex-projection";
 import { OptionsModalRenderer } from "./options-modal";
 import type { Sdl3Context } from "./sdl3";
+import { TechModalRenderer } from "./tech-modal";
 
 export const TOP_BAR_H = 38;
 export const BOTTOM_BAR_H = 96;
 
 export interface HudButtonRect {
-  readonly id: "end_turn" | "cycle_research" | "open_city" | "options";
+  readonly id: "end_turn" | "open_tech" | "open_city" | "options";
   readonly x: number;
   readonly y: number;
   readonly w: number;
@@ -66,6 +67,7 @@ export class ClientRenderer {
   private readonly atlas: HexemplioAtlas;
   private readonly textCache = new Map<string, CachedText>();
   readonly cityModal: CityModalRenderer;
+  readonly techModal: TechModalRenderer;
   readonly optionsModal: OptionsModalRenderer;
   hudButtons: HudButtonRect[] = [];
 
@@ -73,6 +75,7 @@ export class ClientRenderer {
     this.sdl = sdl;
     this.atlas = atlas;
     this.cityModal = new CityModalRenderer(sdl, atlas);
+    this.techModal = new TechModalRenderer(sdl);
     this.optionsModal = new OptionsModalRenderer(sdl);
   }
 
@@ -119,6 +122,8 @@ export class ClientRenderer {
     const modalCity = controller.getOpenModalCity();
     if (modalCity) {
       this.cityModal.render(view, modalCity, controller, camera.viewportW, camera.viewportH, this.drawText);
+    } else if (controller.techModalOpen) {
+      this.techModal.render(view, controller, camera.viewportW, camera.viewportH, this.drawText);
     } else if (controller.optionsModalOpen) {
       this.optionsModal.render(controller, camera.viewportW, camera.viewportH, this.drawText);
     }
@@ -217,7 +222,7 @@ export class ClientRenderer {
     }
 
     // Pass 3: Hover hex outline & selected-unit A* pathing (when no modal is open)
-    if (controller.openCityModalId === null && !controller.optionsModalOpen) {
+    if (controller.openCityModalId === null && !controller.techModalOpen && !controller.optionsModalOpen) {
       if (controller.hoveredHex) {
         const tl = hexToWorldTopLeft(controller.hoveredHex);
         for (const shift of wrapShifts) {
@@ -275,6 +280,7 @@ export class ClientRenderer {
 
     if (
       controller.openCityModalId === null &&
+      !controller.techModalOpen &&
       !controller.optionsModalOpen &&
       controller.selectedUnitId !== null &&
       controller.hoverOdds &&
@@ -467,8 +473,8 @@ export class ClientRenderer {
     const topLeftText = `Turn ${view.turn} | ${turnTag} | Gold: ${view.self.gold} | Gov: ${view.self.government}`;
     this.drawText(topLeftText, 12, 10, 235, 240, 250);
 
-    const resLabel = `Tech: ${researchName} (${view.self.researchBulbs}b)`;
-    const resW = Math.max(190, resLabel.length * 8.5 + 16);
+    const resLabel = `Tech [T]: ${researchName} (${view.self.researchBulbs}b)`;
+    const resW = Math.max(210, resLabel.length * 8.5 + 16);
     const optW = 88;
     const endX = W - 132;
     const optX = endX - optW - 8;
@@ -479,7 +485,7 @@ export class ClientRenderer {
     this.sdl.setDrawColor(100, 140, 210, 255);
     this.sdl.drawRect(resX, 5, resW, 28);
     this.drawText(resLabel, resX + 8, 10, 180, 220, 255);
-    this.hudButtons.push({ id: "cycle_research", x: resX, y: 5, w: resW, h: 28 });
+    this.hudButtons.push({ id: "open_tech", x: resX, y: 5, w: resW, h: 28 });
 
     this.sdl.setDrawColor(46, 52, 68, 255);
     this.sdl.fillRect(optX, 5, optW, 28);

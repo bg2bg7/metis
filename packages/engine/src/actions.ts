@@ -2,6 +2,8 @@ import {
   BUILDINGS,
   canResearchTech,
   getAvailableTechs,
+  getMissingPrereqChain,
+  getNextTechForGoal,
   getTechBulbCost,
   GOVERNMENTS,
   hexDistance,
@@ -36,6 +38,7 @@ export type GameCommand =
     }
   | { readonly type: "set_city_workers"; readonly cityId: number; readonly tileIndices: readonly number[] | null }
   | { readonly type: "set_research"; readonly techId: TechId }
+  | { readonly type: "set_research_goal"; readonly techId: TechId | null }
   | { readonly type: "set_tax_rates"; readonly tax: number; readonly luxury: number; readonly science: number }
   | { readonly type: "start_revolution"; readonly targetGovernment: Exclude<GovernmentId, "anarchy"> }
   | { readonly type: "end_turn" };
@@ -140,8 +143,13 @@ function advanceFullTurn(state: GameState, events: GameEvent[]): void {
 
     // Research completion
     if (!player.currentResearch) {
-      const avail = getAvailableTechs(player.knownTechs);
-      if (avail.length > 0) player.currentResearch = avail[0]!;
+      if (player.researchGoal) {
+        player.currentResearch = getNextTechForGoal(player.researchGoal, player.knownTechs);
+      }
+      if (!player.currentResearch) {
+        const avail = getAvailableTechs(player.knownTechs);
+        if (avail.length > 0) player.currentResearch = avail[0]!;
+      }
     }
     if (player.currentResearch) {
       const cost = getTechBulbCost(player.currentResearch, player.knownTechs.size);
@@ -150,8 +158,16 @@ function advanceFullTurn(state: GameState, events: GameEvent[]): void {
         player.researchBulbs -= cost;
         player.knownTechs.add(researched);
         events.push({ type: "tech_researched", playerId: pid, techId: researched });
-        const avail = getAvailableTechs(player.knownTechs);
-        player.currentResearch = avail[0] ?? null;
+
+        if (player.researchGoal === researched) {
+          player.researchGoal = null;
+        }
+        if (player.researchGoal) {
+          player.currentResearch = getNextTechForGoal(player.researchGoal, player.knownTechs);
+        } else {
+          const avail = getAvailableTechs(player.knownTechs);
+          player.currentResearch = avail[0] ?? null;
+        }
       }
     }
 
@@ -539,6 +555,26 @@ export function applyCommand(state: GameState, playerId: number, cmd: GameComman
         return { ok: false, reason: `Cannot research ${cmd.techId}` };
       }
       player.currentResearch = cmd.techId;
+      if (player.researchGoal === cmd.techId) {
+        player.researchGoal = null;
+      }
+      return { ok: true, events };
+    }
+
+    case "set_research_goal": {
+      if (cmd.techId === null) {
+        player.researchGoal = null;
+        return { ok: true, events };
+      }
+      if (player.knownTechs.has(cmd.techId)) {
+        return { ok: false, reason: `${cmd.techId} is already researched` };
+      }
+      player.researchGoal = cmd.techId;
+      const chain = getMissingPrereqChain(cmd.techId, player.knownTechs);
+      if (!player.currentResearch || !chain.includes(player.currentResearch)) {
+        const next = getNextTechForGoal(cmd.techId, player.knownTechs);
+        if (next) player.currentResearch = next;
+      }
       return { ok: true, events };
     }
 

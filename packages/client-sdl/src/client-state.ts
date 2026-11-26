@@ -53,6 +53,7 @@ export class ClientController {
   selectedUnitId: number | null = null;
   selectedCityId: number | null = null;
   openCityModalId: number | null = null;
+  techModalOpen = false;
   optionsModalOpen = false;
   options: ClientOptions = { showTileBorders: false };
   hoveredHex: HexCoord | null = null;
@@ -182,6 +183,8 @@ export class ClientController {
 
   openOptionsModal(): void {
     this.optionsModalOpen = true;
+    this.techModalOpen = false;
+    this.openCityModalId = null;
     this.hoverPath = [];
     this.hoverOdds = null;
   }
@@ -193,6 +196,33 @@ export class ClientController {
   toggleOptionsModal(): void {
     if (this.optionsModalOpen) this.closeOptionsModal();
     else this.openOptionsModal();
+  }
+
+  openTechModal(): void {
+    this.techModalOpen = true;
+    this.optionsModalOpen = false;
+    this.openCityModalId = null;
+    this.hoverPath = [];
+    this.hoverOdds = null;
+  }
+
+  closeTechModal(): void {
+    this.techModalOpen = false;
+  }
+
+  toggleTechModal(): void {
+    if (this.techModalOpen) this.closeTechModal();
+    else this.openTechModal();
+  }
+
+  setResearch(techId: TechId): void {
+    if (!this.view || !this.isMyTurn()) return;
+    this.sendCommand({ type: "set_research", techId });
+  }
+
+  setResearchGoal(techId: TechId | null): void {
+    if (!this.view || !this.isMyTurn()) return;
+    this.sendCommand({ type: "set_research_goal", techId });
   }
 
   toggleTileBorders(): void {

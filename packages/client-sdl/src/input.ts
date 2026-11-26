@@ -1,8 +1,10 @@
+import { canResearchTech } from "@arete/shared";
 import type { CityModalRenderer } from "./city-modal";
 import type { ClientController } from "./client-state";
 import { worldToHex, type Camera } from "./hex-projection";
 import type { OptionsModalRenderer } from "./options-modal";
 import { BOTTOM_BAR_H, TOP_BAR_H, type HudButtonRect } from "./renderer";
+import type { TechModalRenderer } from "./tech-modal";
 import {
   SDLK_A,
   SDLK_B,
@@ -21,6 +23,7 @@ import {
   SDLK_RIGHT,
   SDLK_S,
   SDLK_SPACE,
+  SDLK_T,
   SDLK_TAB,
   SDLK_UP,
   SDLK_W,
@@ -33,6 +36,8 @@ export class InputHandler {
   private dragMoved = false;
   private dragStartX = 0;
   private dragStartY = 0;
+  private techDragging = false;
+  private techDragMoved = false;
 
   processEvents(
     events: readonly SdlEvent[],
@@ -40,6 +45,7 @@ export class InputHandler {
     camera: Camera,
     hudButtons: readonly HudButtonRect[],
     cityModal: CityModalRenderer,
+    techModal: TechModalRenderer,
     optionsModal: OptionsModalRenderer,
   ): { quit: boolean } {
     const view = controller.view;
@@ -48,6 +54,51 @@ export class InputHandler {
       if (ev.type === "quit") return { quit: true };
       if (ev.type === "window_resized") {
         camera.resize(ev.width, ev.height);
+        continue;
+      }
+
+      // Tech Tree modal intercepts input while open
+      if (controller.techModalOpen) {
+        if (ev.type === "key_down" && !ev.repeat) {
+          if (ev.key === SDLK_ESCAPE || ev.key === SDLK_T) {
+            this.techDragging = false;
+            controller.closeTechModal();
+          }
+        } else if (ev.type === "mouse_wheel") {
+          techModal.scrollBy(0, -ev.y * 56);
+        } else if (ev.type === "mouse_down" && ev.button === 1) {
+          if (techModal.isInsideDag(ev.x, ev.y)) {
+            this.techDragging = true;
+            this.techDragMoved = false;
+            this.dragStartX = ev.x;
+            this.dragStartY = ev.y;
+          } else {
+            const hit = techModal.hitTest(ev.x, ev.y);
+            if (hit?.kind === "close") controller.closeTechModal();
+            else if (hit?.kind === "clear_goal") controller.setResearchGoal(null);
+          }
+        } else if (ev.type === "mouse_motion") {
+          if (this.techDragging) {
+            const dist = Math.hypot(ev.x - this.dragStartX, ev.y - this.dragStartY);
+            if (dist > 5) this.techDragMoved = true;
+            techModal.scrollBy(-ev.dx, -ev.dy);
+          } else {
+            techModal.updateHover(ev.x, ev.y);
+          }
+        } else if (ev.type === "mouse_up" && ev.button === 1) {
+          if (this.techDragging && !this.techDragMoved && view) {
+            const hit = techModal.hitTest(ev.x, ev.y);
+            if (hit?.kind === "tech") {
+              const known = new Set(view.self.knownTechs);
+              if (canResearchTech(hit.techId, known)) {
+                controller.setResearch(hit.techId);
+              } else if (!known.has(hit.techId)) {
+                controller.setResearchGoal(hit.techId);
+              }
+            }
+          }
+          this.techDragging = false;
+        }
         continue;
       }
 
@@ -131,6 +182,8 @@ export class InputHandler {
               controller.toggleTileBorders();
             } else if (ev.key === SDLK_O) {
               controller.toggleOptionsModal();
+            } else if (ev.key === SDLK_T) {
+              controller.toggleTechModal();
             } else if (ev.key === SDLK_I) {
               controller.issueUnitOrder("irrigate");
             } else if (ev.key === SDLK_M) {
@@ -167,7 +220,7 @@ export class InputHandler {
               );
               if (hit) {
                 if (hit.id === "end_turn") controller.endTurn();
-                else if (hit.id === "cycle_research") controller.cycleResearch();
+                else if (hit.id === "open_tech") controller.toggleTechModal();
                 else if (hit.id === "options") controller.toggleOptionsModal();
                 else if (hit.id === "open_city" && controller.selectedCityId !== null) {
                   controller.openCityModal(controller.selectedCityId);
@@ -216,7 +269,7 @@ export class InputHandler {
       }
     }
 
-    if (view && controller.openCityModalId === null && !controller.optionsModalOpen) {
+    if (view && controller.openCityModalId === null && !controller.techModalOpen && !controller.optionsModalOpen) {
       const panSpeed = 14;
       let dx = 0;
       let dy = 0;

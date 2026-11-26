@@ -28,6 +28,12 @@ export type GameCommand =
   | { readonly type: "work_tile"; readonly unitId: number; readonly task: "road" | "irrigation" | "mine" }
   | { readonly type: "skip_unit"; readonly unitId: number }
   | { readonly type: "set_city_production"; readonly cityId: number; readonly production: ProductionTarget }
+  | {
+      readonly type: "set_city_build_queue";
+      readonly cityId: number;
+      readonly production: ProductionTarget;
+      readonly buildQueue: readonly ProductionTarget[];
+    }
   | { readonly type: "set_city_workers"; readonly cityId: number; readonly tileIndices: readonly number[] | null }
   | { readonly type: "set_research"; readonly techId: TechId }
   | { readonly type: "set_tax_rates"; readonly tax: number; readonly luxury: number; readonly science: number }
@@ -396,6 +402,7 @@ export function applyCommand(state: GameState, playerId: number, cmd: GameComman
         foodStock: 0,
         shieldStock: 0,
         production: { kind: "unit" as const, id: "warriors" as const },
+        buildQueue: [],
         buildings: new Set(isFirstCity ? (["palace"] as const) : []),
         workedTileIndices: [],
         manualWorkers: false,
@@ -468,6 +475,35 @@ export function applyCommand(state: GameState, playerId: number, cmd: GameComman
       }
 
       city.production = cmd.production;
+      return { ok: true, events };
+    }
+
+    case "set_city_build_queue": {
+      const city = state.cities.get(cmd.cityId);
+      if (!city || city.ownerId !== playerId) return { ok: false, reason: "City not found" };
+
+      const allItems: ProductionTarget[] = [cmd.production, ...cmd.buildQueue];
+      const seenBuildings = new Set<string>(city.buildings);
+      for (const item of allItems) {
+        if (item.kind === "unit") {
+          const uDef = UNIT_TYPES[item.id];
+          if (uDef.techReq && !player.knownTechs.has(uDef.techReq)) {
+            return { ok: false, reason: `Requires tech ${uDef.techReq}` };
+          }
+        } else {
+          const bDef = BUILDINGS[item.id];
+          if (seenBuildings.has(bDef.id)) {
+            return { ok: false, reason: `Duplicate or already built ${bDef.name}` };
+          }
+          if (bDef.techReq && !player.knownTechs.has(bDef.techReq)) {
+            return { ok: false, reason: `Requires tech ${bDef.techReq}` };
+          }
+          seenBuildings.add(bDef.id);
+        }
+      }
+
+      city.production = cmd.production;
+      city.buildQueue = [...cmd.buildQueue];
       return { ok: true, events };
     }
 

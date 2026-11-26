@@ -56,6 +56,7 @@ export interface CityState {
   foodStock: number;
   shieldStock: number;
   production: ProductionTarget;
+  buildQueue: ProductionTarget[];
   buildings: Set<BuildingId>;
   /** Tile indices (in map.tiles) worked by citizens (excluding city center). */
   workedTileIndices: number[];
@@ -158,6 +159,19 @@ export interface UnitView {
   readonly workerTask: WorkerTask | null;
 }
 
+export interface CityEconomySummary {
+  readonly foodOutput: number;
+  readonly foodSurplus: number;
+  readonly shieldOutput: number;
+  readonly shieldSurplus: number;
+  readonly tradeOutput: number;
+  readonly goldOutput: number;
+  readonly luxuryOutput: number;
+  readonly scienceOutput: number;
+  readonly buildingUpkeep: number;
+  readonly unhappyCitizens: number;
+}
+
 export interface CityView {
   readonly id: number;
   readonly name: string;
@@ -170,9 +184,12 @@ export interface CityView {
     readonly foodStock: number;
     readonly shieldStock: number;
     readonly production: ProductionTarget;
+    readonly buildQueue: readonly ProductionTarget[];
     readonly buildings: readonly BuildingId[];
     readonly workedTileIndices: readonly number[];
+    readonly workableTileIndices: readonly number[];
     readonly manualWorkers: boolean;
+    readonly summary: CityEconomySummary;
   };
 }
 
@@ -267,8 +284,9 @@ export function hashGameState(state: GameState): string {
   const sortedCities = [...state.cities.values()].sort((a, b) => a.id - b.id);
   for (const c of sortedCities) {
     const bldgs = [...c.buildings].sort().join(",");
+    const q = c.buildQueue.map((t) => `${t.kind}:${t.id}`).join(",");
     mix(
-      `|c:${c.id},${c.ownerId},${c.col},${c.row},${c.size},${c.foodStock},${c.shieldStock},${c.production.kind}:${c.production.id},${bldgs}`,
+      `|c:${c.id},${c.ownerId},${c.col},${c.row},${c.size},${c.foodStock},${c.shieldStock},${c.production.kind}:${c.production.id},q=[${q}],${bldgs}`,
     );
   }
 

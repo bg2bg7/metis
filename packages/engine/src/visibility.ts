@@ -1,4 +1,5 @@
 import { hexSpiral, hexToIndex, UNIT_TYPES } from "@arete/shared";
+import { evaluateCity, getWorkableTileIndices } from "./city";
 import type {
   CityView,
   GameState,
@@ -162,9 +163,12 @@ export function buildPlayerView(state: GameState, playerId: number): PlayerView 
             foodStock: city.foodStock,
             shieldStock: city.shieldStock,
             production: city.production,
+            buildQueue: [...city.buildQueue],
             buildings: [...city.buildings],
             workedTileIndices: [...city.workedTileIndices],
+            workableTileIndices: getWorkableTileIndices(state, city),
             manualWorkers: city.manualWorkers,
+            summary: evaluateCity(state, city),
           }
         : undefined,
     });

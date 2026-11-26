@@ -1,7 +1,8 @@
 import { describe, expect, it } from "bun:test";
 import {
   Camera,
-  HEX_TILE_W,
+  HEX_COL_STEP,
+  HEX_ROW_STEP,
   hexToWorldCenter,
   worldToHex,
 } from "@arete/client-sdl";
@@ -9,8 +10,8 @@ import type { MapTopology } from "@arete/shared";
 
 const TOPO: MapTopology = { width: 24, height: 16, wrapX: true, wrapY: false };
 
-describe("Hexemplio iso-hex projection & camera", () => {
-  it("round-trips hexToWorldCenter -> worldToHex across even and odd rows", () => {
+describe("flat-top Hexemplio iso-hex projection & camera", () => {
+  it("round-trips hexToWorldCenter -> worldToHex across even and odd columns", () => {
     for (let row = 0; row < TOPO.height; row++) {
       for (let col = 0; col < TOPO.width; col++) {
         const c = { col, row };
@@ -20,8 +21,18 @@ describe("Hexemplio iso-hex projection & camera", () => {
     }
   });
 
+  it("places direct North/South hexes exactly 64px apart and adjacent columns 63px apart", () => {
+    const a = hexToWorldCenter({ col: 4, row: 5 });
+    const south = hexToWorldCenter({ col: 4, row: 6 });
+    const se = hexToWorldCenter({ col: 5, row: 5 });
+    expect(south.x - a.x).toBe(0);
+    expect(south.y - a.y).toBe(HEX_ROW_STEP);
+    expect(se.x - a.x).toBe(HEX_COL_STEP);
+    expect(se.y - a.y).toBe(HEX_ROW_STEP * 0.5);
+  });
+
   it("wraps horizontal world coordinates cleanly across the map seam", () => {
-    const mapPixelW = TOPO.width * HEX_TILE_W;
+    const mapPixelW = TOPO.width * HEX_COL_STEP;
     const edgeCenter = hexToWorldCenter({ col: 0, row: 4 });
     expect(worldToHex(edgeCenter.x + mapPixelW, edgeCenter.y, TOPO)).toEqual({ col: 0, row: 4 });
     expect(worldToHex(edgeCenter.x - mapPixelW, edgeCenter.y, TOPO)).toEqual({ col: 0, row: 4 });

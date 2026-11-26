@@ -3,6 +3,7 @@ import { dlopen, FFIType, ptr, type Pointer } from "bun:ffi";
 export const SDL_INIT_VIDEO = 0x00000020;
 export const SDL_WINDOW_RESIZABLE = 0x0000000000000020n;
 export const SDL_BLENDMODE_BLEND = 0x00000001;
+export const SDL_SCALEMODE_NEAREST = 0;
 
 // SDL3 event type constants (from /usr/include/SDL3/SDL_events.h)
 export const SDL_EVENT_QUIT = 0x100;
@@ -21,10 +22,13 @@ export const SDLK_TAB = 0x00000009;
 export const SDLK_SPACE = 0x00000020;
 export const SDLK_A = 0x00000061;
 export const SDLK_B = 0x00000062;
+export const SDLK_C = 0x00000063;
 export const SDLK_D = 0x00000064;
 export const SDLK_F = 0x00000066;
+export const SDLK_G = 0x00000067;
 export const SDLK_I = 0x00000069;
 export const SDLK_M = 0x0000006d;
+export const SDLK_O = 0x0000006f;
 export const SDLK_R = 0x00000072;
 export const SDLK_S = 0x00000073;
 export const SDLK_W = 0x00000077;
@@ -75,6 +79,7 @@ const sdlLib = dlopen("libSDL3.so.0", {
     returns: FFIType.bool,
   },
   SDL_SetTextureAlphaMod: { args: [FFIType.ptr, FFIType.u8], returns: FFIType.bool },
+  SDL_SetTextureScaleMode: { args: [FFIType.ptr, FFIType.u32], returns: FFIType.bool },
   SDL_GetTextureSize: { args: [FFIType.ptr, FFIType.ptr, FFIType.ptr], returns: FFIType.bool },
   SDL_DestroyTexture: { args: [FFIType.ptr], returns: FFIType.void },
   SDL_CreateTextureFromSurface: { args: [FFIType.ptr, FFIType.ptr], returns: FFIType.ptr },
@@ -190,7 +195,13 @@ export class Sdl3Context {
   }
 
   loadTexture(pngPath: string): Pointer | null {
-    return (imgLib.symbols.IMG_LoadTexture(this.renderer, cstr(pngPath)) as Pointer | null) ?? null;
+    const tex = (imgLib.symbols.IMG_LoadTexture(this.renderer, cstr(pngPath)) as Pointer | null) ?? null;
+    if (tex) {
+      // Nearest-neighbor prevents GPU bilinear filtering from bleeding 1px green
+      // sprite-sheet borders or transparent-black hex edges at fractional zoom/pan.
+      sdlLib.symbols.SDL_SetTextureScaleMode(tex, SDL_SCALEMODE_NEAREST);
+    }
+    return tex;
   }
 
   destroyTexture(tex: Pointer): void {

@@ -1,16 +1,21 @@
+import type { CityModalRenderer } from "./city-modal";
 import type { ClientController } from "./client-state";
 import { worldToHex, type Camera } from "./hex-projection";
+import type { OptionsModalRenderer } from "./options-modal";
 import { BOTTOM_BAR_H, TOP_BAR_H, type HudButtonRect } from "./renderer";
 import {
   SDLK_A,
   SDLK_B,
+  SDLK_C,
   SDLK_D,
   SDLK_DOWN,
   SDLK_ESCAPE,
   SDLK_F,
+  SDLK_G,
   SDLK_I,
   SDLK_LEFT,
   SDLK_M,
+  SDLK_O,
   SDLK_R,
   SDLK_RETURN,
   SDLK_RIGHT,
@@ -34,32 +39,98 @@ export class InputHandler {
     controller: ClientController,
     camera: Camera,
     hudButtons: readonly HudButtonRect[],
+    cityModal: CityModalRenderer,
+    optionsModal: OptionsModalRenderer,
   ): { quit: boolean } {
     const view = controller.view;
 
     for (const ev of events) {
+      if (ev.type === "quit") return { quit: true };
+      if (ev.type === "window_resized") {
+        camera.resize(ev.width, ev.height);
+        continue;
+      }
+
+      // Options modal intercepts input while open
+      if (controller.optionsModalOpen) {
+        if (ev.type === "key_down" && !ev.repeat) {
+          if (ev.key === SDLK_ESCAPE || ev.key === SDLK_O) {
+            controller.closeOptionsModal();
+          } else if (ev.key === SDLK_G) {
+            controller.toggleTileBorders();
+          }
+        } else if (ev.type === "mouse_down" && ev.button === 1) {
+          const hit = optionsModal.hitTest(ev.x, ev.y);
+          if (hit?.kind === "close") controller.closeOptionsModal();
+          else if (hit?.kind === "toggle_tile_borders") controller.toggleTileBorders();
+        }
+        continue;
+      }
+
+      // If City UI modal is open, intercept input exclusively for the modal
+      if (controller.openCityModalId !== null) {
+        if (ev.type === "key_down" && !ev.repeat && ev.key === SDLK_ESCAPE) {
+          controller.closeCityModal();
+        } else if (ev.type === "mouse_down" && (ev.button === 1 || ev.button === 3)) {
+          const hit = cityModal.hitTest(ev.x, ev.y);
+          if (hit) {
+            const cid = controller.openCityModalId;
+            switch (hit.kind) {
+              case "close":
+                controller.closeCityModal();
+                break;
+              case "auto_governor":
+                controller.resetCityAutoGovernor(cid);
+                break;
+              case "tile":
+                controller.toggleCityWorkerTile(cid, hit.tileIdx);
+                break;
+              case "queue_up":
+                controller.moveQueueItemUp(cid, hit.queueIndex);
+                break;
+              case "queue_remove":
+                controller.removeQueueItem(cid, hit.queueIndex);
+                break;
+              case "catalog_item":
+                if (ev.button === 3) {
+                  controller.setImmediateProduction(cid, hit.target);
+                } else {
+                  controller.enqueueCityProduction(cid, hit.target);
+                }
+                break;
+            }
+          }
+        }
+        continue;
+      }
+
       switch (ev.type) {
-        case "quit":
-          return { quit: true };
-
-        case "window_resized":
-          camera.resize(ev.width, ev.height);
-          break;
-
         case "key_down":
           this.pressedKeys.add(ev.key);
           if (!ev.repeat) {
             if (ev.key === SDLK_ESCAPE) {
-              if (controller.selectedUnitId !== null || controller.selectedCityId !== null) {
-                controller.selectedUnitId = null;
-                controller.selectedCityId = null;
+              // Escape ALWAYS cancels selection & clears pathing (never quits the window)
+              controller.clearSelection();
+            } else if (ev.key === SDLK_C) {
+              if (controller.selectedCityId !== null) {
+                controller.openCityModal(controller.selectedCityId);
               } else {
-                return { quit: true };
+                const u = controller.getSelectedUnit();
+                if (u && view) {
+                  const ownCity = view.cities.find(
+                    (c) => c.ownerId === view.self.id && c.col === u.col && c.row === u.row,
+                  );
+                  if (ownCity) controller.openCityModal(ownCity.id);
+                }
               }
             } else if (ev.key === SDLK_B) {
               controller.issueUnitOrder("found_city");
             } else if (ev.key === SDLK_F) {
               controller.issueUnitOrder("fortify");
+            } else if (ev.key === SDLK_G) {
+              controller.toggleTileBorders();
+            } else if (ev.key === SDLK_O) {
+              controller.toggleOptionsModal();
             } else if (ev.key === SDLK_I) {
               controller.issueUnitOrder("irrigate");
             } else if (ev.key === SDLK_M) {
@@ -90,7 +161,6 @@ export class InputHandler {
 
         case "mouse_down":
           if (ev.button === 1 || ev.button === 2) {
-            // Check HUD buttons first on left click
             if (ev.button === 1) {
               const hit = hudButtons.find(
                 (b) => ev.x >= b.x && ev.x <= b.x + b.w && ev.y >= b.y && ev.y <= b.y + b.h,
@@ -98,8 +168,9 @@ export class InputHandler {
               if (hit) {
                 if (hit.id === "end_turn") controller.endTurn();
                 else if (hit.id === "cycle_research") controller.cycleResearch();
-                else if (hit.id === "cycle_production" && controller.selectedCityId !== null) {
-                  controller.cycleCityProduction(controller.selectedCityId);
+                else if (hit.id === "options") controller.toggleOptionsModal();
+                else if (hit.id === "open_city" && controller.selectedCityId !== null) {
+                  controller.openCityModal(controller.selectedCityId);
                 }
                 break;
               }
@@ -145,8 +216,7 @@ export class InputHandler {
       }
     }
 
-    // Continuous WASD / Arrow camera pan
-    if (view) {
+    if (view && controller.openCityModalId === null && !controller.optionsModalOpen) {
       const panSpeed = 14;
       let dx = 0;
       let dy = 0;

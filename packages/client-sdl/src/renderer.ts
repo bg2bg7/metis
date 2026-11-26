@@ -8,26 +8,39 @@ import {
   TERRAIN_LAYER1_TAG,
   UNIT_TAG,
 } from "./atlas";
+import { CityModalRenderer } from "./city-modal";
 import type { ClientController } from "./client-state";
 import {
   Camera,
+  HEX_COL_STEP,
   HEX_TILE_H,
   HEX_TILE_W,
   hexToWorldCenter,
   hexToWorldTopLeft,
 } from "./hex-projection";
+import { OptionsModalRenderer } from "./options-modal";
 import type { Sdl3Context } from "./sdl3";
 
 export const TOP_BAR_H = 38;
 export const BOTTOM_BAR_H = 96;
 
 export interface HudButtonRect {
-  readonly id: "end_turn" | "cycle_research" | "cycle_production";
+  readonly id: "end_turn" | "cycle_research" | "open_city" | "options";
   readonly x: number;
   readonly y: number;
   readonly w: number;
   readonly h: number;
 }
+
+// Exact Hexemplio flat-top hex polygon vertices within a 126x64 sprite
+const HEX_VERTS: readonly [number, number][] = [
+  [46, 0],
+  [79, 0],
+  [108, 32],
+  [79, 63],
+  [46, 63],
+  [17, 32],
+];
 
 const PLAYER_COLORS: readonly [number, number, number][] = [
   [80, 170, 255],  // P1 Blue
@@ -52,20 +65,23 @@ export class ClientRenderer {
   private readonly sdl: Sdl3Context;
   private readonly atlas: HexemplioAtlas;
   private readonly textCache = new Map<string, CachedText>();
+  readonly cityModal: CityModalRenderer;
+  readonly optionsModal: OptionsModalRenderer;
   hudButtons: HudButtonRect[] = [];
 
   constructor(sdl: Sdl3Context, atlas: HexemplioAtlas) {
     this.sdl = sdl;
     this.atlas = atlas;
+    this.cityModal = new CityModalRenderer(sdl, atlas);
+    this.optionsModal = new OptionsModalRenderer(sdl);
   }
 
-  private drawText(text: string, x: number, y: number, r = 240, g = 240, b = 245): void {
+  private drawText = (text: string, x: number, y: number, r = 240, g = 240, b = 245): void => {
     if (!text) return;
     const key = `${r},${g},${b}:${text}`;
     let entry = this.textCache.get(key);
     if (!entry) {
-      if (this.textCache.size > 400) {
-        // Evict old cached labels cleanly
+      if (this.textCache.size > 500) {
         for (const old of this.textCache.values()) {
           this.sdl.destroyTexture(old.tex);
         }
@@ -77,7 +93,7 @@ export class ClientRenderer {
       this.textCache.set(key, entry);
     }
     this.sdl.drawFullTexture(entry.tex, x, y, entry.w, entry.h);
-  }
+  };
 
   render(controller: ClientController, camera: Camera): void {
     const sdl = this.sdl;
@@ -93,17 +109,41 @@ export class ClientRenderer {
 
     this.renderMap(view, controller, camera);
     this.renderHud(view, controller, camera);
+
+    const modalCity = controller.getOpenModalCity();
+    if (modalCity) {
+      this.cityModal.render(view, modalCity, controller, camera.viewportW, camera.viewportH, this.drawText);
+    } else if (controller.optionsModalOpen) {
+      this.optionsModal.render(controller, camera.viewportW, camera.viewportH, this.drawText);
+    }
+
     sdl.present();
+  }
+
+  private drawHexOutline(
+    sx: number,
+    sy: number,
+    z: number,
+    r: number,
+    g: number,
+    b: number,
+    a: number,
+  ): void {
+    this.sdl.setDrawColor(r, g, b, a);
+    for (let i = 0; i < HEX_VERTS.length; i++) {
+      const [x1, y1] = HEX_VERTS[i]!;
+      const [x2, y2] = HEX_VERTS[(i + 1) % HEX_VERTS.length]!;
+      this.sdl.drawLine(sx + x1 * z, sy + y1 * z, sx + x2 * z, sy + y2 * z);
+    }
   }
 
   private renderMap(view: PlayerView, controller: ClientController, camera: Camera): void {
     const { topology } = view;
-    const mapPixelW = topology.width * HEX_TILE_W;
+    const mapPixelW = topology.width * HEX_COL_STEP;
     const z = camera.zoom;
-    const tileW = HEX_TILE_W * z;
-    const tileH = HEX_TILE_H * z;
+    const tileW = Math.ceil(HEX_TILE_W * z);
+    const tileH = Math.ceil(HEX_TILE_H * z);
 
-    // Index cities & units by tile index for fast lookup
     const cityByIdx = new Map<number, CityView>();
     for (const c of view.cities) {
       cityByIdx.set(hexToIndex(c, topology), c);
@@ -116,71 +156,78 @@ export class ClientRenderer {
       else unitsByIdx.set(idx, [u]);
     }
 
-    // Wrap shifts so panning across the cylindrical X seam is completely seamless
     const wrapShifts = topology.wrapX ? [-mapPixelW, 0, mapPixelW] : [0];
 
+    // Painter's order: draw row by row, even columns (higher Y) then odd columns (+0.5 row)
     for (let row = 0; row < topology.height; row++) {
-      for (let col = 0; col < topology.width; col++) {
-        const idx = row * topology.width + col;
-        const tile = view.tiles[idx]!;
-        if (tile.visibility === "unknown") continue;
+      for (let parity = 0; parity <= 1; parity++) {
+        for (let col = parity; col < topology.width; col += 2) {
+          const idx = row * topology.width + col;
+          const tile = view.tiles[idx]!;
+          if (tile.visibility === "unknown") continue;
 
-        const tl = hexToWorldTopLeft({ col, row });
-        for (const shift of wrapShifts) {
-          const sx = (tl.x + shift - camera.x) * z;
-          const sy = (tl.y - camera.y) * z;
-          if (sx + tileW < 0 || sx > camera.viewportW || sy + tileH < TOP_BAR_H || sy > camera.viewportH - BOTTOM_BAR_H) {
-            continue;
-          }
+          const tl = hexToWorldTopLeft({ col, row });
+          for (const shift of wrapShifts) {
+            const sx = Math.floor((tl.x + shift - camera.x) * z);
+            const sy = Math.floor((tl.y - camera.y) * z);
+            if (sx + tileW < 0 || sx > camera.viewportW || sy + tileH < TOP_BAR_H || sy > camera.viewportH - BOTTOM_BAR_H) {
+              continue;
+            }
 
-          this.drawTile(tile, sx, sy, tileW, tileH);
+            this.drawTile(tile, sx, sy, tileW, tileH);
 
-          const city = cityByIdx.get(idx);
-          if (city) {
-            this.drawCity(city, sx, sy, tileW, tileH, controller.selectedCityId === city.id);
-          }
+            if (controller.options.showTileBorders) {
+              this.drawHexOutline(sx, sy, z, 220, 230, 245, 70);
+            }
 
-          const unitsHere = unitsByIdx.get(idx);
-          if (unitsHere && unitsHere.length > 0) {
-            // Draw selected unit on top if present, otherwise first unit
-            const topUnit =
-              unitsHere.find((u) => u.id === controller.selectedUnitId) ?? unitsHere[0]!;
-            this.drawUnit(
-              topUnit,
-              unitsHere.length,
-              sx,
-              sy,
-              tileW,
-              tileH,
-              topUnit.id === controller.selectedUnitId,
-            );
+            const city = cityByIdx.get(idx);
+            if (city) {
+              this.drawCity(city, sx, sy, tileW, tileH, controller.selectedCityId === city.id);
+            }
+
+            const unitsHere = unitsByIdx.get(idx);
+            if (unitsHere && unitsHere.length > 0) {
+              const topUnit =
+                unitsHere.find((u) => u.id === controller.selectedUnitId) ?? unitsHere[0]!;
+              this.drawUnit(
+                topUnit,
+                unitsHere.length,
+                sx,
+                sy,
+                tileW,
+                tileH,
+                topUnit.id === controller.selectedUnitId,
+              );
+            }
           }
         }
       }
     }
 
-    // Draw hover hex highlight & A* path preview
+    // Only draw hover overlays and pathing when no modal is open
+    if (controller.openCityModalId !== null || controller.optionsModalOpen) return;
+
     if (controller.hoveredHex) {
       const tl = hexToWorldTopLeft(controller.hoveredHex);
       for (const shift of wrapShifts) {
-        const sx = (tl.x + shift - camera.x) * z;
-        const sy = (tl.y - camera.y) * z;
+        const sx = Math.floor((tl.x + shift - camera.x) * z);
+        const sy = Math.floor((tl.y - camera.y) * z);
         if (sx + tileW < 0 || sx > camera.viewportW) continue;
-        this.sdl.setDrawColor(255, 255, 160, 160);
-        this.sdl.drawRect(sx + 4, sy + 4, tileW - 8, tileH - 8);
+        this.drawHexOutline(sx, sy, z, 255, 245, 140, 200);
       }
     }
 
-    if (controller.hoverPath.length > 0) {
+    // Pathing dots ONLY when a unit is explicitly selected
+    if (controller.selectedUnitId !== null && controller.hoverPath.length > 0) {
       const stepSprite = this.atlas.getSprite("path.step");
       for (const step of controller.hoverPath) {
+        const tl = hexToWorldTopLeft(step);
         const center = hexToWorldCenter(step);
         for (const shift of wrapShifts) {
           const cx = (center.x + shift - camera.x) * z;
           const cy = (center.y - camera.y) * z;
           if (cx < 0 || cx > camera.viewportW) continue;
           if (stepSprite) {
-            const tl = hexToWorldTopLeft(step);
             const sx = (tl.x + shift - camera.x) * z;
             const sy = (tl.y - camera.y) * z;
             this.sdl.setTextureColorMod(stepSprite.tex, 255, 255, 255);
@@ -203,8 +250,7 @@ export class ClientRenderer {
       }
     }
 
-    // Combat odds floating badge near hovered enemy
-    if (controller.hoverOdds && controller.hoveredHex) {
+    if (controller.selectedUnitId !== null && controller.hoverOdds && controller.hoveredHex) {
       const center = hexToWorldCenter(controller.hoveredHex);
       const sx = (center.x - camera.x) * z;
       const sy = (center.y - camera.y) * z - 36;
@@ -230,7 +276,6 @@ export class ClientRenderer {
     if (!tile.terrain) return;
     const tint = tile.visibility === "fogged" ? 135 : 255;
 
-    // Layer 0 base terrain (tint deep_ocean darker blue & lake brighter cyan-blue)
     const baseSprite = this.atlas.getSprite(TERRAIN_LAYER0_TAG[tile.terrain]);
     if (baseSprite) {
       if (tile.terrain === "deep_ocean") {
@@ -250,26 +295,26 @@ export class ClientRenderer {
       } else {
         this.sdl.setTextureColorMod(baseSprite.tex, tint, tint, tint);
       }
+      // Expand Layer 0 base terrain by 1px horizontally & vertically so subpixel
+      // GPU rounding never leaves a 1px crack on the left/right hex edges at any zoom.
       this.sdl.drawTexture(
         baseSprite.tex,
         baseSprite.rect.x,
         baseSprite.rect.y,
         baseSprite.rect.w,
         baseSprite.rect.h,
-        sx,
+        sx - 1,
         sy,
-        w,
-        h,
+        w + 2,
+        h + 1,
       );
     }
 
-    // Layer 1 terrain overlay (forest, hills, mountains, jungle, swamp, tundra, glacier)
     const l1 = TERRAIN_LAYER1_TAG[tile.terrain];
     if (l1) {
       this.drawSpriteAt(l1, sx, sy, w, h, tint);
     }
 
-    // Extras
     const extras = tile.extras ?? [];
     if (extras.includes("river")) {
       this.drawSpriteAt("road.river_s_n0e0se0s0w0nw0", sx, sy, w, h, tint);
@@ -284,7 +329,6 @@ export class ClientRenderer {
       this.drawSpriteAt("road.road_isolated", sx, sy, w, h, tint);
     }
 
-    // Resource icon
     if (tile.resource) {
       this.drawSpriteAt(RESOURCE_TAG[tile.resource], sx, sy, w, h, tint);
     }
@@ -343,7 +387,6 @@ export class ClientRenderer {
       this.sdl.drawTexture(sp.tex, sp.rect.x, sp.rect.y, sp.rect.w, sp.rect.h, ux, uy, uW, uH);
     }
 
-    // Owner bar & HP bar
     const [r, g, b] = playerColor(unit.ownerId);
     const barW = Math.max(24, w * 0.36);
     const barX = sx + (w - barW) * 0.5;
@@ -371,7 +414,6 @@ export class ClientRenderer {
     const H = camera.viewportH;
     this.hudButtons = [];
 
-    // Top bar background
     this.sdl.setDrawColor(20, 25, 36, 238);
     this.sdl.fillRect(0, 0, W, TOP_BAR_H);
     this.sdl.setDrawColor(60, 72, 95, 255);
@@ -382,10 +424,13 @@ export class ClientRenderer {
     const topLeftText = `Turn ${view.turn} | ${turnTag} | Gold: ${view.self.gold} | Gov: ${view.self.government}`;
     this.drawText(topLeftText, 12, 10, 235, 240, 250);
 
-    // Clickable Research button
     const resLabel = `Tech: ${researchName} (${view.self.researchBulbs}b)`;
     const resW = Math.max(190, resLabel.length * 8.5 + 16);
-    const resX = W - 140 - resW - 12;
+    const optW = 88;
+    const endX = W - 132;
+    const optX = endX - optW - 8;
+    const resX = optX - resW - 8;
+
     this.sdl.setDrawColor(38, 52, 78, 255);
     this.sdl.fillRect(resX, 5, resW, 28);
     this.sdl.setDrawColor(100, 140, 210, 255);
@@ -393,8 +438,13 @@ export class ClientRenderer {
     this.drawText(resLabel, resX + 8, 10, 180, 220, 255);
     this.hudButtons.push({ id: "cycle_research", x: resX, y: 5, w: resW, h: 28 });
 
-    // Clickable End Turn button
-    const endX = W - 132;
+    this.sdl.setDrawColor(46, 52, 68, 255);
+    this.sdl.fillRect(optX, 5, optW, 28);
+    this.sdl.setDrawColor(135, 150, 185, 255);
+    this.sdl.drawRect(optX, 5, optW, 28);
+    this.drawText("Options [O]", optX + 6, 10, 225, 232, 245);
+    this.hudButtons.push({ id: "options", x: optX, y: 5, w: optW, h: 28 });
+
     this.sdl.setDrawColor(controller.isMyTurn() ? 45 : 40, controller.isMyTurn() ? 120 : 45, 65, 255);
     this.sdl.fillRect(endX, 5, 120, 28);
     this.sdl.setDrawColor(120, 220, 150, 255);
@@ -402,7 +452,6 @@ export class ClientRenderer {
     this.drawText("End Turn [Enter]", endX + 6, 10, 245, 255, 245);
     this.hudButtons.push({ id: "end_turn", x: endX, y: 5, w: 120, h: 28 });
 
-    // Bottom inspector bar
     const by = H - BOTTOM_BAR_H;
     this.sdl.setDrawColor(20, 25, 36, 238);
     this.sdl.fillRect(0, by, W, BOTTOM_BAR_H);
@@ -424,7 +473,7 @@ export class ClientRenderer {
         250,
       );
       this.drawText(
-        "Orders: [Right-Click] Move/Attack  [B] Found City  [F] Fortify  [I] Irrigate  [M] Mine  [R] Road  [Space] Skip  [Tab] Next",
+        "Orders: [Right-Click] Move/Attack  [B] Found City  [F] Fortify  [I] Irrigate  [M] Mine  [R] Road  [Space] Skip  [Esc] Deselect",
         14,
         by + 38,
         175,
@@ -436,7 +485,7 @@ export class ClientRenderer {
       const prodName = prod.kind === "unit" ? UNIT_TYPES[prod.id].name : BUILDINGS[prod.id].name;
       const prodCost = prod.kind === "unit" ? UNIT_TYPES[prod.id].buildCost : BUILDINGS[prod.id].buildCost;
       this.drawText(
-        `City: ${selCity.name} (Size ${selCity.size}) | Food: ${selCity.ownDetails.foodStock} | Shields: ${selCity.ownDetails.shieldStock}/${prodCost} | Building: ${prodName}`,
+        `City: ${selCity.name} (Size ${selCity.size}) | Food: ${selCity.ownDetails.foodStock} | Shields: ${selCity.ownDetails.shieldStock}/${prodCost} | Building: ${prodName} (+${selCity.ownDetails.buildQueue.length} queued)`,
         14,
         by + 10,
         245,
@@ -445,13 +494,13 @@ export class ClientRenderer {
       );
       const btnX = 14;
       const btnY = by + 36;
-      const btnW = 210;
+      const btnW = 190;
       this.sdl.setDrawColor(48, 66, 98, 255);
       this.sdl.fillRect(btnX, btnY, btnW, 28);
       this.sdl.setDrawColor(130, 170, 230, 255);
       this.sdl.drawRect(btnX, btnY, btnW, 28);
-      this.drawText("Cycle Production (Click)", btnX + 12, btnY + 5, 235, 245, 255);
-      this.hudButtons.push({ id: "cycle_production", x: btnX, y: btnY, w: btnW, h: 28 });
+      this.drawText("Open City UI [C]", btnX + 18, btnY + 5, 235, 245, 255);
+      this.hudButtons.push({ id: "open_city", x: btnX, y: btnY, w: btnW, h: 28 });
     } else if (controller.hoveredHex) {
       const t = view.tiles[hexToIndex(controller.hoveredHex, view.topology)]!;
       const tName = t.terrain ? TERRAINS[t.terrain].name : "Unexplored";
@@ -464,7 +513,7 @@ export class ClientRenderer {
         235,
       );
       this.drawText(
-        "Controls: Left-Click Select | Right-Click Move/Attack | WASD/Arrows/Drag Pan | Wheel Zoom | [Tab] Next Unit | [Enter] End Turn",
+        "Controls: Left-Click Select Unit/City | WASD/Arrows/Drag Pan | Wheel Zoom | [Tab] Next Unit | [Enter] End Turn",
         14,
         by + 40,
         165,
@@ -473,7 +522,6 @@ export class ClientRenderer {
       );
     }
 
-    // Status line
     this.drawText(controller.statusMessage, 14, by + 70, 255, 215, 130);
   }
 

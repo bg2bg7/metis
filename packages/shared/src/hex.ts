@@ -1,9 +1,10 @@
 /**
- * Hex grid topology using odd-r offset storage (col, row) with axial/cube math
+ * Flat-top hex grid topology using odd-q offset storage (col, row) with axial/cube math
  * and horizontal cylindrical X-wrap.
  *
- * Odd-r offset maps directly to a rectangular map array [row * width + col]
- * and aligns cleanly with Freeciv's Hexemplio iso-hex projection.
+ * Odd-q flat-top hexes give direct North/South movement (N, NE, SE, S, SW, NW)
+ * and map 1-to-1 onto Freeciv's Hexemplio flat-top iso-hex sprites (126x64,
+ * COL_STEP = 63, ROW_STEP = 64).
  */
 
 export interface HexCoord {
@@ -58,16 +59,18 @@ export function wrapCoord(c: HexCoord, topology: MapTopology): HexCoord | null {
   return { col, row };
 }
 
-/** Convert odd-r offset (col, row) to axial (q, r). */
+/** Convert odd-q flat-top offset (col, row) to axial (q, r). */
 export function offsetToAxial(c: HexCoord): AxialCoord {
-  const q = c.col - ((c.row - (c.row & 1)) >> 1);
-  return { q, r: c.row };
+  const q = c.col;
+  const r = c.row - ((c.col - (c.col & 1)) >> 1);
+  return { q, r };
 }
 
-/** Convert axial (q, r) to odd-r offset (col, row). */
+/** Convert axial (q, r) to odd-q flat-top offset (col, row). */
 export function axialToOffset(a: AxialCoord): HexCoord {
-  const col = a.q + ((a.r - (a.r & 1)) >> 1);
-  return { col, row: a.r };
+  const col = a.q;
+  const row = a.r + ((a.q - (a.q & 1)) >> 1);
+  return { col, row };
 }
 
 function axialDistanceRaw(a: AxialCoord, b: AxialCoord): number {
@@ -77,7 +80,7 @@ function axialDistanceRaw(a: AxialCoord, b: AxialCoord): number {
   return (Math.abs(dq) + Math.abs(dr) + Math.abs(ds)) / 2;
 }
 
-/** Wrap-aware shortest hex distance between two offset coordinates. */
+/** Wrap-aware shortest hex distance between two odd-q offset coordinates. */
 export function hexDistance(a: HexCoord, b: HexCoord, topology: MapTopology): number {
   const aAx = offsetToAxial(a);
   if (!topology.wrapX && !topology.wrapY) {
@@ -98,28 +101,28 @@ export function hexDistance(a: HexCoord, b: HexCoord, topology: MapTopology): nu
   return best;
 }
 
-// Odd-r neighbor deltas: even rows vs odd rows
-const EVEN_ROW_DELTAS: readonly HexCoord[] = [
-  { col: 1, row: 0 },   // E
-  { col: 0, row: -1 },  // NE
-  { col: -1, row: -1 }, // NW
-  { col: -1, row: 0 },  // W
-  { col: -1, row: 1 },  // SW
-  { col: 0, row: 1 },   // SE
-];
-
-const ODD_ROW_DELTAS: readonly HexCoord[] = [
-  { col: 1, row: 0 },   // E
+// Odd-q flat-top neighbor deltas (clockwise from North): even cols vs odd cols
+const EVEN_COL_DELTAS: readonly HexCoord[] = [
+  { col: 0, row: -1 },  // N
   { col: 1, row: -1 },  // NE
-  { col: 0, row: -1 },  // NW
-  { col: -1, row: 0 },  // W
-  { col: 0, row: 1 },   // SW
-  { col: 1, row: 1 },   // SE
+  { col: 1, row: 0 },   // SE
+  { col: 0, row: 1 },   // S
+  { col: -1, row: 0 },  // SW
+  { col: -1, row: -1 }, // NW
 ];
 
-/** Returns up to 6 valid wrapped neighbor hexes in deterministic clockwise order. */
+const ODD_COL_DELTAS: readonly HexCoord[] = [
+  { col: 0, row: -1 },  // N
+  { col: 1, row: 0 },   // NE
+  { col: 1, row: 1 },   // SE
+  { col: 0, row: 1 },   // S
+  { col: -1, row: 1 },  // SW
+  { col: -1, row: 0 },  // NW
+];
+
+/** Returns up to 6 valid wrapped neighbor hexes in deterministic clockwise order from North. */
 export function hexNeighbors(c: HexCoord, topology: MapTopology): HexCoord[] {
-  const deltas = (c.row & 1) === 0 ? EVEN_ROW_DELTAS : ODD_ROW_DELTAS;
+  const deltas = (c.col & 1) === 0 ? EVEN_COL_DELTAS : ODD_COL_DELTAS;
   const result: HexCoord[] = [];
   for (const d of deltas) {
     const wrapped = wrapCoord({ col: c.col + d.col, row: c.row + d.row }, topology);
@@ -163,29 +166,4 @@ export function hexSpiral(center: HexCoord, radius: number, topology: MapTopolog
   }
 
   return result;
-}
-
-/**
- * Projection helpers for Hexemplio-style iso-hex rendering (Milestone 2).
- * `tileWidth` and `tileHeight` match the tilespec's normal_tile_width/height.
- */
-export function hexToPixel(
-  c: HexCoord,
-  tileWidth: number,
-  tileHeight: number,
-): { x: number; y: number } {
-  const x = (c.col + (c.row & 1) * 0.5) * tileWidth;
-  const y = c.row * (tileHeight * 0.75);
-  return { x, y };
-}
-
-export function pixelToHex(
-  px: number,
-  py: number,
-  tileWidth: number,
-  tileHeight: number,
-): HexCoord {
-  const rowApprox = Math.round(py / (tileHeight * 0.75));
-  const colApprox = Math.round(px / tileWidth - (rowApprox & 1) * 0.5);
-  return { col: colApprox, row: rowApprox };
 }

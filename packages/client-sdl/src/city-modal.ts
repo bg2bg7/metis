@@ -1,0 +1,394 @@
+import {
+  CITY_RADIUS,
+  computeTileYield,
+  getFoodBoxSize,
+  type CityView,
+  type PlayerView,
+  type ProductionTarget,
+} from "@arete/engine";
+import {
+  BUILDINGS,
+  hexSpiral,
+  hexToIndex,
+  UNIT_TYPES,
+  type HexCoord,
+} from "@arete/shared";
+import {
+  HexemplioAtlas,
+  RESOURCE_TAG,
+  TERRAIN_LAYER0_TAG,
+  TERRAIN_LAYER1_TAG,
+} from "./atlas";
+import type { ClientController } from "./client-state";
+import {
+  HEX_COL_STEP,
+  HEX_ROW_STEP,
+  HEX_TILE_H,
+  HEX_TILE_W,
+  hexToWorldTopLeft,
+} from "./hex-projection";
+import type { Sdl3Context } from "./sdl3";
+
+export type CityModalHit =
+  | { readonly kind: "close" }
+  | { readonly kind: "auto_governor" }
+  | { readonly kind: "tile"; readonly tileIdx: number }
+  | { readonly kind: "queue_up"; readonly queueIndex: number }
+  | { readonly kind: "queue_remove"; readonly queueIndex: number }
+  | { readonly kind: "catalog_item"; readonly target: ProductionTarget };
+
+export interface CityModalHitBox {
+  readonly x: number;
+  readonly y: number;
+  readonly w: number;
+  readonly h: number;
+  readonly action: CityModalHit;
+}
+
+function productionLabel(target: ProductionTarget): { name: string; cost: number } {
+  if (target.kind === "unit") {
+    const def = UNIT_TYPES[target.id];
+    return { name: def.name, cost: def.buildCost };
+  }
+  const def = BUILDINGS[target.id];
+  return { name: def.name, cost: def.buildCost };
+}
+
+function turnsText(remaining: number, rate: number): string {
+  if (remaining <= 0) return "1t";
+  if (rate <= 0) return "--";
+  return `${Math.ceil(remaining / rate)}t`;
+}
+
+export type DrawTextFn = (text: string, x: number, y: number, r?: number, g?: number, b?: number) => void;
+
+export class CityModalRenderer {
+  private readonly sdl: Sdl3Context;
+  private readonly atlas: HexemplioAtlas;
+  hitBoxes: CityModalHitBox[] = [];
+
+  constructor(sdl: Sdl3Context, atlas: HexemplioAtlas) {
+    this.sdl = sdl;
+    this.atlas = atlas;
+  }
+
+  hitTest(x: number, y: number): CityModalHit | null {
+    // Check in reverse order so top-most controls (buttons inside hexes/rows) match first
+    for (let i = this.hitBoxes.length - 1; i >= 0; i--) {
+      const box = this.hitBoxes[i]!;
+      if (x >= box.x && x <= box.x + box.w && y >= box.y && y <= box.y + box.h) {
+        return box.action;
+      }
+    }
+    return null;
+  }
+
+  render(
+    view: PlayerView,
+    city: CityView,
+    controller: ClientController,
+    viewportW: number,
+    viewportH: number,
+    drawText: DrawTextFn,
+  ): void {
+    this.hitBoxes = [];
+    const details = city.ownDetails;
+    if (!details) return;
+
+    const sdl = this.sdl;
+    // Dim backdrop
+    sdl.setDrawColor(6, 10, 16, 185);
+    sdl.fillRect(0, 0, viewportW, viewportH);
+
+    const modalW = Math.min(980, viewportW - 40);
+    const modalH = Math.min(620, viewportH - 40);
+    const mx = Math.floor((viewportW - modalW) / 2);
+    const my = Math.floor((viewportH - modalH) / 2);
+
+    // Modal frame
+    sdl.setDrawColor(22, 28, 40, 250);
+    sdl.fillRect(mx, my, modalW, modalH);
+    sdl.setDrawColor(100, 130, 180, 255);
+    sdl.drawRect(mx, my, modalW, modalH);
+
+    // Header
+    const sum = details.summary;
+    const foodBox = getFoodBoxSize(city.size);
+    const activeProd = productionLabel(details.production);
+    const growthTurns = turnsText(foodBox - details.foodStock, sum.foodSurplus);
+    const prodTurns = turnsText(activeProd.cost - details.shieldStock, sum.shieldSurplus);
+
+    drawText(`${city.name}  (Size ${city.size})`, mx + 18, my + 14, 250, 245, 210);
+    drawText(
+      `Food: ${details.foodStock}/${foodBox} (${sum.foodSurplus >= 0 ? "+" : ""}${sum.foodSurplus}/t, ${growthTurns})   ` +
+        `Shields: ${details.shieldStock}/${activeProd.cost} (+${sum.shieldSurplus}/t, ${prodTurns})   ` +
+        `Trade: ${sum.tradeOutput} (Gold ${sum.goldOutput} / Lux ${sum.luxuryOutput} / Sci ${sum.scienceOutput})`,
+      mx + 18,
+      my + 38,
+      195,
+      215,
+      240,
+    );
+
+    // Close button
+    const closeW = 104;
+    const closeX = mx + modalW - closeW - 14;
+    const closeY = my + 12;
+    sdl.setDrawColor(110, 42, 46, 255);
+    sdl.fillRect(closeX, closeY, closeW, 28);
+    sdl.setDrawColor(220, 120, 125, 255);
+    sdl.drawRect(closeX, closeY, closeW, 28);
+    drawText("Close [Esc]", closeX + 10, closeY + 5, 255, 235, 235);
+    this.hitBoxes.push({ x: closeX, y: closeY, w: closeW, h: 28, action: { kind: "close" } });
+
+    const contentY = my + 70;
+    const contentH = modalH - 84;
+    sdl.setDrawColor(65, 80, 108, 255);
+    sdl.drawLine(mx + 12, contentY - 6, mx + modalW - 12, contentY - 6);
+
+    // Left pane: 19-tile interactive Hexemplio map
+    const leftW = Math.floor(modalW * 0.52);
+    this.renderCitizenMap(view, city, mx + 14, contentY, leftW - 20, contentH, drawText);
+
+    // Right pane: Build Queue + Available Catalog
+    const rightX = mx + leftW + 6;
+    const rightW = modalW - leftW - 20;
+    this.renderBuildPanel(city, controller, rightX, contentY, rightW, contentH, drawText);
+  }
+
+  private renderCitizenMap(
+    view: PlayerView,
+    city: CityView,
+    px: number,
+    py: number,
+    pw: number,
+    ph: number,
+    drawText: DrawTextFn,
+  ): void {
+    const details = city.ownDetails!;
+    const sdl = this.sdl;
+
+    sdl.setDrawColor(14, 18, 26, 255);
+    sdl.fillRect(px, py, pw, ph);
+    sdl.setDrawColor(55, 70, 95, 255);
+    sdl.drawRect(px, py, pw, ph);
+
+    const unassigned = Math.max(0, city.size - details.workedTileIndices.length);
+    drawText(
+      `Citizens: ${details.workedTileIndices.length}/${city.size} working${unassigned > 0 ? ` (${unassigned} free)` : ""}  [${details.manualWorkers ? "Manual" : "Auto"}]`,
+      px + 10,
+      py + 8,
+      230,
+      235,
+      245,
+    );
+
+    // Auto-Governor button
+    const autoW = 132;
+    const autoX = px + pw - autoW - 8;
+    const autoY = py + 5;
+    sdl.setDrawColor(40, 72, 95, 255);
+    sdl.fillRect(autoX, autoY, autoW, 24);
+    sdl.setDrawColor(110, 175, 220, 255);
+    sdl.drawRect(autoX, autoY, autoW, 24);
+    drawText("Auto Governor", autoX + 12, autoY + 3, 225, 245, 255);
+    this.hitBoxes.push({ x: autoX, y: autoY, w: autoW, h: 24, action: { kind: "auto_governor" } });
+
+    const centerCoord: HexCoord = { col: city.col, row: city.row };
+    const centerIdx = hexToIndex(centerCoord, view.topology);
+    const workedSet = new Set(details.workedTileIndices);
+    const workableSet = new Set(details.workableTileIndices);
+
+    const mapCenterX = px + pw * 0.5;
+    const mapCenterY = py + ph * 0.54;
+    const scale = Math.min((pw - 40) / (HEX_COL_STEP * 5.2), (ph - 80) / (HEX_ROW_STEP * 5.4));
+    const tileW = HEX_TILE_W * scale;
+    const tileH = HEX_TILE_H * scale;
+    const cityWorld = hexToWorldTopLeft(centerCoord);
+    const mapPixelW = view.topology.width * HEX_COL_STEP;
+
+    const ringTiles = hexSpiral(centerCoord, CITY_RADIUS, view.topology);
+
+    // Compute relative world coords (handling X-wrap cleanly) & sort north-to-south
+    const positioned = ringTiles.map((h) => {
+      const wtl = hexToWorldTopLeft(h);
+      let dx = wtl.x - cityWorld.x;
+      if (view.topology.wrapX) {
+        if (dx > mapPixelW * 0.5) dx -= mapPixelW;
+        if (dx < -mapPixelW * 0.5) dx += mapPixelW;
+      }
+      const dy = wtl.y - cityWorld.y;
+      return {
+        hex: h,
+        idx: hexToIndex(h, view.topology),
+        sx: Math.floor(mapCenterX + dx * scale - tileW * 0.5),
+        sy: Math.floor(mapCenterY + dy * scale - tileH * 0.5),
+      };
+    });
+    positioned.sort((a, b) => a.sy - b.sy || a.sx - b.sx);
+    const drawW = Math.ceil(tileW);
+    const drawH = Math.ceil(tileH);
+
+    for (const item of positioned) {
+      const tile = view.tiles[item.idx]!;
+      const isCenter = item.idx === centerIdx;
+      const isWorked = workedSet.has(item.idx);
+      const isWorkable = workableSet.has(item.idx);
+
+      if (tile.terrain) {
+        const tint = isCenter || isWorked ? 255 : isWorkable ? 210 : 120;
+        const baseSp = this.atlas.getSprite(TERRAIN_LAYER0_TAG[tile.terrain]);
+        if (baseSp) {
+          sdl.setTextureColorMod(baseSp.tex, tint, tint, tint);
+          sdl.drawTexture(baseSp.tex, baseSp.rect.x, baseSp.rect.y, baseSp.rect.w, baseSp.rect.h, item.sx - 1, item.sy, drawW + 2, drawH + 1);
+        }
+        const l1Tag = TERRAIN_LAYER1_TAG[tile.terrain];
+        if (l1Tag) {
+          const l1Sp = this.atlas.getSprite(l1Tag);
+          if (l1Sp) {
+            sdl.setTextureColorMod(l1Sp.tex, tint, tint, tint);
+            sdl.drawTexture(l1Sp.tex, l1Sp.rect.x, l1Sp.rect.y, l1Sp.rect.w, l1Sp.rect.h, item.sx, item.sy, drawW, drawH);
+          }
+        }
+        if (tile.resource) {
+          const rSp = this.atlas.getSprite(RESOURCE_TAG[tile.resource]);
+          if (rSp) {
+            sdl.setTextureColorMod(rSp.tex, tint, tint, tint);
+            sdl.drawTexture(rSp.tex, rSp.rect.x, rSp.rect.y, rSp.rect.w, rSp.rect.h, item.sx, item.sy, drawW, drawH);
+          }
+        }
+
+        // Compute exact tile yield for badge
+        const y = computeTileYield(
+          {
+            col: tile.col,
+            row: tile.row,
+            terrain: tile.terrain,
+            resource: tile.resource ?? null,
+            extras: new Set(tile.extras ?? []),
+          },
+          view.self.government,
+          isCenter,
+        );
+
+        const cx = item.sx + tileW * 0.5;
+        const cy = item.sy + tileH * 0.5;
+
+        // Worked / Center highlight frame
+        if (isCenter || isWorked) {
+          sdl.setDrawColor(isCenter ? 100 : 255, isCenter ? 210 : 230, isCenter ? 255 : 90, 255);
+          sdl.drawRect(cx - 24, cy - 11, 48, 22);
+        }
+
+        sdl.setDrawColor(14, 18, 26, 200);
+        sdl.fillRect(cx - 22, cy - 9, 44, 18);
+        drawText(`${y.food}/${y.shields}/${y.trade}`, cx - 18, cy - 9, isWorked || isCenter ? 255 : 195, isWorked || isCenter ? 245 : 205, 175);
+
+        if (!isCenter && (isWorked || isWorkable)) {
+          this.hitBoxes.push({
+            x: cx - tileW * 0.34,
+            y: cy - tileH * 0.42,
+            w: tileW * 0.68,
+            h: tileH * 0.84,
+            action: { kind: "tile", tileIdx: item.idx },
+          });
+        }
+      }
+    }
+
+    drawText("Click any surrounding hex to assign/unassign a citizen (F/S/T)", px + 10, py + ph - 22, 155, 175, 200);
+  }
+
+  private renderBuildPanel(
+    city: CityView,
+    controller: ClientController,
+    px: number,
+    py: number,
+    pw: number,
+    ph: number,
+    drawText: DrawTextFn,
+  ): void {
+    const details = city.ownDetails!;
+    const sdl = this.sdl;
+
+    sdl.setDrawColor(16, 21, 32, 255);
+    sdl.fillRect(px, py, pw, ph);
+    sdl.setDrawColor(55, 70, 95, 255);
+    sdl.drawRect(px, py, pw, ph);
+
+    let y = py + 8;
+    drawText("BUILD QUEUE", px + 10, y, 255, 220, 120);
+    y += 22;
+
+    // Active production row
+    const active = productionLabel(details.production);
+    const activeTurns = turnsText(active.cost - details.shieldStock, details.summary.shieldSurplus);
+    sdl.setDrawColor(38, 60, 88, 255);
+    sdl.fillRect(px + 8, y, pw - 16, 24);
+    sdl.setDrawColor(120, 175, 235, 255);
+    sdl.drawRect(px + 8, y, pw - 16, 24);
+    drawText(`1. ${active.name} (${details.shieldStock}/${active.cost}s, ${activeTurns})`, px + 14, y + 3, 245, 250, 255);
+    y += 28;
+
+    // Queued items (show up to 5)
+    const maxQueueShown = 5;
+    for (let i = 0; i < Math.min(maxQueueShown, details.buildQueue.length); i++) {
+      const q = details.buildQueue[i]!;
+      const info = productionLabel(q);
+      const t = turnsText(info.cost, details.summary.shieldSurplus);
+      sdl.setDrawColor(28, 36, 52, 255);
+      sdl.fillRect(px + 8, y, pw - 16, 24);
+      drawText(`${i + 2}. ${info.name} (${info.cost}s, ${t})`, px + 14, y + 3, 215, 225, 240);
+
+      // [Up] button
+      const upX = px + pw - 74;
+      sdl.setDrawColor(46, 66, 95, 255);
+      sdl.fillRect(upX, y + 2, 30, 20);
+      drawText("Up", upX + 5, y + 3, 220, 235, 255);
+      this.hitBoxes.push({ x: upX, y: y + 2, w: 30, h: 20, action: { kind: "queue_up", queueIndex: i } });
+
+      // [X] button
+      const rmX = px + pw - 38;
+      sdl.setDrawColor(105, 42, 46, 255);
+      sdl.fillRect(rmX, y + 2, 26, 20);
+      drawText("X", rmX + 8, y + 3, 255, 220, 220);
+      this.hitBoxes.push({ x: rmX, y: y + 2, w: 26, h: 20, action: { kind: "queue_remove", queueIndex: i } });
+
+      y += 26;
+    }
+
+    y += 8;
+    sdl.setDrawColor(55, 70, 95, 255);
+    sdl.drawLine(px + 8, y, px + pw - 8, y);
+    y += 8;
+
+    drawText("ADD TO QUEUE (Left-Click: Queue | Right-Click: Build Now)", px + 10, y, 185, 215, 245);
+    y += 22;
+
+    const options = controller.getAvailableProductionOptions(city);
+    const colW = Math.floor((pw - 24) / 2);
+    const maxY = py + ph - 48;
+
+    for (let i = 0; i < options.length; i++) {
+      const opt = options[i]!;
+      const col = i % 2;
+      const row = Math.floor(i / 2);
+      const bx = px + 8 + col * (colW + 8);
+      const by = y + row * 26;
+      if (by + 24 > maxY) break;
+
+      const info = productionLabel(opt);
+      const isUnit = opt.kind === "unit";
+      sdl.setDrawColor(isUnit ? 32 : 42, isUnit ? 44 : 40, isUnit ? 62 : 56, 255);
+      sdl.fillRect(bx, by, colW, 22);
+      sdl.setDrawColor(75, 95, 130, 255);
+      sdl.drawRect(bx, by, colW, 22);
+      drawText(`${info.name} (${info.cost}s)`, bx + 6, by + 2, isUnit ? 220 : 245, isUnit ? 235 : 225, isUnit ? 255 : 185);
+      this.hitBoxes.push({ x: bx, y: by, w: colW, h: 22, action: { kind: "catalog_item", target: opt } });
+    }
+
+    // Buildings already built
+    const builtNames = details.buildings.map((b) => BUILDINGS[b].name).join(", ") || "None";
+    drawText(`Built: ${builtNames}`, px + 10, py + ph - 26, 175, 195, 175);
+  }
+}

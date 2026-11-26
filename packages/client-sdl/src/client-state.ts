@@ -35,6 +35,10 @@ export interface HoverOddsPreview {
   readonly isBombard: boolean;
 }
 
+export interface ClientOptions {
+  showTileBorders: boolean;
+}
+
 /**
  * Pure TypeScript client state & command controller.
  * Operates strictly on fog-filtered `PlayerView` over `ClientTransport`.
@@ -48,6 +52,9 @@ export class ClientController {
   view: PlayerView | null = null;
   selectedUnitId: number | null = null;
   selectedCityId: number | null = null;
+  openCityModalId: number | null = null;
+  optionsModalOpen = false;
+  options: ClientOptions = { showTileBorders: false };
   hoveredHex: HexCoord | null = null;
   hoverPath: HexCoord[] = [];
   hoverOdds: HoverOddsPreview | null = null;
@@ -83,8 +90,7 @@ export class ClientController {
         break;
       case "game_start":
         this.view = msg.view;
-        this.statusMessage = `Turn ${msg.view.turn} — Your move!`;
-        this.autoSelectNextUnit();
+        this.statusMessage = `Turn ${msg.view.turn} — Click a unit or press [Tab] to begin.`;
         if (!this.notifiedFirstView) {
           this.notifiedFirstView = true;
           this.onFirstView?.(msg.view);
@@ -92,12 +98,14 @@ export class ClientController {
         break;
       case "state_update":
         this.view = msg.view;
-        // Validate existing selection still exists
         if (this.selectedUnitId !== null && !msg.view.units.some((u) => u.id === this.selectedUnitId)) {
           this.selectedUnitId = null;
         }
         if (this.selectedCityId !== null && !msg.view.cities.some((c) => c.id === this.selectedCityId)) {
           this.selectedCityId = null;
+        }
+        if (this.openCityModalId !== null && !msg.view.cities.some((c) => c.id === this.openCityModalId && c.ownerId === msg.view.self.id)) {
+          this.openCityModalId = null;
         }
         for (const ev of msg.events) {
           if (ev.type === "combat_resolved") {
@@ -110,9 +118,6 @@ export class ClientController {
             this.statusMessage = `Discovered ${ev.techId}!`;
           } else if (ev.type === "turn_started") {
             this.statusMessage = `Turn ${ev.turn}`;
-            if (this.selectedUnitId === null && this.selectedCityId === null) {
-              this.autoSelectNextUnit();
-            }
           } else if (ev.type === "game_over") {
             this.statusMessage = `Game Over! Winner: Player ${ev.winnerId ?? "None"}`;
           }
@@ -140,12 +145,59 @@ export class ClientController {
     return this.view.cities.find((c) => c.id === this.selectedCityId) ?? null;
   }
 
+  getOpenModalCity(): CityView | null {
+    if (!this.view || this.openCityModalId === null) return null;
+    return this.view.cities.find((c) => c.id === this.openCityModalId && c.ownerId === this.view!.self.id) ?? null;
+  }
+
   isMyTurn(): boolean {
     if (!this.view || this.view.gameOver || !this.view.self.alive) return false;
     if (this.view.turnMode === "alternating") {
       return this.view.activePlayerId === this.view.self.id;
     }
     return !this.view.self.turnEnded;
+  }
+
+  clearSelection(): void {
+    this.selectedUnitId = null;
+    this.selectedCityId = null;
+    this.hoverPath = [];
+    this.hoverOdds = null;
+  }
+
+  openCityModal(cityId: number): void {
+    if (!this.view) return;
+    const city = this.view.cities.find((c) => c.id === cityId && c.ownerId === this.view!.self.id);
+    if (!city) return;
+    this.selectedCityId = city.id;
+    this.selectedUnitId = null;
+    this.openCityModalId = city.id;
+    this.hoverPath = [];
+    this.hoverOdds = null;
+  }
+
+  closeCityModal(): void {
+    this.openCityModalId = null;
+  }
+
+  openOptionsModal(): void {
+    this.optionsModalOpen = true;
+    this.hoverPath = [];
+    this.hoverOdds = null;
+  }
+
+  closeOptionsModal(): void {
+    this.optionsModalOpen = false;
+  }
+
+  toggleOptionsModal(): void {
+    if (this.optionsModalOpen) this.closeOptionsModal();
+    else this.openOptionsModal();
+  }
+
+  toggleTileBorders(): void {
+    this.options.showTileBorders = !this.options.showTileBorders;
+    this.statusMessage = `Tile borders: ${this.options.showTileBorders ? "ON" : "OFF"}`;
   }
 
   selectHex(coord: HexCoord): void {
@@ -158,22 +210,20 @@ export class ClientController {
     );
 
     if (ownUnitsHere.length > 0) {
-      // Cycle through stacked units on repeated clicks
       const curIdx = ownUnitsHere.findIndex((u) => u.id === this.selectedUnitId);
       if (curIdx !== -1 && curIdx === ownUnitsHere.length - 1 && ownCityHere) {
-        this.selectedUnitId = null;
-        this.selectedCityId = ownCityHere.id;
-      } else {
-        const nextUnit = ownUnitsHere[(curIdx + 1) % ownUnitsHere.length]!;
-        this.selectedUnitId = nextUnit.id;
-        this.selectedCityId = null;
+        this.openCityModal(ownCityHere.id);
+        return;
       }
-    } else if (ownCityHere) {
-      this.selectedUnitId = null;
-      this.selectedCityId = ownCityHere.id;
-    } else {
-      this.selectedUnitId = null;
+      const nextUnit = ownUnitsHere[(curIdx + 1) % ownUnitsHere.length]!;
+      this.selectedUnitId = nextUnit.id;
       this.selectedCityId = null;
+    } else if (ownCityHere) {
+      this.openCityModal(ownCityHere.id);
+      return;
+    } else {
+      this.clearSelection();
+      return;
     }
     this.recomputeHover();
   }
@@ -192,8 +242,9 @@ export class ClientController {
   private recomputeHover(): void {
     this.hoverPath = [];
     this.hoverOdds = null;
-    if (!this.view || !this.hoveredHex) return;
+    if (!this.view || !this.hoveredHex || this.openCityModalId !== null) return;
 
+    // Only compute mouse pathing when a unit is explicitly selected
     const unit = this.getSelectedUnit();
     if (!unit || unit.ownerId !== this.view.self.id) return;
 
@@ -268,7 +319,7 @@ export class ClientController {
   }
 
   rightClickHex(target: HexCoord): void {
-    if (!this.view || !this.isMyTurn()) return;
+    if (!this.view || !this.isMyTurn() || this.openCityModalId !== null) return;
     const unit = this.getSelectedUnit();
     if (!unit || unit.movesLeft <= 0) return;
 
@@ -291,7 +342,6 @@ export class ClientController {
       return;
     }
 
-    // Multi-hex move: step along the first hop of the computed path
     this.setHoveredHex(target);
     if (this.hoverPath.length > 0) {
       const nextStep = this.hoverPath[0]!;
@@ -339,11 +389,8 @@ export class ClientController {
     return next;
   }
 
-  cycleCityProduction(cityId: number): void {
-    if (!this.view || !this.isMyTurn()) return;
-    const city = this.view.cities.find((c) => c.id === cityId && c.ownerId === this.view!.self.id);
-    if (!city?.ownDetails) return;
-
+  getAvailableProductionOptions(city: CityView): ProductionTarget[] {
+    if (!this.view || !city.ownDetails) return [];
     const known = new Set<TechId>(this.view.self.knownTechs);
     const built = new Set<BuildingId>(city.ownDetails.buildings);
 
@@ -360,12 +407,126 @@ export class ClientController {
         options.push({ kind: "building", id });
       }
     }
+    return options;
+  }
+
+  cycleCityProduction(cityId: number): void {
+    if (!this.view || !this.isMyTurn()) return;
+    const city = this.view.cities.find((c) => c.id === cityId && c.ownerId === this.view!.self.id);
+    if (!city?.ownDetails) return;
+    const options = this.getAvailableProductionOptions(city);
     if (options.length === 0) return;
 
     const cur = city.ownDetails.production;
     const curIdx = options.findIndex((o) => o.kind === cur.kind && o.id === cur.id);
     const next = options[(curIdx + 1) % options.length]!;
     this.sendCommand({ type: "set_city_production", cityId, production: next });
+  }
+
+  toggleCityWorkerTile(cityId: number, tileIdx: number): void {
+    if (!this.view || !this.isMyTurn()) return;
+    const city = this.view.cities.find((c) => c.id === cityId && c.ownerId === this.view!.self.id);
+    if (!city?.ownDetails) return;
+
+    const current = [...city.ownDetails.workedTileIndices];
+    const existingPos = current.indexOf(tileIdx);
+    if (existingPos !== -1) {
+      current.splice(existingPos, 1);
+      this.sendCommand({ type: "set_city_workers", cityId, tileIndices: current });
+      return;
+    }
+
+    if (!city.ownDetails.workableTileIndices.includes(tileIdx)) {
+      this.statusMessage = "Tile is not workable by this city";
+      return;
+    }
+
+    if (current.length >= city.size) {
+      // Replace the oldest worked tile if at citizen cap so single-click reassignment feels snappy
+      current.shift();
+    }
+    current.push(tileIdx);
+    this.sendCommand({ type: "set_city_workers", cityId, tileIndices: current });
+  }
+
+  resetCityAutoGovernor(cityId: number): void {
+    if (!this.view || !this.isMyTurn()) return;
+    this.sendCommand({ type: "set_city_workers", cityId, tileIndices: null });
+  }
+
+  enqueueCityProduction(cityId: number, target: ProductionTarget): void {
+    if (!this.view || !this.isMyTurn()) return;
+    const city = this.view.cities.find((c) => c.id === cityId && c.ownerId === this.view!.self.id);
+    if (!city?.ownDetails) return;
+    const nextQueue = [...city.ownDetails.buildQueue, target];
+    this.sendCommand({
+      type: "set_city_build_queue",
+      cityId,
+      production: city.ownDetails.production,
+      buildQueue: nextQueue,
+    });
+  }
+
+  setImmediateProduction(cityId: number, target: ProductionTarget): void {
+    if (!this.view || !this.isMyTurn()) return;
+    const city = this.view.cities.find((c) => c.id === cityId && c.ownerId === this.view!.self.id);
+    if (!city?.ownDetails) return;
+    // Remove duplicate building from queue if switching active production to it
+    const filteredQueue =
+      target.kind === "building"
+        ? city.ownDetails.buildQueue.filter((q) => !(q.kind === "building" && q.id === target.id))
+        : [...city.ownDetails.buildQueue];
+    this.sendCommand({
+      type: "set_city_build_queue",
+      cityId,
+      production: target,
+      buildQueue: filteredQueue,
+    });
+  }
+
+  removeQueueItem(cityId: number, queueIndex: number): void {
+    if (!this.view || !this.isMyTurn()) return;
+    const city = this.view.cities.find((c) => c.id === cityId && c.ownerId === this.view!.self.id);
+    if (!city?.ownDetails) return;
+    const nextQueue = [...city.ownDetails.buildQueue];
+    if (queueIndex < 0 || queueIndex >= nextQueue.length) return;
+    nextQueue.splice(queueIndex, 1);
+    this.sendCommand({
+      type: "set_city_build_queue",
+      cityId,
+      production: city.ownDetails.production,
+      buildQueue: nextQueue,
+    });
+  }
+
+  moveQueueItemUp(cityId: number, queueIndex: number): void {
+    if (!this.view || !this.isMyTurn()) return;
+    const city = this.view.cities.find((c) => c.id === cityId && c.ownerId === this.view!.self.id);
+    if (!city?.ownDetails) return;
+    const nextQueue = [...city.ownDetails.buildQueue];
+    if (queueIndex < 0 || queueIndex >= nextQueue.length) return;
+
+    if (queueIndex === 0) {
+      // Swap first queued item with active production
+      const promoted = nextQueue[0]!;
+      nextQueue[0] = city.ownDetails.production;
+      this.sendCommand({
+        type: "set_city_build_queue",
+        cityId,
+        production: promoted,
+        buildQueue: nextQueue,
+      });
+    } else {
+      const tmp = nextQueue[queueIndex - 1]!;
+      nextQueue[queueIndex - 1] = nextQueue[queueIndex]!;
+      nextQueue[queueIndex] = tmp;
+      this.sendCommand({
+        type: "set_city_build_queue",
+        cityId,
+        production: city.ownDetails.production,
+        buildQueue: nextQueue,
+      });
+    }
   }
 
   cycleResearch(): void {

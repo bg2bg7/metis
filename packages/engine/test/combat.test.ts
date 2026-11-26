@@ -80,6 +80,7 @@ describe("civ2civ3 combat", () => {
       foodStock: 0,
       shieldStock: 0,
       production: { kind: "unit" as const, id: "warriors" as const },
+      buildQueue: [],
       buildings: new Set(["city_walls" as const]), // +100% (2x)
       workedTileIndices: [],
       manualWorkers: false,

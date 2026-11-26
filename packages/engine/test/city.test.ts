@@ -84,4 +84,52 @@ describe("civ2civ3 city & yield rules", () => {
     expect(events2.some((e) => e.type === "production_completed")).toBe(true);
     expect(city.size).toBe(1); // 3 - 2 = 1
   });
+
+  it("advances through city buildQueue on completion and rejects duplicate buildings", () => {
+    const state = createGameState(
+      { seed: 8, width: 14, height: 12, wrapX: true, wrapY: false, turnMode: "alternating", maxTurns: 50 },
+      [{ id: 1, name: "Athens", isBot: false }],
+    );
+    for (const t of state.tiles) {
+      t.terrain = "grassland";
+      t.resource = null;
+      t.extras.clear();
+    }
+    const settler = [...state.units.values()].find((u) => u.type === "settlers")!;
+    expect(applyCommand(state, 1, { type: "found_city", unitId: settler.id, name: "Athens" }).ok).toBe(true);
+    const city = [...state.cities.values()][0]!;
+    const owner = state.players.get(1)!;
+
+    // Duplicate building in queue should be rejected
+    const dup = applyCommand(state, 1, {
+      type: "set_city_build_queue",
+      cityId: city.id,
+      production: { kind: "building", id: "barracks" },
+      buildQueue: [{ kind: "building", id: "barracks" }],
+    });
+    expect(dup.ok).toBe(false);
+
+    // Valid queue: Warriors -> Barracks -> Workers
+    const ok = applyCommand(state, 1, {
+      type: "set_city_build_queue",
+      cityId: city.id,
+      production: { kind: "unit", id: "warriors" },
+      buildQueue: [
+        { kind: "building", id: "barracks" },
+        { kind: "unit", id: "workers" },
+      ],
+    });
+    expect(ok.ok).toBe(true);
+
+    city.shieldStock = 10;
+    processCityTurn(state, city, owner);
+    expect(city.production).toEqual({ kind: "building", id: "barracks" });
+    expect(city.buildQueue).toEqual([{ kind: "unit", id: "workers" }]);
+
+    city.shieldStock = 30;
+    processCityTurn(state, city, owner);
+    expect(city.buildings.has("barracks")).toBe(true);
+    expect(city.production).toEqual({ kind: "unit", id: "workers" });
+    expect(city.buildQueue).toHaveLength(0);
+  });
 });

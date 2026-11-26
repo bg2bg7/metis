@@ -10,13 +10,25 @@ import {
 
 const TOPO: MapTopology = { width: 20, height: 14, wrapX: true, wrapY: false };
 
-describe("hex topology", () => {
+describe("flat-top odd-q hex topology", () => {
   it("round-trips offset <-> axial coordinates", () => {
     for (let r = 0; r < 10; r++) {
       for (let c = 0; c < 10; c++) {
         const orig = { col: c, row: r };
         expect(axialToOffset(offsetToAxial(orig))).toEqual(orig);
       }
+    }
+  });
+
+  it("supports direct North and South neighbors on both even and odd columns", () => {
+    for (const col of [4, 5]) {
+      const center = { col, row: 6 };
+      const neighbors = hexNeighbors(center, TOPO);
+      expect(neighbors).toHaveLength(6);
+      expect(neighbors).toContainEqual({ col, row: 5 }); // Direct North
+      expect(neighbors).toContainEqual({ col, row: 7 }); // Direct South
+      expect(hexDistance(center, { col, row: 5 }, TOPO)).toBe(1);
+      expect(hexDistance(center, { col, row: 7 }, TOPO)).toBe(1);
     }
   });
 

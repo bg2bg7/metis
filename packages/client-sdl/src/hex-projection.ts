@@ -1,31 +1,33 @@
 import { hexNeighbors, wrapCoord, type HexCoord, type MapTopology } from "@arete/shared";
 
 /**
- * Exact Hexemplio iso-hex sprite geometry from `hexemplio.tilespec`:
- *   normal_tile_width = 126
- *   normal_tile_height = 64
- *   hex_side = 16
- *   rowStep = (64 + 16) / 2 = 40
+ * Exact flat-top Hexemplio iso-hex sprite geometry measured from `terrain.png`:
+ *   Sprite bounds: 126x64
+ *   Flat north/south edges at y=0 and y=63 (x = [46..79], width = 34)
+ *   Left/right vertices at y=31..32 (x = [17..108], width = 92)
+ *   Zero-gap odd-q tiling:
+ *     HEX_COL_STEP = 63 (normal_tile_width / 2)
+ *     HEX_ROW_STEP = 64 (normal_tile_height)
  */
 export const HEX_TILE_W = 126;
 export const HEX_TILE_H = 64;
-export const HEX_SIDE = 16;
-export const HEX_ROW_STEP = (HEX_TILE_H + HEX_SIDE) / 2; // 40
+export const HEX_COL_STEP = 63;
+export const HEX_ROW_STEP = 64;
 
 export interface WorldPoint {
   readonly x: number;
   readonly y: number;
 }
 
-/** Top-left world pixel of a hex sprite. */
+/** Top-left world pixel of a flat-top odd-q Hexemplio sprite. */
 export function hexToWorldTopLeft(c: HexCoord): WorldPoint {
   return {
-    x: (c.col + (c.row & 1) * 0.5) * HEX_TILE_W,
-    y: c.row * HEX_ROW_STEP,
+    x: c.col * HEX_COL_STEP,
+    y: (c.row + (c.col & 1) * 0.5) * HEX_ROW_STEP,
   };
 }
 
-/** Center world pixel of a hex sprite. */
+/** Center world pixel of a flat-top odd-q Hexemplio sprite. */
 export function hexToWorldCenter(c: HexCoord): WorldPoint {
   const tl = hexToWorldTopLeft(c);
   return {
@@ -34,28 +36,28 @@ export function hexToWorldCenter(c: HexCoord): WorldPoint {
   };
 }
 
-/** Exact point-in-hex test for a pointy-top iso-hex of size 126x64 with vertical side 16. */
+/** Normalized distance squared to a flat-top hex center (46px half-width, 32px half-height). */
 function distSqToHexCenter(wx: number, wy: number, c: HexCoord): number {
   const center = hexToWorldCenter(c);
-  // Normalize x and y by half-width / half-height so oblique iso-hex edges pick accurately
-  const nx = (wx - center.x) / (HEX_TILE_W * 0.5);
-  const ny = (wy - center.y) / (HEX_TILE_H * 0.5);
+  const nx = (wx - center.x) / 46;
+  const ny = (wy - center.y) / 32;
   return nx * nx + ny * ny;
 }
 
 /**
- * Converts world pixel coordinates to the nearest valid HexCoord,
- * handling odd/even row stagger and horizontal cylindrical X-wrap.
+ * Converts world pixel coordinates to the nearest valid flat-top odd-q HexCoord,
+ * handling odd/even column stagger and horizontal cylindrical X-wrap.
  */
 export function worldToHex(wx: number, wy: number, topology: MapTopology): HexCoord | null {
-  const mapPixelW = topology.width * HEX_TILE_W;
+  const mapPixelW = topology.width * HEX_COL_STEP;
   let normX = wx;
   if (topology.wrapX) {
     normX = ((wx % mapPixelW) + mapPixelW) % mapPixelW;
   }
 
-  const approxRow = Math.round((wy - HEX_TILE_H * 0.5) / HEX_ROW_STEP);
-  const approxCol = Math.round((normX - HEX_TILE_W * 0.5) / HEX_TILE_W - (approxRow & 1) * 0.5);
+  const approxCol = Math.round((normX - HEX_TILE_W * 0.5) / HEX_COL_STEP);
+  const colParity = ((approxCol % 2) + 2) % 2;
+  const approxRow = Math.round((wy - HEX_TILE_H * 0.5) / HEX_ROW_STEP - colParity * 0.5);
 
   const clampedRow = Math.max(0, Math.min(topology.height - 1, approxRow));
   const base = wrapCoord({ col: approxCol, row: clampedRow }, topology);
@@ -76,8 +78,7 @@ export function worldToHex(wx: number, wy: number, topology: MapTopology): HexCo
     }
   }
 
-  // Reject clicks far outside the map vertically
-  if (bestDist > 1.25) return null;
+  if (bestDist > 1.35) return null;
   return best;
 }
 
@@ -136,7 +137,7 @@ export class Camera {
   }
 
   clamp(topology: MapTopology): void {
-    const mapPixelW = topology.width * HEX_TILE_W;
+    const mapPixelW = topology.width * HEX_COL_STEP;
     const mapPixelH = topology.height * HEX_ROW_STEP + HEX_TILE_H;
     if (topology.wrapX) {
       this.x = ((this.x % mapPixelW) + mapPixelW) % mapPixelW;

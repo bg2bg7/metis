@@ -255,6 +255,27 @@ export function evaluateCity(state: GameState, city: CityState): CitySummary {
   };
 }
 
+function advanceCityQueue(city: CityState, owner: PlayerState, fallbackToWarriors: boolean): void {
+  while (city.buildQueue.length > 0) {
+    const next = city.buildQueue.shift()!;
+    if (next.kind === "building") {
+      const bDef = BUILDINGS[next.id];
+      if (city.buildings.has(bDef.id)) continue;
+      if (bDef.techReq && !owner.knownTechs.has(bDef.techReq)) continue;
+      city.production = next;
+      return;
+    } else {
+      const uDef = UNIT_TYPES[next.id];
+      if (uDef.techReq && !owner.knownTechs.has(uDef.techReq)) continue;
+      city.production = next;
+      return;
+    }
+  }
+  if (fallbackToWarriors) {
+    city.production = { kind: "unit", id: "warriors" };
+  }
+}
+
 export function processCityTurn(state: GameState, city: CityState, owner: PlayerState): GameEvent[] {
   const events: GameEvent[] = [];
 
@@ -318,6 +339,7 @@ export function processCityTurn(state: GameState, city: CityState, owner: Player
       };
       state.units.set(newUnit.id, newUnit);
       events.push({ type: "production_completed", cityId: city.id, target: city.production });
+      advanceCityQueue(city, owner, false);
     }
   } else {
     const bDef = BUILDINGS[city.production.id];
@@ -325,8 +347,7 @@ export function processCityTurn(state: GameState, city: CityState, owner: Player
       city.shieldStock -= bDef.buildCost;
       city.buildings.add(bDef.id);
       events.push({ type: "production_completed", cityId: city.id, target: city.production });
-      // Switch to warriors after completing a building so production isn't wasted
-      city.production = { kind: "unit", id: "warriors" };
+      advanceCityQueue(city, owner, true);
     }
   }
 

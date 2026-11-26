@@ -54,6 +54,11 @@ export function getStepMoveCost(
   const uDef = UNIT_TYPES[unitType];
   const tDef = TERRAINS[toTile.terrain];
 
+  // Inaccessible terrain blocks all unit classes (land, sea, and air)
+  if (tDef.isImpassable) {
+    return Number.POSITIVE_INFINITY;
+  }
+
   // Air, Helicopter, and Missile units fly freely over both land and water
   if (isAirClass(uDef.unitClass)) {
     return SINGLE_MOVE;

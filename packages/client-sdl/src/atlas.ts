@@ -4,6 +4,7 @@ import type { Sdl3Context } from "./sdl3";
 import { loadHexemplioSpecs, type SpriteRect } from "./spec-parser";
 
 export const TERRAIN_LAYER0_TAG: Record<TerrainId, string> = {
+  inaccessible: "t.l0.inaccessible1",
   ocean: "t.l0.coast1",
   deep_ocean: "t.l0.coast1",
   lake: "t.l0.coast1",
@@ -20,6 +21,7 @@ export const TERRAIN_LAYER0_TAG: Record<TerrainId, string> = {
 };
 
 export const TERRAIN_LAYER1_TAG: Partial<Record<TerrainId, string>> = {
+  inaccessible: "t.l1.inaccessible1",
   hills: "t.l1.hills1",
   mountains: "t.l1.mountains1",
   forest: "t.l1.forest1",
@@ -40,6 +42,16 @@ export const RESOURCE_TAG: Record<ResourceId, string> = {
   silk: "ts.silk",
   oasis: "ts.oasis",
   gems: "ts.gems",
+  game: "ts.tundra_game",
+  furs: "ts.furs",
+  fruit: "ts.fruit",
+  buffalo: "ts.buffalo",
+  peat: "ts.peat",
+  bonus: "ts.grassland_resources",
+  icy_ivory: "ts.arctic_ivory",
+  spice: "ts.spice",
+  wine: "ts.wine",
+  oil: "ts.oil",
 };
 
 export const UNIT_TAG: Record<UnitTypeId, string> = {

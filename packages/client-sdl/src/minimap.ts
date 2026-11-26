@@ -36,6 +36,7 @@ export type MinimapHit =
   | { readonly kind: "map"; readonly hex: HexCoord };
 
 const TERRAIN_RGB: Record<TerrainId, [number, number, number]> = {
+  inaccessible: [24, 24, 28],
   ocean: [28, 72, 138],
   deep_ocean: [16, 44, 96],
   lake: [42, 108, 175],

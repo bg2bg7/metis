@@ -27,7 +27,7 @@ function stepTurn(state: GameState) {
 
 function setupCityGame(seed = 202) {
   const state = createGameState(
-    { seed, width: 12, height: 10, wrapX: true, wrapY: false, turnMode: "wego", maxTurns: 100 },
+    { seed, width: 12, height: 10, wrapX: true, wrapY: false, turnMode: "wego", maxTurns: 100, disasters: false },
     [
       { id: 1, name: "P1", isBot: false },
       { id: 2, name: "P2", isBot: false },

@@ -5,6 +5,7 @@
 import type { TechId } from "./techs";
 
 export type TerrainId =
+  | "inaccessible"
   | "ocean"
   | "deep_ocean"
   | "lake"
@@ -29,7 +30,17 @@ export type ResourceId =
   | "whales"
   | "silk"
   | "oasis"
-  | "gems";
+  | "gems"
+  | "game"
+  | "furs"
+  | "fruit"
+  | "buffalo"
+  | "peat"
+  | "bonus"
+  | "icy_ivory"
+  | "spice"
+  | "wine"
+  | "oil";
 
 export type TileExtraId =
   | "road"
@@ -183,6 +194,7 @@ export interface ClimateTransformSpec {
  * terrain degradation tables from `/usr/share/freeciv/civ2civ3/terrain.ruleset`.
  */
 export const CLIMATE_TRANSFORMS: Record<TerrainId, ClimateTransformSpec> = {
+  inaccessible: { warmerWetter: null, warmerDrier: null, coolerWetter: null, coolerDrier: null },
   ocean: { warmerWetter: null, warmerDrier: null, coolerWetter: "glacier", coolerDrier: null },
   deep_ocean: { warmerWetter: null, warmerDrier: null, coolerWetter: null, coolerDrier: null },
   lake: { warmerWetter: "swamp", warmerDrier: null, coolerWetter: "glacier", coolerDrier: null },
@@ -211,6 +223,7 @@ export interface TerrainTransformSpec {
 }
 
 export const TERRAIN_TRANSFORMS: Record<TerrainId, TerrainTransformSpec> = {
+  inaccessible: { clearResult: null, clearTurns: 0, plantResult: null, plantTurns: 0, transformResult: null, transformTurns: 0 },
   ocean: { clearResult: null, clearTurns: 0, plantResult: null, plantTurns: 0, transformResult: "grassland", transformTurns: 36 },
   deep_ocean: { clearResult: null, clearTurns: 0, plantResult: null, plantTurns: 0, transformResult: null, transformTurns: 0 },
   lake: { clearResult: null, clearTurns: 0, plantResult: null, plantTurns: 0, transformResult: "grassland", transformTurns: 36 },
@@ -275,6 +288,7 @@ export interface TerrainDef {
   readonly name: string;
   readonly isWater: boolean;
   readonly isDeepWater: boolean;
+  readonly isImpassable?: boolean;
   readonly canFoundCity: boolean;
   readonly baseYield: YieldTriplet;
   /** Movement cost in whole moves (multiplied by SINGLE_MOVE = 3). */
@@ -292,6 +306,25 @@ export interface TerrainDef {
 }
 
 export const TERRAINS: Record<TerrainId, TerrainDef> = {
+  inaccessible: {
+    id: "inaccessible",
+    name: "Inaccessible",
+    isWater: false,
+    isDeepWater: false,
+    isImpassable: true,
+    canFoundCity: false,
+    baseYield: { food: 0, shields: 0, trade: 0 },
+    moveCost: 0,
+    defenseBonusPct: 0,
+    roadTradeBonus: 0,
+    irrigationFoodBonus: 0,
+    miningShieldBonus: 0,
+    canIrrigate: false,
+    canMine: false,
+    irrigationTurns: 0,
+    miningTurns: 0,
+    roadTurns: 0,
+  },
   ocean: {
     id: "ocean",
     name: "Ocean",
@@ -546,4 +579,14 @@ export const RESOURCES: Record<ResourceId, ResourceDef> = {
   gems: { id: "gems", name: "Gems", bonus: { food: 0, shields: 0, trade: 4 }, terrains: ["jungle"] },
   fish: { id: "fish", name: "Fish", bonus: { food: 2, shields: 0, trade: 0 }, terrains: ["ocean", "lake"] },
   whales: { id: "whales", name: "Whales", bonus: { food: 1, shields: 1, trade: 0 }, terrains: ["ocean"] },
+  game: { id: "game", name: "Game", bonus: { food: 2, shields: 1, trade: 0 }, terrains: ["tundra"] },
+  furs: { id: "furs", name: "Furs", bonus: { food: 1, shields: 0, trade: 3 }, terrains: ["tundra"] },
+  fruit: { id: "fruit", name: "Fruit", bonus: { food: 3, shields: 0, trade: 1 }, terrains: ["jungle"] },
+  buffalo: { id: "buffalo", name: "Buffalo", bonus: { food: 0, shields: 2, trade: 0 }, terrains: ["plains"] },
+  peat: { id: "peat", name: "Peat", bonus: { food: 0, shields: 4, trade: 0 }, terrains: ["swamp"] },
+  bonus: { id: "bonus", name: "Resources", bonus: { food: 0, shields: 1, trade: 0 }, terrains: ["grassland"] },
+  icy_ivory: { id: "icy_ivory", name: "Ivory", bonus: { food: 1, shields: 1, trade: 4 }, terrains: ["glacier"] },
+  spice: { id: "spice", name: "Spice", bonus: { food: 1, shields: 0, trade: 4 }, terrains: ["swamp"] },
+  wine: { id: "wine", name: "Wine", bonus: { food: 0, shields: 0, trade: 4 }, terrains: ["hills"] },
+  oil: { id: "oil", name: "Oil", bonus: { food: 0, shields: 3, trade: 0 }, terrains: ["desert", "glacier"] },
 };

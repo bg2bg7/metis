@@ -1,0 +1,24 @@
+{
+  "compilerOptions": {
+    "target": "ESNext",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "lib": ["ESNext"],
+    "types": ["bun"],
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "noImplicitOverride": true,
+    "noFallthroughCasesInSwitch": true,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "baseUrl": ".",
+    "paths": {
+      "@arete/shared": ["packages/shared/src/index.ts"],
+      "@arete/engine": ["packages/engine/src/index.ts"],
+      "@arete/protocol": ["packages/protocol/src/index.ts"],
+      "@arete/server": ["packages/server/src/index.ts"],
+      "@arete/bot": ["packages/bot/src/index.ts"]
+    }
+  },
+  "include": ["packages/**/*.ts"]
+}

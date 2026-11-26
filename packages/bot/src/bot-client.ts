@@ -1,0 +1,483 @@
+import {
+  findHexPath,
+  type CityView,
+  type GameCommand,
+  type PlayerView,
+  type ProductionTarget,
+  type TileView,
+  type UnitView,
+} from "@arete/engine";
+import {
+  PROTOCOL_VERSION,
+  type ClientTransport,
+  type ServerMessage,
+} from "@arete/protocol";
+import {
+  getAvailableTechs,
+  hexDistance,
+  hexNeighbors,
+  hexSpiral,
+  hexToIndex,
+  RESOURCES,
+  TERRAINS,
+  UNIT_TYPES,
+  type HexCoord,
+  type TechId,
+} from "@arete/shared";
+
+const PREFERRED_TECH_ORDER: readonly TechId[] = [
+  "pottery",
+  "bronze_working",
+  "alphabet",
+  "ceremonial_burial",
+  "code_of_laws",
+  "monarchy",
+  "warrior_code",
+  "horseback_riding",
+  "masonry",
+  "writing",
+  "the_republic",
+  "mathematics",
+  "currency",
+  "the_wheel",
+  "iron_working",
+  "map_making",
+  "mysticism",
+];
+
+/**
+ * Fog-of-war-respecting heuristic bot connecting purely via ClientTransport.
+ * Never reads server GameState — only operates on its own PlayerView.
+ */
+export class HeuristicBot {
+  readonly name: string;
+  private readonly transport: ClientTransport;
+  private playerId: number | null = null;
+  private seq = 1;
+  private view: PlayerView | null = null;
+  private lastActedTurn = -1;
+  private turnInFlight = false;
+
+  constructor(name: string, transport: ClientTransport) {
+    this.name = name;
+    this.transport = transport;
+    this.transport.onMessage((msg) => this.handleMessage(msg));
+  }
+
+  start(): void {
+    this.transport.send({
+      type: "hello",
+      version: PROTOCOL_VERSION,
+      name: this.name,
+      isBot: true,
+    });
+  }
+
+  private sendCommand(command: GameCommand): void {
+    this.transport.send({ type: "command", seq: this.seq++, command });
+  }
+
+  private handleMessage(msg: ServerMessage): void {
+    switch (msg.type) {
+      case "welcome":
+        this.playerId = msg.playerId;
+        this.transport.send({ type: "ready", ready: true });
+        break;
+      case "game_start":
+      case "state_update":
+        this.view = msg.view;
+        this.maybeAct();
+        break;
+      case "command_rejected":
+        // In case a command became invalid in simultaneous mode, continue cleanly
+        break;
+      default:
+        break;
+    }
+  }
+
+  private isMyTurn(view: PlayerView): boolean {
+    if (view.gameOver || !view.self.alive) return false;
+    if (view.turnMode === "alternating") {
+      return view.activePlayerId === view.self.id;
+    }
+    return !view.self.turnEnded;
+  }
+
+  private maybeAct(): void {
+    const view = this.view;
+    if (!view || this.playerId === null) return;
+    if (!this.isMyTurn(view)) {
+      this.turnInFlight = false;
+      return;
+    }
+    if (this.turnInFlight && this.lastActedTurn === view.turn) {
+      return;
+    }
+
+    this.turnInFlight = true;
+    this.lastActedTurn = view.turn;
+
+    // 1. Tech selection
+    const known = new Set<TechId>(view.self.knownTechs);
+    if (!view.self.currentResearch) {
+      const avail = getAvailableTechs(known);
+      const pick = PREFERRED_TECH_ORDER.find((t) => avail.includes(t)) ?? avail[0];
+      if (pick) {
+        this.sendCommand({ type: "set_research", techId: pick });
+      }
+    }
+
+    // 2. Government upgrade (Despotism -> Monarchy or Republic)
+    if (view.self.government === "despotism") {
+      if (known.has("the_republic")) {
+        this.sendCommand({ type: "start_revolution", targetGovernment: "republic" });
+      } else if (known.has("monarchy")) {
+        this.sendCommand({ type: "start_revolution", targetGovernment: "monarchy" });
+      }
+    }
+
+    // 3. City production management
+    const ownCities = view.cities.filter((c) => c.ownerId === view.self.id);
+    const ownUnits = view.units.filter((u) => u.ownerId === view.self.id);
+    const enemyUnits = view.units.filter((u) => u.ownerId !== view.self.id);
+    const enemyCities = view.cities.filter((c) => c.ownerId !== view.self.id);
+
+    for (const city of ownCities) {
+      const desired = this.chooseCityProduction(view, city, ownUnits, ownCities, known);
+      if (
+        city.ownDetails &&
+        (city.ownDetails.production.kind !== desired.kind || city.ownDetails.production.id !== desired.id)
+      ) {
+        this.sendCommand({ type: "set_city_production", cityId: city.id, production: desired });
+      }
+    }
+
+    // 4. Unit orders (compute one action per unit per turn; simple and deterministic)
+    const plannedCitySites: HexCoord[] = view.cities.map((c) => ({ col: c.col, row: c.row }));
+
+    for (const unit of ownUnits) {
+      if (unit.movesLeft <= 0 || unit.workerTask) continue;
+      this.orderUnit(view, unit, ownCities, enemyUnits, enemyCities, plannedCitySites);
+    }
+
+    // 5. End turn
+    this.sendCommand({ type: "end_turn" });
+  }
+
+  private chooseCityProduction(
+    _view: PlayerView,
+    city: CityView,
+    ownUnits: readonly UnitView[],
+    ownCities: readonly CityView[],
+    known: ReadonlySet<TechId>,
+  ): ProductionTarget {
+    const buildings = new Set(city.ownDetails?.buildings ?? []);
+    const garrison = ownUnits.filter(
+      (u) => u.col === city.col && u.row === city.row && UNIT_TYPES[u.type].defense >= 1 && UNIT_TYPES[u.type].attack >= 1,
+    );
+
+    // Ensure at least 1 defender in each city
+    if (garrison.length === 0) {
+      if (known.has("bronze_working")) return { kind: "unit", id: "phalanx" };
+      return { kind: "unit", id: "warriors" };
+    }
+
+    const settlersCount = ownUnits.filter((u) => u.type === "settlers").length;
+    if (city.size >= 3 && ownCities.length < 4 && settlersCount < 2) {
+      return { kind: "unit", id: "settlers" };
+    }
+
+    const workersCount = ownUnits.filter((u) => u.type === "workers").length;
+    if (workersCount < ownCities.length) {
+      return { kind: "unit", id: "workers" };
+    }
+
+    if (known.has("pottery") && !buildings.has("granary") && city.size >= 2) {
+      return { kind: "building", id: "granary" };
+    }
+    if (!buildings.has("barracks") && city.size >= 2) {
+      return { kind: "building", id: "barracks" };
+    }
+    if (known.has("writing") && !buildings.has("library") && city.size >= 3) {
+      return { kind: "building", id: "library" };
+    }
+
+    // Build strongest offensive unit available
+    if (known.has("mathematics") && ownUnits.filter((u) => u.type === "catapult").length < 2) {
+      return { kind: "unit", id: "catapult" };
+    }
+    if (known.has("the_wheel")) return { kind: "unit", id: "chariot" };
+    if (known.has("warrior_code")) return { kind: "unit", id: "archers" };
+    if (known.has("horseback_riding")) return { kind: "unit", id: "horsemen" };
+    if (known.has("bronze_working")) return { kind: "unit", id: "phalanx" };
+    return { kind: "unit", id: "warriors" };
+  }
+
+  private orderUnit(
+    view: PlayerView,
+    unit: UnitView,
+    ownCities: readonly CityView[],
+    enemyUnits: readonly UnitView[],
+    enemyCities: readonly CityView[],
+    plannedCitySites: HexCoord[],
+  ): void {
+    const uDef = UNIT_TYPES[unit.type];
+    const here: HexCoord = { col: unit.col, row: unit.row };
+
+    // Settler logic: found if on good valid tile, else move toward best visible site
+    if (uDef.canFoundCity) {
+      if (this.canFoundHere(view, here, plannedCitySites) && this.scoreCitySite(view, here) >= 18) {
+        plannedCitySites.push(here);
+        this.sendCommand({ type: "found_city", unitId: unit.id });
+        return;
+      }
+      const bestSite = this.findBestCitySite(view, here, plannedCitySites);
+      if (bestSite) {
+        if (bestSite.col === here.col && bestSite.row === here.row) {
+          plannedCitySites.push(here);
+          this.sendCommand({ type: "found_city", unitId: unit.id });
+          return;
+        }
+        const step = this.nextStepToward(view, unit, bestSite, enemyUnits);
+        if (step) {
+          this.sendCommand({ type: "move_unit", unitId: unit.id, to: step });
+          return;
+        }
+      }
+      // Fallback: explore toward unknown
+      this.exploreStep(view, unit, enemyUnits);
+      return;
+    }
+
+    // Worker logic: improve tiles near own cities
+    if (uDef.canWorkTiles) {
+      const tile = view.tiles[hexToIndex(here, view.topology)]!;
+      const nearOwnCity = ownCities.some((c) => hexDistance(here, c, view.topology) <= 2);
+      if (nearOwnCity && tile.terrain) {
+        const tDef = TERRAINS[tile.terrain];
+        const extras = tile.extras ?? [];
+        if (tDef.canIrrigate && !extras.includes("irrigation") && (tile.terrain === "grassland" || tile.terrain === "plains")) {
+          this.sendCommand({ type: "work_tile", unitId: unit.id, task: "irrigation" });
+          return;
+        }
+        if (tDef.canMine && !extras.includes("mine") && tile.terrain === "hills") {
+          this.sendCommand({ type: "work_tile", unitId: unit.id, task: "mine" });
+          return;
+        }
+        if (!tDef.isWater && !extras.includes("road")) {
+          this.sendCommand({ type: "work_tile", unitId: unit.id, task: "road" });
+          return;
+        }
+      }
+      // Move toward an unimproved tile near an own city
+      const target = this.findUnimprovedCityTile(view, here, ownCities);
+      if (target) {
+        const step = this.nextStepToward(view, unit, target, enemyUnits);
+        if (step) {
+          this.sendCommand({ type: "move_unit", unitId: unit.id, to: step });
+          return;
+        }
+      }
+      this.sendCommand({ type: "skip_unit", unitId: unit.id });
+      return;
+    }
+
+    // Military & Explorer logic
+    if (uDef.attack > 0) {
+      // Check adjacent enemies first
+      const adjacentEnemy = enemyUnits.find((e) => hexDistance(here, e, view.topology) === 1);
+      if (adjacentEnemy) {
+        if (uDef.bombardRate > 0) {
+          this.sendCommand({ type: "bombard_tile", unitId: unit.id, target: { col: adjacentEnemy.col, row: adjacentEnemy.row } });
+          return;
+        }
+        this.sendCommand({ type: "attack_unit", unitId: unit.id, target: { col: adjacentEnemy.col, row: adjacentEnemy.row } });
+        return;
+      }
+
+      // If defending an own city as the only defender, fortify
+      const onOwnCity = ownCities.find((c) => c.col === unit.col && c.row === unit.row);
+      if (onOwnCity) {
+        const defendersHere = view.units.filter(
+          (u) => u.ownerId === view.self.id && u.col === onOwnCity.col && u.row === onOwnCity.row && UNIT_TYPES[u.type].attack > 0,
+        );
+        if (defendersHere.length === 1 && !unit.fortified) {
+          this.sendCommand({ type: "fortify_unit", unitId: unit.id });
+          return;
+        }
+        if (defendersHere.length === 1) {
+          return;
+        }
+      }
+
+      // Move toward nearest visible enemy city or unit
+      const nearestTarget = this.findNearestHostile(view, here, enemyCities, enemyUnits);
+      if (nearestTarget) {
+        const step = this.nextStepToward(view, unit, nearestTarget, enemyUnits);
+        if (step) {
+          this.sendCommand({ type: "move_unit", unitId: unit.id, to: step });
+          return;
+        }
+      }
+    }
+
+    // Default: explore fog of war
+    this.exploreStep(view, unit, enemyUnits);
+  }
+
+  private canFoundHere(view: PlayerView, coord: HexCoord, existingCities: readonly HexCoord[]): boolean {
+    const tile = view.tiles[hexToIndex(coord, view.topology)];
+    if (!tile || !tile.terrain || !TERRAINS[tile.terrain].canFoundCity) return false;
+    return existingCities.every((c) => hexDistance(coord, c, view.topology) >= 3);
+  }
+
+  private scoreCitySite(view: PlayerView, coord: HexCoord): number {
+    let score = 0;
+    for (const h of hexSpiral(coord, 2, view.topology)) {
+      const t = view.tiles[hexToIndex(h, view.topology)];
+      if (!t || !t.terrain) continue;
+      const def = TERRAINS[t.terrain];
+      score += def.baseYield.food * 3 + def.baseYield.shields * 2 + def.baseYield.trade;
+      if (t.resource) {
+        const r = RESOURCES[t.resource];
+        score += r.bonus.food * 3 + r.bonus.shields * 2 + r.bonus.trade;
+      }
+    }
+    return score;
+  }
+
+  private findBestCitySite(
+    view: PlayerView,
+    from: HexCoord,
+    existingCities: readonly HexCoord[],
+  ): HexCoord | null {
+    let best: HexCoord | null = null;
+    let bestScore = -1;
+    for (const h of hexSpiral(from, 5, view.topology)) {
+      if (!this.canFoundHere(view, h, existingCities)) continue;
+      const dist = hexDistance(from, h, view.topology);
+      const score = this.scoreCitySite(view, h) - dist * 4;
+      if (score > bestScore) {
+        bestScore = score;
+        best = h;
+      }
+    }
+    return best;
+  }
+
+  private findUnimprovedCityTile(
+    view: PlayerView,
+    from: HexCoord,
+    ownCities: readonly CityView[],
+  ): HexCoord | null {
+    let best: HexCoord | null = null;
+    let bestDist = Number.POSITIVE_INFINITY;
+    for (const city of ownCities) {
+      for (const h of hexSpiral(city, 2, view.topology)) {
+        const t = view.tiles[hexToIndex(h, view.topology)];
+        if (!t || !t.terrain || TERRAINS[t.terrain].isWater) continue;
+        const extras = t.extras ?? [];
+        if (!extras.includes("road")) {
+          const d = hexDistance(from, h, view.topology);
+          if (d > 0 && d < bestDist) {
+            bestDist = d;
+            best = h;
+          }
+        }
+      }
+    }
+    return best;
+  }
+
+  private findNearestHostile(
+    view: PlayerView,
+    from: HexCoord,
+    enemyCities: readonly CityView[],
+    enemyUnits: readonly UnitView[],
+  ): HexCoord | null {
+    let best: HexCoord | null = null;
+    let bestDist = Number.POSITIVE_INFINITY;
+    for (const c of enemyCities) {
+      const d = hexDistance(from, c, view.topology);
+      if (d < bestDist) {
+        bestDist = d;
+        best = { col: c.col, row: c.row };
+      }
+    }
+    for (const u of enemyUnits) {
+      const d = hexDistance(from, u, view.topology);
+      if (d < bestDist) {
+        bestDist = d;
+        best = { col: u.col, row: u.row };
+      }
+    }
+    return best;
+  }
+
+  private nextStepToward(
+    view: PlayerView,
+    unit: UnitView,
+    goal: HexCoord,
+    enemyUnits: readonly UnitView[],
+  ): HexCoord | null {
+    const enemySet = new Set(enemyUnits.map((e) => hexToIndex(e, view.topology)));
+    const goalIdx = hexToIndex(goal, view.topology);
+    const path = findHexPath(
+      { col: unit.col, row: unit.row },
+      goal,
+      unit.type,
+      view.topology,
+      (idx) => {
+        const t: TileView = view.tiles[idx]!;
+        return {
+          terrain: t.terrain,
+          extras: t.extras,
+          blocked: idx !== goalIdx && enemySet.has(idx),
+        };
+      },
+      120,
+    );
+    if (!path || path.length === 0) return null;
+    const step = path[0]!;
+    if (enemySet.has(hexToIndex(step, view.topology))) return null;
+    return step;
+  }
+
+  private exploreStep(view: PlayerView, unit: UnitView, enemyUnits: readonly UnitView[]): void {
+    const here: HexCoord = { col: unit.col, row: unit.row };
+    const enemySet = new Set(enemyUnits.map((e) => hexToIndex(e, view.topology)));
+    const neighbors = hexNeighbors(here, view.topology);
+    let bestNeighbor: HexCoord | null = null;
+    let bestScore = -1;
+
+    for (const n of neighbors) {
+      const idx = hexToIndex(n, view.topology);
+      if (enemySet.has(idx)) continue;
+      const t = view.tiles[idx]!;
+      if (!t.terrain) continue;
+      const tDef = TERRAINS[t.terrain];
+      const uDef = UNIT_TYPES[unit.type];
+      if (uDef.unitClass === "land" && tDef.isWater) continue;
+      if (uDef.unitClass === "sea" && !tDef.isWater) continue;
+
+      // Count unknown tiles within 2 rings of this neighbor
+      let unknownCount = 0;
+      for (const h of hexSpiral(n, 2, view.topology)) {
+        if (view.tiles[hexToIndex(h, view.topology)]!.visibility === "unknown") {
+          unknownCount++;
+        }
+      }
+      if (unknownCount > bestScore) {
+        bestScore = unknownCount;
+        bestNeighbor = n;
+      }
+    }
+
+    if (bestNeighbor) {
+      this.sendCommand({ type: "move_unit", unitId: unit.id, to: bestNeighbor });
+    } else {
+      this.sendCommand({ type: "skip_unit", unitId: unit.id });
+    }
+  }
+}

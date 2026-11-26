@@ -1,3 +1,9 @@
-# Godot 4+ specific ignores
-.godot/
-/android/
+node_modules/
+dist/
+build/
+.env
+.env.*
+*.log
+.DS_Store
+coverage/
+assets/hexemplio/

@@ -1,15 +1,23 @@
+import { existsSync, readdirSync } from "node:fs";
+import { join } from "node:path";
 import type { DrawTextFn } from "./city-modal";
 import { SDLK_BACKSPACE, SDLK_ESCAPE, SDLK_RETURN, type SdlEvent, type Sdl3Context } from "./sdl3";
 
-export type LobbyTab = "local" | "host" | "join";
+export type LobbyTab = "local" | "host" | "join" | "load";
 export type LobbyMapSizeId = "small" | "medium" | "large";
-export type LobbyFieldId = "playerName" | "seed" | "port" | "joinUrl";
+export type LobbyFieldId = "playerName" | "seed" | "port" | "joinUrl" | "filePath";
 
 export const LOBBY_MAP_SIZES: Record<LobbyMapSizeId, { label: string; width: number; height: number }> = {
   small: { label: "Small (24x16)", width: 24, height: 16 },
   medium: { label: "Medium (32x22)", width: 32, height: 22 },
   large: { label: "Large (48x32)", width: 48, height: 32 },
 };
+
+export interface DiscoveredSaveFile {
+  readonly name: string;
+  readonly path: string;
+  readonly kind: "save" | "replay";
+}
 
 export type LobbyLaunchAction =
   | {
@@ -34,6 +42,15 @@ export type LobbyLaunchAction =
       readonly kind: "join_server";
       readonly playerName: string;
       readonly url: string;
+    }
+  | {
+      readonly kind: "load_save";
+      readonly playerName: string;
+      readonly path: string;
+    }
+  | {
+      readonly kind: "open_replay";
+      readonly path: string;
     };
 
 export type LobbyHit =
@@ -43,6 +60,8 @@ export type LobbyHit =
   | { readonly kind: "map_size"; readonly size: LobbyMapSizeId }
   | { readonly kind: "bots_delta"; readonly delta: number }
   | { readonly kind: "total_players_delta"; readonly delta: number }
+  | { readonly kind: "select_file"; readonly path: string }
+  | { readonly kind: "refresh_files" }
   | { readonly kind: "launch" };
 
 interface HitBox {
@@ -51,6 +70,24 @@ interface HitBox {
   readonly w: number;
   readonly h: number;
   readonly hit: LobbyHit;
+}
+
+export function scanSaveDirectory(dir = "saves"): DiscoveredSaveFile[] {
+  if (!existsSync(dir)) return [];
+  try {
+    const entries = readdirSync(dir);
+    const results: DiscoveredSaveFile[] = [];
+    for (const name of entries) {
+      if (name.endsWith(".arete-save.json")) {
+        results.push({ name, path: join(dir, name), kind: "save" });
+      } else if (name.endsWith(".arete-replay.json")) {
+        results.push({ name, path: join(dir, name), kind: "replay" });
+      }
+    }
+    return results.sort((a, b) => b.name.localeCompare(a.name));
+  } catch {
+    return [];
+  }
 }
 
 /**
@@ -67,11 +104,29 @@ export class LobbyController {
   hostTotalPlayers = 2;
   hostBots = 0;
   joinUrl = "ws://127.0.0.1:7777/ws";
+  filePath = "";
+  saveDir = "saves";
+  discoveredFiles: DiscoveredSaveFile[] = [];
   statusMessage = "Choose a game mode to begin.";
+
+  constructor(saveDir = "saves") {
+    this.saveDir = saveDir;
+    this.refreshFiles();
+  }
+
+  refreshFiles(): void {
+    this.discoveredFiles = scanSaveDirectory(this.saveDir);
+    if (!this.filePath && this.discoveredFiles.length > 0) {
+      this.filePath = this.discoveredFiles[0]!.path;
+    }
+  }
 
   setTab(tab: LobbyTab): void {
     this.tab = tab;
     this.focusedField = null;
+    if (tab === "load") {
+      this.refreshFiles();
+    }
   }
 
   randomizeSeed(): void {
@@ -112,6 +167,9 @@ export class LobbyController {
       case "joinUrl":
         if (this.joinUrl.length < 96) this.joinUrl += text;
         break;
+      case "filePath":
+        if (this.filePath.length < 160) this.filePath += text;
+        break;
     }
   }
 
@@ -129,6 +187,9 @@ export class LobbyController {
         break;
       case "joinUrl":
         this.joinUrl = this.joinUrl.slice(0, -1);
+        break;
+      case "filePath":
+        this.filePath = this.filePath.slice(0, -1);
         break;
     }
   }
@@ -167,6 +228,18 @@ export class LobbyController {
       };
     }
 
+    if (this.tab === "load") {
+      const path = this.filePath.trim();
+      if (!path) {
+        this.statusMessage = "Enter or select a .arete-save.json or .arete-replay.json file.";
+        return null;
+      }
+      if (path.endsWith(".arete-replay.json")) {
+        return { kind: "open_replay", path };
+      }
+      return { kind: "load_save", playerName: name, path };
+    }
+
     const url = this.joinUrl.trim();
     if (!url.startsWith("ws://") && !url.startsWith("wss://")) {
       this.statusMessage = "Server URL must start with ws:// or wss://";
@@ -198,6 +271,12 @@ export class LobbyController {
         return null;
       case "total_players_delta":
         this.adjustTotalPlayers(hit.delta);
+        return null;
+      case "select_file":
+        this.filePath = hit.path;
+        return null;
+      case "refresh_files":
+        this.refreshFiles();
         return null;
       case "launch":
         return this.buildLaunchAction();
@@ -283,8 +362,8 @@ export class LobbyRenderer {
     drawText: DrawTextFn,
   ): void {
     drawText(label, x, y + 6, 195, 210, 232);
-    const fx = x + 150;
-    const fw = w - 150;
+    const fx = x + 140;
+    const fw = w - 140;
     this.sdl.setDrawColor(focused ? 34 : 20, focused ? 46 : 26, focused ? 68 : 40, 255);
     this.sdl.fillRect(fx, y, fw, 30);
     this.sdl.setDrawColor(focused ? 125 : 70, focused ? 190 : 90, focused ? 255 : 124, 255);
@@ -305,8 +384,8 @@ export class LobbyRenderer {
     sdl.setDrawColor(12, 16, 25, 255);
     sdl.clear();
 
-    const cardW = Math.min(680, viewportW - 40);
-    const cardH = Math.min(480, viewportH - 40);
+    const cardW = Math.min(720, viewportW - 40);
+    const cardH = Math.min(510, viewportH - 40);
     const cx = Math.floor((viewportW - cardW) / 2);
     const cy = Math.floor((viewportH - cardH) / 2);
 
@@ -318,14 +397,15 @@ export class LobbyRenderer {
     drawText("ARETE — Freeciv 3.2 civ2civ3 (WeGo Edition)", cx + 22, cy + 18, 250, 235, 165);
     drawText("Native SDL3 Desktop Client", cx + 22, cy + 40, 155, 178, 210);
 
-    // Tabs
+    // 4 Tabs
     const tabY = cy + 72;
-    const tabW = Math.floor((cardW - 52) / 3);
     const tabs: Array<{ id: LobbyTab; label: string }> = [
-      { id: "local", label: "New Local Game" },
+      { id: "local", label: "New Local" },
       { id: "host", label: "Host Server" },
       { id: "join", label: "Join Server" },
+      { id: "load", label: "Load / Replay" },
     ];
+    const tabW = Math.floor((cardW - 40 - 6 * (tabs.length - 1)) / tabs.length);
     for (let i = 0; i < tabs.length; i++) {
       const t = tabs[i]!;
       const tx = cx + 20 + i * (tabW + 6);
@@ -350,21 +430,21 @@ export class LobbyRenderer {
     const formW = cardW - 48;
     let y = tabY + 60;
 
-    // Common Player Name field
-    this.drawTextField(
-      formX,
-      y,
-      formW,
-      "Player Name:",
-      lobby.playerName,
-      lobby.focusedField === "playerName",
-      "playerName",
-      drawText,
-    );
-    y += 44;
+    if (lobby.tab !== "load") {
+      this.drawTextField(
+        formX,
+        y,
+        formW,
+        "Player Name:",
+        lobby.playerName,
+        lobby.focusedField === "playerName",
+        "playerName",
+        drawText,
+      );
+      y += 44;
+    }
 
     if (lobby.tab === "local" || lobby.tab === "host") {
-      // Seed + Randomize button
       this.drawTextField(
         formX,
         y,
@@ -388,15 +468,14 @@ export class LobbyRenderer {
       );
       y += 44;
 
-      // Map Size selector
       drawText("Map Size:", formX, y + 6, 195, 210, 232);
       const sizes: LobbyMapSizeId[] = ["small", "medium", "large"];
-      const sBtnW = Math.floor((formW - 162) / 3);
+      const sBtnW = Math.floor((formW - 152) / 3);
       for (let i = 0; i < sizes.length; i++) {
         const sId = sizes[i]!;
         const active = lobby.mapSize === sId;
         this.drawBtn(
-          formX + 150 + i * (sBtnW + 6),
+          formX + 140 + i * (sBtnW + 6),
           y,
           sBtnW,
           30,
@@ -412,10 +491,9 @@ export class LobbyRenderer {
 
     if (lobby.tab === "local") {
       drawText("AI Opponents:", formX, y + 6, 195, 210, 232);
-      this.drawBtn(formX + 150, y, 34, 30, "-", [48, 58, 78], [130, 155, 195], { kind: "bots_delta", delta: -1 }, drawText);
-      drawText(`${lobby.bots} Bots`, formX + 198, y + 6, 240, 245, 255);
-      this.drawBtn(formX + 276, y, 34, 30, "+", [48, 58, 78], [130, 155, 195], { kind: "bots_delta", delta: 1 }, drawText);
-      y += 48;
+      this.drawBtn(formX + 140, y, 34, 30, "-", [48, 58, 78], [130, 155, 195], { kind: "bots_delta", delta: -1 }, drawText);
+      drawText(`${lobby.bots} Bots`, formX + 188, y + 6, 240, 245, 255);
+      this.drawBtn(formX + 266, y, 34, 30, "+", [48, 58, 78], [130, 155, 195], { kind: "bots_delta", delta: 1 }, drawText);
     } else if (lobby.tab === "host") {
       this.drawTextField(
         formX,
@@ -430,16 +508,15 @@ export class LobbyRenderer {
       y += 44;
 
       drawText("Total Players:", formX, y + 6, 195, 210, 232);
-      this.drawBtn(formX + 150, y, 34, 30, "-", [48, 58, 78], [130, 155, 195], { kind: "total_players_delta", delta: -1 }, drawText);
-      drawText(`${lobby.hostTotalPlayers}`, formX + 196, y + 6, 240, 245, 255);
-      this.drawBtn(formX + 228, y, 34, 30, "+", [48, 58, 78], [130, 155, 195], { kind: "total_players_delta", delta: 1 }, drawText);
+      this.drawBtn(formX + 140, y, 34, 30, "-", [48, 58, 78], [130, 155, 195], { kind: "total_players_delta", delta: -1 }, drawText);
+      drawText(`${lobby.hostTotalPlayers}`, formX + 186, y + 6, 240, 245, 255);
+      this.drawBtn(formX + 218, y, 34, 30, "+", [48, 58, 78], [130, 155, 195], { kind: "total_players_delta", delta: 1 }, drawText);
 
-      drawText("Bot Fill:", formX + 290, y + 6, 195, 210, 232);
-      this.drawBtn(formX + 365, y, 34, 30, "-", [48, 58, 78], [130, 155, 195], { kind: "bots_delta", delta: -1 }, drawText);
-      drawText(`${lobby.hostBots}`, formX + 410, y + 6, 240, 245, 255);
-      this.drawBtn(formX + 440, y, 34, 30, "+", [48, 58, 78], [130, 155, 195], { kind: "bots_delta", delta: 1 }, drawText);
-      y += 48;
-    } else {
+      drawText("Bot Fill:", formX + 280, y + 6, 195, 210, 232);
+      this.drawBtn(formX + 355, y, 34, 30, "-", [48, 58, 78], [130, 155, 195], { kind: "bots_delta", delta: -1 }, drawText);
+      drawText(`${lobby.hostBots}`, formX + 400, y + 6, 240, 245, 255);
+      this.drawBtn(formX + 430, y, 34, 30, "+", [48, 58, 78], [130, 155, 195], { kind: "bots_delta", delta: 1 }, drawText);
+    } else if (lobby.tab === "join") {
       this.drawTextField(
         formX,
         y,
@@ -450,7 +527,53 @@ export class LobbyRenderer {
         "joinUrl",
         drawText,
       );
-      y += 54;
+    } else {
+      // Load / Replay tab
+      this.drawTextField(
+        formX,
+        y,
+        formW - 102,
+        "File Path:",
+        lobby.filePath,
+        lobby.focusedField === "filePath",
+        "filePath",
+        drawText,
+      );
+      this.drawBtn(
+        formX + formW - 94,
+        y,
+        94,
+        30,
+        "Refresh",
+        [44, 58, 84],
+        [120, 155, 210],
+        { kind: "refresh_files" },
+        drawText,
+      );
+      y += 42;
+      drawText(`Discovered in ./${lobby.saveDir} (click to select):`, formX, y, 165, 190, 222);
+      y += 24;
+      const visibleFiles = lobby.discoveredFiles.slice(0, 6);
+      if (visibleFiles.length === 0) {
+        drawText("No .arete-save.json or .arete-replay.json files found yet.", formX, y + 6, 140, 155, 180);
+      } else {
+        for (const f of visibleFiles) {
+          const selected = lobby.filePath === f.path;
+          const tag = f.kind === "replay" ? "[REPLAY] " : "[SAVE]   ";
+          this.drawBtn(
+            formX,
+            y,
+            formW,
+            28,
+            `${tag}${f.name}`,
+            selected ? [46, 82, 118] : [26, 34, 48],
+            selected ? [135, 200, 255] : [64, 80, 108],
+            { kind: "select_file", path: f.path },
+            drawText,
+          );
+          y += 32;
+        }
+      }
     }
 
     // Launch button
@@ -459,11 +582,15 @@ export class LobbyRenderer {
         ? "Start Local Game [Enter]"
         : lobby.tab === "host"
           ? "Host & Join Server [Enter]"
-          : "Connect to Server [Enter]";
+          : lobby.tab === "join"
+            ? "Connect to Server [Enter]"
+            : lobby.filePath.endsWith(".arete-replay.json")
+              ? "Open Replay Viewer [Enter]"
+              : "Load Saved Game [Enter]";
     this.drawBtn(
-      cx + cardW - 252,
+      cx + cardW - 262,
       cy + cardH - 58,
-      230,
+      240,
       38,
       launchLabel,
       [42, 108, 66],

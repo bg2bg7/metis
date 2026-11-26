@@ -24,6 +24,11 @@ import {
 import { LobbyRenderer, type LobbyController } from "./lobby-screen";
 import { MinimapRenderer } from "./minimap";
 import { OptionsModalRenderer } from "./options-modal";
+import {
+  REPLAY_BOTTOM_BAR_H,
+  ReplayHudRenderer,
+  type ReplayViewerController,
+} from "./replay-viewer";
 import type { Sdl3Context } from "./sdl3";
 import { SpaceModalRenderer } from "./space-modal";
 import { SpyModalRenderer } from "./spy-modal";
@@ -95,6 +100,7 @@ export class ClientRenderer {
   readonly eventFeed: EventFeedRenderer;
   readonly stackPanel: StackPanelRenderer;
   readonly lobbyRenderer: LobbyRenderer;
+  readonly replayHud: ReplayHudRenderer;
   hudButtons: HudButtonRect[] = [];
 
   constructor(sdl: Sdl3Context, atlas: HexemplioAtlas) {
@@ -111,10 +117,47 @@ export class ClientRenderer {
     this.eventFeed = new EventFeedRenderer(sdl);
     this.stackPanel = new StackPanelRenderer(sdl);
     this.lobbyRenderer = new LobbyRenderer(sdl);
+    this.replayHud = new ReplayHudRenderer(sdl);
   }
 
   renderLobby(lobby: LobbyController, viewportW: number, viewportH: number): void {
     this.lobbyRenderer.render(lobby, viewportW, viewportH, this.drawText);
+  }
+
+  renderReplay(replay: ReplayViewerController, camera: Camera): void {
+    const sdl = this.sdl;
+    sdl.setDrawColor(14, 18, 26, 255);
+    sdl.clear();
+
+    const view = replay.getCurrentView();
+    const readOnlyController = {
+      options: {
+        showTileBorders: false,
+        showNationalBorders: true,
+        showMinimap: true,
+        soundEnabled: false,
+      },
+      selectedUnitId: null,
+      selectedCityId: null,
+      openCityModalId: null,
+      techModalOpen: false,
+      optionsModalOpen: false,
+      govModalOpen: false,
+      diploModalOpen: false,
+      spaceModalOpen: false,
+      spyModal: null,
+      investigatedCity: null,
+      hoveredHex: null,
+      hoverPath: [],
+      hoverOdds: null,
+      getUnitPlans: () => new Map(),
+      getSelectedUnit: () => null,
+    } as unknown as ClientController;
+
+    this.renderMap(view, readOnlyController, camera);
+    this.minimap.render(view, camera, REPLAY_BOTTOM_BAR_H, this.drawText);
+    this.replayHud.render(replay, camera.viewportW, camera.viewportH, this.drawText);
+    sdl.present();
   }
 
   private getTextEntry(text: string, r = 240, g = 240, b = 245): CachedText | null {

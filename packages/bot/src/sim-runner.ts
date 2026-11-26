@@ -1,4 +1,12 @@
-import { hashGameState, type GameState } from "@arete/engine";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
+import {
+  hashGameState,
+  stringifyReplayLog,
+  stringifySaveSnapshot,
+  type GameReplayLog,
+  type GameState,
+} from "@arete/engine";
 import { createMemoryTransportPair } from "@arete/protocol";
 import { GameRoom } from "@arete/server";
 import { HeuristicBot } from "./bot-client";
@@ -11,8 +19,15 @@ export interface HeadlessSimOptions {
   readonly height?: number;
 }
 
-export async function runHeadlessSimulation(options: HeadlessSimOptions): Promise<GameState> {
-  return new Promise<GameState>((resolve) => {
+export interface HeadlessSimResult {
+  readonly state: GameState;
+  readonly replayLog: GameReplayLog | null;
+}
+
+export async function runHeadlessSimulationWithReplay(
+  options: HeadlessSimOptions,
+): Promise<HeadlessSimResult> {
+  return new Promise<HeadlessSimResult>((resolve) => {
     const room = new GameRoom({
       minPlayers: options.botCount,
       config: {
@@ -25,7 +40,10 @@ export async function runHeadlessSimulation(options: HeadlessSimOptions): Promis
         maxTurns: options.turns,
       },
       onGameOver(finalState) {
-        resolve(finalState);
+        resolve({
+          state: finalState,
+          replayLog: room.exportReplayLog(),
+        });
       },
     });
 
@@ -38,6 +56,11 @@ export async function runHeadlessSimulation(options: HeadlessSimOptions): Promis
   });
 }
 
+export async function runHeadlessSimulation(options: HeadlessSimOptions): Promise<GameState> {
+  const { state } = await runHeadlessSimulationWithReplay(options);
+  return state;
+}
+
 if (import.meta.main) {
   const getArg = (name: string, fallback: string): string => {
     const idx = process.argv.indexOf(`--${name}`);
@@ -47,14 +70,31 @@ if (import.meta.main) {
   const seed = Number(getArg("seed", "42"));
   const turns = Number(getArg("turns", "50"));
   const bots = Number(getArg("bots", "4"));
+  const saveReplayPath = getArg("save-replay", "");
+  const saveSnapshotPath = getArg("save-snapshot", "");
 
   const t0 = performance.now();
-  const finalState = await runHeadlessSimulation({ seed, turns, botCount: bots });
+  const { state: finalState, replayLog } = await runHeadlessSimulationWithReplay({
+    seed,
+    turns,
+    botCount: bots,
+  });
   const elapsedMs = (performance.now() - t0).toFixed(1);
 
   console.log(`\n=== Arete Headless WeGo Simulation Complete ===`);
   console.log(`Seed: ${seed} | Mode: wego | Turns: ${finalState.turn - 1} | Time: ${elapsedMs}ms`);
   console.log(`Final State Hash: ${hashGameState(finalState)} | Winner: Player ${finalState.winnerId ?? "None"}\n`);
+
+  if (saveReplayPath && replayLog) {
+    mkdirSync(dirname(saveReplayPath), { recursive: true });
+    writeFileSync(saveReplayPath, stringifyReplayLog(replayLog), "utf8");
+    console.log(`Saved deterministic replay (${replayLog.turns.length} turns) -> ${saveReplayPath}`);
+  }
+  if (saveSnapshotPath) {
+    mkdirSync(dirname(saveSnapshotPath), { recursive: true });
+    writeFileSync(saveSnapshotPath, stringifySaveSnapshot(finalState), "utf8");
+    console.log(`Saved final snapshot -> ${saveSnapshotPath}`);
+  }
 
   for (const pid of finalState.playerOrder) {
     const p = finalState.players.get(pid)!;

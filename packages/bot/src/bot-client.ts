@@ -14,7 +14,6 @@ import {
   getAvailableTechs,
   getUnitUpgradeCost,
   getUpgradeTarget,
-  GOVERNMENTS,
   hexDistance,
   hexNeighbors,
   hexSpiral,
@@ -24,11 +23,28 @@ import {
   RESOURCES,
   TERRAINS,
   UNIT_TYPES,
-  type GovernmentId,
+  type BuildingId,
   type HexCoord,
   type TechId,
-  type UnitTypeId,
 } from "@arete/shared";
+import {
+  chooseNavalProduction,
+  maybeRushBuyCity,
+  pickBestUnlockedUnit,
+  pickSpaceshipPart,
+  pickWonderForCity,
+  planDiplomacy,
+  planGovernmentSwitch,
+  planTaxRates,
+} from "./strategy";
+import {
+  computeKnownLandmasses,
+  estimateViewCombatWinProb,
+  hasRemoteOverseasTargets,
+  planNavalOperations,
+  planSiegeBombardments,
+  shouldHoldForSiegeSupport,
+} from "./tactics";
 
 const PREFERRED_TECH_ORDER: readonly TechId[] = [
   "pottery",
@@ -48,6 +64,15 @@ const PREFERRED_TECH_ORDER: readonly TechId[] = [
   "iron_working",
   "map_making",
   "mysticism",
+  "construction",
+  "trade",
+  "literacy",
+  "philosophy",
+  "banking",
+  "invention",
+  "gunpowder",
+  "metallurgy",
+  "industrialization",
 ];
 
 /**
@@ -64,9 +89,26 @@ export class HeuristicAgent implements PlayerAgent {
 
   decideTurn(view: PlayerView, _events: readonly GameEvent[]): TurnOrders {
     const draft = new OrderDraft(view.turn);
+    const known = new Set<TechId>(view.self.knownTechs);
+
+    const ownCities = view.cities
+      .filter((c) => c.ownerId === view.self.id)
+      .sort((a, b) => a.id - b.id);
+    const ownUnits = view.units
+      .filter((u) => u.ownerId === view.self.id)
+      .sort((a, b) => a.id - b.id);
+    const warPlayers = new Set(
+      view.diplomacy.filter((d) => d.state === "war" || d.state === "no_contact").map((d) => d.playerId),
+    );
+    warPlayers.add(0); // Barbarians are always hostile
+    const enemyUnits = view.units
+      .filter((u) => u.ownerId !== view.self.id && warPlayers.has(u.ownerId))
+      .sort((a, b) => a.id - b.id);
+    const enemyCities = view.cities
+      .filter((c) => c.ownerId !== view.self.id && warPlayers.has(c.ownerId))
+      .sort((a, b) => a.id - b.id);
 
     // 1. Tech selection
-    const known = new Set<TechId>(view.self.knownTechs);
     if (!view.self.currentResearch) {
       const avail = getAvailableTechs(known);
       const pick = PREFERRED_TECH_ORDER.find((t) => avail.includes(t)) ?? avail[0];
@@ -75,98 +117,27 @@ export class HeuristicAgent implements PlayerAgent {
       }
     }
 
-    // 2. Government upgrade (prefer Democracy > Federation > Republic > Communism > Monarchy)
-    if (view.self.government !== "anarchy") {
-      const govPriority: Array<Exclude<GovernmentId, "anarchy">> = [
-        "democracy",
-        "federation",
-        "republic",
-        "communism",
-        "monarchy",
-      ];
-      const curRank = govPriority.indexOf(view.self.government);
-      for (let i = 0; i < govPriority.length; i++) {
-        const candidate = govPriority[i]!;
-        if (curRank !== -1 && i >= curRank) break;
-        const gDef = GOVERNMENTS[candidate];
-        if (!gDef.techReq || known.has(gDef.techReq)) {
-          draft.patchEmpireOrder({ revolution: candidate });
-          break;
-        }
-      }
-    }
+    // 2. Context-aware Government switching (war vs. peace posture)
+    planGovernmentSwitch(draft, view, known, ownCities, enemyUnits);
 
-    // 2b. Evaluate incoming treaty proposals
-    for (const treaty of view.treaties) {
-      if (treaty.toPlayerId !== view.self.id) continue;
-      let goldDemanded = 0;
-      let goldOffered = 0;
-      let techDemanded = 0;
-      let techOffered = 0;
-      let hasPeacefulClause = false;
+    // 3. Proactive Diplomacy & strength-aware treaty evaluation
+    planDiplomacy(draft, view, ownCities, ownUnits, enemyCities, enemyUnits);
 
-      for (const c of treaty.clauses) {
-        if (
-          c.kind === "cease_fire" ||
-          c.kind === "peace" ||
-          c.kind === "alliance" ||
-          c.kind === "embassy" ||
-          c.kind === "map" ||
-          c.kind === "shared_vision"
-        ) {
-          hasPeacefulClause = true;
-        } else if (c.kind === "gold") {
-          if (c.fromPlayerId === view.self.id) goldDemanded += c.amount;
-          else if (c.toPlayerId === view.self.id) goldOffered += c.amount;
-        } else if (c.kind === "tech") {
-          if (c.fromPlayerId === view.self.id) techDemanded++;
-          else if (c.toPlayerId === view.self.id) techOffered++;
-        }
-      }
-
-      const fairGold = goldDemanded <= Math.floor(view.self.gold * 0.25) + goldOffered + techOffered * 40;
-      const fairTech = techDemanded <= techOffered + Math.floor(goldOffered / 50);
-      const accept = fairGold && fairTech && (hasPeacefulClause || goldOffered > 0 || techOffered > 0);
-      draft.addRespondTreaty(treaty.id, accept);
-    }
-
-    // 2c. Space Race: launch spaceship once ready with high success probability
+    // 4. Space Race launch
     if (view.self.spaceship.canLaunch && view.self.spaceship.successPct >= 80) {
       draft.patchEmpireOrder({ launchSpaceship: true });
     }
 
-    // 3. City production, tax rates & disorder management
-    const ownCities = view.cities.filter((c) => c.ownerId === view.self.id);
-    const ownUnits = view.units.filter((u) => u.ownerId === view.self.id);
-    const warPlayers = new Set(
-      view.diplomacy.filter((d) => d.state === "war" || d.state === "no_contact").map((d) => d.playerId),
-    );
-    warPlayers.add(0); // Barbarians are always hostile
-    const enemyUnits = view.units.filter((u) => u.ownerId !== view.self.id && warPlayers.has(u.ownerId));
-    const enemyCities = view.cities.filter((c) => c.ownerId !== view.self.id && warPlayers.has(c.ownerId));
+    // 5. Dynamic Tax / Luxury / Science optimization
+    planTaxRates(draft, view, ownCities);
 
-    if (view.self.government !== "anarchy") {
-      const maxRate = GOVERNMENTS[view.self.government].maxRatePct;
-      const disorderedCities = ownCities.filter((c) => c.ownDetails?.summary.inDisorder).length;
-      let targetLux = disorderedCities >= 2 ? Math.min(maxRate, 30) : disorderedCities === 1 ? Math.min(maxRate, 20) : 0;
-      let targetTax = view.self.netGoldPerTurn < 0 && view.self.gold < 40 ? Math.min(maxRate, 60) : Math.min(maxRate, 40);
-      let targetSci = Math.max(0, 100 - targetTax - targetLux);
-      if (targetSci > maxRate) {
-        const excess = targetSci - maxRate;
-        targetSci = maxRate;
-        targetTax = Math.min(maxRate, targetTax + excess);
-        if (targetTax + targetLux + targetSci !== 100) {
-          targetLux = Math.max(0, 100 - targetTax - targetSci);
-        }
-      }
-      if (
-        targetTax + targetLux + targetSci === 100 &&
-        (targetTax !== view.self.taxRate || targetLux !== view.self.luxuryRate || targetSci !== view.self.scienceRate)
-      ) {
-        draft.patchEmpireOrder({ taxRates: { tax: targetTax, luxury: targetLux, science: targetSci } });
-      }
-    }
+    // 6. Connected landmass analysis (strictly over known tiles in PlayerView)
+    const landmasses = computeKnownLandmasses(view);
+    const remoteTargets = hasRemoteOverseasTargets(view, landmasses, ownCities, enemyCities);
 
+    // 7. City production, Wonder prioritization, disorder management & smart rush-buy
+    let budgetGold = view.self.gold;
+    const plannedWonders = new Set<BuildingId>();
     for (const city of ownCities) {
       if (city.ownDetails?.summary.inDisorder && city.ownDetails.manualWorkers) {
         draft.patchCityOrder(city.id, { workedTileIndices: null });
@@ -178,21 +149,56 @@ export class HeuristicAgent implements PlayerAgent {
           });
         }
       }
-      const desired = this.chooseCityProduction(view, city, ownUnits, ownCities, known);
+      const desired = this.chooseCityProduction(
+        view,
+        city,
+        ownUnits,
+        ownCities,
+        known,
+        plannedWonders,
+        enemyUnits,
+        remoteTargets,
+      );
+      if (desired.kind === "building") {
+        plannedWonders.add(desired.id);
+      }
       if (
         city.ownDetails &&
         (city.ownDetails.production.kind !== desired.kind || city.ownDetails.production.id !== desired.id)
       ) {
         draft.patchCityOrder(city.id, { production: desired });
       }
+      budgetGold = maybeRushBuyCity(draft, view, city, ownUnits, enemyUnits, budgetGold);
     }
 
-    // 4. Unit orders
+    // 8. Naval transport, island invasion & escort operations
+    const orderedUnits = planNavalOperations(
+      draft,
+      view,
+      landmasses,
+      ownCities,
+      ownUnits,
+      enemyUnits,
+      enemyCities,
+    );
+
+    // 9. Combined-arms siege bombardments (resolved first so assault units can coordinate)
+    const bombardedTiles = planSiegeBombardments(
+      draft,
+      view,
+      ownUnits,
+      enemyUnits,
+      enemyCities,
+      orderedUnits,
+    );
+
+    // 10. Remaining land unit orders (upgrades, settlers, workers, military & combined-arms assault)
     const plannedCitySites: HexCoord[] = view.cities.map((c) => ({ col: c.col, row: c.row }));
-    let budgetGold = view.self.gold;
 
     for (const unit of ownUnits) {
-      if (unit.movesLeft <= 0 || unit.workerTask || unit.transportId != null) continue;
+      if (orderedUnits.has(unit.id) || unit.movesLeft <= 0 || unit.workerTask || unit.transportId != null) {
+        continue;
+      }
 
       const inOwnCity = ownCities.some((c) => c.col === unit.col && c.row === unit.row);
       if (inOwnCity) {
@@ -213,32 +219,31 @@ export class HeuristicAgent implements PlayerAgent {
         continue;
       }
 
-      this.orderUnit(draft, view, unit, ownCities, enemyUnits, enemyCities, plannedCitySites);
+      this.orderLandUnit(
+        draft,
+        view,
+        unit,
+        ownCities,
+        ownUnits,
+        enemyUnits,
+        enemyCities,
+        plannedCitySites,
+        bombardedTiles,
+      );
     }
 
     return draft.toTurnOrders();
   }
 
-  private pickBestUnlockedUnit(candidates: readonly UnitTypeId[], known: ReadonlySet<TechId>): UnitTypeId | null {
-    for (const id of candidates) {
-      const def = UNIT_TYPES[id];
-      if (def.unbuildable || def.govReq) continue;
-      if (def.techReq && !known.has(def.techReq)) continue;
-      if (def.obsoleteBy) {
-        const obs = UNIT_TYPES[def.obsoleteBy];
-        if (!obs.unbuildable && (!obs.techReq || known.has(obs.techReq))) continue;
-      }
-      return id;
-    }
-    return null;
-  }
-
   private chooseCityProduction(
-    _view: PlayerView,
+    view: PlayerView,
     city: CityView,
     ownUnits: readonly UnitView[],
     ownCities: readonly CityView[],
     known: ReadonlySet<TechId>,
+    plannedWonders: ReadonlySet<BuildingId>,
+    enemyUnits: readonly UnitView[],
+    hasRemoteTargets: boolean,
   ): ProductionTarget {
     const buildings = new Set(city.ownDetails?.buildings ?? []);
     const garrison = ownUnits.filter(
@@ -246,13 +251,13 @@ export class HeuristicAgent implements PlayerAgent {
     );
 
     const bestDefender =
-      this.pickBestUnlockedUnit(["mech_inf", "marines", "riflemen", "musketeers", "pikemen", "phalanx", "warriors"], known) ??
+      pickBestUnlockedUnit(["mech_inf", "marines", "riflemen", "musketeers", "pikemen", "phalanx", "warriors"], known) ??
       "warriors";
 
     if (garrison.length === 0) return { kind: "unit", id: bestDefender };
 
     const settlersCount = ownUnits.filter((u) => u.type === "settlers").length;
-    if (city.size >= 3 && ownCities.length < 4 && settlersCount < 2) {
+    if (city.size >= 3 && ownCities.length < 5 && settlersCount < 2) {
       return { kind: "unit", id: "settlers" };
     }
 
@@ -260,6 +265,14 @@ export class HeuristicAgent implements PlayerAgent {
     if (workersCount < ownCities.length) {
       return { kind: "unit", id: known.has("explosives") ? "engineers" : "workers" };
     }
+
+    // Space Race parts after Apollo Program
+    const spacePart = pickSpaceshipPart(view, city, known);
+    if (spacePart) return { kind: "building", id: spacePart };
+
+    // High-impact Wonder prioritization in our top production city
+    const wonder = pickWonderForCity(view, city, ownCities, known, plannedWonders, enemyUnits);
+    if (wonder) return { kind: "building", id: wonder };
 
     const hasAqueduct = buildings.has("aqueduct") || buildings.has("aqueduct_lake") || buildings.has("aqueduct_river");
     if (city.size >= 7 && !hasAqueduct && known.has("construction")) return { kind: "building", id: "aqueduct" };
@@ -280,27 +293,36 @@ export class HeuristicAgent implements PlayerAgent {
     }
     if (known.has("industrialization") && !buildings.has("factory") && city.size >= 6) return { kind: "building", id: "factory" };
 
-    const bestSiege = this.pickBestUnlockedUnit(["howitzer", "artillery", "cannon", "catapult"], known);
-    if (bestSiege && ownUnits.filter((u) => UNIT_TYPES[u.type].bombardRate > 0).length < 2) {
+    // Naval transport & escort production in coastal cities when overseas targets exist
+    const navalProd = chooseNavalProduction(view, city, ownUnits, known, hasRemoteTargets);
+    if (navalProd) return navalProd;
+
+    // Combined-arms siege ratio: ~25% of offensive army (min 2 when unlocked)
+    const bestSiege = pickBestUnlockedUnit(["howitzer", "artillery", "cannon", "catapult"], known);
+    const siegeCount = ownUnits.filter((u) => UNIT_TYPES[u.type].bombardRate > 0).length;
+    const desiredSiege = Math.max(2, Math.floor(ownCities.length * 0.75));
+    if (bestSiege && siegeCount < desiredSiege) {
       return { kind: "unit", id: bestSiege };
     }
 
     const bestOffense =
-      this.pickBestUnlockedUnit(
+      pickBestUnlockedUnit(
         ["armor", "cavalry", "dragoons", "knights", "crusaders", "legion", "chariot", "archers", "horsemen", "phalanx", "warriors"],
         known,
       ) ?? bestDefender;
     return { kind: "unit", id: bestOffense };
   }
 
-  private orderUnit(
+  private orderLandUnit(
     draft: OrderDraft,
     view: PlayerView,
     unit: UnitView,
     ownCities: readonly CityView[],
+    ownUnits: readonly UnitView[],
     enemyUnits: readonly UnitView[],
     enemyCities: readonly CityView[],
     plannedCitySites: HexCoord[],
+    bombardedTiles: ReadonlySet<number>,
   ): void {
     const uDef = UNIT_TYPES[unit.type];
     const here: HexCoord = { col: unit.col, row: unit.row };
@@ -336,6 +358,14 @@ export class HeuristicAgent implements PlayerAgent {
       if (nearOwnCity && tile.terrain) {
         const tDef = TERRAINS[tile.terrain];
         const extras = tile.extras ?? [];
+        if (extras.includes("pollution")) {
+          draft.setUnitOrder({ unitId: unit.id, action: { kind: "work_tile", task: "clean_pollution" } });
+          return;
+        }
+        if (extras.includes("fallout")) {
+          draft.setUnitOrder({ unitId: unit.id, action: { kind: "work_tile", task: "clean_fallout" } });
+          return;
+        }
         if (tDef.canIrrigate && !extras.includes("irrigation") && (tile.terrain === "grassland" || tile.terrain === "plains")) {
           draft.setUnitOrder({ unitId: unit.id, action: { kind: "work_tile", task: "irrigation" } });
           return;
@@ -361,23 +391,46 @@ export class HeuristicAgent implements PlayerAgent {
       return;
     }
 
-    // Military & Explorer logic
+    // Military & Combined-Arms Siege logic
     if (uDef.attack > 0) {
-      const adjacentEnemy = enemyUnits.find((e) => hexDistance(here, e, view.topology) === 1);
-      if (adjacentEnemy) {
-        const target = { col: adjacentEnemy.col, row: adjacentEnemy.row };
-        if (uDef.bombardRate > 0) {
-          draft.setUnitOrder({ unitId: unit.id, action: { kind: "bombard", target } });
-          return;
+      const adjacentEnemies = enemyUnits.filter((e) => hexDistance(here, e, view.topology) === 1);
+      if (adjacentEnemies.length > 0) {
+        // Pick the most favorable adjacent target by win probability
+        let bestEnemy: UnitView | null = null;
+        let bestProb = -1;
+        for (const e of adjacentEnemies) {
+          const prob = estimateViewCombatWinProb(view, unit, e);
+          if (prob > bestProb) {
+            bestProb = prob;
+            bestEnemy = e;
+          }
         }
-        draft.setUnitOrder({ unitId: unit.id, action: { kind: "attack", target } });
-        return;
+        if (bestEnemy) {
+          const target = { col: bestEnemy.col, row: bestEnemy.row };
+          if (uDef.bombardRate > 0) {
+            draft.setUnitOrder({ unitId: unit.id, action: { kind: "bombard", target } });
+            return;
+          }
+          // Combined-arms coordination: hold for siege softening if odds are poor and siege is supporting
+          if (shouldHoldForSiegeSupport(view, unit, bestEnemy, ownUnits, bombardedTiles)) {
+            if (!unit.fortified) {
+              draft.setUnitOrder({ unitId: unit.id, action: { kind: "fortify" } });
+            } else {
+              draft.setUnitOrder({ unitId: unit.id, action: { kind: "skip" } });
+            }
+            return;
+          }
+          if (bestProb >= 0.35 || bestEnemy.hp <= 4) {
+            draft.setUnitOrder({ unitId: unit.id, action: { kind: "attack", target } });
+            return;
+          }
+        }
       }
 
       const onOwnCity = ownCities.find((c) => c.col === unit.col && c.row === unit.row);
       if (onOwnCity) {
-        const defendersHere = view.units.filter(
-          (u) => u.ownerId === view.self.id && u.col === onOwnCity.col && u.row === onOwnCity.row && UNIT_TYPES[u.type].attack > 0,
+        const defendersHere = ownUnits.filter(
+          (u) => u.col === onOwnCity.col && u.row === onOwnCity.row && UNIT_TYPES[u.type].attack > 0,
         );
         if (defendersHere.length === 1 && !unit.fortified) {
           draft.setUnitOrder({ unitId: unit.id, action: { kind: "fortify" } });
@@ -451,7 +504,7 @@ export class HeuristicAgent implements PlayerAgent {
         const t = view.tiles[hexToIndex(h, view.topology)];
         if (!t || !t.terrain || TERRAINS[t.terrain].isWater) continue;
         const extras = t.extras ?? [];
-        if (!extras.includes("road")) {
+        if (extras.includes("pollution") || extras.includes("fallout") || !extras.includes("road")) {
           const d = hexDistance(from, h, view.topology);
           if (d > 0 && d < bestDist) {
             bestDist = d;
@@ -512,7 +565,6 @@ export class HeuristicAgent implements PlayerAgent {
       120,
     );
     if (!path || path.length === 0) return null;
-    // Queue up to 1 turn's worth of steps so the bot re-evaluates freshly each turn
     const maxSteps = Math.max(1, UNIT_TYPES[unit.type].moveRate);
     return path.slice(0, maxSteps);
   }

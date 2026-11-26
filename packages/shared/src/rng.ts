@@ -14,11 +14,13 @@ export class SeededRng {
   }
 
   setState(state: number): void {
-    this.state = state >>> 0;
+    this.state = state;
   }
 
   clone(): SeededRng {
-    return new SeededRng(this.state);
+    const copy = new SeededRng(0);
+    copy.setState(this.state);
+    return copy;
   }
 
   /** Returns a float in [0, 1). */

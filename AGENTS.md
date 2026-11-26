@@ -52,9 +52,11 @@ Follow these steps in order for every task:
 | Strict TypeScript check | `bun run typecheck` (or `/home/ptdn/.bun/bin/bun x tsc --noEmit`) |
 | Run full test suite | `bun test` (or `/home/ptdn/.bun/bin/bun test`) |
 | Run headless 4-bot sim | `bun run sim --seed 42 --turns 50 --bots 4` |
+| Verify deterministic replay log | `bun run replay --file saves/demo.arete-replay.json` |
 | Start WebSocket server | `bun run server --port 7777 --players 2` |
 | Launch native SDL3 client (local quick-play) | `bun run client --seed 42 --bots 3` |
 | Launch native SDL3 client (connect to server) | `bun run client --connect ws://127.0.0.1:7777/ws --name Human` |
+| Launch native SDL3 client (replay viewer) | `bun run client --replay saves/demo.arete-replay.json` |
 
 ---
 

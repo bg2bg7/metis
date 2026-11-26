@@ -76,7 +76,7 @@ arete/
     ├── engine/src/
     │   ├── state.ts                # GameState, CityState, UnitState, PlayerView, hashGameState()
     │   ├── mapgen.ts               # Seeded fractal-noise continent/biome/resource mapgen
-    │   ├── visibility.ts           # Per-player unknown/fogged/visible grid & buildPlayerView()
+    │   ├── visibility.ts           # Per-player unknown/fogged/visible grid, buildPlayerView() & buildObserverView()
     │   ├── pathfinding.ts          # Wrap-aware hex A* (movement fragments, roads, rivers, fog)
     │   ├── combat.ts               # civ2civ3 combat (killstack=false), bombard, predictCombatOdds()
     │   ├── city.ts                 # Tile yields, 19-tile auto-governor, growth, buildQueue
@@ -84,29 +84,35 @@ arete/
     │   ├── actions.ts              # Reusable single-action executors (combat, city, worker, diplo, espionage)
     │   ├── automation.ts           # Deterministic fog-safe Auto-Explore & Auto-Worker planners
     │   ├── world-systems.ts        # Space Race, All 5 Victory Modes, Pollution/Climate, Huts, Barbarians & Disasters
-    │   └── resolution.ts           # Deterministic 7-phase WeGo resolveTurn() with interleaved movement + Phase 6b Barbarians
+    │   ├── resolution.ts           # Deterministic 7-phase WeGo resolveTurn() with interleaved movement + Phase 6b Barbarians
+    │   ├── serialization.ts        # Versioned .arete-save.json full-state serialization & hash integrity verification
+    │   └── replay.ts               # Versioned .arete-replay.json ReplayRecorder, verifyReplayLog() & keyframed ReplaySession
     ├── protocol/src/
     │   ├── messages.ts             # PROTOCOL_VERSION (v2), submit_orders/turn_ready_update messages & parsers
     │   ├── transport.ts            # ClientTransport, MemoryTransportPair, WebSocketClientTransport
     │   └── agent.ts                # Uniform PlayerAgent interface & AgentClient runner over ClientTransport
     ├── server/src/
-    │   ├── room.ts                 # WeGo GameRoom (lobby, draft/commit tracking, resolveTurn, view filtering)
-    │   ├── ws-server.ts            # Bun.serve WebSocket server (/ws)
-    │   └── cli.ts                  # `bun run server` CLI
+    │   ├── room.ts                 # WeGo GameRoom (lobby, draft/commit, resolveTurn, ReplayRecorder, save/load, /save chat)
+    │   ├── ws-server.ts            # Bun.serve WebSocket server (/ws) + HTTP POST /save, POST /load, GET /replay
+    │   ├── cli.ts                  # `bun run server` CLI (with --load & --save-dir)
+    │   └── replay-cli.ts           # `bun run replay` deterministic action-log hash verifier CLI
     ├── bot/src/
+    │   ├── strategy.ts             # Fog-safe gov switching, tax optimization, wonder/space priority, diplomacy & rush-buy
+    │   ├── tactics.ts              # Fog-safe landmass analysis, naval transport/invasions & combined-arms siege
     │   ├── bot-client.ts           # Fog-respecting HeuristicAgent (PlayerAgent) & HeuristicBot wrapper
-    │   └── sim-runner.ts           # `bun run sim` headless multi-bot WeGo simulation CLI
+    │   └── sim-runner.ts           # `bun run sim` headless multi-bot WeGo simulation CLI (--save-replay / --save-snapshot)
     └── client-sdl/src/
         ├── sdl3.ts                 # bun:ffi bindings (libSDL3, libSDL3_image, libSDL3_ttf, text input)
         ├── audio.ts                # Optional libSDL3_mixer 3.x SFX manager (no-op in headless mode)
         ├── spec-parser.ts          # Pure Freeciv .spec sprite-sheet parser
         ├── atlas.ts                # Lazy GPU texture atlas + tag mappings (NEAREST scale mode)
         ├── hex-projection.ts       # Flat-top Hexemplio projection (63x64) & Camera
-        ├── client-state.ts         # Pure WeGo ClientController (OrderDraft, PlanningPreview, eventLog, automation)
+        ├── client-state.ts         # Pure WeGo ClientController (OrderDraft, PlanningPreview, eventLog, automation, save hook)
         ├── minimap.ts              # Docked fog-of-war minimap with X-wrap viewport box & click/drag pan
         ├── event-feed.ts           # Collapsible scrollable Turn Event & Notification Feed ([Q])
         ├── stack-panel.ts          # Bottom-left Unit Stack Selector panel for multi-unit hexes
-        ├── lobby-screen.ts         # Start / Lobby screen (New Local Game / Host Server / Join Server)
+        ├── lobby-screen.ts         # Start / Lobby screen (New Local / Host Server / Join Server / Load & Replay)
+        ├── replay-viewer.ts        # Interactive SDL3 Replay Viewer (step/play/pause, POV switcher, HASH VERIFIED badge)
         ├── city-modal.ts           # Interactive 19-tile citizen selector & build queue modal
         ├── tech-layout.ts          # Pure top-to-bottom 87-tech layered DAG layout
         ├── tech-modal.ts           # Scrollable DAG + right-hand hovered/active tech inspector
@@ -114,10 +120,10 @@ arete/
         ├── diplo-modal.ts          # Diplomacy, Nations, Scores & Treaties modal ([P])
         ├── spy-modal.ts            # Diplomat / Spy action picker & City Investigation report
         ├── space-modal.ts          # Victory Status & Space Race assembly/launch modal ([H])
-        ├── options-modal.ts        # Options modal (Tile Borders, National Borders, Minimap, Sound)
-        ├── renderer.ts             # 4-pass layered map renderer + HUD overlays + modals + lobby
-        ├── input.ts                # SDL3 event router (modal isolation, overlays, camera, hotkeys)
-        └── cli.ts                  # `bun run client` entrypoint (Lobby or direct --seed/--connect/--quick)
+        ├── options-modal.ts        # Options modal (Tile/National Borders, Minimap, Sound, Save Game [Ctrl+S])
+        ├── renderer.ts             # 4-pass layered map renderer + HUD overlays + modals + lobby + replay mode
+        ├── input.ts                # SDL3 event router (modal isolation, overlays, camera, hotkeys, Ctrl+S save)
+        └── cli.ts                  # `bun run client` entrypoint (Lobby or direct --seed/--connect/--load/--replay/--quick)
 ```
 
 ---

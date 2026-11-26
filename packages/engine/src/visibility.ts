@@ -392,3 +392,94 @@ export function buildPlayerView(state: GameState, playerId: number): PlayerView 
     manhattanProjectBuilt: isManhattanProjectBuilt(state),
   };
 }
+
+/**
+ * Builds an omniscient (no fog-of-war) `PlayerView` strictly for the Replay Viewer.
+ * Must NEVER be sent to live game clients or AI bots.
+ */
+export function buildObserverView(state: GameState, focusPlayerId?: number): PlayerView {
+  const focusId =
+    focusPlayerId !== undefined && state.players.has(focusPlayerId)
+      ? focusPlayerId
+      : (state.playerOrder[0] ?? 1);
+  const base = buildPlayerView(state, focusId);
+
+  const tiles: TileView[] = state.tiles.map((tile) => ({
+    col: tile.col,
+    row: tile.row,
+    visibility: "visible",
+    terrain: tile.terrain,
+    resource: tile.resource,
+    extras: [...tile.extras],
+    ownerId: tile.ownerId,
+  }));
+
+  const cities: CityView[] = [...state.cities.values()]
+    .sort((a, b) => a.id - b.id)
+    .map((city) => ({
+      id: city.id,
+      name: city.name,
+      ownerId: city.ownerId,
+      col: city.col,
+      row: city.row,
+      size: city.size,
+      ownDetails:
+        city.ownerId === focusId
+          ? {
+              foodStock: city.foodStock,
+              shieldStock: city.shieldStock,
+              production: city.production,
+              buildQueue: [...city.buildQueue],
+              buildings: [...city.buildings],
+              workedTileIndices: [...city.workedTileIndices],
+              workableTileIndices: getWorkableTileIndices(state, city),
+              specialists: { ...city.specialists },
+              manualWorkers: city.manualWorkers,
+              culture: city.culture,
+              celebrating: city.celebrating,
+              inDisorder: city.inDisorder,
+              disorderTurns: city.disorderTurns,
+              tradeRoutes: city.tradeRoutes.map((r): TradeRouteView => {
+                const partner = state.cities.get(r.partnerCityId);
+                return {
+                  partnerCityId: r.partnerCityId,
+                  partnerCityName: partner?.name ?? `City #${r.partnerCityId}`,
+                  partnerOwnerId: partner?.ownerId ?? 0,
+                  tradePerTurn: r.tradePerTurn,
+                  intercontinental: r.intercontinental,
+                };
+              }),
+              boughtThisTurn: Boolean(city.boughtThisTurn),
+              summary: evaluateCity(state, city),
+            }
+          : undefined,
+    }));
+
+  const units: UnitView[] = [...state.units.values()]
+    .sort((a, b) => a.id - b.id)
+    .map((unit) => ({
+      id: unit.id,
+      type: unit.type,
+      ownerId: unit.ownerId,
+      col: unit.col,
+      row: unit.row,
+      hp: unit.hp,
+      movesLeft: unit.movesLeft,
+      veteranLevel: unit.veteranLevel,
+      fortified: unit.fortified,
+      actedThisTurn: unit.actedThisTurn,
+      homeCityId: unit.homeCityId,
+      workerTask: unit.workerTask,
+      fuelLeft: unit.fuelLeft ?? UNIT_TYPES[unit.type].fuel,
+      transportId: unit.transportId ?? null,
+      cargoIds: [...(unit.cargoIds ?? [])],
+      standingOrder: unit.standingOrder ?? null,
+    }));
+
+  return {
+    ...base,
+    tiles,
+    cities,
+    units,
+  };
+}

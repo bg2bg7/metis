@@ -196,6 +196,10 @@ export class InputHandler {
           else if (hit?.kind === "toggle_national_borders") controller.toggleNationalBorders();
           else if (hit?.kind === "toggle_minimap") controller.toggleMinimap();
           else if (hit?.kind === "toggle_sound") controller.toggleSound();
+          else if (hit?.kind === "save_game") {
+            controller.requestSaveGame();
+            controller.closeOptionsModal();
+          }
         }
         continue;
       }
@@ -272,6 +276,8 @@ export class InputHandler {
             const ctrlDown = this.pressedKeys.has(SDLK_LCTRL) || this.pressedKeys.has(SDLK_RCTRL);
             if (ctrlDown && ev.key === SDLK_Z) {
               controller.undoLastOrder();
+            } else if (ctrlDown && ev.key === SDLK_S) {
+              controller.requestSaveGame();
             } else if (!ctrlDown && ev.key === SDLK_Z) {
               controller.toggleUnitAutomation();
             } else if (ev.key === SDLK_Q) {

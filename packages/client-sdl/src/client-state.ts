@@ -108,6 +108,7 @@ export class ClientController {
   eventFeedScroll = 0;
   onSoundEffect?: (sfx: SoundEffectId) => void;
   onSoundEnabledChange?: (enabled: boolean) => void;
+  onSaveGame?: () => string | null;
   hoveredHex: HexCoord | null = null;
   hoverPath: HexCoord[] = [];
   hoverOdds: HoverOddsPreview | null = null;
@@ -128,6 +129,26 @@ export class ClientController {
       name: this.playerName,
       isBot: false,
     });
+  }
+
+  requestSaveGame(): boolean {
+    if (!this.onSaveGame) {
+      this.statusMessage = "Save is only available for local or hosted games (use /save on dedicated servers).";
+      return false;
+    }
+    try {
+      const savedPath = this.onSaveGame();
+      if (savedPath) {
+        this.statusMessage = `Saved game -> ${savedPath}`;
+        this.onSoundEffect?.("complete");
+        return true;
+      }
+      this.statusMessage = "Game not started yet — nothing to save.";
+      return false;
+    } catch (err) {
+      this.statusMessage = `Save failed: ${err instanceof Error ? err.message : String(err)}`;
+      return false;
+    }
   }
 
   private submitOrders(ready: boolean): void {

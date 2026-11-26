@@ -80,14 +80,14 @@ Source of truth on disk: `/usr/share/freeciv/civ2civ3/*.ruleset` and `README.civ
 - [x] **Modern Ergonomics**: WeGo planning undo (`Ctrl+Z`), turn reset (`Ctrl+R`), persistent multi-turn Goto orders, engine-level deterministic unit automation (`Auto-Explore` & `Auto-Worker` via `[Z]` / HUD button), bottom-left Unit Stack Selector panel, and city citizen specialist clicking.
 - [x] **Audio & Lobby**: Optional `SDL3_mixer` sound effects using self-contained Freeciv `stdsounds` in `assets/sounds/` (with graceful headless fallback & Options mute toggle) and a Start/Lobby screen (`New Local Game` / `Host Server` / `Join Server`) shown when launched without CLI quick-play flags.
 
+### Milestone 7 — Smarter AI, Persistence & Replays `[COMPLETED]`
+- [x] **Upgraded `HeuristicBot`**: Strictly fog-safe (`PlayerView`) naval transport & island invasions (coastal transport/escort production, embarkation/ferrying/unloading), Wonder & Space Race prioritization, context-aware war/peace government switching & dynamic tax/luxury/science optimization, proactive diplomacy & strength-aware treaty evaluation, and combined-arms siege (Catapult/Cannon/Artillery/Howitzer bombard before assault).
+- [x] **Save / Load Games**: Versioned deterministic `.arete-save.json` full-state serialization with `hashGameState()` integrity verification, server HTTP `POST /save` & `POST /load`, in-game `/save` chat command, server `--load <path>`, client Options Save (`Ctrl+S`), and Lobby **Load / Replay** tab.
+- [x] **Deterministic Action Log & Replay Viewer**: Versioned `.arete-replay.json` action log recording initial config/players and per-turn validated `TurnOrders` + `hashGameState()` checkpoints, `GET /replay` endpoint, `bun run sim --save-replay`, headless `bun run replay` verifier CLI, and interactive SDL3 Replay Viewer (`--replay <path>` / Lobby) with step/play/pause, live `HASH VERIFIED` badge, and selectable Omniscient or Player fog-of-war POV.
+
 ---
 
 ## Upcoming Milestones
-
-### Milestone 7 — Smarter AI, Persistence & Replays
-- [ ] **Upgraded `HeuristicBot`**: Naval transport & island invasions, wonder prioritization, government switching & tax optimization, diplomatic evaluation, combined-arms siege (Catapult/Artillery bombard before assault).
-- [ ] **Save / Load Games**: Full deterministic snapshot serialization (JSON or SQLite) with server `/save` and `/load` support.
-- [ ] **Deterministic Action Log & Replay Viewer**: Record all validated `(turn, playerId, command)` entries + initial seed to replay any match turn-by-turn and verify `hashGameState()` checkpoints.
 
 ### Milestone 8 — Post-`civ2civ3` Balance Pass
 - [ ] Lock a verified 100% Freeciv 3.2 `civ2civ3` baseline tag.

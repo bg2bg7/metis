@@ -13,3 +13,5 @@ export * from "./actions";
 export * from "./automation";
 export * from "./resolution";
 export * from "./world-systems";
+export * from "./serialization";
+export * from "./replay";

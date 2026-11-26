@@ -1,6 +1,7 @@
-import { existsSync } from "node:fs";
-import { resolve } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { basename, resolve } from "node:path";
 import { HeuristicBot } from "@arete/bot";
+import { deserializeGameState, parseReplayLog } from "@arete/engine";
 import { createMemoryTransportPair, WebSocketClientTransport, type ClientTransport } from "@arete/protocol";
 import { GameRoom, startWebSocketServer, type AreteWsServer } from "@arete/server";
 import { HexemplioAtlas } from "./atlas";
@@ -10,6 +11,7 @@ import { Camera } from "./hex-projection";
 import { InputHandler } from "./input";
 import { LobbyController, type LobbyLaunchAction } from "./lobby-screen";
 import { ClientRenderer } from "./renderer";
+import { ReplayViewerController } from "./replay-viewer";
 import { Sdl3Context } from "./sdl3";
 
 function getArg(name: string, fallback: string): string {
@@ -38,25 +40,53 @@ interface ActiveSession {
   readonly controller: ClientController;
   readonly transport: ClientTransport;
   readonly hostedServer: AreteWsServer | null;
+  readonly localRoom: GameRoom | null;
 }
 
 function launchSession(
-  action: LobbyLaunchAction,
+  action: Exclude<LobbyLaunchAction, { readonly kind: "open_replay" }>,
   camera: Camera,
   audio: AudioManager,
 ): ActiveSession {
   let transport: ClientTransport;
   let hostedServer: AreteWsServer | null = null;
+  let localRoom: GameRoom | null = null;
 
   if (action.kind === "join_server") {
     console.log(`[Arete Client] Connecting to ${action.url} as ${action.playerName}...`);
     transport = new WebSocketClientTransport(action.url);
+  } else if (action.kind === "load_save") {
+    console.log(`[Arete Client] Loading saved game from ${action.path}...`);
+    const raw = readFileSync(action.path, "utf8");
+    const loadedState = deserializeGameState(JSON.parse(raw));
+    localRoom = new GameRoom({
+      minPlayers: loadedState.playerOrder.length,
+      config: loadedState.config,
+      initialState: loadedState,
+      saveDir: "saves",
+    });
+
+    const humanPair = createMemoryTransportPair("human-1");
+    localRoom.attachConnection(humanPair.server);
+    transport = humanPair.client;
+
+    const botPlayers = loadedState.playerOrder
+      .map((pid) => loadedState.players.get(pid)!)
+      .filter((p) => p.isBot);
+    for (let i = 0; i < botPlayers.length; i++) {
+      const bp = botPlayers[i]!;
+      const botPair = createMemoryTransportPair(`bot-${bp.id}`);
+      localRoom.attachConnection(botPair.server);
+      const bot = new HeuristicBot(bp.name, botPair.client);
+      bot.start();
+    }
   } else if (action.kind === "host_server") {
     console.log(
       `[Arete Client] Hosting WebSocket server on port ${action.port} (${action.totalPlayers} players, ${action.bots} bots)...`,
     );
     hostedServer = startWebSocketServer(action.port, {
       minPlayers: action.totalPlayers,
+      saveDir: "saves",
       config: {
         seed: action.seed,
         width: action.width,
@@ -67,6 +97,7 @@ function launchSession(
         maxTurns: 250,
       },
     });
+    localRoom = hostedServer.room;
     const hostPair = createMemoryTransportPair("host-1");
     hostedServer.room.attachConnection(hostPair.server);
     transport = hostPair.client;
@@ -81,8 +112,9 @@ function launchSession(
     console.log(
       `[Arete Client] Starting local WeGo quick-play (seed=${action.seed}, bots=${action.bots}, ${action.width}x${action.height})...`,
     );
-    const room = new GameRoom({
+    localRoom = new GameRoom({
       minPlayers: 1 + action.bots,
+      saveDir: "saves",
       config: {
         seed: action.seed,
         width: action.width,
@@ -95,12 +127,12 @@ function launchSession(
     });
 
     const humanPair = createMemoryTransportPair("human-1");
-    room.attachConnection(humanPair.server);
+    localRoom.attachConnection(humanPair.server);
     transport = humanPair.client;
 
     for (let i = 1; i <= action.bots; i++) {
       const botPair = createMemoryTransportPair(`bot-${i}`);
-      room.attachConnection(botPair.server);
+      localRoom.attachConnection(botPair.server);
       const bot = new HeuristicBot(`Bot-${i}`, botPair.client);
       bot.start();
     }
@@ -109,6 +141,14 @@ function launchSession(
   const controller = new ClientController(action.playerName, transport);
   controller.onSoundEffect = (sfx) => audio.play(sfx);
   controller.onSoundEnabledChange = (enabled) => audio.setEnabled(enabled);
+  if (localRoom) {
+    const roomRef = localRoom;
+    controller.onSaveGame = () => {
+      if (!roomRef.isStarted()) return null;
+      const saved = roomRef.saveToDisk();
+      return saved.savePath;
+    };
+  }
   controller.onFirstView = (view) => {
     const firstUnit = view.units.find((u) => u.ownerId === view.self.id);
     if (firstUnit) {
@@ -120,13 +160,29 @@ function launchSession(
     controller.statusMessage = `Hosting on ${hostedServer.url} — waiting for players...`;
   }
 
-  return { controller, transport, hostedServer };
+  return { controller, transport, hostedServer, localRoom };
+}
+
+function launchReplay(path: string, camera: Camera): ReplayViewerController {
+  const raw = readFileSync(path, "utf8");
+  const log = parseReplayLog(raw);
+  const viewer = new ReplayViewerController(log, basename(path));
+  const initialView = viewer.getCurrentView();
+  const focus = initialView.units[0] ?? { col: Math.floor(initialView.topology.width / 2), row: Math.floor(initialView.topology.height / 2) };
+  camera.centerOn(focus, initialView.topology);
+  console.log(
+    `[Arete Replay] Loaded ${path} (${log.turns.length} turns, seed=${log.config.seed}, initialHash=${viewer.session.getActualHash()})`,
+  );
+  return viewer;
 }
 
 async function main(): Promise<void> {
   const connectUrl = getArg("connect", "");
+  const loadPath = getArg("load", "");
+  const replayPath = getArg("replay", "");
   const playerName = getArg("name", "Player");
-  const hasDirectLaunch = Boolean(connectUrl) || hasFlag("seed") || hasFlag("quick");
+  const hasDirectLaunch =
+    Boolean(connectUrl) || Boolean(loadPath) || Boolean(replayPath) || hasFlag("seed") || hasFlag("quick");
   const seed = Number(getArg("seed", "42"));
   const botCount = Number(getArg("bots", "3"));
   const width = Number(getArg("width", "32"));
@@ -142,10 +198,15 @@ async function main(): Promise<void> {
   const input = new InputHandler();
 
   let session: ActiveSession | null = null;
+  let replayViewer: ReplayViewerController | null = null;
   let lobby: LobbyController | null = null;
 
-  if (hasDirectLaunch) {
-    const initialAction: LobbyLaunchAction = connectUrl
+  if (replayPath) {
+    replayViewer = launchReplay(replayPath, camera);
+  } else if (loadPath) {
+    session = launchSession({ kind: "load_save", playerName, path: loadPath }, camera, audio);
+  } else if (hasDirectLaunch) {
+    const initialAction: Exclude<LobbyLaunchAction, { readonly kind: "open_replay" }> = connectUrl
       ? { kind: "join_server", playerName, url: connectUrl }
       : { kind: "start_local", playerName, seed, width, height, bots: botCount };
     session = launchSession(initialAction, camera, audio);
@@ -171,6 +232,26 @@ async function main(): Promise<void> {
     if (!running) return;
     const events = sdl.pollEvents();
 
+    if (replayViewer) {
+      replayViewer.tick();
+      const res = replayViewer.processEvents(events, camera, renderer.replayHud);
+      if (res.quit) {
+        cleanupAndExit();
+        return;
+      }
+      if (res.exitReplay) {
+        replayViewer = null;
+        lobby = new LobbyController();
+        lobby.playerName = playerName;
+        lobby.setTab("load");
+        sdl.startTextInput();
+      } else {
+        renderer.renderReplay(replayViewer, camera);
+      }
+      setTimeout(loop, 16);
+      return;
+    }
+
     if (lobby && !session) {
       for (const ev of events) {
         if (ev.type === "window_resized") {
@@ -183,9 +264,19 @@ async function main(): Promise<void> {
         return;
       }
       if (res.launch) {
-        sdl.stopTextInput();
-        session = launchSession(res.launch, camera, audio);
-        lobby = null;
+        try {
+          if (res.launch.kind === "open_replay") {
+            replayViewer = launchReplay(res.launch.path, camera);
+          } else {
+            session = launchSession(res.launch, camera, audio);
+          }
+          sdl.stopTextInput();
+          lobby = null;
+        } catch (err) {
+          if (lobby) {
+            lobby.statusMessage = `Failed: ${err instanceof Error ? err.message : String(err)}`;
+          }
+        }
       } else {
         renderer.renderLobby(lobby, camera.viewportW, camera.viewportH);
       }

@@ -1,10 +1,20 @@
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import {
   buildPlayerView,
   createGameState,
+  deserializeGameState,
+  hashGameState,
   parseTurnOrders,
+  ReplayRecorder,
   resolveTurn,
+  serializeGameState,
+  stringifyReplayLog,
+  stringifySaveSnapshot,
   type GameConfig,
   type GameEvent,
+  type GameReplayLog,
+  type GameSaveSnapshot,
   type GameState,
   type TurnOrders,
 } from "@arete/engine";
@@ -28,11 +38,28 @@ export interface RoomOptions {
   readonly minPlayers: number;
   readonly autoStartWhenAllReady?: boolean;
   readonly onGameOver?: (state: GameState) => void;
+  /** Optional pre-loaded GameState (from a save file) to resume when players connect. */
+  readonly initialState?: GameState;
+  /** Optional directory for `/save` chat command and HTTP `/save?file=...` writes. */
+  readonly saveDir?: string;
+}
+
+export interface SavedFilesResult {
+  readonly savePath: string;
+  readonly replayPath: string | null;
+  readonly turn: number;
+  readonly stateHash: string;
+}
+
+function sanitizeFileBase(raw: string): string {
+  const cleaned = raw.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 64);
+  return cleaned || `save-${Date.now()}`;
 }
 
 /**
  * Authoritative WeGo GameRoom managing lobby slots, uniform `submit_orders` handling,
- * simultaneous turn resolution, and strictly fog-of-war-filtered state broadcasts.
+ * simultaneous turn resolution, deterministic replay recording, save/load snapshots,
+ * and strictly fog-of-war-filtered state broadcasts.
  * Treats human clients, AI bots, and external scripts 100% identically.
  */
 export class GameRoom {
@@ -40,11 +67,16 @@ export class GameRoom {
   private readonly slots = new Map<number, ConnectedSlot>();
   private nextPlayerId = 1;
   private state: GameState | null = null;
+  private pendingLoadedState: GameState | null = null;
   private pendingOrders = new Map<number, TurnOrders>();
   private readyPlayers = new Set<number>();
+  private replayRecorder: ReplayRecorder | null = null;
 
   constructor(options: RoomOptions) {
     this.options = options;
+    if (options.initialState) {
+      this.pendingLoadedState = options.initialState;
+    }
   }
 
   getState(): GameState | null {
@@ -57,6 +89,89 @@ export class GameRoom {
 
   getReadyPlayerIds(): number[] {
     return [...this.readyPlayers].sort((a, b) => a - b);
+  }
+
+  exportSaveSnapshot(): GameSaveSnapshot {
+    if (!this.state) {
+      throw new Error("Cannot export save snapshot: game has not started");
+    }
+    return serializeGameState(this.state);
+  }
+
+  exportReplayLog(): GameReplayLog | null {
+    return this.replayRecorder ? this.replayRecorder.toReplayLog() : null;
+  }
+
+  saveToDisk(fileBaseName?: string): SavedFilesResult {
+    if (!this.state) {
+      throw new Error("Cannot save game: game has not started");
+    }
+    const dir = this.options.saveDir ?? "saves";
+    mkdirSync(dir, { recursive: true });
+    const base = sanitizeFileBase(
+      fileBaseName?.trim() || `arete-turn-${this.state.turn}-${Date.now()}`,
+    );
+    const savePath = join(dir, `${base}.arete-save.json`);
+    writeFileSync(savePath, stringifySaveSnapshot(this.state), "utf8");
+
+    let replayPath: string | null = null;
+    if (this.replayRecorder) {
+      replayPath = join(dir, `${base}.arete-replay.json`);
+      writeFileSync(replayPath, stringifyReplayLog(this.replayRecorder.toReplayLog()), "utf8");
+    }
+
+    return {
+      savePath,
+      replayPath,
+      turn: this.state.turn,
+      stateHash: hashGameState(this.state),
+    };
+  }
+
+  /**
+   * Loads a validated `GameSaveSnapshot` into this room.
+   * If players are already connected and matching, broadcasts fresh `state_update`s immediately.
+   * If the game has not started yet, stages the loaded state for connecting players.
+   */
+  loadSaveSnapshot(rawSnapshot: unknown): { turn: number; stateHash: string } {
+    const loaded = deserializeGameState(rawSnapshot);
+    this.pendingOrders.clear();
+    this.readyPlayers.clear();
+    this.replayRecorder = null;
+
+    if (this.state !== null || this.slots.size >= loaded.playerOrder.length) {
+      this.state = loaded;
+      this.pendingLoadedState = null;
+      this.broadcastStateUpdate([]);
+    } else {
+      this.pendingLoadedState = loaded;
+    }
+
+    return {
+      turn: loaded.turn,
+      stateHash: hashGameState(loaded),
+    };
+  }
+
+  private allocatePlayerIdForJoin(name: string, isBot: boolean): number {
+    if (this.pendingLoadedState) {
+      const unclaimed = this.pendingLoadedState.playerOrder.filter((pid) => !this.slots.has(pid));
+      // 1. Exact match by isBot + name
+      const exact = unclaimed.find((pid) => {
+        const p = this.pendingLoadedState!.players.get(pid);
+        return p && p.isBot === isBot && p.name === name;
+      });
+      if (exact !== undefined) return exact;
+      // 2. Match by isBot flag
+      const byRole = unclaimed.find((pid) => {
+        const p = this.pendingLoadedState!.players.get(pid);
+        return p && p.isBot === isBot;
+      });
+      if (byRole !== undefined) return byRole;
+      // 3. Fallback to first unclaimed slot
+      if (unclaimed.length > 0) return unclaimed[0]!;
+    }
+    return this.nextPlayerId++;
   }
 
   attachConnection(conn: ServerClientConnection): void {
@@ -77,10 +192,11 @@ export class GameRoom {
           conn.close();
           return;
         }
-        const playerId = this.nextPlayerId++;
+        const safeName = msg.name.slice(0, 32) || "Player";
+        const playerId = this.allocatePlayerIdForJoin(safeName, msg.isBot);
         slot = {
           playerId,
-          name: msg.name.slice(0, 32) || `Player ${playerId}`,
+          name: safeName || `Player ${playerId}`,
           isBot: msg.isBot,
           ready: false,
           conn,
@@ -107,6 +223,28 @@ export class GameRoom {
       }
 
       if (msg.type === "chat") {
+        const trimmed = msg.text.trim();
+        if (trimmed === "/save" || trimmed.startsWith("/save ")) {
+          const arg = trimmed.slice("/save".length).trim();
+          if (!this.state) {
+            slot.conn.send({ type: "chat", fromPlayerId: 0, text: "[Server] Cannot save: game has not started." });
+            return;
+          }
+          try {
+            const saved = this.saveToDisk(arg || undefined);
+            const notice = `[Server] Saved Turn ${saved.turn} (${saved.stateHash}) -> ${saved.savePath}`;
+            for (const s of this.slots.values()) {
+              s.conn.send({ type: "chat", fromPlayerId: 0, text: notice });
+            }
+          } catch (err) {
+            slot.conn.send({
+              type: "chat",
+              fromPlayerId: 0,
+              text: `[Server] Save failed: ${err instanceof Error ? err.message : String(err)}`,
+            });
+          }
+          return;
+        }
         for (const s of this.slots.values()) {
           s.conn.send({ type: "chat", fromPlayerId: slot.playerId, text: msg.text });
         }
@@ -166,11 +304,13 @@ export class GameRoom {
           return !p.alive || this.readyPlayers.has(pid);
         });
         if (allAliveReady) {
+          const turnResolved = this.state.turn;
           const ordersToResolve = new Map(this.pendingOrders);
           this.pendingOrders.clear();
           this.readyPlayers.clear();
 
           const res = resolveTurn(this.state, ordersToResolve);
+          this.replayRecorder?.recordTurn(turnResolved, ordersToResolve, this.state);
           this.broadcastStateUpdate(res.events);
           if (this.state.gameOver) {
             this.options.onGameOver?.(this.state);
@@ -189,20 +329,32 @@ export class GameRoom {
 
   tryStartGame(): boolean {
     if (this.state !== null) return false;
-    if (this.slots.size < this.options.minPlayers) return false;
+    const requiredPlayers = this.pendingLoadedState
+      ? this.pendingLoadedState.playerOrder.length
+      : this.options.minPlayers;
+    if (this.slots.size < requiredPlayers) return false;
     for (const s of this.slots.values()) {
       if (!s.ready) return false;
     }
 
-    const setups = [...this.slots.values()]
-      .sort((a, b) => a.playerId - b.playerId)
-      .map((s) => ({ id: s.playerId, name: s.name, isBot: s.isBot }));
+    if (this.pendingLoadedState) {
+      this.state = this.pendingLoadedState;
+      this.pendingLoadedState = null;
+      this.replayRecorder = null;
+    } else {
+      const setups = [...this.slots.values()]
+        .sort((a, b) => a.playerId - b.playerId)
+        .map((s) => ({ id: s.playerId, name: s.name, isBot: s.isBot }));
 
-    this.state = createGameState(this.options.config, setups);
+      this.state = createGameState(this.options.config, setups);
+      this.replayRecorder = new ReplayRecorder(this.options.config, setups, this.state);
+    }
+
     this.pendingOrders.clear();
     this.readyPlayers.clear();
 
     for (const s of this.slots.values()) {
+      if (!this.state.players.has(s.playerId)) continue;
       const view = buildPlayerView(this.state, s.playerId);
       s.conn.send({ type: "game_start", view });
     }
@@ -228,6 +380,7 @@ export class GameRoom {
   private broadcastStateUpdate(events: readonly GameEvent[]): void {
     if (!this.state) return;
     for (const s of this.slots.values()) {
+      if (!this.state.players.has(s.playerId)) continue;
       const view = buildPlayerView(this.state, s.playerId);
       const visibleEvents = events.filter((ev) => this.isEventVisibleTo(ev, s.playerId));
       s.conn.send({ type: "state_update", view, events: visibleEvents });

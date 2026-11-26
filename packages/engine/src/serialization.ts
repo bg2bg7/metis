@@ -11,6 +11,7 @@ import {
   type TileExtraId,
   type VictoryType,
 } from "@arete/shared";
+import type { TurnHistoryRecord } from "./analytics";
 import {
   hashGameState,
   type CityGovernorFocus,
@@ -127,6 +128,7 @@ export interface GameSaveSnapshot {
   readonly treaties: readonly TreatyProposal[];
   readonly builtWonders: readonly [BuildingId, { readonly cityId: number; readonly ownerId: number }][];
   readonly destroyedWonders: readonly BuildingId[];
+  readonly turnHistory?: readonly TurnHistoryRecord[];
 }
 
 function cloneUnit(u: UnitState): UnitState {
@@ -308,6 +310,10 @@ export function serializeGameState(state: GameState, savedAt = new Date().toISOS
     treaties,
     builtWonders,
     destroyedWonders: [...state.destroyedWonders].sort(),
+    turnHistory: state.turnHistory.map((h) => ({
+      turn: h.turn,
+      players: h.players.map((p) => ({ ...p })),
+    })),
   };
 }
 
@@ -489,6 +495,10 @@ export function deserializeGameState(raw: unknown): GameState {
     globalWarmingEvents: snap.globalWarmingEvents ?? 0,
     nuclearWinterCounter: snap.nuclearWinterCounter ?? 0,
     nuclearWinterEvents: snap.nuclearWinterEvents ?? 0,
+    turnHistory: (snap.turnHistory ?? []).map((h) => ({
+      turn: h.turn,
+      players: h.players.map((p) => ({ ...p })),
+    })),
     rng,
   };
 

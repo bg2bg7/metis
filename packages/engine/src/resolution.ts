@@ -17,6 +17,7 @@ import {
   type HexCoord,
   type SeededRng,
 } from "@arete/shared";
+import { recordTurnSnapshot } from "./analytics";
 import {
   checkEliminationAndVictory,
   execAttackUnit,
@@ -794,6 +795,7 @@ export function resolveTurn(
 
   state.turn += 1;
   checkEliminationAndVictory(state, events);
+  recordTurnSnapshot(state);
 
   if (!state.gameOver) {
     events.push({ type: "turn_started", turn: state.turn });

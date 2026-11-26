@@ -1,4 +1,5 @@
 import { hexDistance, hexSpiral, hexToIndex, UNIT_TYPES } from "@arete/shared";
+import { computeDemographics, projectTurnHistoryForPlayer } from "./analytics";
 import { getCultureExpandableTileIndices, getNextCultureTileThreshold } from "./borders";
 import { evaluateCity, getWorkableTileIndices } from "./city";
 import { areAllied, computeDiplomaticAttitude, getDiplomaticRelation, hasEmbassy, hasSharedVision } from "./diplomacy";
@@ -400,6 +401,8 @@ export function buildPlayerView(state: GameState, playerId: number): PlayerView 
       .sort((a, b) => a[0].localeCompare(b[0]))
       .map(([id, info]) => ({ id, ownerId: info.ownerId, cityId: info.cityId })),
     manhattanProjectBuilt: isManhattanProjectBuilt(state),
+    demographics: computeDemographics(state, playerId),
+    turnHistory: projectTurnHistoryForPlayer(state, playerId, false),
   };
 }
 
@@ -495,5 +498,7 @@ export function buildObserverView(state: GameState, focusPlayerId?: number): Pla
     tiles,
     cities,
     units,
+    demographics: computeDemographics(state, focusId),
+    turnHistory: projectTurnHistoryForPlayer(state, focusId, true),
   };
 }

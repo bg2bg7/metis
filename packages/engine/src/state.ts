@@ -18,6 +18,7 @@ import type {
   VictoryType,
 } from "@arete/shared";
 import { resolveMapGenParams, SeededRng } from "@arete/shared";
+import type { DemographicsRow, TurnHistoryRecord, TurnHistoryView } from "./analytics";
 
 export interface SpaceshipState {
   structurals: number;
@@ -395,6 +396,8 @@ export interface GameState {
   nuclearWinterCounter: number;
   /** Total nuclear winter events that have occurred. */
   nuclearWinterEvents: number;
+  /** Compact per-turn empire snapshots for analytics, graphs & replays. */
+  readonly turnHistory: TurnHistoryRecord[];
   readonly rng: SeededRng;
 }
 
@@ -580,6 +583,8 @@ export interface PlayerView {
   readonly cities: readonly CityView[];
   readonly builtWonders: readonly { readonly id: BuildingId; readonly ownerId: number; readonly cityId: number }[];
   readonly manhattanProjectBuilt: boolean;
+  readonly demographics: readonly DemographicsRow[];
+  readonly turnHistory: readonly TurnHistoryView[];
 }
 
 export type GameEvent =
@@ -751,6 +756,13 @@ export function hashGameState(state: GameState): string {
     mix(
       `|u:${u.id},${u.type},${u.ownerId},${u.col},${u.row},${u.hp},${u.movesLeft},${u.veteranLevel},${u.fortified},${u.fuelLeft ?? 0},${u.transportId ?? ""},[${cargo}],${u.paradroppedThisTurn ? 1 : 0},${u.workerTask?.kind ?? ""}:${u.workerTask?.turnsRemaining ?? 0},so=[${standing}]`,
     );
+  }
+
+  for (const h of state.turnHistory) {
+    const pts = h.players
+      .map((p) => `${p.playerId}:${p.alive ? 1 : 0}:${p.score}/${p.population}/${p.cities}/${p.militaryPower}/${p.science}/${p.gold}/${p.culture}/${p.landTiles}`)
+      .join(";");
+    mix(`|th:${h.turn}=[${pts}]`);
   }
 
   return (hash >>> 0).toString(16).padStart(8, "0");

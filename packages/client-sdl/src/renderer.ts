@@ -12,6 +12,7 @@ import { CityModalRenderer } from "./city-modal";
 import { CivilopediaModalRenderer, type CivilopediaState } from "./civilopedia-modal";
 import type { ClientController } from "./client-state";
 import { DiploModalRenderer } from "./diplo-modal";
+import { EmpireModalRenderer } from "./empire-modal";
 import { EventFeedRenderer } from "./event-feed";
 import { GovModalRenderer } from "./gov-modal";
 import {
@@ -49,6 +50,7 @@ export interface HudButtonRect {
     | "open_gov"
     | "open_diplo"
     | "open_space"
+    | "open_empire"
     | "open_civilopedia"
     | "open_city"
     | "toggle_auto"
@@ -106,6 +108,7 @@ export class ClientRenderer {
   readonly diploModal: DiploModalRenderer;
   readonly spaceModal: SpaceModalRenderer;
   readonly spyModal: SpyModalRenderer;
+  readonly empireModal: EmpireModalRenderer;
   readonly civilopediaModal: CivilopediaModalRenderer;
   readonly minimap: MinimapRenderer;
   readonly eventFeed: EventFeedRenderer;
@@ -124,6 +127,7 @@ export class ClientRenderer {
     this.diploModal = new DiploModalRenderer(sdl);
     this.spaceModal = new SpaceModalRenderer(sdl);
     this.spyModal = new SpyModalRenderer(sdl);
+    this.empireModal = new EmpireModalRenderer(sdl, atlas);
     this.civilopediaModal = new CivilopediaModalRenderer(sdl, atlas);
     this.minimap = new MinimapRenderer(sdl);
     this.eventFeed = new EventFeedRenderer(sdl);
@@ -179,6 +183,16 @@ export class ClientRenderer {
     this.renderMap(view, readOnlyController, camera);
     this.minimap.render(view, camera, REPLAY_BOTTOM_BAR_H, this.drawText);
     this.replayHud.render(replay, camera.viewportW, camera.viewportH, this.drawText);
+    if (replay.empireModal.open) {
+      this.empireModal.render(
+        view,
+        replay.empireModal,
+        camera.viewportW,
+        camera.viewportH,
+        this.drawText,
+        replay.pov === "observer",
+      );
+    }
     sdl.present();
   }
 
@@ -263,6 +277,8 @@ export class ClientRenderer {
       );
     } else if (controller.spaceModalOpen) {
       this.spaceModal.render(view, controller, camera.viewportW, camera.viewportH, this.drawText);
+    } else if (controller.empireModal.open) {
+      this.empireModal.render(view, controller.empireModal, camera.viewportW, camera.viewportH, this.drawText, false);
     } else if (controller.optionsModalOpen) {
       this.optionsModal.render(controller, camera.viewportW, camera.viewportH, this.drawText);
     } else if (controller.spyModal) {
@@ -847,6 +863,15 @@ export class ClientRenderer {
     const spaceX = diploX - spaceW - 6;
     const pediaW = 34;
     const pediaX = spaceX - pediaW - 6;
+    const empW = 90;
+    const empX = pediaX - empW - 6;
+
+    this.sdl.setDrawColor(46, 54, 78, 255);
+    this.sdl.fillRect(empX, 5, empW, 28);
+    this.sdl.setDrawColor(145, 175, 228, 255);
+    this.sdl.drawRect(empX, 5, empW, 28);
+    this.drawText("Empire [F2]", empX + 6, 10, 232, 238, 252);
+    this.hudButtons.push({ id: "open_empire", x: empX, y: 5, w: empW, h: 28 });
 
     this.sdl.setDrawColor(42, 56, 86, 255);
     this.sdl.fillRect(pediaX, 5, pediaW, 28);

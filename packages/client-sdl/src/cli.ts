@@ -295,7 +295,7 @@ async function main(): Promise<void> {
 
     if (replayViewer) {
       replayViewer.tick();
-      const res = replayViewer.processEvents(events, camera, renderer.replayHud);
+      const res = replayViewer.processEvents(events, camera, renderer.replayHud, renderer.empireModal);
       if (res.quit) {
         cleanupAndExit();
         return;
@@ -379,6 +379,7 @@ async function main(): Promise<void> {
         renderer.eventFeed,
         renderer.stackPanel,
         renderer.civilopediaModal,
+        renderer.empireModal,
       );
       if (res.quit) {
         cleanupAndExit();

@@ -12,6 +12,7 @@ import {
   type MapTopology,
   type NationId,
 } from "@arete/shared";
+import { recordTurnSnapshot } from "./analytics";
 import { checkFirstContacts } from "./diplomacy";
 import { generateMap } from "./mapgen/pipeline";
 import type { GameConfig, GameState, PlayerState, UnitState } from "./state";
@@ -165,6 +166,7 @@ export function createGameState(config: GameConfig, playerSetups: readonly Playe
     globalWarmingEvents: 0,
     nuclearWinterCounter: 0,
     nuclearWinterEvents: 0,
+    turnHistory: [],
     rng,
   };
 
@@ -179,6 +181,7 @@ export function createGameState(config: GameConfig, playerSetups: readonly Playe
     recomputePlayerVision(state, playerId);
   }
   checkFirstContacts(state, []);
+  recordTurnSnapshot(state);
 
   return state;
 }

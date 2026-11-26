@@ -124,14 +124,14 @@ Source of truth on disk: `/usr/share/freeciv/civ2civ3/*.ruleset` and `README.civ
 - [x] **Structured Lore & Flavor Text (`@arete/shared`)**: Added concise historical/flavor entries (`tagline`, `history`, optional `tip`) for all **284 ruleset entities** (**87 Techs**, **73 Buildings & Wonders**, **57 Units**, **12 Nations**, **24 Leaders**, **8 Traits**, **14 Terrains**, and **9 Governments**) under `packages/shared/src/ruleset/lore/`, cleanly separated from mechanical stats, with ranked cross-category search (`searchCivilopedia`).
 - [x] **In-Game & Main Menu Civilopedia Modal (`@arete/client-sdl`)**: Built a categorized, live-searchable, cross-linked overlay Civilopedia modal (`civilopedia-modal.ts`) with Back/Forward history, Hexemplio sprite & nation swatch previews, inline Resources & Tile Extras sub-sections, live Nation-discounted build costs in-game (base costs from Main Menu), `F1` / `?` / HUD / Main Menu entry points, and `[?]` / right-click cross-links from City, Tech, Diplomacy, and Government modals.
 
+### Milestone 15 — Empire Advisors, Demographics & Turn-History Graphs `[COMPLETED]`
+- [x] **Turn-History Telemetry (`@arete/engine`)**: Deterministically recorded compact 8-field per-turn empire snapshots (`score`, `population`, `cities`, `militaryPower`, `science`, `gold`, `culture`, `landTiles`) in `analytics.ts` (ruleset-derived `computeMilitaryPower`, mixed into `hashGameState()`, persisted in `.arete-save.json`), with strict fog-of-war projection (`projectTurnHistoryForPlayer` & `computeDemographics`).
+- [x] **Empire Advisor & City/Unit List (`@arete/client-sdl`)**: Added the unified 4-tab Empire & Analytics modal (`empire-modal.ts`, `[F2]` / `[F9]` / HUD `Empire [F2]`) with a sortable Cities table (click-to-open City Modal, inline `CityGovernorFocus` cycling, Disorder/Celebrating badges) and dynamic role-grouped Military overview (click-to-center on unit).
+- [x] **Demographics & Score/Power Graphs (`@arete/client-sdl`)**: Added a 7-row Civ 4-style Demographics table (rank `1..N` vs. anonymous best/average/worst) and multi-series Nation-colored line graphs (`Score`, `Power`, `Science`, `Culture`, `Population`) usable both mid-game (fog-respecting) and in the Replay Viewer (`Graphs [F9]`).
+
 ---
 
 ## Upcoming Milestones
-
-### Milestone 15 — Empire Advisors, Demographics & Turn-History Graphs
-- [ ] **Turn-History Telemetry (`@arete/engine`)**: Deterministically record compact per-turn empire snapshots (score, population, cities, military power, science, gold, culture) for live analytics and replays.
-- [ ] **Empire Advisor & City/Unit List (`@arete/client-sdl`)**: Add a sortable F1-style Empire Overview modal listing all owned cities (size, yields, focus, current build, turns left, disorder/celebration) and military unit counts by role.
-- [ ] **Demographics & Score/Power Graphs (`@arete/client-sdl`)**: Add Civ 4-style Demographics rankings (rank 1..N vs. best/average/worst) and multi-series line graphs (Score, Power, Science, Culture, Population) usable both mid-game (fog-respecting) and in the Replay Viewer.
 
 ### Milestone 16 — Final UI Rework & Visual Polish (Pre-1.0)
 - [ ] **Cohesive Visual Redesign (`@arete/client-sdl`)**: Unify typography, spacing, panels, buttons, tooltips, color hierarchy, and responsive layout across the Main Menu, HUD, City Modal, Tech Tree, Diplomacy/Dialogue, Civilopedia, Advisors/Graphs, and Replay Viewer once all game screens are feature-complete.

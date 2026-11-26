@@ -6,12 +6,14 @@ import {
   type PlayerView,
 } from "@arete/engine";
 import type { DrawTextFn } from "./city-modal";
+import { EmpireModalState, type EmpireModalRenderer } from "./empire-modal";
 import type { Camera } from "./hex-projection";
 import {
   SDLK_A,
   SDLK_D,
   SDLK_DOWN,
   SDLK_ESCAPE,
+  SDLK_F9,
   SDLK_LEFT,
   SDLK_RIGHT,
   SDLK_S,
@@ -33,6 +35,7 @@ export type ReplayHudHit =
   | { readonly kind: "last" }
   | { readonly kind: "cycle_speed" }
   | { readonly kind: "set_pov"; readonly pov: ReplayPov }
+  | { readonly kind: "toggle_graphs" }
   | { readonly kind: "exit" };
 
 interface ReplayHitBox {
@@ -55,6 +58,7 @@ export const REPLAY_BOTTOM_BAR_H = 74;
 export class ReplayViewerController {
   readonly session: ReplaySession;
   readonly sourceLabel: string;
+  readonly empireModal = new EmpireModalState();
   pov: ReplayPov = "observer";
   playing = false;
   speedMultiplier: 1 | 2 | 4 = 1;
@@ -155,6 +159,10 @@ export class ReplayViewerController {
       case "set_pov":
         this.setPov(hit.pov);
         return { exit: false };
+      case "toggle_graphs":
+        if (this.empireModal.open) this.empireModal.close();
+        else this.empireModal.openTo("graphs");
+        return { exit: false };
       case "exit":
         return { exit: true };
     }
@@ -164,6 +172,7 @@ export class ReplayViewerController {
     events: readonly SdlEvent[],
     camera: Camera,
     hud: ReplayHudRenderer,
+    empireModal?: EmpireModalRenderer,
   ): { quit: boolean; exitReplay: boolean } {
     const view = this.getCurrentView();
 
@@ -174,9 +183,30 @@ export class ReplayViewerController {
         continue;
       }
 
+      if (this.empireModal.open) {
+        if (ev.type === "key_down" && !ev.repeat) {
+          if (ev.key === SDLK_ESCAPE || ev.key === SDLK_F9) {
+            this.empireModal.close();
+          }
+        } else if (ev.type === "mouse_wheel" && empireModal) {
+          this.empireModal.scrollBy(-ev.y * 36, empireModal.maxScroll);
+        } else if (ev.type === "mouse_down" && ev.button === 1 && empireModal) {
+          const hit = empireModal.hitTest(ev.x, ev.y);
+          if (hit) {
+            if (hit.kind === "close") this.empireModal.close();
+            else if (hit.kind === "tab") this.empireModal.setTab(hit.tab);
+            else if (hit.kind === "sort_city") this.empireModal.toggleCitySort(hit.col);
+            else if (hit.kind === "graph_metric") this.empireModal.setGraphMetric(hit.metric);
+          }
+        }
+        continue;
+      }
+
       if (ev.type === "key_down" && !ev.repeat) {
         if (ev.key === SDLK_ESCAPE) {
           return { quit: false, exitReplay: true };
+        } else if (ev.key === SDLK_F9) {
+          this.empireModal.openTo("graphs");
         } else if (ev.key === SDLK_SPACE) {
           this.togglePlay();
         } else if (ev.key === SDLK_RIGHT) {
@@ -313,6 +343,21 @@ export class ReplayHudRenderer {
       );
       px -= 6;
     }
+
+    // Graphs [F9] button to the left of POV buttons
+    const graphBtnW = 98;
+    px -= graphBtnW;
+    this.drawBtn(
+      px,
+      7,
+      graphBtnW,
+      28,
+      "Graphs [F9]",
+      replay.empireModal.open ? [46, 86, 134] : [36, 52, 78],
+      replay.empireModal.open ? [145, 210, 255] : [115, 160, 220],
+      { kind: "toggle_graphs" },
+      drawText,
+    );
 
     // Bottom transport bar
     const barY = viewportH - REPLAY_BOTTOM_BAR_H;

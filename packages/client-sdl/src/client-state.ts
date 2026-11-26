@@ -1,4 +1,5 @@
 import {
+  CITY_GOVERNOR_FOCUSES,
   findHexPath,
   OrderDraft,
   previewTurnOrders,
@@ -48,6 +49,7 @@ import {
 } from "@arete/shared";
 import type { SoundEffectId } from "./audio";
 import { CivilopediaState } from "./civilopedia-modal";
+import { EmpireModalState, type EmpireModalTab } from "./empire-modal";
 import { formatGameEvent, type EventLogEntry } from "./event-feed";
 
 export interface SpyModalTarget {
@@ -104,6 +106,7 @@ export class ClientController {
   spyModal: SpyModalTarget | null = null;
   investigatedCity: InvestigatedCityReport | null = null;
   readonly civilopedia = new CivilopediaState();
+  readonly empireModal = new EmpireModalState();
   onTextInputChange?: (active: boolean) => void;
   paradropMode = false;
   options: ClientOptions = {
@@ -169,6 +172,37 @@ export class ClientController {
     } else {
       this.openCivilopedia(ref);
     }
+  }
+
+  openEmpireModal(tab: EmpireModalTab = "cities"): void {
+    this.openCityModalId = null;
+    this.techModalOpen = false;
+    this.optionsModalOpen = false;
+    this.govModalOpen = false;
+    this.diploModalOpen = false;
+    this.spaceModalOpen = false;
+    this.empireModal.openTo(tab);
+  }
+
+  closeEmpireModal(): void {
+    this.empireModal.close();
+  }
+
+  toggleEmpireModal(tab: EmpireModalTab = "cities"): void {
+    if (this.empireModal.open && this.empireModal.tab === tab) {
+      this.empireModal.close();
+    } else {
+      this.openEmpireModal(tab);
+    }
+  }
+
+  cycleCityGovernorFocus(cityId: number): void {
+    const view = this.getPreviewView();
+    const city = view?.cities.find((c) => c.id === cityId && c.ownerId === view.self.id);
+    if (!city?.ownDetails) return;
+    const idx = CITY_GOVERNOR_FOCUSES.indexOf(city.ownDetails.governorFocus);
+    const next = CITY_GOVERNOR_FOCUSES[(idx + 1) % CITY_GOVERNOR_FOCUSES.length]!;
+    this.setCityGovernorFocus(cityId, next);
   }
 
   requestSaveGame(): boolean {

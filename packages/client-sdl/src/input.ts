@@ -3,6 +3,7 @@ import type { CityModalRenderer } from "./city-modal";
 import type { CivilopediaModalRenderer } from "./civilopedia-modal";
 import type { ClientController } from "./client-state";
 import type { DiploModalRenderer } from "./diplo-modal";
+import type { EmpireModalRenderer } from "./empire-modal";
 import type { EventFeedRenderer } from "./event-feed";
 import type { GovModalRenderer } from "./gov-modal";
 import { worldToHex, type Camera } from "./hex-projection";
@@ -25,6 +26,8 @@ import {
   SDLK_ESCAPE,
   SDLK_F,
   SDLK_F1,
+  SDLK_F2,
+  SDLK_F9,
   SDLK_G,
   SDLK_H,
   SDLK_I,
@@ -86,6 +89,7 @@ export class InputHandler {
     eventFeed?: EventFeedRenderer,
     stackPanel?: StackPanelRenderer,
     civilopediaModal?: CivilopediaModalRenderer,
+    empireModal?: EmpireModalRenderer,
   ): { quit: boolean } {
     const view = controller.view;
 
@@ -104,6 +108,59 @@ export class InputHandler {
           if (pRes.closed) controller.onTextInputChange?.(false);
         } else if (ev.type === "key_down" && !ev.repeat && (ev.key === SDLK_ESCAPE || ev.key === SDLK_F1)) {
           controller.closeCivilopedia();
+        }
+        continue;
+      }
+
+      // Empire Advisors, Demographics & Graphs modal intercepts input while open
+      if (controller.empireModal.open) {
+        if (ev.type === "key_down" && !ev.repeat) {
+          if (ev.key === SDLK_ESCAPE) {
+            controller.closeEmpireModal();
+          } else if (ev.key === SDLK_F1) {
+            controller.openCivilopedia();
+          } else if (ev.key === SDLK_F2) {
+            controller.toggleEmpireModal("cities");
+          } else if (ev.key === SDLK_F9) {
+            controller.toggleEmpireModal("demographics");
+          }
+        } else if (ev.type === "mouse_wheel" && empireModal) {
+          controller.empireModal.scrollBy(-ev.y * 36, empireModal.maxScroll);
+        } else if (ev.type === "mouse_down" && ev.button === 1 && empireModal) {
+          const hit = empireModal.hitTest(ev.x, ev.y);
+          if (hit) {
+            switch (hit.kind) {
+              case "close":
+                controller.closeEmpireModal();
+                break;
+              case "tab":
+                controller.empireModal.setTab(hit.tab);
+                break;
+              case "sort_city":
+                controller.empireModal.toggleCitySort(hit.col);
+                break;
+              case "open_city":
+                controller.closeEmpireModal();
+                controller.openCityModal(hit.cityId);
+                break;
+              case "cycle_focus":
+                controller.cycleCityGovernorFocus(hit.cityId);
+                break;
+              case "center_unit":
+                if (view) {
+                  const u = view.units.find((unit) => unit.ownerId === view.self.id && unit.type === hit.unitType);
+                  if (u) {
+                    controller.closeEmpireModal();
+                    controller.selectUnitById(u.id);
+                    camera.centerOn(u, view.topology);
+                  }
+                }
+                break;
+              case "graph_metric":
+                controller.empireModal.setGraphMetric(hit.metric);
+                break;
+            }
+          }
         }
         continue;
       }
@@ -339,6 +396,10 @@ export class InputHandler {
             const shiftDown = this.pressedKeys.has(SDLK_LSHIFT) || this.pressedKeys.has(SDLK_RSHIFT);
             if (ev.key === SDLK_F1 || ev.key === SDLK_QUESTION || (shiftDown && ev.key === SDLK_SLASH)) {
               controller.toggleCivilopedia();
+            } else if (ev.key === SDLK_F2) {
+              controller.toggleEmpireModal("cities");
+            } else if (ev.key === SDLK_F9) {
+              controller.toggleEmpireModal("demographics");
             } else if (ctrlDown && ev.key === SDLK_Z) {
               controller.undoLastOrder();
             } else if (ctrlDown && ev.key === SDLK_S) {
@@ -479,6 +540,7 @@ export class InputHandler {
                 else if (hit.id === "open_gov") controller.toggleGovModal();
                 else if (hit.id === "open_diplo") controller.toggleDiploModal();
                 else if (hit.id === "open_space") controller.toggleSpaceModal();
+                else if (hit.id === "open_empire") controller.toggleEmpireModal("cities");
                 else if (hit.id === "open_civilopedia") controller.toggleCivilopedia();
                 else if (hit.id === "options") controller.toggleOptionsModal();
                 else if (hit.id === "toggle_auto") controller.toggleUnitAutomation();

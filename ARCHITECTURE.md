@@ -80,6 +80,7 @@ arete/
     │       └── index.ts            # Re-exports + getTechUnlocks()
     ├── engine/src/
     │   ├── state.ts                # GameState, CityState, UnitState, PlayerView, hashGameState()
+    │   ├── analytics.ts            # Deterministic per-turn telemetry snapshots, ruleset militaryPower & fog-safe Demographics/Graphs
     │   ├── diplomacy.ts            # Treaties, Embassies, Trade Routes & Civ 4-style directed diplomatic attitude
     │   ├── mapgen.ts               # createGameState() entrypoint delegating to 4-stage mapgen pipeline
     │   ├── mapgen/
@@ -137,6 +138,7 @@ arete/
         ├── diplo-modal.ts          # Master-detail Diplomacy Modal: Nations/Leaders, Dialogue, +/- Attitude & Treaties ([P])
         ├── spy-modal.ts            # Diplomat / Spy action picker & City Investigation report
         ├── space-modal.ts          # Victory Status & Space Race assembly/launch modal ([H])
+        ├── empire-modal.ts         # Unified 4-tab Empire Advisors (Cities, Military), Demographics & Turn-History Graphs ([F2]/[F9])
         ├── civilopedia-modal.ts    # Overlay Civilopedia modal: 8 tabs, live search, Back/Forward, sprites & cross-links ([F1]/[?])
         ├── options-modal.ts        # Options modal (Tile/National Borders, Minimap, Sound, Save [Ctrl+S], Return to Main Menu)
         ├── renderer.ts             # 4-pass layered map renderer + HUD overlays + modals + lobby + replay mode

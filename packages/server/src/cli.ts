@@ -1,4 +1,3 @@
-import type { TurnMode } from "@arete/engine";
 import { startWebSocketServer } from "./ws-server";
 
 function getArg(name: string, fallback: string): string {
@@ -12,7 +11,6 @@ const width = Number(getArg("width", "32"));
 const height = Number(getArg("height", "24"));
 const minPlayers = Number(getArg("players", "2"));
 const maxTurns = Number(getArg("max-turns", "200"));
-const turnMode = getArg("mode", "alternating") as TurnMode;
 
 const srv = startWebSocketServer(port, {
   minPlayers,
@@ -22,7 +20,7 @@ const srv = startWebSocketServer(port, {
     height,
     wrapX: true,
     wrapY: false,
-    turnMode,
+    turnMode: "wego",
     maxTurns,
   },
   onGameOver(state) {
@@ -30,4 +28,4 @@ const srv = startWebSocketServer(port, {
   },
 });
 
-console.log(`[Arete Server] Listening on ${srv.url} (mode=${turnMode}, seed=${seed}, map=${width}x${height}, players=${minPlayers})`);
+console.log(`[Arete Server] Listening on ${srv.url} (mode=wego, seed=${seed}, map=${width}x${height}, players=${minPlayers})`);

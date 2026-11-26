@@ -26,7 +26,7 @@ describe("Phase 3B SDL3 UI (Diplomacy Modal & Caravan/Freight Sprites)", () => {
         height: 12,
         wrapX: true,
         wrapY: false,
-        turnMode: "alternating",
+        turnMode: "wego",
         maxTurns: 50,
       },
     });
@@ -41,10 +41,12 @@ describe("Phase 3B SDL3 UI (Diplomacy Modal & Caravan/Freight Sprites)", () => {
     c2.connect();
     await new Promise((r) => setTimeout(r, 20));
 
-    // Establish first contact & send a treaty proposal so Diplomacy Modal has both nation & treaty rows
+    // Establish first contact & queue a treaty proposal, then commit both players so P2 receives it on turn 2
     const state = room.getState()!;
     setDiplomaticRelation(state, 1, 2, "war", 0);
     c1.proposeTreaty(2, [{ kind: "cease_fire" }]);
+    c1.toggleCommitTurn();
+    c2.toggleCommitTurn();
     await new Promise((r) => setTimeout(r, 20));
 
     const sdl = Sdl3Context.create("Headless M3B Test", 1024, 680, null);

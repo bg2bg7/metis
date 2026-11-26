@@ -1,13 +1,18 @@
 import { describe, expect, it } from "bun:test";
 import {
-  applyCommand,
   computeTileYield,
+  createEmptyTurnOrders,
   createGameState,
   evaluateCity,
+  execFoundCity,
+  execSetCitySpecialists,
+  execSetTaxRates,
+  execStartRevolution,
   getDefensePower,
   hashGameState,
   processCityTurn,
   recomputeBorders,
+  resolveTurn,
   type CityState,
   type GameState,
 } from "@arete/engine";
@@ -21,7 +26,7 @@ function makeEcoState(seed = 42): GameState {
       height: 16,
       wrapX: true,
       wrapY: false,
-      turnMode: "alternating",
+      turnMode: "wego",
       maxTurns: 100,
     },
     [
@@ -139,12 +144,8 @@ describe("All 9 Governments & Full civ2civ3 City Economy", () => {
     const disorderSum = evaluateCity(state, city);
     expect(disorderSum.inDisorder).toBe(true);
 
-    // Assign 1 Entertainer (+2 lux -> 1 step) and 1 Scientist (+2 sci) via command
-    const res = applyCommand(state, 1, {
-      type: "set_city_specialists",
-      cityId: city.id,
-      specialists: { entertainer: 1, taxman: 0, scientist: 1 },
-    });
+    // Assign 1 Entertainer (+2 lux -> 1 step) and 1 Scientist (+2 sci) via executor
+    const res = execSetCitySpecialists(state, 1, city.id, { entertainer: 1, taxman: 0, scientist: 1 });
     expect(res.ok).toBe(true);
     expect(city.workedTileIndices.length).toBe(4);
 
@@ -235,8 +236,8 @@ describe("All 9 Governments & Full civ2civ3 City Economy", () => {
     const p1 = state.players.get(1)!;
     p1.government = "despotism"; // maxRatePct = 60
 
-    expect(applyCommand(state, 1, { type: "set_tax_rates", tax: 70, luxury: 0, science: 30 }).ok).toBe(false);
-    expect(applyCommand(state, 1, { type: "set_tax_rates", tax: 60, luxury: 0, science: 40 }).ok).toBe(true);
+    expect(execSetTaxRates(state, 1, 70, 0, 30).ok).toBe(false);
+    expect(execSetTaxRates(state, 1, 60, 0, 40).ok).toBe(true);
 
     // Fortress defense bonus (+50%)
     const tile = state.tiles[hexToIndex({ col: 6, row: 6 }, state.topology)]!;
@@ -261,20 +262,25 @@ describe("All 9 Governments & Full civ2civ3 City Economy", () => {
     expect(fortDef).toBeCloseTo(baseDef * 1.5, 5);
 
     // Anarchy rejects rate changes
-    expect(applyCommand(state, 1, { type: "start_revolution", targetGovernment: "tribal" }).ok).toBe(true);
+    expect(execStartRevolution(state, 1, "tribal", []).ok).toBe(true);
     expect(state.players.get(1)!.government).toBe("anarchy");
-    expect(applyCommand(state, 1, { type: "set_tax_rates", tax: 50, luxury: 0, science: 50 }).ok).toBe(false);
+    expect(execSetTaxRates(state, 1, 50, 0, 50).ok).toBe(false);
   });
 
   it("preserves bit-identical determinism across seeded runs with Phase 3A mechanics", () => {
     const run = () => {
       const s = makeEcoState(777);
       const settler = [...s.units.values()].find((u) => u.ownerId === 1 && u.type === "settlers")!;
-      applyCommand(s, 1, { type: "found_city", unitId: settler.id, name: "DetCity" });
-      applyCommand(s, 1, { type: "start_revolution", targetGovernment: "tribal" });
+      execFoundCity(s, 1, settler.id, "DetCity", []);
+      execStartRevolution(s, 1, "tribal", []);
       for (let i = 0; i < 4; i++) {
-        applyCommand(s, 1, { type: "end_turn" });
-        applyCommand(s, 2, { type: "end_turn" });
+        resolveTurn(
+          s,
+          new Map([
+            [1, createEmptyTurnOrders(s.turn)],
+            [2, createEmptyTurnOrders(s.turn)],
+          ]),
+        );
       }
       return hashGameState(s);
     };

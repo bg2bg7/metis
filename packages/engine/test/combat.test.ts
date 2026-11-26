@@ -1,7 +1,8 @@
 import { describe, expect, it } from "bun:test";
 import {
-  applyCommand,
   createGameState,
+  execAttackUnit,
+  execBombardTile,
   getDefensePower,
   predictCombatOdds,
   resolveCombat,
@@ -17,7 +18,7 @@ function makeTestState(seed = 99) {
       height: 10,
       wrapX: true,
       wrapY: false,
-      turnMode: "alternating",
+      turnMode: "wego",
       maxTurns: 50,
     },
     [
@@ -104,11 +105,7 @@ describe("civ2civ3 combat", () => {
     const def1 = addUnit(state, 2, "warriors", 5, 4, { hp: 1 });
     const def2 = addUnit(state, 2, "warriors", 5, 4, { hp: 1 });
 
-    const res = applyCommand(state, 1, {
-      type: "attack_unit",
-      unitId: attacker.id,
-      target: { col: 5, row: 4 },
-    });
+    const res = execAttackUnit(state, 1, attacker.id, { col: 5, row: 4 }, []);
     expect(res.ok).toBe(true);
     // One defender died, the other survived on the stack, and attacker did not occupy the tile yet
     const remainingDefenders = [def1, def2].filter((u) => state.units.has(u.id));
@@ -123,11 +120,7 @@ describe("civ2civ3 combat", () => {
     const def1 = addUnit(state, 2, "warriors", 5, 4, { hp: 2 });
     const def2 = addUnit(state, 2, "warriors", 5, 4, { hp: 2 });
 
-    const res = applyCommand(state, 1, {
-      type: "bombard_tile",
-      unitId: catapult.id,
-      target: { col: 5, row: 4 },
-    });
+    const res = execBombardTile(state, 1, catapult.id, { col: 5, row: 4 }, []);
     expect(res.ok).toBe(true);
     expect(catapult.hp).toBe(10);
     expect(state.units.has(def1.id)).toBe(true);

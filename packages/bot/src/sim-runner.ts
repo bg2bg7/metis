@@ -1,4 +1,4 @@
-import { hashGameState, type GameState, type TurnMode } from "@arete/engine";
+import { hashGameState, type GameState } from "@arete/engine";
 import { createMemoryTransportPair } from "@arete/protocol";
 import { GameRoom } from "@arete/server";
 import { HeuristicBot } from "./bot-client";
@@ -9,7 +9,6 @@ export interface HeadlessSimOptions {
   readonly botCount: number;
   readonly width?: number;
   readonly height?: number;
-  readonly turnMode?: TurnMode;
 }
 
 export async function runHeadlessSimulation(options: HeadlessSimOptions): Promise<GameState> {
@@ -22,7 +21,7 @@ export async function runHeadlessSimulation(options: HeadlessSimOptions): Promis
         height: options.height ?? 20,
         wrapX: true,
         wrapY: false,
-        turnMode: options.turnMode ?? "alternating",
+        turnMode: "wego",
         maxTurns: options.turns,
       },
       onGameOver(finalState) {
@@ -48,14 +47,13 @@ if (import.meta.main) {
   const seed = Number(getArg("seed", "42"));
   const turns = Number(getArg("turns", "50"));
   const bots = Number(getArg("bots", "4"));
-  const mode = getArg("mode", "alternating") as TurnMode;
 
   const t0 = performance.now();
-  const finalState = await runHeadlessSimulation({ seed, turns, botCount: bots, turnMode: mode });
+  const finalState = await runHeadlessSimulation({ seed, turns, botCount: bots });
   const elapsedMs = (performance.now() - t0).toFixed(1);
 
-  console.log(`\n=== Arete Headless Simulation Complete ===`);
-  console.log(`Seed: ${seed} | Mode: ${mode} | Turns: ${finalState.turn - 1} | Time: ${elapsedMs}ms`);
+  console.log(`\n=== Arete Headless WeGo Simulation Complete ===`);
+  console.log(`Seed: ${seed} | Mode: wego | Turns: ${finalState.turn - 1} | Time: ${elapsedMs}ms`);
   console.log(`Final State Hash: ${hashGameState(finalState)} | Winner: Player ${finalState.winnerId ?? "None"}\n`);
 
   for (const pid of finalState.playerOrder) {

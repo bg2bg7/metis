@@ -1,18 +1,24 @@
 import { describe, expect, it } from "bun:test";
-import { HeuristicBot, runHeadlessSimulation } from "@arete/bot";
-import { hashGameState } from "@arete/engine";
-import { WebSocketClientTransport } from "@arete/protocol";
-import { startWebSocketServer } from "@arete/server";
+import { HeuristicAgent, HeuristicBot, runHeadlessSimulation } from "@arete/bot";
+import { createEmptyTurnOrders, hashGameState, OrderDraft } from "@arete/engine";
+import {
+  AgentClient,
+  createMemoryTransportPair,
+  PROTOCOL_VERSION,
+  WebSocketClientTransport,
+  type PlayerAgent,
+  type ServerMessage,
+} from "@arete/protocol";
+import { GameRoom, startWebSocketServer } from "@arete/server";
 
-describe("server & bot integration", () => {
-  it("runs a 30-turn headless bot-vs-bot simulation deterministically over MemoryTransport", async () => {
+describe("server & bot WeGo integration", () => {
+  it("runs a 30-turn headless WeGo bot-vs-bot simulation deterministically over MemoryTransport", async () => {
     const stateA = await runHeadlessSimulation({
       seed: 2026,
       turns: 30,
       botCount: 2,
       width: 22,
       height: 16,
-      turnMode: "alternating",
     });
     const stateB = await runHeadlessSimulation({
       seed: 2026,
@@ -20,16 +26,129 @@ describe("server & bot integration", () => {
       botCount: 2,
       width: 22,
       height: 16,
-      turnMode: "alternating",
     });
 
     expect(stateA.gameOver).toBe(true);
     expect(hashGameState(stateA)).toBe(hashGameState(stateB));
-    // Verify bots actually founded cities and progressed the game
     expect(stateA.cities.size).toBeGreaterThanOrEqual(2);
   });
 
-  it("runs a live multi-bot game over Bun.serve WebSockets", async () => {
+  it("supports draft overwrite, uncommit, and simultaneous resolution once all players commit", async () => {
+    const flush = () => new Promise<void>((r) => setTimeout(r, 5));
+    const room = new GameRoom({
+      minPlayers: 2,
+      config: {
+        seed: 99,
+        width: 18,
+        height: 12,
+        wrapX: true,
+        wrapY: false,
+        turnMode: "wego",
+        maxTurns: 20,
+      },
+    });
+
+    const p1Pair = createMemoryTransportPair("p1");
+    const p2Pair = createMemoryTransportPair("p2");
+    const p1Msgs: ServerMessage[] = [];
+    const p2Msgs: ServerMessage[] = [];
+    p1Pair.client.onMessage((m) => p1Msgs.push(m));
+    p2Pair.client.onMessage((m) => p2Msgs.push(m));
+
+    room.attachConnection(p1Pair.server);
+    room.attachConnection(p2Pair.server);
+
+    p1Pair.client.send({ type: "hello", version: PROTOCOL_VERSION, name: "Human", isBot: false });
+    p2Pair.client.send({ type: "hello", version: PROTOCOL_VERSION, name: "Script", isBot: true });
+    p1Pair.client.send({ type: "ready", ready: true });
+    p2Pair.client.send({ type: "ready", ready: true });
+    await flush();
+
+    expect(room.isStarted()).toBe(true);
+    expect(room.getState()!.turn).toBe(1);
+
+    // P1 submits a draft (ready=false) -> turn does not advance
+    const d1 = new OrderDraft(1);
+    d1.patchEmpireOrder({ research: "pottery" });
+    p1Pair.client.send({ type: "submit_orders", seq: 1, turn: 1, orders: d1.toTurnOrders(), ready: false });
+    await flush();
+    expect(room.getReadyPlayerIds()).toEqual([]);
+    expect(room.getState()!.turn).toBe(1);
+
+    // P1 commits, then uncommits and overwrites research to bronze_working
+    p1Pair.client.send({ type: "submit_orders", seq: 2, turn: 1, orders: d1.toTurnOrders(), ready: true });
+    await flush();
+    expect(room.getReadyPlayerIds()).toEqual([1]);
+
+    const d1Revised = new OrderDraft(1);
+    d1Revised.patchEmpireOrder({ research: "bronze_working" });
+    p1Pair.client.send({ type: "submit_orders", seq: 3, turn: 1, orders: d1Revised.toTurnOrders(), ready: false });
+    await flush();
+    expect(room.getReadyPlayerIds()).toEqual([]);
+
+    // P1 re-commits revised orders, P2 commits -> turn resolves to turn 2 with bronze_working!
+    p1Pair.client.send({ type: "submit_orders", seq: 4, turn: 1, orders: d1Revised.toTurnOrders(), ready: true });
+    p2Pair.client.send({ type: "submit_orders", seq: 1, turn: 1, orders: createEmptyTurnOrders(1), ready: true });
+    await flush();
+
+    expect(room.getState()!.turn).toBe(2);
+    expect(room.getState()!.players.get(1)!.currentResearch).toBe("bronze_working");
+    expect(p1Msgs.some((m) => m.type === "state_update" && m.view.turn === 2)).toBe(true);
+    expect(p2Msgs.some((m) => m.type === "state_update" && m.view.turn === 2)).toBe(true);
+  });
+
+  it("treats scripted PlayerAgent and HeuristicAgent identically over AgentClient", async () => {
+    let resolveDone!: () => void;
+    const done = new Promise<void>((r) => {
+      resolveDone = r;
+    });
+
+    const room = new GameRoom({
+      minPlayers: 2,
+      config: {
+        seed: 55,
+        width: 18,
+        height: 12,
+        wrapX: true,
+        wrapY: false,
+        turnMode: "wego",
+        maxTurns: 6,
+      },
+      onGameOver() {
+        resolveDone();
+      },
+    });
+
+    const customScriptAgent: PlayerAgent = {
+      name: "ScriptedPlayer",
+      isBot: false,
+      decideTurn(view) {
+        const draft = new OrderDraft(view.turn);
+        const settler = view.units.find((u) => u.ownerId === view.self.id && u.type === "settlers");
+        if (settler && view.cities.filter((c) => c.ownerId === view.self.id).length === 0) {
+          draft.setUnitOrder({ unitId: settler.id, action: { kind: "found_city", name: "Scriptopolis" } });
+        }
+        return draft.toTurnOrders();
+      },
+    };
+
+    const p1 = createMemoryTransportPair("script");
+    const p2 = createMemoryTransportPair("bot");
+    room.attachConnection(p1.server);
+    room.attachConnection(p2.server);
+
+    const c1 = new AgentClient(customScriptAgent, p1.client);
+    const c2 = new AgentClient(new HeuristicAgent("Heuristic"), p2.client);
+    c1.start();
+    c2.start();
+    await done;
+
+    const finalState = room.getState()!;
+    expect(finalState.gameOver).toBe(true);
+    expect([...finalState.cities.values()].some((c) => c.name === "Scriptopolis")).toBe(true);
+  });
+
+  it("runs a live multi-bot WeGo game over Bun.serve WebSockets", async () => {
     let resolveDone!: () => void;
     const done = new Promise<void>((r) => {
       resolveDone = r;
@@ -43,7 +162,7 @@ describe("server & bot integration", () => {
         height: 14,
         wrapX: true,
         wrapY: false,
-        turnMode: "simultaneous",
+        turnMode: "wego",
         maxTurns: 10,
       },
       onGameOver() {

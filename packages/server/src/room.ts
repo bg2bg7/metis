@@ -1,10 +1,12 @@
 import {
-  applyCommand,
   buildPlayerView,
   createGameState,
+  parseTurnOrders,
+  resolveTurn,
   type GameConfig,
   type GameEvent,
   type GameState,
+  type TurnOrders,
 } from "@arete/engine";
 import {
   PROTOCOL_VERSION,
@@ -29,14 +31,17 @@ export interface RoomOptions {
 }
 
 /**
- * Authoritative GameRoom managing lobby slots, command dispatch,
- * and strictly fog-of-war-filtered state broadcasts.
+ * Authoritative WeGo GameRoom managing lobby slots, uniform `submit_orders` handling,
+ * simultaneous turn resolution, and strictly fog-of-war-filtered state broadcasts.
+ * Treats human clients, AI bots, and external scripts 100% identically.
  */
 export class GameRoom {
   private readonly options: RoomOptions;
   private readonly slots = new Map<number, ConnectedSlot>();
   private nextPlayerId = 1;
   private state: GameState | null = null;
+  private pendingOrders = new Map<number, TurnOrders>();
+  private readyPlayers = new Set<number>();
 
   constructor(options: RoomOptions) {
     this.options = options;
@@ -48,6 +53,10 @@ export class GameRoom {
 
   isStarted(): boolean {
     return this.state !== null;
+  }
+
+  getReadyPlayerIds(): number[] {
+    return [...this.readyPlayers].sort((a, b) => a - b);
   }
 
   attachConnection(conn: ServerClientConnection): void {
@@ -104,19 +113,68 @@ export class GameRoom {
         return;
       }
 
-      if (msg.type === "command") {
+      if (msg.type === "submit_orders") {
         if (!this.state) {
-          conn.send({ type: "command_rejected", seq: msg.seq, reason: "Game has not started" });
+          conn.send({ type: "orders_rejected", seq: msg.seq, reason: "Game has not started" });
           return;
         }
-        const result = applyCommand(this.state, slot.playerId, msg.command);
-        if (!result.ok) {
-          conn.send({ type: "command_rejected", seq: msg.seq, reason: result.reason });
-          return;
-        }
-        this.broadcastStateUpdate(result.events);
         if (this.state.gameOver) {
-          this.options.onGameOver?.(this.state);
+          conn.send({ type: "orders_rejected", seq: msg.seq, reason: "Game is already over" });
+          return;
+        }
+        const player = this.state.players.get(slot.playerId);
+        if (!player || !player.alive) {
+          conn.send({ type: "orders_rejected", seq: msg.seq, reason: "Player is not active" });
+          return;
+        }
+        if (msg.turn !== this.state.turn || msg.orders.turn !== this.state.turn) {
+          conn.send({
+            type: "orders_rejected",
+            seq: msg.seq,
+            reason: `Turn mismatch: expected turn ${this.state.turn}, got ${msg.turn}`,
+          });
+          return;
+        }
+        const parsed = parseTurnOrders(msg.orders);
+        if (!parsed) {
+          conn.send({ type: "orders_rejected", seq: msg.seq, reason: "Malformed TurnOrders payload" });
+          return;
+        }
+
+        this.pendingOrders.set(slot.playerId, parsed);
+        if (msg.ready) {
+          this.readyPlayers.add(slot.playerId);
+          player.turnReady = true;
+        } else {
+          this.readyPlayers.delete(slot.playerId);
+          player.turnReady = false;
+        }
+
+        const readyIds = this.getReadyPlayerIds();
+        conn.send({
+          type: "orders_accepted",
+          seq: msg.seq,
+          turn: this.state.turn,
+          ready: msg.ready,
+          readyPlayerIds: readyIds,
+        });
+        this.broadcastTurnReady(readyIds);
+
+        // If every alive player has committed, resolve the turn simultaneously
+        const allAliveReady = this.state.playerOrder.every((pid) => {
+          const p = this.state!.players.get(pid)!;
+          return !p.alive || this.readyPlayers.has(pid);
+        });
+        if (allAliveReady) {
+          const ordersToResolve = new Map(this.pendingOrders);
+          this.pendingOrders.clear();
+          this.readyPlayers.clear();
+
+          const res = resolveTurn(this.state, ordersToResolve);
+          this.broadcastStateUpdate(res.events);
+          if (this.state.gameOver) {
+            this.options.onGameOver?.(this.state);
+          }
         }
       }
     });
@@ -141,6 +199,8 @@ export class GameRoom {
       .map((s) => ({ id: s.playerId, name: s.name, isBot: s.isBot }));
 
     this.state = createGameState(this.options.config, setups);
+    this.pendingOrders.clear();
+    this.readyPlayers.clear();
 
     for (const s of this.slots.values()) {
       const view = buildPlayerView(this.state, s.playerId);
@@ -158,11 +218,17 @@ export class GameRoom {
     }
   }
 
+  private broadcastTurnReady(readyPlayerIds: readonly number[]): void {
+    if (!this.state) return;
+    for (const s of this.slots.values()) {
+      s.conn.send({ type: "turn_ready_update", turn: this.state.turn, readyPlayerIds });
+    }
+  }
+
   private broadcastStateUpdate(events: readonly GameEvent[]): void {
     if (!this.state) return;
     for (const s of this.slots.values()) {
       const view = buildPlayerView(this.state, s.playerId);
-      // Filter events so hidden tile/unit events are not leaked outside player's vision
       const visibleEvents = events.filter((ev) => this.isEventVisibleTo(ev, s.playerId));
       s.conn.send({ type: "state_update", view, events: visibleEvents });
     }

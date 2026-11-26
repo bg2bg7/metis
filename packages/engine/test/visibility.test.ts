@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { applyCommand, buildPlayerView, createGameState } from "@arete/engine";
+import { buildPlayerView, createGameState, OrderDraft, resolveTurn } from "@arete/engine";
 import { hexDistance, hexNeighbors, hexToIndex, TERRAINS } from "@arete/shared";
 
 describe("fog of war & PlayerView isolation", () => {
@@ -11,7 +11,7 @@ describe("fog of war & PlayerView isolation", () => {
         height: 18,
         wrapX: true,
         wrapY: false,
-        turnMode: "alternating",
+        turnMode: "wego",
         maxTurns: 50,
       },
       [
@@ -24,11 +24,9 @@ describe("fog of war & PlayerView isolation", () => {
     const p1Start = view1.units.find((u) => u.ownerId === 1)!;
     const p2Start = [...state.units.values()].find((u) => u.ownerId === 2)!;
 
-    // Players start far apart, so Player 1 must not see Player 2's units
     expect(hexDistance(p1Start, p2Start, state.topology)).toBeGreaterThan(2);
     expect(view1.units.some((u) => u.ownerId === 2)).toBe(false);
 
-    // Unexplored tiles have no terrain leaked
     const unknownTiles = view1.tiles.filter((t) => t.visibility === "unknown");
     expect(unknownTiles.length).toBeGreaterThan(0);
     for (const t of unknownTiles) {
@@ -45,13 +43,12 @@ describe("fog of war & PlayerView isolation", () => {
         height: 12,
         wrapX: true,
         wrapY: false,
-        turnMode: "alternating",
+        turnMode: "wego",
         maxTurns: 50,
       },
       [{ id: 1, name: "Solo", isBot: false }],
     );
 
-    // Keep only one explorer so its movement leaves tiles behind in fog
     const explorer = [...state.units.values()].find((u) => u.type === "explorer")!;
     for (const u of [...state.units.values()]) {
       if (u.id !== explorer.id) state.units.delete(u.id);
@@ -62,8 +59,9 @@ describe("fog of war & PlayerView isolation", () => {
     );
     expect(landNeighbor).toBeDefined();
 
-    const res = applyCommand(state, 1, { type: "move_unit", unitId: explorer.id, to: landNeighbor! });
-    expect(res.ok).toBe(true);
+    const draft = new OrderDraft(state.turn);
+    draft.setUnitOrder({ unitId: explorer.id, path: [landNeighbor!] });
+    resolveTurn(state, new Map([[1, draft.toTurnOrders()]]));
 
     const view = buildPlayerView(state, 1);
     const foggedCount = view.tiles.filter((t) => t.visibility === "fogged").length;

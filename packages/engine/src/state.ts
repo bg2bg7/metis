@@ -11,7 +11,7 @@ import type {
 } from "@arete/shared";
 import { SeededRng } from "@arete/shared";
 
-export type TurnMode = "alternating" | "simultaneous";
+export type TurnMode = "wego";
 export type VisibilityLevel = "unknown" | "fogged" | "visible";
 
 export type ProductionTarget =
@@ -49,6 +49,34 @@ export type DiplomatActionKind =
   | "incite_revolt"
   | "poison_water"
   | "sabotage_unit";
+
+export type UnitOrderAction =
+  | { readonly kind: "attack"; readonly target: HexCoord }
+  | { readonly kind: "bombard"; readonly target: HexCoord }
+  | { readonly kind: "fortify" }
+  | { readonly kind: "found_city"; readonly name?: string }
+  | { readonly kind: "work_tile"; readonly task: WorkerTaskKind }
+  | { readonly kind: "load"; readonly transportId: number }
+  | { readonly kind: "unload"; readonly to: HexCoord }
+  | { readonly kind: "paradrop"; readonly to: HexCoord }
+  | { readonly kind: "detonate_nuke"; readonly target: HexCoord }
+  | { readonly kind: "upgrade" }
+  | {
+      readonly kind: "diplomat_action";
+      readonly action: DiplomatActionKind;
+      readonly targetCityId?: number;
+      readonly targetUnitId?: number;
+      readonly targetTechId?: TechId;
+      readonly targetBuildingId?: BuildingId;
+    }
+  | { readonly kind: "establish_trade_route"; readonly targetCityId: number }
+  | { readonly kind: "establish_embassy"; readonly targetCityId: number }
+  | { readonly kind: "skip" };
+
+export interface UnitStandingOrder {
+  readonly path: readonly HexCoord[];
+  readonly action?: UnitOrderAction;
+}
 
 export interface InvestigatedCityReport {
   readonly cityId: number;
@@ -137,6 +165,8 @@ export interface UnitState {
   cargoIds?: number[];
   /** Whether a Paratrooper has already paradropped this turn. */
   paradroppedThisTurn?: boolean;
+  /** Persistent multi-turn goto path + optional terminal action. */
+  standingOrder?: UnitStandingOrder | null;
 }
 
 export interface CityState {
@@ -210,7 +240,7 @@ export interface PlayerState {
   currentResearch: TechId | null;
   researchGoal: TechId | null;
   researchBulbs: number;
-  turnEnded: boolean;
+  turnReady: boolean;
   cityNameCounter: number;
   /** Set of player IDs with whom this player has an established Embassy. */
   embassies: Set<number>;
@@ -246,8 +276,6 @@ export interface GameState {
   /** Great Wonders that were built and later destroyed (cannot be rebuilt). */
   readonly destroyedWonders: Set<BuildingId>;
   turn: number;
-  /** In alternating mode, the playerId whose phase is currently active. Null in simultaneous mode. */
-  activePlayerId: number | null;
   nextUnitId: number;
   nextCityId: number;
   nextTreatyId: number;
@@ -286,6 +314,8 @@ export interface UnitView {
   readonly fuelLeft: number;
   readonly transportId: number | null;
   readonly cargoIds: readonly number[];
+  /** Only populated for the viewing player's own units. */
+  readonly standingOrder?: UnitStandingOrder | null;
 }
 
 export interface CityEconomySummary {
@@ -375,7 +405,7 @@ export interface PlayerPublicInfo {
   readonly id: number;
   readonly name: string;
   readonly alive: boolean;
-  readonly turnEnded: boolean;
+  readonly turnReady: boolean;
 }
 
 export interface PlayerSelfInfo extends PlayerPublicInfo {
@@ -401,7 +431,6 @@ export interface PlayerSelfInfo extends PlayerPublicInfo {
 export interface PlayerView {
   readonly turn: number;
   readonly turnMode: TurnMode;
-  readonly activePlayerId: number | null;
   readonly topology: MapTopology;
   readonly gameOver: boolean;
   readonly winnerId: number | null;
@@ -480,7 +509,7 @@ export type GameEvent =
     }
   | { readonly type: "city_investigated"; readonly viewerId: number; readonly report: InvestigatedCityReport }
   | { readonly type: "player_eliminated"; readonly playerId: number }
-  | { readonly type: "turn_started"; readonly turn: number; readonly activePlayerId: number | null }
+  | { readonly type: "turn_started"; readonly turn: number }
   | { readonly type: "game_over"; readonly winnerId: number | null };
 
 /**
@@ -496,7 +525,7 @@ export function hashGameState(state: GameState): string {
     }
   };
 
-  mix(`T:${state.turn}|A:${state.activePlayerId}|R:${state.rng.getState()}|GO:${state.gameOver}|W:${state.winnerId}`);
+  mix(`T:${state.turn}|R:${state.rng.getState()}|GO:${state.gameOver}|W:${state.winnerId}`);
 
   for (const tile of state.tiles) {
     const extras = [...tile.extras].sort().join(",");
@@ -546,8 +575,11 @@ export function hashGameState(state: GameState): string {
   const sortedUnits = [...state.units.values()].sort((a, b) => a.id - b.id);
   for (const u of sortedUnits) {
     const cargo = (u.cargoIds ?? []).join(",");
+    const standing = u.standingOrder
+      ? `${u.standingOrder.path.map((h) => `${h.col},${h.row}`).join(";")}:${u.standingOrder.action?.kind ?? ""}`
+      : "";
     mix(
-      `|u:${u.id},${u.type},${u.ownerId},${u.col},${u.row},${u.hp},${u.movesLeft},${u.veteranLevel},${u.fortified},${u.fuelLeft ?? 0},${u.transportId ?? ""},[${cargo}],${u.paradroppedThisTurn ? 1 : 0},${u.workerTask?.kind ?? ""}:${u.workerTask?.turnsRemaining ?? 0}`,
+      `|u:${u.id},${u.type},${u.ownerId},${u.col},${u.row},${u.hp},${u.movesLeft},${u.veteranLevel},${u.fortified},${u.fuelLeft ?? 0},${u.transportId ?? ""},[${cargo}],${u.paradroppedThisTurn ? 1 : 0},${u.workerTask?.kind ?? ""}:${u.workerTask?.turnsRemaining ?? 0},so=[${standing}]`,
     );
   }
 

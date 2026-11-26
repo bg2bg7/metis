@@ -11,8 +11,10 @@ import type { TechModalRenderer } from "./tech-modal";
 import {
   SDLK_A,
   SDLK_B,
+  SDLK_BACKSPACE,
   SDLK_C,
   SDLK_D,
+  SDLK_DELETE,
   SDLK_DOWN,
   SDLK_E,
   SDLK_ESCAPE,
@@ -22,12 +24,14 @@ import {
   SDLK_J,
   SDLK_K,
   SDLK_L,
+  SDLK_LCTRL,
   SDLK_LEFT,
   SDLK_M,
   SDLK_N,
   SDLK_O,
   SDLK_P,
   SDLK_R,
+  SDLK_RCTRL,
   SDLK_RETURN,
   SDLK_RIGHT,
   SDLK_S,
@@ -40,6 +44,7 @@ import {
   SDLK_W,
   SDLK_X,
   SDLK_Y,
+  SDLK_Z,
   type SdlEvent,
 } from "./sdl3";
 
@@ -237,7 +242,14 @@ export class InputHandler {
         case "key_down":
           this.pressedKeys.add(ev.key);
           if (!ev.repeat) {
-            if (ev.key === SDLK_ESCAPE) {
+            const ctrlDown = this.pressedKeys.has(SDLK_LCTRL) || this.pressedKeys.has(SDLK_RCTRL);
+            if (ctrlDown && ev.key === SDLK_Z) {
+              controller.undoLastOrder();
+            } else if (ctrlDown && ev.key === SDLK_R) {
+              controller.resetTurn();
+            } else if (ev.key === SDLK_BACKSPACE || ev.key === SDLK_DELETE) {
+              controller.cancelSelectedUnitOrder();
+            } else if (ev.key === SDLK_ESCAPE) {
               // Escape ALWAYS cancels selection & clears pathing (never quits the window)
               controller.clearSelection();
             } else if (ev.key === SDLK_C) {
@@ -319,7 +331,9 @@ export class InputHandler {
                 (b) => ev.x >= b.x && ev.x <= b.x + b.w && ev.y >= b.y && ev.y <= b.y + b.h,
               );
               if (hit) {
-                if (hit.id === "end_turn") controller.endTurn();
+                if (hit.id === "end_turn") controller.toggleCommitTurn();
+                else if (hit.id === "reset_turn") controller.resetTurn();
+                else if (hit.id === "undo_order") controller.undoLastOrder();
                 else if (hit.id === "open_tech") controller.toggleTechModal();
                 else if (hit.id === "open_gov") controller.toggleGovModal();
                 else if (hit.id === "open_diplo") controller.toggleDiploModal();

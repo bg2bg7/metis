@@ -9,7 +9,7 @@ describe("mapgen", () => {
     height: 20,
     wrapX: true,
     wrapY: false,
-    turnMode: "alternating" as const,
+    turnMode: "wego" as const,
     maxTurns: 100,
   };
   const players = [

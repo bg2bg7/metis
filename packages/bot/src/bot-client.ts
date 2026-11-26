@@ -1,17 +1,15 @@
 import {
   findHexPath,
+  OrderDraft,
   type CityView,
-  type GameCommand,
+  type GameEvent,
   type PlayerView,
   type ProductionTarget,
   type TileView,
+  type TurnOrders,
   type UnitView,
 } from "@arete/engine";
-import {
-  PROTOCOL_VERSION,
-  type ClientTransport,
-  type ServerMessage,
-} from "@arete/protocol";
+import { AgentClient, type ClientTransport, type PlayerAgent } from "@arete/protocol";
 import {
   getAvailableTechs,
   getUnitUpgradeCost,
@@ -53,77 +51,19 @@ const PREFERRED_TECH_ORDER: readonly TechId[] = [
 ];
 
 /**
- * Fog-of-war-respecting heuristic bot connecting purely via ClientTransport.
- * Never reads server GameState — only operates on its own PlayerView.
+ * Pure fog-of-war-respecting WeGo heuristic agent implementing `PlayerAgent`.
+ * Never reads server `GameState` — consumes `PlayerView` and emits `TurnOrders`.
  */
-export class HeuristicBot {
+export class HeuristicAgent implements PlayerAgent {
   readonly name: string;
-  private readonly transport: ClientTransport;
-  private playerId: number | null = null;
-  private seq = 1;
-  private view: PlayerView | null = null;
-  private lastActedTurn = -1;
-  private turnInFlight = false;
+  readonly isBot = true;
 
-  constructor(name: string, transport: ClientTransport) {
+  constructor(name: string) {
     this.name = name;
-    this.transport = transport;
-    this.transport.onMessage((msg) => this.handleMessage(msg));
   }
 
-  start(): void {
-    this.transport.send({
-      type: "hello",
-      version: PROTOCOL_VERSION,
-      name: this.name,
-      isBot: true,
-    });
-  }
-
-  private sendCommand(command: GameCommand): void {
-    this.transport.send({ type: "command", seq: this.seq++, command });
-  }
-
-  private handleMessage(msg: ServerMessage): void {
-    switch (msg.type) {
-      case "welcome":
-        this.playerId = msg.playerId;
-        this.transport.send({ type: "ready", ready: true });
-        break;
-      case "game_start":
-      case "state_update":
-        this.view = msg.view;
-        this.maybeAct();
-        break;
-      case "command_rejected":
-        // In case a command became invalid in simultaneous mode, continue cleanly
-        break;
-      default:
-        break;
-    }
-  }
-
-  private isMyTurn(view: PlayerView): boolean {
-    if (view.gameOver || !view.self.alive) return false;
-    if (view.turnMode === "alternating") {
-      return view.activePlayerId === view.self.id;
-    }
-    return !view.self.turnEnded;
-  }
-
-  private maybeAct(): void {
-    const view = this.view;
-    if (!view || this.playerId === null) return;
-    if (!this.isMyTurn(view)) {
-      this.turnInFlight = false;
-      return;
-    }
-    if (this.turnInFlight && this.lastActedTurn === view.turn) {
-      return;
-    }
-
-    this.turnInFlight = true;
-    this.lastActedTurn = view.turn;
+  decideTurn(view: PlayerView, _events: readonly GameEvent[]): TurnOrders {
+    const draft = new OrderDraft(view.turn);
 
     // 1. Tech selection
     const known = new Set<TechId>(view.self.knownTechs);
@@ -131,11 +71,11 @@ export class HeuristicBot {
       const avail = getAvailableTechs(known);
       const pick = PREFERRED_TECH_ORDER.find((t) => avail.includes(t)) ?? avail[0];
       if (pick) {
-        this.sendCommand({ type: "set_research", techId: pick });
+        draft.patchEmpireOrder({ research: pick });
       }
     }
 
-    // 2. Government upgrade (prefer Democracy > Republic > Communism > Monarchy > Despotism)
+    // 2. Government upgrade (prefer Democracy > Federation > Republic > Communism > Monarchy)
     if (view.self.government !== "anarchy") {
       const govPriority: Array<Exclude<GovernmentId, "anarchy">> = [
         "democracy",
@@ -150,7 +90,7 @@ export class HeuristicBot {
         if (curRank !== -1 && i >= curRank) break;
         const gDef = GOVERNMENTS[candidate];
         if (!gDef.techReq || known.has(gDef.techReq)) {
-          this.sendCommand({ type: "start_revolution", targetGovernment: candidate });
+          draft.patchEmpireOrder({ revolution: candidate });
           break;
         }
       }
@@ -166,7 +106,14 @@ export class HeuristicBot {
       let hasPeacefulClause = false;
 
       for (const c of treaty.clauses) {
-        if (c.kind === "cease_fire" || c.kind === "peace" || c.kind === "alliance" || c.kind === "embassy" || c.kind === "map" || c.kind === "shared_vision") {
+        if (
+          c.kind === "cease_fire" ||
+          c.kind === "peace" ||
+          c.kind === "alliance" ||
+          c.kind === "embassy" ||
+          c.kind === "map" ||
+          c.kind === "shared_vision"
+        ) {
           hasPeacefulClause = true;
         } else if (c.kind === "gold") {
           if (c.fromPlayerId === view.self.id) goldDemanded += c.amount;
@@ -180,7 +127,7 @@ export class HeuristicBot {
       const fairGold = goldDemanded <= Math.floor(view.self.gold * 0.25) + goldOffered + techOffered * 40;
       const fairTech = techDemanded <= techOffered + Math.floor(goldOffered / 50);
       const accept = fairGold && fairTech && (hasPeacefulClause || goldOffered > 0 || techOffered > 0);
-      this.sendCommand({ type: "respond_treaty", treatyId: treaty.id, accept });
+      draft.addRespondTreaty(treaty.id, accept);
     }
 
     // 3. City production, tax rates & disorder management
@@ -192,7 +139,6 @@ export class HeuristicBot {
     const enemyUnits = view.units.filter((u) => u.ownerId !== view.self.id && warPlayers.has(u.ownerId));
     const enemyCities = view.cities.filter((c) => c.ownerId !== view.self.id && warPlayers.has(c.ownerId));
 
-    // Adjust tax/luxury/science rates to stay solvent & avoid widespread disorder
     if (view.self.government !== "anarchy") {
       const maxRate = GOVERNMENTS[view.self.government].maxRatePct;
       const disorderedCities = ownCities.filter((c) => c.ownDetails?.summary.inDisorder).length;
@@ -211,20 +157,17 @@ export class HeuristicBot {
         targetTax + targetLux + targetSci === 100 &&
         (targetTax !== view.self.taxRate || targetLux !== view.self.luxuryRate || targetSci !== view.self.scienceRate)
       ) {
-        this.sendCommand({ type: "set_tax_rates", tax: targetTax, luxury: targetLux, science: targetSci });
+        draft.patchEmpireOrder({ taxRates: { tax: targetTax, luxury: targetLux, science: targetSci } });
       }
     }
 
     for (const city of ownCities) {
-      // If a city is in disorder, reset to auto-governor (which assigns Entertainers)
       if (city.ownDetails?.summary.inDisorder && city.ownDetails.manualWorkers) {
-        this.sendCommand({ type: "set_city_workers", cityId: city.id, tileIndices: null });
+        draft.patchCityOrder(city.id, { workedTileIndices: null });
       } else if (city.ownDetails?.summary.inDisorder && city.size >= 2) {
         const sp = city.ownDetails.specialists;
         if (sp.entertainer + sp.taxman + sp.scientist < city.size) {
-          this.sendCommand({
-            type: "set_city_specialists",
-            cityId: city.id,
+          draft.patchCityOrder(city.id, {
             specialists: { entertainer: sp.entertainer + 1, taxman: sp.taxman, scientist: sp.scientist },
           });
         }
@@ -234,18 +177,17 @@ export class HeuristicBot {
         city.ownDetails &&
         (city.ownDetails.production.kind !== desired.kind || city.ownDetails.production.id !== desired.id)
       ) {
-        this.sendCommand({ type: "set_city_production", cityId: city.id, production: desired });
+        draft.patchCityOrder(city.id, { production: desired });
       }
     }
 
-    // 4. Unit orders (upgrade obsolete units in cities if affordable, then order active units)
+    // 4. Unit orders
     const plannedCitySites: HexCoord[] = view.cities.map((c) => ({ col: c.col, row: c.row }));
     let budgetGold = view.self.gold;
 
     for (const unit of ownUnits) {
       if (unit.movesLeft <= 0 || unit.workerTask || unit.transportId != null) continue;
 
-      // Upgrade obsolete unit inside an owned city when treasury has comfortable buffer
       const inOwnCity = ownCities.some((c) => c.col === unit.col && c.row === unit.row);
       if (inOwnCity) {
         const upgTarget = getUpgradeTarget(unit.type, known);
@@ -253,24 +195,22 @@ export class HeuristicBot {
           const cost = getUnitUpgradeCost(unit.type, upgTarget, known.has("invention"));
           if (budgetGold >= cost + 50) {
             budgetGold -= cost;
-            this.sendCommand({ type: "upgrade_unit", unitId: unit.id });
+            draft.setUnitOrder({ unitId: unit.id, action: { kind: "upgrade" } });
             continue;
           }
         }
       }
 
-      // Skip complex air/sea/missile units safely until M7 AI overhaul
       const uCls = UNIT_TYPES[unit.type].unitClass;
       if (isAirClass(uCls) || isSeaClass(uCls)) {
-        this.sendCommand({ type: "skip_unit", unitId: unit.id });
+        draft.setUnitOrder({ unitId: unit.id, action: { kind: "skip" } });
         continue;
       }
 
-      this.orderUnit(view, unit, ownCities, enemyUnits, enemyCities, plannedCitySites);
+      this.orderUnit(draft, view, unit, ownCities, enemyUnits, enemyCities, plannedCitySites);
     }
 
-    // 5. End turn
-    this.sendCommand({ type: "end_turn" });
+    return draft.toTurnOrders();
   }
 
   private pickBestUnlockedUnit(candidates: readonly UnitTypeId[], known: ReadonlySet<TechId>): UnitTypeId | null {
@@ -303,10 +243,7 @@ export class HeuristicBot {
       this.pickBestUnlockedUnit(["mech_inf", "marines", "riflemen", "musketeers", "pikemen", "phalanx", "warriors"], known) ??
       "warriors";
 
-    // Ensure at least 1 defender in each city
-    if (garrison.length === 0) {
-      return { kind: "unit", id: bestDefender };
-    }
+    if (garrison.length === 0) return { kind: "unit", id: bestDefender };
 
     const settlersCount = ownUnits.filter((u) => u.type === "settlers").length;
     if (city.size >= 3 && ownCities.length < 4 && settlersCount < 2) {
@@ -318,39 +255,25 @@ export class HeuristicBot {
       return { kind: "unit", id: known.has("explosives") ? "engineers" : "workers" };
     }
 
-    // Key M4 growth, happiness, science, gold, and production buildings
     const hasAqueduct = buildings.has("aqueduct") || buildings.has("aqueduct_lake") || buildings.has("aqueduct_river");
-    if (city.size >= 7 && !hasAqueduct && known.has("construction")) {
-      return { kind: "building", id: "aqueduct" };
-    }
-    if (known.has("pottery") && !buildings.has("granary") && city.size >= 2) {
-      return { kind: "building", id: "granary" };
-    }
+    if (city.size >= 7 && !hasAqueduct && known.has("construction")) return { kind: "building", id: "aqueduct" };
+    if (known.has("pottery") && !buildings.has("granary") && city.size >= 2) return { kind: "building", id: "granary" };
     if (!buildings.has("barracks") && !buildings.has("barracks_ii") && !buildings.has("barracks_iii") && city.size >= 2) {
       if (known.has("mobile_warfare")) return { kind: "building", id: "barracks_iii" };
       if (known.has("gunpowder")) return { kind: "building", id: "barracks_ii" };
       return { kind: "building", id: "barracks" };
     }
-    if (known.has("ceremonial_burial") && !buildings.has("temple") && city.size >= 4) {
-      return { kind: "building", id: "temple" };
-    }
-    if (known.has("writing") && !buildings.has("library") && city.size >= 3) {
-      return { kind: "building", id: "library" };
-    }
-    if (known.has("currency") && !buildings.has("marketplace") && city.size >= 4) {
-      return { kind: "building", id: "marketplace" };
-    }
+    if (known.has("ceremonial_burial") && !buildings.has("temple") && city.size >= 4) return { kind: "building", id: "temple" };
+    if (known.has("writing") && !buildings.has("library") && city.size >= 3) return { kind: "building", id: "library" };
+    if (known.has("currency") && !buildings.has("marketplace") && city.size >= 4) return { kind: "building", id: "marketplace" };
     if (known.has("university") && buildings.has("library") && !buildings.has("university") && city.size >= 5) {
       return { kind: "building", id: "university" };
     }
     if (known.has("banking") && buildings.has("marketplace") && !buildings.has("bank") && city.size >= 5) {
       return { kind: "building", id: "bank" };
     }
-    if (known.has("industrialization") && !buildings.has("factory") && city.size >= 6) {
-      return { kind: "building", id: "factory" };
-    }
+    if (known.has("industrialization") && !buildings.has("factory") && city.size >= 6) return { kind: "building", id: "factory" };
 
-    // Build strongest era-appropriate siege or offensive unit
     const bestSiege = this.pickBestUnlockedUnit(["howitzer", "artillery", "cannon", "catapult"], known);
     if (bestSiege && ownUnits.filter((u) => UNIT_TYPES[u.type].bombardRate > 0).length < 2) {
       return { kind: "unit", id: bestSiege };
@@ -365,6 +288,7 @@ export class HeuristicBot {
   }
 
   private orderUnit(
+    draft: OrderDraft,
     view: PlayerView,
     unit: UnitView,
     ownCities: readonly CityView[],
@@ -375,32 +299,31 @@ export class HeuristicBot {
     const uDef = UNIT_TYPES[unit.type];
     const here: HexCoord = { col: unit.col, row: unit.row };
 
-    // Settler logic: found if on good valid tile, else move toward best visible site
+    // Settler logic
     if (uDef.canFoundCity) {
       if (this.canFoundHere(view, here, plannedCitySites) && this.scoreCitySite(view, here) >= 18) {
         plannedCitySites.push(here);
-        this.sendCommand({ type: "found_city", unitId: unit.id });
+        draft.setUnitOrder({ unitId: unit.id, action: { kind: "found_city" } });
         return;
       }
       const bestSite = this.findBestCitySite(view, here, plannedCitySites);
       if (bestSite) {
         if (bestSite.col === here.col && bestSite.row === here.row) {
           plannedCitySites.push(here);
-          this.sendCommand({ type: "found_city", unitId: unit.id });
+          draft.setUnitOrder({ unitId: unit.id, action: { kind: "found_city" } });
           return;
         }
-        const step = this.nextStepToward(view, unit, bestSite, enemyUnits);
-        if (step) {
-          this.sendCommand({ type: "move_unit", unitId: unit.id, to: step });
+        const path = this.pathToward(view, unit, bestSite, enemyUnits);
+        if (path && path.length > 0) {
+          draft.setUnitOrder({ unitId: unit.id, path });
           return;
         }
       }
-      // Fallback: explore toward unknown
-      this.exploreStep(view, unit, enemyUnits);
+      this.exploreStep(draft, view, unit, enemyUnits);
       return;
     }
 
-    // Worker logic: improve tiles near own cities
+    // Worker logic
     if (uDef.canWorkTiles) {
       const tile = view.tiles[hexToIndex(here, view.topology)]!;
       const nearOwnCity = ownCities.some((c) => hexDistance(here, c, view.topology) <= 2);
@@ -408,72 +331,66 @@ export class HeuristicBot {
         const tDef = TERRAINS[tile.terrain];
         const extras = tile.extras ?? [];
         if (tDef.canIrrigate && !extras.includes("irrigation") && (tile.terrain === "grassland" || tile.terrain === "plains")) {
-          this.sendCommand({ type: "work_tile", unitId: unit.id, task: "irrigation" });
+          draft.setUnitOrder({ unitId: unit.id, action: { kind: "work_tile", task: "irrigation" } });
           return;
         }
         if (tDef.canMine && !extras.includes("mine") && tile.terrain === "hills") {
-          this.sendCommand({ type: "work_tile", unitId: unit.id, task: "mine" });
+          draft.setUnitOrder({ unitId: unit.id, action: { kind: "work_tile", task: "mine" } });
           return;
         }
         if (!tDef.isWater && !extras.includes("road")) {
-          this.sendCommand({ type: "work_tile", unitId: unit.id, task: "road" });
+          draft.setUnitOrder({ unitId: unit.id, action: { kind: "work_tile", task: "road" } });
           return;
         }
       }
-      // Move toward an unimproved tile near an own city
       const target = this.findUnimprovedCityTile(view, here, ownCities);
       if (target) {
-        const step = this.nextStepToward(view, unit, target, enemyUnits);
-        if (step) {
-          this.sendCommand({ type: "move_unit", unitId: unit.id, to: step });
+        const path = this.pathToward(view, unit, target, enemyUnits);
+        if (path && path.length > 0) {
+          draft.setUnitOrder({ unitId: unit.id, path });
           return;
         }
       }
-      this.sendCommand({ type: "skip_unit", unitId: unit.id });
+      draft.setUnitOrder({ unitId: unit.id, action: { kind: "skip" } });
       return;
     }
 
     // Military & Explorer logic
     if (uDef.attack > 0) {
-      // Check adjacent enemies first
       const adjacentEnemy = enemyUnits.find((e) => hexDistance(here, e, view.topology) === 1);
       if (adjacentEnemy) {
+        const target = { col: adjacentEnemy.col, row: adjacentEnemy.row };
         if (uDef.bombardRate > 0) {
-          this.sendCommand({ type: "bombard_tile", unitId: unit.id, target: { col: adjacentEnemy.col, row: adjacentEnemy.row } });
+          draft.setUnitOrder({ unitId: unit.id, action: { kind: "bombard", target } });
           return;
         }
-        this.sendCommand({ type: "attack_unit", unitId: unit.id, target: { col: adjacentEnemy.col, row: adjacentEnemy.row } });
+        draft.setUnitOrder({ unitId: unit.id, action: { kind: "attack", target } });
         return;
       }
 
-      // If defending an own city as the only defender, fortify
       const onOwnCity = ownCities.find((c) => c.col === unit.col && c.row === unit.row);
       if (onOwnCity) {
         const defendersHere = view.units.filter(
           (u) => u.ownerId === view.self.id && u.col === onOwnCity.col && u.row === onOwnCity.row && UNIT_TYPES[u.type].attack > 0,
         );
         if (defendersHere.length === 1 && !unit.fortified) {
-          this.sendCommand({ type: "fortify_unit", unitId: unit.id });
+          draft.setUnitOrder({ unitId: unit.id, action: { kind: "fortify" } });
           return;
         }
-        if (defendersHere.length === 1) {
-          return;
-        }
+        if (defendersHere.length === 1) return;
       }
 
-      // Move toward nearest visible enemy city or unit
       const nearestTarget = this.findNearestHostile(view, here, enemyCities, enemyUnits);
       if (nearestTarget) {
-        const step = this.nextStepToward(view, unit, nearestTarget, enemyUnits);
-        if (step) {
-          this.sendCommand({ type: "move_unit", unitId: unit.id, to: step });
+        const path = this.pathToward(view, unit, nearestTarget, enemyUnits);
+        if (path && path.length > 0) {
+          draft.setUnitOrder({ unitId: unit.id, path });
           return;
         }
       }
     }
 
-    // Default: explore fog of war
-    this.exploreStep(view, unit, enemyUnits);
+    this.exploreStep(draft, view, unit, enemyUnits);
   }
 
   private canFoundHere(view: PlayerView, coord: HexCoord, existingCities: readonly HexCoord[]): boolean {
@@ -565,12 +482,12 @@ export class HeuristicBot {
     return best;
   }
 
-  private nextStepToward(
+  private pathToward(
     view: PlayerView,
     unit: UnitView,
     goal: HexCoord,
     enemyUnits: readonly UnitView[],
-  ): HexCoord | null {
+  ): HexCoord[] | null {
     const enemySet = new Set(enemyUnits.map((e) => hexToIndex(e, view.topology)));
     const goalIdx = hexToIndex(goal, view.topology);
     const path = findHexPath(
@@ -589,12 +506,17 @@ export class HeuristicBot {
       120,
     );
     if (!path || path.length === 0) return null;
-    const step = path[0]!;
-    if (enemySet.has(hexToIndex(step, view.topology))) return null;
-    return step;
+    // Queue up to 1 turn's worth of steps so the bot re-evaluates freshly each turn
+    const maxSteps = Math.max(1, UNIT_TYPES[unit.type].moveRate);
+    return path.slice(0, maxSteps);
   }
 
-  private exploreStep(view: PlayerView, unit: UnitView, enemyUnits: readonly UnitView[]): void {
+  private exploreStep(
+    draft: OrderDraft,
+    view: PlayerView,
+    unit: UnitView,
+    enemyUnits: readonly UnitView[],
+  ): void {
     const here: HexCoord = { col: unit.col, row: unit.row };
     const enemySet = new Set(enemyUnits.map((e) => hexToIndex(e, view.topology)));
     const neighbors = hexNeighbors(here, view.topology);
@@ -605,13 +527,13 @@ export class HeuristicBot {
       const idx = hexToIndex(n, view.topology);
       if (enemySet.has(idx)) continue;
       const t = view.tiles[idx]!;
-      if (!t.terrain) continue;
-      const tDef = TERRAINS[t.terrain];
       const uDef = UNIT_TYPES[unit.type];
-      if (uDef.unitClass === "land" && tDef.isWater) continue;
-      if (uDef.unitClass === "sea" && !tDef.isWater) continue;
+      if (t.terrain) {
+        const tDef = TERRAINS[t.terrain];
+        if (uDef.unitClass === "land" && tDef.isWater) continue;
+        if (uDef.unitClass === "sea" && !tDef.isWater) continue;
+      }
 
-      // Count unknown tiles within 2 rings of this neighbor
       let unknownCount = 0;
       for (const h of hexSpiral(n, 2, view.topology)) {
         if (view.tiles[hexToIndex(h, view.topology)]!.visibility === "unknown") {
@@ -625,9 +547,28 @@ export class HeuristicBot {
     }
 
     if (bestNeighbor) {
-      this.sendCommand({ type: "move_unit", unitId: unit.id, to: bestNeighbor });
+      draft.setUnitOrder({ unitId: unit.id, path: [bestNeighbor] });
     } else {
-      this.sendCommand({ type: "skip_unit", unitId: unit.id });
+      draft.setUnitOrder({ unitId: unit.id, action: { kind: "skip" } });
     }
+  }
+}
+
+/**
+ * Convenience wrapper connecting `HeuristicAgent` to a `ClientTransport` via `AgentClient`.
+ */
+export class HeuristicBot {
+  readonly name: string;
+  readonly agent: HeuristicAgent;
+  readonly client: AgentClient;
+
+  constructor(name: string, transport: ClientTransport) {
+    this.name = name;
+    this.agent = new HeuristicAgent(name);
+    this.client = new AgentClient(this.agent, transport);
+  }
+
+  start(): void {
+    this.client.start();
   }
 }

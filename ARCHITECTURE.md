@@ -37,9 +37,9 @@ flowchart TD
 
 ### Boundary Rules
 - `@arete/shared`: **Zero** internal or external runtime dependencies. Pure data and math.
-- `@arete/engine`: **Zero** networking, filesystem, or SDL dependencies. Pure state transitions (`applyCommand`) and fog projection (`buildPlayerView`).
-- `@arete/protocol`: Defines the sole contract (`ClientMessage`, `ServerMessage`, `ClientTransport`, `ServerClientConnection`) between server and all clients (human or bot).
-- `@arete/server`: Owns the authoritative `GameState` inside `GameRoom`. Never exposes `GameState` to clients; only emits fog-filtered `PlayerView` and visible `GameEvent[]`.
+- `@arete/engine`: **Zero** networking, filesystem, or SDL dependencies. Pure state transitions (`resolveTurn`), fog-safe planning (`OrderDraft`, `previewTurnOrders`), and fog projection (`buildPlayerView`).
+- `@arete/protocol`: Defines the sole contract (`ClientMessage`, `ServerMessage`, `ClientTransport`, `ServerClientConnection`, `PlayerAgent`, `AgentClient`) between server and all clients (human, bot, or external script).
+- `@arete/server`: Owns the authoritative `GameState` inside `GameRoom`. Keeps `GameState` frozen during planning, treats all clients identically via `submit_orders`, and only emits fog-filtered `PlayerView` and visible `GameEvent[]` after simultaneous turn resolution.
 - `@arete/bot`: Connects via `ClientTransport` (`MemoryTransportPair` for sims/tests, `WebSocketClientTransport` for live games). Must **never** import or inspect server `GameState`.
 - `@arete/client-sdl`: Native SDL3 frontend via `bun:ffi`. Connects via `ClientTransport` (either an in-process `GameRoom` + bots for local quick-play, or WebSocket via `--connect`).
 
@@ -78,23 +78,26 @@ arete/
     │   ├── pathfinding.ts          # Wrap-aware hex A* (movement fragments, roads, rivers, fog)
     │   ├── combat.ts               # civ2civ3 combat (killstack=false), bombard, predictCombatOdds()
     │   ├── city.ts                 # Tile yields, 19-tile auto-governor, growth, buildQueue
-    │   └── actions.ts              # applyCommand(), alternating & simultaneous phase state machine
+    │   ├── orders.ts               # Serializable TurnOrders, OrderDraft builder & fog-safe previewTurnOrders()
+    │   ├── actions.ts              # Reusable single-action executors (combat, city, worker, diplo, espionage)
+    │   └── resolution.ts           # Deterministic 7-phase WeGo resolveTurn() with interleaved movement
     ├── protocol/src/
-    │   ├── messages.ts             # PROTOCOL_VERSION, ClientMessage, ServerMessage, parsers
-    │   └── transport.ts            # ClientTransport, MemoryTransportPair, WebSocketClientTransport
+    │   ├── messages.ts             # PROTOCOL_VERSION (v2), submit_orders/turn_ready_update messages & parsers
+    │   ├── transport.ts            # ClientTransport, MemoryTransportPair, WebSocketClientTransport
+    │   └── agent.ts                # Uniform PlayerAgent interface & AgentClient runner over ClientTransport
     ├── server/src/
-    │   ├── room.ts                 # GameRoom (lobby, command dispatch, event/view filtering)
+    │   ├── room.ts                 # WeGo GameRoom (lobby, draft/commit tracking, resolveTurn, view filtering)
     │   ├── ws-server.ts            # Bun.serve WebSocket server (/ws)
     │   └── cli.ts                  # `bun run server` CLI
     ├── bot/src/
-    │   ├── bot-client.ts           # Fog-respecting HeuristicBot over ClientTransport
-    │   └── sim-runner.ts           # `bun run sim` headless multi-bot simulation CLI
+    │   ├── bot-client.ts           # Fog-respecting HeuristicAgent (PlayerAgent) & HeuristicBot wrapper
+    │   └── sim-runner.ts           # `bun run sim` headless multi-bot WeGo simulation CLI
     └── client-sdl/src/
         ├── sdl3.ts                 # bun:ffi bindings (libSDL3, libSDL3_image, libSDL3_ttf)
         ├── spec-parser.ts          # Pure Freeciv .spec sprite-sheet parser
         ├── atlas.ts                # Lazy GPU texture atlas + tag mappings (NEAREST scale mode)
         ├── hex-projection.ts       # Flat-top Hexemplio projection (63x64) & Camera
-        ├── client-state.ts         # Pure ClientController (selection, pathing, modals, options)
+        ├── client-state.ts         # Pure WeGo ClientController (OrderDraft, PlanningPreview, undo/reset/commit)
         ├── city-modal.ts           # Interactive 19-tile citizen selector & build queue modal
         ├── tech-layout.ts          # Pure top-to-bottom 87-tech layered DAG layout
         ├── tech-modal.ts           # Scrollable DAG + right-hand hovered/active tech inspector
@@ -109,7 +112,7 @@ arete/
 ## 3. Strict Structural Invariants
 
 ### 3.1 Determinism & State Hashing
-- **Rule**: Given identical `GameConfig` (including `seed`) and identical ordered commands, `@arete/engine` MUST produce bit-identical states.
+- **Rule**: Given identical `GameConfig` (including `seed`) and identical `TurnOrders` per turn, `@arete/engine` MUST produce bit-identical states.
 - **Implementation**:
   - All randomness uses `state.rng` (`SeededRng`). `Math.random()` is forbidden in `shared/` and `engine/`.
   - All entity iterations that affect simulation order (cities, units, players, combat targets) MUST sort by numeric `id` before mutating state or consuming `rng`.
@@ -137,7 +140,7 @@ arete/
 - **4-Pass Z-Order in `ClientRenderer.renderMap()`**:
   1. **Pass 1**: Terrain layers (base, overlay, extras, resources) + optional hex tile borders (`showTileBorders`), sorted north-to-south (row by row, even columns then odd columns).
   2. **Pass 2**: City sprites and Unit sprites (plus unit selection ring).
-  3. **Pass 3**: Hover hex outline and selected-unit A* path dots (only when a unit is explicitly selected and no modal is open).
+  3. **Pass 3**: Queued WeGo planning paths & action badges for all owned units, plus hover hex outline and selected-unit A* path dots (when a unit is explicitly selected and no modal is open).
   4. **Pass 4**: World-space UI labels (city name/size banners centered to measured TTF width, unit HP/owner/stack badges, combat odds tooltip).
 - **Modal Clipping**: Scrollable views (such as the Tech Tree DAG) MUST clip with `sdl.setClipRect()` and restore via `sdl.clearClipRect()`.
 
@@ -146,6 +149,9 @@ arete/
 - **Modal Exclusivity**: When any modal (`openCityModalId`, `techModalOpen`, `optionsModalOpen`) is open, `InputHandler` routes all events exclusively to that modal and suppresses map pan/hover/clicks.
 - **`Escape` Semantics**: `Escape` closes the currently open modal, or calls `controller.clearSelection()` (clearing `selectedUnitId`, `selectedCityId`, `hoverPath`, `hoverOdds`). `Escape` MUST NEVER quit the application.
 
-### 3.6 Phase State Machine
-- `@arete/engine` supports both `turnMode: "alternating"` (one active player per phase; default for single-player and deterministic sims) and `turnMode: "simultaneous"` (all alive players act concurrently; turn advances when all alive players submit `end_turn`).
-- All new commands MUST pass through `applyCommand()`'s turn-mode guard before mutating state.
+### 3.6 WeGo Simultaneous Turn Resolution
+- `@arete/engine` uses a Dominions-style **WeGo** turn model (`turnMode: "wego"`) as its sole turn system:
+  - **Frozen Planning Phase**: `GameState` never mutates during planning. Human clients, AI bots, and external scripts all receive the same fog-filtered `PlayerView` and construct serializable `TurnOrders` (via `OrderDraft` or raw JSON), freely undoing, revising, or resetting their turn before committing (`submit_orders { turn, orders, ready }`).
+  - **Zero Mid-Turn Information Leakage**: No action reveals fog of war or enemy positions until between-turn resolution; local UI previews use `previewTurnOrders(view, orders)` strictly on `PlayerView`.
+  - **7-Phase Deterministic Resolution (`resolveTurn`)**: Once all alive players commit, the server resolves turns in order: (1) Diplomacy & Empire/City Admin → (2) Rush-Buy & Unit Upgrades → (3) Embarkation (`load`) → (4) Interleaved step-by-step Movement & Combat with seeded `state.rng` shuffle per step and persistent multi-turn `standingOrder` paths → (5) Tactical/Special Actions → (6) City Founding, Worker Tasks & Fortify → (7) City Growth, fair simultaneous Great Wonder tie-breaking, Upkeep, Research, Healing, Borders, Vision, and `turn += 1`.
+  - **Uniform Human/AI/Script Parity**: `GameRoom` has zero `isBot` branching in turn flow; bots and external scripts plug in via `PlayerAgent` + `AgentClient` over `ClientTransport`.

@@ -60,6 +60,12 @@ Source of truth on disk: `/usr/share/freeciv/civ2civ3/*.ruleset` and `README.civ
 - [x] **Full Terrain Extras & Transformations**: Farmland (Supermarket +50% food), Railroad (+50% shields, 1/6 move), Maglev (0 move), Fortress, Airbase, Buoy, Fallout, Pollution, and Worker/Engineer terrain transformations (clear forest/jungle/swamp, plant forest, Engineer 2× speed & terrain transforms, cleanup) with self-contained Hexemplio sprites.
 - [x] **Unit Upgrades & Rush-Buying**: Gold-based unit upgrades (Invention -50% discount & Leonardo's Workshop auto-upgrade), city production rush-buying (with exact `civ2civ3` formula), scrollable City Modal catalog with Wonder tags & Rush-Buy button, and lightweight `HeuristicBot` M4 awareness.
 
+### Architectural Update (Post-M4) — Dominions-Style "WeGo" Turn System `[COMPLETED]`
+- [x] **Pure JSON `TurnOrders` & `OrderDraft`**: Replaced legacy alternating/simultaneous `applyCommand()` with a versioned, JSON-serializable `TurnOrders` contract (`parseTurnOrders`, `validateTurnOrders`), shared headless `OrderDraft` builder (with undo/reset), and strictly fog-safe `previewTurnOrders()`.
+- [x] **7-Phase Simultaneous Resolution (`resolveTurn`)**: Frozen server state during planning (zero mid-turn fog leakage); deterministic between-turn resolution with interleaved step-by-step movement & collision combat, seeded `state.rng` tie-breaking (eliminating Player-1 advantage), persistent multi-turn `standingOrder` goto paths with ambush interruption, and fair simultaneous Great Wonder & Settler founding tie-breaking.
+- [x] **Uniform Human / AI / Script Protocol (`PROTOCOL_VERSION = 2`)**: Unified `submit_orders { turn, orders, ready }` with draft overwrite, commit/uncommit, and `turn_ready_update`; added `PlayerAgent` + `AgentClient` over `ClientTransport` and refactored `HeuristicBot` onto `HeuristicAgent` so `GameRoom` treats humans, bots, and scripts identically.
+- [x] **SDL3 Planning Mode & Live Local Preview**: Pass 3 queued path & action badge overlays for all owned units, live preview across City/Tech/Gov/Diplomacy modals, `Backspace`/`Delete` per-unit cancel, `Ctrl+Z` undo, `Ctrl+R` Reset Turn, and toggleable `Commit`/`Uncommit` HUD controls with ready-player counter.
+
 ---
 
 ## Upcoming Milestones

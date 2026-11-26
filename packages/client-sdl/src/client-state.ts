@@ -1,13 +1,18 @@
 import {
   findHexPath,
+  OrderDraft,
+  previewTurnOrders,
   type CityView,
   type DiplomatActionKind,
-  type GameCommand,
+  type EffectiveUnitPlan,
   type InvestigatedCityReport,
+  type PlanningPreview,
   type PlayerView,
   type ProductionTarget,
   type TileView,
   type TreatyClause,
+  type TurnOrders,
+  type UnitOrder,
   type UnitView,
   type WorkerTaskKind,
 } from "@arete/engine";
@@ -58,8 +63,10 @@ export interface ClientOptions {
 }
 
 /**
- * Pure TypeScript client state & command controller.
+ * Pure TypeScript WeGo client state & planning controller.
  * Operates strictly on fog-filtered `PlayerView` over `ClientTransport`.
+ * All player actions edit a local `OrderDraft` with live `PlanningPreview`,
+ * supporting undo, per-unit cancellation, full turn reset, and commit/uncommit.
  */
 export class ClientController {
   readonly playerName: string;
@@ -68,6 +75,11 @@ export class ClientController {
 
   playerId: number | null = null;
   view: PlayerView | null = null;
+  draft: OrderDraft = new OrderDraft(1);
+  preview: PlanningPreview | null = null;
+  committed = false;
+  readyPlayerIds: number[] = [];
+
   selectedUnitId: number | null = null;
   selectedCityId: number | null = null;
   openCityModalId: number | null = null;
@@ -102,8 +114,33 @@ export class ClientController {
     });
   }
 
-  private sendCommand(command: GameCommand): void {
-    this.transport.send({ type: "command", seq: this.seq++, command });
+  private submitOrders(ready: boolean): void {
+    if (!this.view) return;
+    const orders: TurnOrders = this.draft.toTurnOrders();
+    this.transport.send({
+      type: "submit_orders",
+      seq: this.seq++,
+      turn: this.view.turn,
+      orders,
+      ready,
+    });
+  }
+
+  private refreshPreview(): void {
+    if (!this.view) {
+      this.preview = null;
+      return;
+    }
+    this.preview = previewTurnOrders(this.view, this.draft.toTurnOrders());
+  }
+
+  private onDraftMutated(message?: string): void {
+    if (this.committed) {
+      this.committed = false;
+      this.submitOrders(false);
+    }
+    this.refreshPreview();
+    if (message) this.statusMessage = message;
   }
 
   private handleMessage(msg: ServerMessage): void {
@@ -115,7 +152,11 @@ export class ClientController {
         break;
       case "game_start":
         this.view = msg.view;
-        this.statusMessage = `Turn ${msg.view.turn} — Click a unit or press [Tab] to begin.`;
+        this.draft.reset(msg.view.turn);
+        this.committed = false;
+        this.readyPlayerIds = [];
+        this.refreshPreview();
+        this.statusMessage = `Turn ${msg.view.turn} — Plan orders, then press [Enter] to commit.`;
         if (!this.notifiedFirstView) {
           this.notifiedFirstView = true;
           this.onFirstView?.(msg.view);
@@ -123,13 +164,20 @@ export class ClientController {
         break;
       case "state_update":
         this.view = msg.view;
+        this.draft.reset(msg.view.turn);
+        this.committed = false;
+        this.readyPlayerIds = msg.view.players.filter((p) => p.turnReady).map((p) => p.id);
+        this.refreshPreview();
         if (this.selectedUnitId !== null && !msg.view.units.some((u) => u.id === this.selectedUnitId)) {
           this.selectedUnitId = null;
         }
         if (this.selectedCityId !== null && !msg.view.cities.some((c) => c.id === this.selectedCityId)) {
           this.selectedCityId = null;
         }
-        if (this.openCityModalId !== null && !msg.view.cities.some((c) => c.id === this.openCityModalId && c.ownerId === msg.view.self.id)) {
+        if (
+          this.openCityModalId !== null &&
+          !msg.view.cities.some((c) => c.id === this.openCityModalId && c.ownerId === msg.view.self.id)
+        ) {
           this.openCityModalId = null;
         }
         for (const ev of msg.events) {
@@ -170,15 +218,28 @@ export class ClientController {
           } else if (ev.type === "unit_crashed_fuel") {
             this.statusMessage = `Air unit ran out of fuel and crashed!`;
           } else if (ev.type === "turn_started") {
-            this.statusMessage = `Turn ${ev.turn}`;
+            this.statusMessage = `Turn ${ev.turn} — Plan orders & press [Enter] to commit.`;
           } else if (ev.type === "game_over") {
             this.statusMessage = `Game Over! Winner: Player ${ev.winnerId ?? "None"}`;
           }
         }
         this.recomputeHover();
         break;
-      case "command_rejected":
-        this.statusMessage = `Blocked: ${msg.reason}`;
+      case "orders_accepted":
+        this.committed = msg.ready;
+        this.readyPlayerIds = [...msg.readyPlayerIds];
+        this.statusMessage = msg.ready
+          ? `Turn ${msg.turn} committed (${msg.readyPlayerIds.length} ready) — press [Enter] to uncommit.`
+          : `Turn ${msg.turn} uncommitted — editing orders.`;
+        break;
+      case "turn_ready_update":
+        if (this.view && msg.turn === this.view.turn) {
+          this.readyPlayerIds = [...msg.readyPlayerIds];
+        }
+        break;
+      case "orders_rejected":
+        this.committed = false;
+        this.statusMessage = `Orders rejected: ${msg.reason}`;
         break;
       case "error":
         this.statusMessage = `Error: ${msg.message}`;
@@ -188,39 +249,86 @@ export class ClientController {
     }
   }
 
+  getPreviewView(): PlayerView | null {
+    return this.preview?.view ?? this.view;
+  }
+
+  getUnitPlans(): ReadonlyMap<number, EffectiveUnitPlan> {
+    return this.preview?.unitPlans ?? new Map();
+  }
+
   getSelectedUnit(): UnitView | null {
-    if (!this.view || this.selectedUnitId === null) return null;
-    return this.view.units.find((u) => u.id === this.selectedUnitId) ?? null;
+    const v = this.getPreviewView();
+    if (!v || this.selectedUnitId === null) return null;
+    return v.units.find((u) => u.id === this.selectedUnitId) ?? null;
   }
 
   getSelectedCity(): CityView | null {
-    if (!this.view || this.selectedCityId === null) return null;
-    return this.view.cities.find((c) => c.id === this.selectedCityId) ?? null;
+    const v = this.getPreviewView();
+    if (!v || this.selectedCityId === null) return null;
+    return v.cities.find((c) => c.id === this.selectedCityId) ?? null;
   }
 
   getOpenModalCity(): CityView | null {
-    if (!this.view || this.openCityModalId === null) return null;
-    return this.view.cities.find((c) => c.id === this.openCityModalId && c.ownerId === this.view!.self.id) ?? null;
+    const v = this.getPreviewView();
+    if (!v || this.openCityModalId === null) return null;
+    return v.cities.find((c) => c.id === this.openCityModalId && c.ownerId === v.self.id) ?? null;
   }
 
   isMyTurn(): boolean {
     if (!this.view || this.view.gameOver || !this.view.self.alive) return false;
-    if (this.view.turnMode === "alternating") {
-      return this.view.activePlayerId === this.view.self.id;
-    }
-    return !this.view.self.turnEnded;
+    return !this.committed;
+  }
+
+  canEditOrders(): boolean {
+    return Boolean(this.view && !this.view.gameOver && this.view.self.alive);
   }
 
   clearSelection(): void {
     this.selectedUnitId = null;
     this.selectedCityId = null;
+    this.paradropMode = false;
     this.hoverPath = [];
     this.hoverOdds = null;
   }
 
+  cancelSelectedUnitOrder(): void {
+    if (!this.canEditOrders() || this.selectedUnitId === null) return;
+    this.draft.clearUnitOrder(this.selectedUnitId, true);
+    this.onDraftMutated(`Cleared order for unit #${this.selectedUnitId}.`);
+  }
+
+  undoLastOrder(): void {
+    if (!this.canEditOrders()) return;
+    if (this.draft.undo()) {
+      this.onDraftMutated("Undid last planned order.");
+    } else {
+      this.statusMessage = "Nothing to undo.";
+    }
+  }
+
+  resetTurn(): void {
+    if (!this.canEditOrders() || !this.view) return;
+    this.draft.reset(this.view.turn);
+    this.onDraftMutated(`Turn ${this.view.turn} orders reset.`);
+  }
+
+  toggleCommitTurn(): void {
+    if (!this.canEditOrders()) return;
+    const nextReady = !this.committed;
+    this.committed = nextReady;
+    this.submitOrders(nextReady);
+  }
+
+  /** Backward-compatible alias for committing the turn. */
+  endTurn(): void {
+    this.toggleCommitTurn();
+  }
+
   openCityModal(cityId: number): void {
-    if (!this.view) return;
-    const city = this.view.cities.find((c) => c.id === cityId && c.ownerId === this.view!.self.id);
+    const v = this.getPreviewView();
+    if (!v) return;
+    const city = v.cities.find((c) => c.id === cityId && c.ownerId === v.self.id);
     if (!city) return;
     this.selectedCityId = city.id;
     this.selectedUnitId = null;
@@ -241,6 +349,7 @@ export class ClientController {
     this.optionsModalOpen = true;
     this.techModalOpen = false;
     this.govModalOpen = false;
+    this.diploModalOpen = false;
     this.openCityModalId = null;
     this.hoverPath = [];
     this.hoverOdds = null;
@@ -259,6 +368,7 @@ export class ClientController {
     this.techModalOpen = true;
     this.optionsModalOpen = false;
     this.govModalOpen = false;
+    this.diploModalOpen = false;
     this.openCityModalId = null;
     this.hoverPath = [];
     this.hoverOdds = null;
@@ -277,6 +387,7 @@ export class ClientController {
     this.govModalOpen = true;
     this.techModalOpen = false;
     this.optionsModalOpen = false;
+    this.diploModalOpen = false;
     this.openCityModalId = null;
     this.hoverPath = [];
     this.hoverOdds = null;
@@ -311,23 +422,25 @@ export class ClientController {
   }
 
   proposeTreaty(toPlayerId: number, clauses: readonly TreatyClause[]): void {
-    if (!this.view || !this.isMyTurn()) return;
-    this.sendCommand({ type: "propose_treaty", toPlayerId, clauses });
-    this.statusMessage = `Treaty proposal sent.`;
+    if (!this.canEditOrders()) return;
+    this.draft.addProposeTreaty(toPlayerId, clauses);
+    this.onDraftMutated("Queued treaty proposal for turn resolution.");
   }
 
   respondTreaty(treatyId: number, accept: boolean): void {
-    if (!this.view || !this.isMyTurn()) return;
-    this.sendCommand({ type: "respond_treaty", treatyId, accept });
+    if (!this.canEditOrders()) return;
+    this.draft.addRespondTreaty(treatyId, accept);
+    this.onDraftMutated(accept ? "Queued treaty acceptance." : "Queued treaty rejection.");
   }
 
   declareWar(targetPlayerId: number): void {
-    if (!this.view || !this.isMyTurn()) return;
-    this.sendCommand({ type: "declare_war", targetPlayerId });
+    if (!this.canEditOrders()) return;
+    this.draft.addDeclareWar(targetPlayerId);
+    this.onDraftMutated(`Queued war declaration against Player ${targetPlayerId}.`);
   }
 
   establishAdjacentAction(): void {
-    if (!this.view || !this.isMyTurn()) return;
+    if (!this.view || !this.canEditOrders()) return;
     const unit = this.getSelectedUnit();
     if (!unit) return;
     const uDef = UNIT_TYPES[unit.type];
@@ -339,15 +452,24 @@ export class ClientController {
       return;
     }
     if (uDef.canEstablishTradeRoute) {
-      this.sendCommand({ type: "establish_trade_route", unitId: unit.id, targetCityId: foreignCity.id });
+      this.draft.setUnitOrder({
+        unitId: unit.id,
+        action: { kind: "establish_trade_route", targetCityId: foreignCity.id },
+      });
+      this.onDraftMutated(`Queued Trade Route to ${foreignCity.name}.`);
     } else if (uDef.canEstablishEmbassy) {
-      this.sendCommand({ type: "establish_embassy", unitId: unit.id, targetCityId: foreignCity.id });
+      this.draft.setUnitOrder({
+        unitId: unit.id,
+        action: { kind: "establish_embassy", targetCityId: foreignCity.id },
+      });
+      this.onDraftMutated(`Queued Embassy in ${foreignCity.name}.`);
     }
   }
 
   adjustTaxRate(rate: "tax" | "luxury" | "science", delta: number): void {
-    if (!this.view || !this.isMyTurn()) return;
-    const self = this.view.self;
+    const v = this.getPreviewView();
+    if (!v || !this.canEditOrders()) return;
+    const self = v.self;
     if (self.government === "anarchy") return;
     const maxRate = GOVERNMENTS[self.government].maxRatePct;
 
@@ -364,7 +486,6 @@ export class ClientController {
     else if (rate === "luxury") lux = next;
     else sci = next;
 
-    // Balance the opposite delta across the other two rates deterministically
     let rem = -actualDelta;
     const others: Array<"tax" | "luxury" | "science"> =
       rate === "tax" ? ["science", "luxury"] : rate === "luxury" ? ["science", "tax"] : ["tax", "luxury"];
@@ -380,18 +501,21 @@ export class ClientController {
     }
 
     if (tax + lux + sci === 100) {
-      this.sendCommand({ type: "set_tax_rates", tax, luxury: lux, science: sci });
+      this.draft.patchEmpireOrder({ taxRates: { tax, luxury: lux, science: sci } });
+      this.onDraftMutated(`Planned rates: Tax ${tax}% / Lux ${lux}% / Sci ${sci}%`);
     }
   }
 
   startRevolution(targetGovernment: Exclude<GovernmentId, "anarchy">): void {
-    if (!this.view || !this.isMyTurn()) return;
-    this.sendCommand({ type: "start_revolution", targetGovernment });
+    if (!this.canEditOrders()) return;
+    this.draft.patchEmpireOrder({ revolution: targetGovernment });
+    this.onDraftMutated(`Queued revolution toward ${GOVERNMENTS[targetGovernment].name}.`);
   }
 
   adjustCitySpecialist(cityId: number, kind: SpecialistId, delta: number): void {
-    if (!this.view || !this.isMyTurn()) return;
-    const city = this.view.cities.find((c) => c.id === cityId && c.ownerId === this.view!.self.id);
+    const v = this.getPreviewView();
+    if (!v || !this.canEditOrders()) return;
+    const city = v.cities.find((c) => c.id === cityId && c.ownerId === v.self.id);
     if (!city?.ownDetails) return;
     const sp = { ...city.ownDetails.specialists };
     const nextVal = sp[kind] + delta;
@@ -399,17 +523,20 @@ export class ClientController {
     const nextTotal = sp.entertainer + sp.taxman + sp.scientist + delta;
     if (nextTotal > city.size) return;
     sp[kind] = nextVal;
-    this.sendCommand({ type: "set_city_specialists", cityId, specialists: sp });
+    this.draft.patchCityOrder(cityId, { specialists: sp });
+    this.onDraftMutated();
   }
 
   setResearch(techId: TechId): void {
-    if (!this.view || !this.isMyTurn()) return;
-    this.sendCommand({ type: "set_research", techId });
+    if (!this.canEditOrders()) return;
+    this.draft.patchEmpireOrder({ research: techId });
+    this.onDraftMutated(`Planned research: ${techId}`);
   }
 
   setResearchGoal(techId: TechId | null): void {
-    if (!this.view || !this.isMyTurn()) return;
-    this.sendCommand({ type: "set_research_goal", techId });
+    if (!this.canEditOrders()) return;
+    this.draft.patchEmpireOrder({ researchGoal: techId });
+    this.onDraftMutated(techId ? `Planned research goal: ${techId}` : "Cleared research goal.");
   }
 
   toggleTileBorders(): void {
@@ -451,10 +578,7 @@ export class ClientController {
   }
 
   setHoveredHex(coord: HexCoord | null): void {
-    if (
-      this.hoveredHex?.col === coord?.col &&
-      this.hoveredHex?.row === coord?.row
-    ) {
+    if (this.hoveredHex?.col === coord?.col && this.hoveredHex?.row === coord?.row) {
       return;
     }
     this.hoveredHex = coord;
@@ -466,7 +590,6 @@ export class ClientController {
     this.hoverOdds = null;
     if (!this.view || !this.hoveredHex || this.openCityModalId !== null) return;
 
-    // Only compute mouse pathing when a unit is explicitly selected
     const unit = this.getSelectedUnit();
     if (!unit || unit.ownerId !== this.view.self.id) return;
 
@@ -541,13 +664,14 @@ export class ClientController {
   }
 
   rightClickHex(target: HexCoord): void {
-    if (!this.view || !this.isMyTurn() || this.openCityModalId !== null) return;
+    if (!this.view || !this.canEditOrders() || this.openCityModalId !== null) return;
     const unit = this.getSelectedUnit();
     if (!unit || unit.movesLeft <= 0) return;
 
     if (this.paradropMode) {
       this.paradropMode = false;
-      this.sendCommand({ type: "paradrop_unit", unitId: unit.id, to: target });
+      this.draft.setUnitOrder({ unitId: unit.id, action: { kind: "paradrop", to: target } });
+      this.onDraftMutated(`Queued paradrop to (${target.col}, ${target.row}).`);
       return;
     }
 
@@ -559,31 +683,49 @@ export class ClientController {
     if (dist === 1) {
       if (unit.transportId != null) {
         if (enemyHere && UNIT_TYPES[unit.type].marines) {
-          this.sendCommand({ type: "attack_unit", unitId: unit.id, target });
+          this.draft.setUnitOrder({ unitId: unit.id, action: { kind: "attack", target } });
+          this.onDraftMutated(`Queued amphibious assault on (${target.col}, ${target.row}).`);
         } else {
-          this.sendCommand({ type: "unload_unit", unitId: unit.id, to: target });
+          this.draft.setUnitOrder({ unitId: unit.id, action: { kind: "unload", to: target } });
+          this.onDraftMutated(`Queued unload to (${target.col}, ${target.row}).`);
         }
         return;
       }
       if (enemyHere) {
         const uDef = UNIT_TYPES[unit.type];
         if (uDef.isNuclear) {
-          this.sendCommand({ type: "detonate_nuke", unitId: unit.id, target });
+          this.draft.setUnitOrder({ unitId: unit.id, action: { kind: "detonate_nuke", target } });
+          this.onDraftMutated(`Queued Nuclear Strike on (${target.col}, ${target.row})!`);
         } else if (uDef.bombardRate > 0) {
-          this.sendCommand({ type: "bombard_tile", unitId: unit.id, target });
+          this.draft.setUnitOrder({ unitId: unit.id, action: { kind: "bombard", target } });
+          this.onDraftMutated(`Queued Bombard on (${target.col}, ${target.row}).`);
         } else {
-          this.sendCommand({ type: "attack_unit", unitId: unit.id, target });
+          this.draft.setUnitOrder({ unitId: unit.id, action: { kind: "attack", target } });
+          this.onDraftMutated(`Queued Attack on (${target.col}, ${target.row}).`);
         }
       } else {
-        this.sendCommand({ type: "move_unit", unitId: unit.id, to: target });
+        this.draft.setUnitOrder({ unitId: unit.id, path: [target] });
+        this.onDraftMutated(`Queued Move to (${target.col}, ${target.row}).`);
       }
       return;
     }
 
+    // Multi-step path (including into fogged/unknown hexes)
     this.setHoveredHex(target);
     if (this.hoverPath.length > 0) {
-      const nextStep = this.hoverPath[0]!;
-      this.sendCommand({ type: "move_unit", unitId: unit.id, to: nextStep });
+      const pathCopy = this.hoverPath.map((h) => ({ col: h.col, row: h.row }));
+      let order: UnitOrder = { unitId: unit.id, path: pathCopy };
+      if (enemyHere && UNIT_TYPES[unit.type].attack > 0 && pathCopy.length >= 2) {
+        const approachPath = pathCopy.slice(0, -1);
+        const uDef = UNIT_TYPES[unit.type];
+        order = {
+          unitId: unit.id,
+          path: approachPath,
+          action: uDef.bombardRate > 0 ? { kind: "bombard", target } : { kind: "attack", target },
+        };
+      }
+      this.draft.setUnitOrder(order);
+      this.onDraftMutated(`Queued ${pathCopy.length}-hex path to (${target.col}, ${target.row}).`);
     }
   }
 
@@ -601,24 +743,28 @@ export class ClientController {
       | "skip",
   ): void {
     const unit = this.getSelectedUnit();
-    if (!unit || !this.isMyTurn() || !this.view) return;
+    if (!unit || !this.canEditOrders() || !this.view) return;
     const tile = this.view.tiles[hexToIndex(unit, this.view.topology)];
     const extras = tile?.extras ?? [];
 
     switch (kind) {
       case "found_city":
-        this.sendCommand({ type: "found_city", unitId: unit.id });
+        this.draft.setUnitOrder({ unitId: unit.id, action: { kind: "found_city" } });
+        this.onDraftMutated("Queued Found City.");
         break;
       case "fortify":
-        this.sendCommand({ type: "fortify_unit", unitId: unit.id });
+        this.draft.setUnitOrder({ unitId: unit.id, action: { kind: "fortify" } });
+        this.onDraftMutated("Queued Fortify.");
         break;
       case "irrigate": {
         const task: WorkerTaskKind = extras.includes("irrigation") ? "farmland" : "irrigation";
-        this.sendCommand({ type: "work_tile", unitId: unit.id, task });
+        this.draft.setUnitOrder({ unitId: unit.id, action: { kind: "work_tile", task } });
+        this.onDraftMutated(`Queued ${task}.`);
         break;
       }
       case "mine":
-        this.sendCommand({ type: "work_tile", unitId: unit.id, task: "mine" });
+        this.draft.setUnitOrder({ unitId: unit.id, action: { kind: "work_tile", task: "mine" } });
+        this.onDraftMutated("Queued Mine.");
         break;
       case "road": {
         const task: WorkerTaskKind = extras.includes("railroad")
@@ -626,35 +772,43 @@ export class ClientController {
           : extras.includes("road")
             ? "railroad"
             : "road";
-        this.sendCommand({ type: "work_tile", unitId: unit.id, task });
+        this.draft.setUnitOrder({ unitId: unit.id, action: { kind: "work_tile", task } });
+        this.onDraftMutated(`Queued ${task}.`);
         break;
       }
       case "fortress":
-        this.sendCommand({ type: "work_tile", unitId: unit.id, task: "fortress" });
+        this.draft.setUnitOrder({ unitId: unit.id, action: { kind: "work_tile", task: "fortress" } });
+        this.onDraftMutated("Queued Fortress.");
         break;
       case "airbase": {
         const isWater = tile?.terrain ? TERRAINS[tile.terrain].isWater : false;
-        this.sendCommand({ type: "work_tile", unitId: unit.id, task: isWater ? "buoy" : "airbase" });
+        const task: WorkerTaskKind = isWater ? "buoy" : "airbase";
+        this.draft.setUnitOrder({ unitId: unit.id, action: { kind: "work_tile", task } });
+        this.onDraftMutated(`Queued ${task}.`);
         break;
       }
       case "transform": {
         if (!tile?.terrain) break;
         const spec = TERRAIN_TRANSFORMS[tile.terrain];
-        const task: WorkerTaskKind = UNIT_TYPES[unit.type].canTransformTerrain && spec.transformResult
-          ? "transform_terrain"
-          : spec.clearResult
-            ? "clear_terrain"
-            : "plant_forest";
-        this.sendCommand({ type: "work_tile", unitId: unit.id, task });
+        const task: WorkerTaskKind =
+          UNIT_TYPES[unit.type].canTransformTerrain && spec.transformResult
+            ? "transform_terrain"
+            : spec.clearResult
+              ? "clear_terrain"
+              : "plant_forest";
+        this.draft.setUnitOrder({ unitId: unit.id, action: { kind: "work_tile", task } });
+        this.onDraftMutated(`Queued ${task}.`);
         break;
       }
       case "clean": {
         const task: WorkerTaskKind = extras.includes("fallout") ? "clean_fallout" : "clean_pollution";
-        this.sendCommand({ type: "work_tile", unitId: unit.id, task });
+        this.draft.setUnitOrder({ unitId: unit.id, action: { kind: "work_tile", task } });
+        this.onDraftMutated(`Queued ${task}.`);
         break;
       }
       case "skip":
-        this.sendCommand({ type: "skip_unit", unitId: unit.id });
+        this.draft.setUnitOrder({ unitId: unit.id, action: { kind: "skip" } });
+        this.onDraftMutated("Queued Skip.");
         this.autoSelectNextUnit();
         break;
     }
@@ -662,24 +816,26 @@ export class ClientController {
 
   upgradeSelectedUnit(): void {
     const unit = this.getSelectedUnit();
-    if (!unit || !this.isMyTurn()) return;
-    this.sendCommand({ type: "upgrade_unit", unitId: unit.id });
+    if (!unit || !this.canEditOrders()) return;
+    this.draft.setUnitOrder({ unitId: unit.id, action: { kind: "upgrade" } });
+    this.onDraftMutated(`Queued Upgrade for ${UNIT_TYPES[unit.type].name}.`);
   }
 
   buyCityProduction(cityId: number): void {
-    if (!this.view || !this.isMyTurn()) return;
-    this.sendCommand({ type: "buy_production", cityId });
+    if (!this.view || !this.canEditOrders()) return;
+    this.draft.patchCityOrder(cityId, { buyProduction: true });
+    this.onDraftMutated("Queued Rush-Buy production.");
   }
 
   loadOrUnloadSelectedUnit(): void {
     const unit = this.getSelectedUnit();
-    if (!unit || !this.isMyTurn() || !this.view) return;
+    if (!unit || !this.canEditOrders() || !this.view) return;
     if (unit.transportId != null) {
-      // Unload onto first valid adjacent land tile
       for (const n of hexNeighbors(unit, this.view.topology)) {
         const t = this.view.tiles[hexToIndex(n, this.view.topology)];
         if (t?.terrain && !TERRAINS[t.terrain].isWater) {
-          this.sendCommand({ type: "unload_unit", unitId: unit.id, to: n });
+          this.draft.setUnitOrder({ unitId: unit.id, action: { kind: "unload", to: n } });
+          this.onDraftMutated(`Queued Unload to (${n.col}, ${n.row}).`);
           return;
         }
       }
@@ -696,7 +852,8 @@ export class ClientController {
         UNIT_TYPES[other.type].cargoClasses?.includes(uCls),
     );
     if (tr) {
-      this.sendCommand({ type: "load_unit", unitId: unit.id, transportId: tr.id });
+      this.draft.setUnitOrder({ unitId: unit.id, action: { kind: "load", transportId: tr.id } });
+      this.onDraftMutated(`Queued Load onto ${UNIT_TYPES[tr.type].name}.`);
     } else {
       this.statusMessage = "No adjacent transport with capacity found";
     }
@@ -732,16 +889,19 @@ export class ClientController {
   }
 
   executeSpyAction(action: DiplomatActionKind): void {
-    if (!this.spyModal || !this.isMyTurn()) return;
+    if (!this.spyModal || !this.canEditOrders()) return;
     const target = this.spyModal;
     this.spyModal = null;
-    this.sendCommand({
-      type: "diplomat_action",
+    this.draft.setUnitOrder({
       unitId: target.unitId,
-      action,
-      targetCityId: target.targetCityId,
-      targetUnitId: target.targetUnitId,
+      action: {
+        kind: "diplomat_action",
+        action,
+        ...(target.targetCityId !== undefined ? { targetCityId: target.targetCityId } : {}),
+        ...(target.targetUnitId !== undefined ? { targetUnitId: target.targetUnitId } : {}),
+      },
     });
+    this.onDraftMutated(`Queued espionage mission: ${action}.`);
   }
 
   closeSpyModal(): void {
@@ -754,12 +914,22 @@ export class ClientController {
 
   autoSelectNextUnit(): UnitView | null {
     if (!this.view) return null;
+    const plans = this.getUnitPlans();
     const movable = this.view.units.filter(
-      (u) => u.ownerId === this.view!.self.id && u.movesLeft > 0 && !u.workerTask && !u.fortified,
+      (u) =>
+        u.ownerId === this.view!.self.id &&
+        u.movesLeft > 0 &&
+        !u.workerTask &&
+        !u.fortified &&
+        !plans.has(u.id),
     );
-    if (movable.length === 0) return null;
-    const curIdx = movable.findIndex((u) => u.id === this.selectedUnitId);
-    const next = movable[(curIdx + 1) % movable.length]!;
+    const pool =
+      movable.length > 0
+        ? movable
+        : this.view.units.filter((u) => u.ownerId === this.view!.self.id && u.movesLeft > 0 && !u.workerTask && !u.fortified);
+    if (pool.length === 0) return null;
+    const curIdx = pool.findIndex((u) => u.id === this.selectedUnitId);
+    const next = pool[(curIdx + 1) % pool.length]!;
     this.selectedUnitId = next.id;
     this.selectedCityId = null;
     this.recomputeHover();
@@ -767,16 +937,17 @@ export class ClientController {
   }
 
   getAvailableProductionOptions(city: CityView): ProductionTarget[] {
-    if (!this.view || !city.ownDetails) return [];
-    const known = new Set<TechId>(this.view.self.knownTechs);
+    const v = this.getPreviewView();
+    if (!v || !city.ownDetails) return [];
+    const known = new Set<TechId>(v.self.knownTechs);
     const built = new Set<BuildingId>(city.ownDetails.buildings);
-    const builtWonders = new Set<BuildingId>(this.view.builtWonders.map((w) => w.id));
-    const hasWaterAdj = hexNeighbors(city, this.view.topology).some((n) => {
-      const t = this.view!.tiles[hexToIndex(n, this.view!.topology)]?.terrain;
+    const builtWonders = new Set<BuildingId>(v.builtWonders.map((w) => w.id));
+    const hasWaterAdj = hexNeighbors(city, v.topology).some((n) => {
+      const t = v.tiles[hexToIndex(n, v.topology)]?.terrain;
       return t === "ocean" || t === "deep_ocean" || t === "lake";
     });
-    const hasOceanAdj = hexNeighbors(city, this.view.topology).some((n) => {
-      const t = this.view!.tiles[hexToIndex(n, this.view!.topology)]?.terrain;
+    const hasOceanAdj = hexNeighbors(city, v.topology).some((n) => {
+      const t = v.tiles[hexToIndex(n, v.topology)]?.terrain;
       return t === "ocean" || t === "deep_ocean";
     });
 
@@ -785,8 +956,8 @@ export class ClientController {
       const def = UNIT_TYPES[id];
       if (def.unbuildable) continue;
       if (def.techReq && !known.has(def.techReq)) continue;
-      if (def.govReq && this.view.self.government !== def.govReq) continue;
-      if (def.isNuclear && !this.view.manhattanProjectBuilt) continue;
+      if (def.govReq && v.self.government !== def.govReq) continue;
+      if (def.isNuclear && !v.manhattanProjectBuilt) continue;
       if (isSeaClass(def.unitClass) && !hasWaterAdj) continue;
       if (def.obsoleteBy) {
         const obs = UNIT_TYPES[def.obsoleteBy];
@@ -809,8 +980,9 @@ export class ClientController {
   }
 
   cycleCityProduction(cityId: number): void {
-    if (!this.view || !this.isMyTurn()) return;
-    const city = this.view.cities.find((c) => c.id === cityId && c.ownerId === this.view!.self.id);
+    const v = this.getPreviewView();
+    if (!v || !this.canEditOrders()) return;
+    const city = v.cities.find((c) => c.id === cityId && c.ownerId === v.self.id);
     if (!city?.ownDetails) return;
     const options = this.getAvailableProductionOptions(city);
     if (options.length === 0) return;
@@ -818,19 +990,22 @@ export class ClientController {
     const cur = city.ownDetails.production;
     const curIdx = options.findIndex((o) => o.kind === cur.kind && o.id === cur.id);
     const next = options[(curIdx + 1) % options.length]!;
-    this.sendCommand({ type: "set_city_production", cityId, production: next });
+    this.draft.patchCityOrder(cityId, { production: next });
+    this.onDraftMutated();
   }
 
   toggleCityWorkerTile(cityId: number, tileIdx: number): void {
-    if (!this.view || !this.isMyTurn()) return;
-    const city = this.view.cities.find((c) => c.id === cityId && c.ownerId === this.view!.self.id);
+    const v = this.getPreviewView();
+    if (!v || !this.canEditOrders()) return;
+    const city = v.cities.find((c) => c.id === cityId && c.ownerId === v.self.id);
     if (!city?.ownDetails) return;
 
     const current = [...city.ownDetails.workedTileIndices];
     const existingPos = current.indexOf(tileIdx);
     if (existingPos !== -1) {
       current.splice(existingPos, 1);
-      this.sendCommand({ type: "set_city_workers", cityId, tileIndices: current });
+      this.draft.patchCityOrder(cityId, { workedTileIndices: current });
+      this.onDraftMutated();
       return;
     }
 
@@ -840,105 +1015,83 @@ export class ClientController {
     }
 
     if (current.length >= city.size) {
-      // Replace the oldest worked tile if at citizen cap so single-click reassignment feels snappy
       current.shift();
     }
     current.push(tileIdx);
-    this.sendCommand({ type: "set_city_workers", cityId, tileIndices: current });
+    this.draft.patchCityOrder(cityId, { workedTileIndices: current });
+    this.onDraftMutated();
   }
 
   resetCityAutoGovernor(cityId: number): void {
-    if (!this.view || !this.isMyTurn()) return;
-    this.sendCommand({ type: "set_city_workers", cityId, tileIndices: null });
+    if (!this.canEditOrders()) return;
+    this.draft.patchCityOrder(cityId, { workedTileIndices: null });
+    this.onDraftMutated();
   }
 
   enqueueCityProduction(cityId: number, target: ProductionTarget): void {
-    if (!this.view || !this.isMyTurn()) return;
-    const city = this.view.cities.find((c) => c.id === cityId && c.ownerId === this.view!.self.id);
+    const v = this.getPreviewView();
+    if (!v || !this.canEditOrders()) return;
+    const city = v.cities.find((c) => c.id === cityId && c.ownerId === v.self.id);
     if (!city?.ownDetails) return;
     const nextQueue = [...city.ownDetails.buildQueue, target];
-    this.sendCommand({
-      type: "set_city_build_queue",
-      cityId,
-      production: city.ownDetails.production,
-      buildQueue: nextQueue,
-    });
+    this.draft.patchCityOrder(cityId, { production: city.ownDetails.production, buildQueue: nextQueue });
+    this.onDraftMutated();
   }
 
   setImmediateProduction(cityId: number, target: ProductionTarget): void {
-    if (!this.view || !this.isMyTurn()) return;
-    const city = this.view.cities.find((c) => c.id === cityId && c.ownerId === this.view!.self.id);
+    const v = this.getPreviewView();
+    if (!v || !this.canEditOrders()) return;
+    const city = v.cities.find((c) => c.id === cityId && c.ownerId === v.self.id);
     if (!city?.ownDetails) return;
-    // Remove duplicate building from queue if switching active production to it
     const filteredQueue =
       target.kind === "building"
         ? city.ownDetails.buildQueue.filter((q) => !(q.kind === "building" && q.id === target.id))
         : [...city.ownDetails.buildQueue];
-    this.sendCommand({
-      type: "set_city_build_queue",
-      cityId,
-      production: target,
-      buildQueue: filteredQueue,
-    });
+    this.draft.patchCityOrder(cityId, { production: target, buildQueue: filteredQueue });
+    this.onDraftMutated();
   }
 
   removeQueueItem(cityId: number, queueIndex: number): void {
-    if (!this.view || !this.isMyTurn()) return;
-    const city = this.view.cities.find((c) => c.id === cityId && c.ownerId === this.view!.self.id);
+    const v = this.getPreviewView();
+    if (!v || !this.canEditOrders()) return;
+    const city = v.cities.find((c) => c.id === cityId && c.ownerId === v.self.id);
     if (!city?.ownDetails) return;
     const nextQueue = [...city.ownDetails.buildQueue];
     if (queueIndex < 0 || queueIndex >= nextQueue.length) return;
     nextQueue.splice(queueIndex, 1);
-    this.sendCommand({
-      type: "set_city_build_queue",
-      cityId,
-      production: city.ownDetails.production,
-      buildQueue: nextQueue,
-    });
+    this.draft.patchCityOrder(cityId, { production: city.ownDetails.production, buildQueue: nextQueue });
+    this.onDraftMutated();
   }
 
   moveQueueItemUp(cityId: number, queueIndex: number): void {
-    if (!this.view || !this.isMyTurn()) return;
-    const city = this.view.cities.find((c) => c.id === cityId && c.ownerId === this.view!.self.id);
+    const v = this.getPreviewView();
+    if (!v || !this.canEditOrders()) return;
+    const city = v.cities.find((c) => c.id === cityId && c.ownerId === v.self.id);
     if (!city?.ownDetails) return;
     const nextQueue = [...city.ownDetails.buildQueue];
     if (queueIndex < 0 || queueIndex >= nextQueue.length) return;
 
     if (queueIndex === 0) {
-      // Swap first queued item with active production
       const promoted = nextQueue[0]!;
       nextQueue[0] = city.ownDetails.production;
-      this.sendCommand({
-        type: "set_city_build_queue",
-        cityId,
-        production: promoted,
-        buildQueue: nextQueue,
-      });
+      this.draft.patchCityOrder(cityId, { production: promoted, buildQueue: nextQueue });
     } else {
       const tmp = nextQueue[queueIndex - 1]!;
       nextQueue[queueIndex - 1] = nextQueue[queueIndex]!;
       nextQueue[queueIndex] = tmp;
-      this.sendCommand({
-        type: "set_city_build_queue",
-        cityId,
-        production: city.ownDetails.production,
-        buildQueue: nextQueue,
-      });
+      this.draft.patchCityOrder(cityId, { production: city.ownDetails.production, buildQueue: nextQueue });
     }
+    this.onDraftMutated();
   }
 
   cycleResearch(): void {
-    if (!this.view || !this.isMyTurn()) return;
-    const known = new Set<TechId>(this.view.self.knownTechs);
+    const v = this.getPreviewView();
+    if (!v || !this.canEditOrders()) return;
+    const known = new Set<TechId>(v.self.knownTechs);
     const avail = getAvailableTechs(known);
     if (avail.length === 0) return;
-    const curIdx = this.view.self.currentResearch ? avail.indexOf(this.view.self.currentResearch) : -1;
+    const curIdx = v.self.currentResearch ? avail.indexOf(v.self.currentResearch) : -1;
     const next = avail[(curIdx + 1) % avail.length]!;
-    this.sendCommand({ type: "set_research", techId: next });
-  }
-
-  endTurn(): void {
-    if (!this.isMyTurn()) return;
-    this.sendCommand({ type: "end_turn" });
+    this.setResearch(next);
   }
 }

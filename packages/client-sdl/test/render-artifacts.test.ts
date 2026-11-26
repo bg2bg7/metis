@@ -92,7 +92,7 @@ describe("SDL3 Hexemplio rendering artifact regression", () => {
 
     const room = new GameRoom({
       minPlayers: 1,
-      config: { seed: 42, width: 16, height: 12, wrapX: true, wrapY: false, turnMode: "alternating", maxTurns: 20 },
+      config: { seed: 42, width: 16, height: 12, wrapX: true, wrapY: false, turnMode: "wego", maxTurns: 20 },
     });
     const pair = createMemoryTransportPair("p1");
     room.attachConnection(pair.server);
@@ -103,6 +103,7 @@ describe("SDL3 Hexemplio rendering artifact regression", () => {
     const settler = ctrl.view!.units.find((u) => u.type === "settlers")!;
     ctrl.selectedUnitId = settler.id;
     ctrl.issueUnitOrder("found_city");
+    ctrl.toggleCommitTurn();
     await new Promise((r) => setTimeout(r, 10));
 
     const city = ctrl.view!.cities[0]!;
@@ -149,7 +150,7 @@ describe("SDL3 Hexemplio rendering artifact regression", () => {
 
     const room = new GameRoom({
       minPlayers: 1,
-      config: { seed: 42, width: 16, height: 12, wrapX: true, wrapY: false, turnMode: "alternating", maxTurns: 20 },
+      config: { seed: 42, width: 16, height: 12, wrapX: true, wrapY: false, turnMode: "wego", maxTurns: 20 },
     });
     const pair = createMemoryTransportPair("p1");
     room.attachConnection(pair.server);

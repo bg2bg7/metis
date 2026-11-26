@@ -1,8 +1,9 @@
 import { describe, expect, it } from "bun:test";
 import {
-  applyCommand,
   computeTileYield,
   createGameState,
+  execFoundCity,
+  execSetCityProduction,
   getFoodBoxSize,
   processCityTurn,
   type TileState,
@@ -48,7 +49,7 @@ describe("civ2civ3 city & yield rules", () => {
         height: 12,
         wrapX: true,
         wrapY: false,
-        turnMode: "alternating",
+        turnMode: "wego",
         maxTurns: 50,
       },
       [{ id: 1, name: "Rome", isBot: false }],
@@ -62,7 +63,7 @@ describe("civ2civ3 city & yield rules", () => {
     }
 
     const settler = [...state.units.values()].find((u) => u.type === "settlers")!;
-    const foundRes = applyCommand(state, 1, { type: "found_city", unitId: settler.id, name: "Roma" });
+    const foundRes = execFoundCity(state, 1, settler.id, "Roma", []);
     expect(foundRes.ok).toBe(true);
 
     const city = [...state.cities.values()][0]!;
@@ -90,7 +91,7 @@ describe("civ2civ3 city & yield rules", () => {
 
   it("advances through city buildQueue on completion and rejects duplicate buildings", () => {
     const state = createGameState(
-      { seed: 8, width: 14, height: 12, wrapX: true, wrapY: false, turnMode: "alternating", maxTurns: 50 },
+      { seed: 8, width: 14, height: 12, wrapX: true, wrapY: false, turnMode: "wego", maxTurns: 50 },
       [{ id: 1, name: "Athens", isBot: false }],
     );
     for (const t of state.tiles) {
@@ -99,29 +100,31 @@ describe("civ2civ3 city & yield rules", () => {
       t.extras.clear();
     }
     const settler = [...state.units.values()].find((u) => u.type === "settlers")!;
-    expect(applyCommand(state, 1, { type: "found_city", unitId: settler.id, name: "Athens" }).ok).toBe(true);
+    expect(execFoundCity(state, 1, settler.id, "Athens", []).ok).toBe(true);
     const city = [...state.cities.values()][0]!;
     const owner = state.players.get(1)!;
 
     // Duplicate building in queue should be rejected
-    const dup = applyCommand(state, 1, {
-      type: "set_city_build_queue",
-      cityId: city.id,
-      production: { kind: "building", id: "barracks" },
-      buildQueue: [{ kind: "building", id: "barracks" }],
-    });
+    const dup = execSetCityProduction(
+      state,
+      1,
+      city.id,
+      { kind: "building", id: "barracks" },
+      [{ kind: "building", id: "barracks" }],
+    );
     expect(dup.ok).toBe(false);
 
     // Valid queue: Warriors -> Barracks -> Workers
-    const ok = applyCommand(state, 1, {
-      type: "set_city_build_queue",
-      cityId: city.id,
-      production: { kind: "unit", id: "warriors" },
-      buildQueue: [
+    const ok = execSetCityProduction(
+      state,
+      1,
+      city.id,
+      { kind: "unit", id: "warriors" },
+      [
         { kind: "building", id: "barracks" },
         { kind: "unit", id: "workers" },
       ],
-    });
+    );
     expect(ok.ok).toBe(true);
 
     city.shieldStock = 10;

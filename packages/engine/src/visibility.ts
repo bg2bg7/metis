@@ -255,6 +255,7 @@ export function buildPlayerView(state: GameState, playerId: number): PlayerView 
       fuelLeft: unit.ownerId === playerId ? (unit.fuelLeft ?? UNIT_TYPES[unit.type].fuel) : 0,
       transportId: unit.ownerId === playerId ? (unit.transportId ?? null) : null,
       cargoIds: unit.ownerId === playerId ? [...(unit.cargoIds ?? [])] : [],
+      standingOrder: unit.ownerId === playerId ? (unit.standingOrder ?? null) : null,
     });
   }
 
@@ -264,7 +265,7 @@ export function buildPlayerView(state: GameState, playerId: number): PlayerView 
       id: p.id,
       name: p.name,
       alive: p.alive,
-      turnEnded: p.turnEnded,
+      turnReady: p.turnReady,
     };
   });
 
@@ -326,7 +327,6 @@ export function buildPlayerView(state: GameState, playerId: number): PlayerView 
   return {
     turn: state.turn,
     turnMode: state.config.turnMode,
-    activePlayerId: state.activePlayerId,
     topology: state.topology,
     gameOver: state.gameOver,
     winnerId: state.winnerId,
@@ -334,7 +334,7 @@ export function buildPlayerView(state: GameState, playerId: number): PlayerView 
       id: player.id,
       name: player.name,
       alive: player.alive,
-      turnEnded: player.turnEnded,
+      turnReady: player.turnReady,
       gold: player.gold,
       culture: player.culture,
       government: player.government,

@@ -256,6 +256,7 @@ export function createGameState(config: GameConfig, playerSetups: readonly Playe
       transportId: null,
       cargoIds: [],
       paradroppedThisTurn: false,
+      standingOrder: null,
     };
     units.set(unit.id, unit);
     return unit;
@@ -281,7 +282,7 @@ export function createGameState(config: GameConfig, playerSetups: readonly Playe
       currentResearch: null,
       researchGoal: null,
       researchBulbs: 0,
-      turnEnded: false,
+      turnReady: false,
       cityNameCounter: 0,
       embassies: new Set(),
       sharedVisionTo: new Set(),
@@ -310,7 +311,6 @@ export function createGameState(config: GameConfig, playerSetups: readonly Playe
     builtWonders: new Map(),
     destroyedWonders: new Set(),
     turn: 1,
-    activePlayerId: config.turnMode === "alternating" ? (playerOrder[0] ?? null) : null,
     nextUnitId,
     nextCityId: 1,
     nextTreatyId: 1,

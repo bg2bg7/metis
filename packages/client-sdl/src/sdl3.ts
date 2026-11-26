@@ -16,10 +16,12 @@ export const SDL_EVENT_MOUSE_BUTTON_UP = 0x402;
 export const SDL_EVENT_MOUSE_WHEEL = 0x403;
 
 // Common SDL3 Keycodes
+export const SDLK_BACKSPACE = 0x00000008;
+export const SDLK_TAB = 0x00000009;
 export const SDLK_RETURN = 0x0000000d;
 export const SDLK_ESCAPE = 0x0000001b;
-export const SDLK_TAB = 0x00000009;
 export const SDLK_SPACE = 0x00000020;
+export const SDLK_DELETE = 0x0000007f;
 export const SDLK_A = 0x00000061;
 export const SDLK_B = 0x00000062;
 export const SDLK_C = 0x00000063;
@@ -43,10 +45,13 @@ export const SDLK_V = 0x00000076;
 export const SDLK_W = 0x00000077;
 export const SDLK_X = 0x00000078;
 export const SDLK_Y = 0x00000079;
+export const SDLK_Z = 0x0000007a;
 export const SDLK_RIGHT = 0x4000004f;
 export const SDLK_LEFT = 0x40000050;
 export const SDLK_DOWN = 0x40000051;
 export const SDLK_UP = 0x40000052;
+export const SDLK_LCTRL = 0x400000e0;
+export const SDLK_RCTRL = 0x400000e4;
 
 export type SdlEvent =
   | { readonly type: "quit" }

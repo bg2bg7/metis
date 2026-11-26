@@ -20,7 +20,7 @@ describe("ClientController end-to-end flow (headless)", () => {
         height: 14,
         wrapX: true,
         wrapY: false,
-        turnMode: "alternating",
+        turnMode: "wego",
         maxTurns: 20,
       },
     });
@@ -53,10 +53,13 @@ describe("ClientController end-to-end flow (headless)", () => {
     expect(client.selectedUnitId).toBeNull();
     expect(client.hoverPath).toHaveLength(0);
 
-    // Found a city, open City UI modal, toggle citizens, and edit build queue
+    // Queue Found City, commit turn 1 -> city exists on turn 2!
     client.selectedUnitId = settler.id;
     client.issueUnitOrder("found_city");
-    await flushMicrotasks();
+    expect(client.getUnitPlans().get(settler.id)?.action?.kind).toBe("found_city");
+    client.toggleCommitTurn();
+    await flushMicrotasks(20);
+    expect(client.view!.turn).toBe(2);
 
     const ownCity = client.view!.cities.find((c) => c.ownerId === client.view!.self.id)!;
     expect(ownCity).toBeDefined();
@@ -65,31 +68,34 @@ describe("ClientController end-to-end flow (headless)", () => {
     client.openCityModal(ownCity.id);
     expect(client.openCityModalId).toBe(ownCity.id);
 
-    // Toggle a workable tile manually
+    // Toggle a workable tile manually -> reflected live in previewView!
     const altTile = ownCity.ownDetails!.workableTileIndices.find(
       (idx) => !ownCity.ownDetails!.workedTileIndices.includes(idx),
     )!;
     client.toggleCityWorkerTile(ownCity.id, altTile);
-    await flushMicrotasks();
-    const afterWorker = client.view!.cities.find((c) => c.id === ownCity.id)!;
+    const afterWorker = client.getPreviewView()!.cities.find((c) => c.id === ownCity.id)!;
     expect(afterWorker.ownDetails!.manualWorkers).toBe(true);
     expect(afterWorker.ownDetails!.workedTileIndices).toContain(altTile);
 
-    // Enqueue Barracks and Workers, move Workers up, remove Barracks
+    // Enqueue Barracks and Workers, move Workers up, remove Barracks -> reflected live in previewView!
     client.enqueueCityProduction(ownCity.id, { kind: "building", id: "barracks" });
-    await flushMicrotasks();
     client.enqueueCityProduction(ownCity.id, { kind: "unit", id: "workers" });
-    await flushMicrotasks();
     client.moveQueueItemUp(ownCity.id, 1);
-    await flushMicrotasks();
-    let qCity = client.view!.cities.find((c) => c.id === ownCity.id)!;
+    let qCity = client.getPreviewView()!.cities.find((c) => c.id === ownCity.id)!;
     expect(qCity.ownDetails!.buildQueue[0]).toEqual({ kind: "unit", id: "workers" });
     expect(qCity.ownDetails!.buildQueue[1]).toEqual({ kind: "building", id: "barracks" });
 
     client.removeQueueItem(ownCity.id, 1);
-    await flushMicrotasks();
-    qCity = client.view!.cities.find((c) => c.id === ownCity.id)!;
+    qCity = client.getPreviewView()!.cities.find((c) => c.id === ownCity.id)!;
     expect(qCity.ownDetails!.buildQueue).toHaveLength(1);
+
+    // Undo and Reset Turn work cleanly in planning mode
+    client.undoLastOrder();
+    qCity = client.getPreviewView()!.cities.find((c) => c.id === ownCity.id)!;
+    expect(qCity.ownDetails!.buildQueue).toHaveLength(2);
+    client.resetTurn();
+    qCity = client.getPreviewView()!.cities.find((c) => c.id === ownCity.id)!;
+    expect(qCity.ownDetails!.buildQueue).toHaveLength(0);
 
     client.closeCityModal();
     expect(client.openCityModalId).toBeNull();
@@ -104,20 +110,20 @@ describe("ClientController end-to-end flow (headless)", () => {
     client.closeOptionsModal();
     expect(client.optionsModalOpen).toBe(false);
 
-    // Tech Tree modal & goal selection
+    // Tech Tree modal & goal selection (live preview + persisted on commit)
     client.toggleTechModal();
     expect(client.techModalOpen).toBe(true);
     client.setResearchGoal("the_republic");
-    await flushMicrotasks();
-    expect(client.view!.self.researchGoal).toBe("the_republic");
-    expect(client.view!.self.currentResearch).not.toBeNull();
+    expect(client.getPreviewView()!.self.researchGoal).toBe("the_republic");
+    expect(client.getPreviewView()!.self.currentResearch).not.toBeNull();
     client.closeTechModal();
     expect(client.techModalOpen).toBe(false);
 
-    // End turn -> bot plays -> turn advances to 2
-    client.endTurn();
+    // Commit turn 2 -> bot plays -> turn advances to 3 with researchGoal persisted
+    client.toggleCommitTurn();
     await flushMicrotasks(20);
-    expect(client.view!.turn).toBe(2);
+    expect(client.view!.turn).toBe(3);
+    expect(client.view!.self.researchGoal).toBe("the_republic");
     expect(client.isMyTurn()).toBe(true);
   });
 });

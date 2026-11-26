@@ -1,11 +1,17 @@
-import type { GameCommand, GameEvent, PlayerView } from "@arete/engine";
+import { parseTurnOrders, type GameEvent, type PlayerView, type TurnOrders } from "@arete/engine";
 
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2;
 
 export type ClientMessage =
   | { readonly type: "hello"; readonly version: number; readonly name: string; readonly isBot: boolean }
   | { readonly type: "ready"; readonly ready: boolean }
-  | { readonly type: "command"; readonly seq: number; readonly command: GameCommand }
+  | {
+      readonly type: "submit_orders";
+      readonly seq: number;
+      readonly turn: number;
+      readonly orders: TurnOrders;
+      readonly ready: boolean;
+    }
   | { readonly type: "chat"; readonly text: string };
 
 export interface LobbyPlayerSummary {
@@ -20,7 +26,15 @@ export type ServerMessage =
   | { readonly type: "lobby_state"; readonly players: readonly LobbyPlayerSummary[]; readonly started: boolean }
   | { readonly type: "game_start"; readonly view: PlayerView }
   | { readonly type: "state_update"; readonly view: PlayerView; readonly events: readonly GameEvent[] }
-  | { readonly type: "command_rejected"; readonly seq: number; readonly reason: string }
+  | {
+      readonly type: "orders_accepted";
+      readonly seq: number;
+      readonly turn: number;
+      readonly ready: boolean;
+      readonly readyPlayerIds: readonly number[];
+    }
+  | { readonly type: "orders_rejected"; readonly seq: number; readonly reason: string }
+  | { readonly type: "turn_ready_update"; readonly turn: number; readonly readyPlayerIds: readonly number[] }
   | { readonly type: "chat"; readonly fromPlayerId: number; readonly text: string }
   | { readonly type: "error"; readonly message: string };
 
@@ -37,9 +51,18 @@ export function parseClientMessage(raw: string): ClientMessage | null {
       case "ready":
         if (typeof obj.ready !== "boolean") return null;
         return { type: "ready", ready: obj.ready };
-      case "command":
-        if (typeof obj.seq !== "number" || !obj.command || typeof obj.command !== "object") return null;
-        return { type: "command", seq: obj.seq, command: obj.command as GameCommand };
+      case "submit_orders": {
+        if (
+          typeof obj.seq !== "number" ||
+          typeof obj.turn !== "number" ||
+          typeof obj.ready !== "boolean"
+        ) {
+          return null;
+        }
+        const orders = parseTurnOrders(obj.orders);
+        if (!orders) return null;
+        return { type: "submit_orders", seq: obj.seq, turn: obj.turn, orders, ready: obj.ready };
+      }
       case "chat":
         if (typeof obj.text !== "string") return null;
         return { type: "chat", text: obj.text };

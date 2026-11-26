@@ -65,7 +65,7 @@ describe("Milestone 4 SDL3 Client Assets, Extras, Rush-Buy & Spy Modal", () => {
     try {
       const room = new GameRoom({
         minPlayers: 2,
-        config: { seed: 42, width: 16, height: 12, wrapX: true, wrapY: false, turnMode: "alternating", maxTurns: 50 },
+        config: { seed: 42, width: 16, height: 12, wrapX: true, wrapY: false, turnMode: "wego", maxTurns: 50 },
       });
       const p1Pair = createMemoryTransportPair("p1");
       const p2Pair = createMemoryTransportPair("p2");
@@ -78,10 +78,12 @@ describe("Milestone 4 SDL3 Client Assets, Extras, Rush-Buy & Spy Modal", () => {
       ctrl2.connect();
       await new Promise((r) => setTimeout(r, 25));
 
-      // Found a city for Player 1
+      // Queue found city for Player 1 and commit both players so city exists on turn 2
       const settler = ctrl1.view!.units.find((u) => u.ownerId === ctrl1.view!.self.id && u.type === "settlers")!;
       ctrl1.selectedUnitId = settler.id;
       ctrl1.issueUnitOrder("found_city");
+      ctrl1.toggleCommitTurn();
+      ctrl2.toggleCommitTurn();
       await new Promise((r) => setTimeout(r, 25));
       const city = ctrl1.view!.cities.find((c) => c.ownerId === ctrl1.view!.self.id)!;
 

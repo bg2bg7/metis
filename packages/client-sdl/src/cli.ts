@@ -1,7 +1,6 @@
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { HeuristicBot } from "@arete/bot";
-import type { TurnMode } from "@arete/engine";
 import { createMemoryTransportPair, WebSocketClientTransport, type ClientTransport } from "@arete/protocol";
 import { GameRoom } from "@arete/server";
 import { HexemplioAtlas } from "./atlas";
@@ -36,7 +35,6 @@ async function main(): Promise<void> {
   const botCount = Number(getArg("bots", "3"));
   const width = Number(getArg("width", "32"));
   const height = Number(getArg("height", "22"));
-  const turnMode = getArg("mode", "alternating") as TurnMode;
 
   const assetsRoot = resolve(import.meta.dir, "../../../assets/hexemplio");
   const sdl = Sdl3Context.create("Arete — Freeciv civ2civ3 (SDL3)", 1280, 800, findSystemFont());
@@ -50,7 +48,7 @@ async function main(): Promise<void> {
     console.log(`[Arete Client] Connecting to ${connectUrl} as ${playerName}...`);
     transport = new WebSocketClientTransport(connectUrl);
   } else {
-    console.log(`[Arete Client] Starting local quick-play (seed=${seed}, bots=${botCount}, mode=${turnMode})...`);
+    console.log(`[Arete Client] Starting local WeGo quick-play (seed=${seed}, bots=${botCount})...`);
     const room = new GameRoom({
       minPlayers: 1 + botCount,
       config: {
@@ -59,7 +57,7 @@ async function main(): Promise<void> {
         height,
         wrapX: true,
         wrapY: false,
-        turnMode,
+        turnMode: "wego",
         maxTurns: 250,
       },
     });

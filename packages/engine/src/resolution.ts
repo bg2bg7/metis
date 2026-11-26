@@ -1,0 +1,714 @@
+import {
+  BUILDINGS,
+  FORTRESS_HEAL_PCT,
+  getAvailableTechs,
+  getNextTechForGoal,
+  getTechBulbCost,
+  hexDistance,
+  hexToIndex,
+  isAirClass,
+  isLandClass,
+  isSeaClass,
+  SINGLE_MOVE,
+  TERRAIN_TRANSFORMS,
+  UNIT_TYPES,
+  type BuildingId,
+  type HexCoord,
+  type SeededRng,
+} from "@arete/shared";
+import {
+  checkEliminationAndVictory,
+  execAttackUnit,
+  execBombardTile,
+  execBuyProduction,
+  execDeclareWar,
+  execDetonateNuke,
+  execDiplomatAction,
+  execEstablishEmbassy,
+  execEstablishTradeRoute,
+  execFortifyUnit,
+  execFoundCity,
+  execLoadUnit,
+  execMoveUnit,
+  execParadropUnit,
+  execProposeTreaty,
+  execRespondTreaty,
+  execSetCityProduction,
+  execSetCitySpecialists,
+  execSetCityWorkers,
+  execSetResearch,
+  execSetResearchGoal,
+  execSetTaxRates,
+  execStartRevolution,
+  execUnloadUnit,
+  execUpgradeUnit,
+  execWorkTile,
+  hasEnemyUnitsAt,
+  hasNonAlliedForeignUnitsAt,
+  isAirRefuelPoint,
+  removeUnitAndCargo,
+  type ActionExecResult,
+} from "./actions";
+import { recomputeBorders } from "./borders";
+import {
+  assignCityWorkers,
+  clampRatesForGovernment,
+  evaluateCity,
+  processCityTurn,
+  processEmpireUnitGoldUpkeep,
+} from "./city";
+import { findCityAt } from "./combat";
+import {
+  advanceDiplomacyTurn,
+  canAttackPlayer,
+  checkFirstContacts,
+  getEmbassyTechLeakDiscount,
+} from "./diplomacy";
+import type { TurnOrders, UnitOrder } from "./orders";
+import type { GameEvent, GameState, UnitOrderAction } from "./state";
+import { recomputePlayerVision } from "./visibility";
+import { applyTurnStartWonderEffects, cityHasActiveBuilding, getEffectiveMoveRate } from "./wonders";
+
+export interface TurnResolutionResult {
+  readonly events: readonly GameEvent[];
+  readonly rejectedOrders: ReadonlyMap<number, readonly string[]>;
+}
+
+function shuffleDeterministic<T>(items: T[], rng: SeededRng): T[] {
+  for (let i = items.length - 1; i > 0; i--) {
+    const j = rng.nextInt(0, i);
+    const tmp = items[i]!;
+    items[i] = items[j]!;
+    items[j] = tmp;
+  }
+  return items;
+}
+
+function hasAdjacentEnemy(state: GameState, playerId: number, coord: HexCoord): boolean {
+  for (const other of state.units.values()) {
+    if (
+      other.ownerId !== playerId &&
+      canAttackPlayer(state, playerId, other.ownerId) &&
+      hexDistance(coord, other, state.topology) === 1
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Resolves contested simultaneous Great Wonder completions fairly:
+ * highest shield surplus wins, with ties broken deterministically via `state.rng`.
+ */
+function resolveContestedWonders(state: GameState): Map<BuildingId, number> {
+  const contenders = new Map<BuildingId, Array<{ cityId: number; shieldSurplus: number }>>();
+
+  for (const pid of state.playerOrder) {
+    const player = state.players.get(pid)!;
+    if (!player.alive) continue;
+    const playerCities = [...state.cities.values()]
+      .filter((c) => c.ownerId === pid)
+      .sort((a, b) => a.id - b.id);
+
+    for (const city of playerCities) {
+      if (city.production.kind !== "building") continue;
+      const bDef = BUILDINGS[city.production.id];
+      if (!bDef.isGreatWonder) continue;
+      if (state.builtWonders.has(bDef.id) || state.destroyedWonders.has(bDef.id)) continue;
+      if (city.buildings.has(bDef.id)) continue;
+
+      if (!city.manualWorkers) {
+        assignCityWorkers(state, city);
+      }
+      const summary = evaluateCity(state, city);
+      if (summary.inDisorder) continue;
+      const projectedShields = city.shieldStock + Math.max(0, summary.shieldSurplus);
+      if (projectedShields >= bDef.buildCost) {
+        const list = contenders.get(bDef.id) ?? [];
+        list.push({ cityId: city.id, shieldSurplus: summary.shieldSurplus });
+        contenders.set(bDef.id, list);
+      }
+    }
+  }
+
+  const winners = new Map<BuildingId, number>();
+  const sortedWonderIds = [...contenders.keys()].sort();
+  for (const wonderId of sortedWonderIds) {
+    const list = contenders.get(wonderId)!;
+    if (list.length === 1) {
+      winners.set(wonderId, list[0]!.cityId);
+      continue;
+    }
+    list.sort((a, b) => b.shieldSurplus - a.shieldSurplus || a.cityId - b.cityId);
+    const bestSurplus = list[0]!.shieldSurplus;
+    const tied = list.filter((c) => c.shieldSurplus === bestSurplus);
+    const pick = tied.length === 1 ? tied[0]! : tied[state.rng.nextInt(0, tied.length - 1)]!;
+    winners.set(wonderId, pick.cityId);
+  }
+  return winners;
+}
+
+/**
+ * Deterministic 7-phase Dominions-style WeGo simultaneous turn resolution.
+ *
+ * Phases:
+ * 1. Diplomacy & Empire/City Administration
+ * 2. Economic Spending (Rush-Buy & Unit Upgrades)
+ * 3. Embarkation (`load`)
+ * 4. Interleaved Step-by-Step Movement & Combat (seeded shuffle per step)
+ * 5. Tactical & Special Actions (attack, bombard, unload, paradrop, nuke, spy, trade, embassy)
+ * 6. City Founding, Worker Tasks & Fortify (seeded shuffle)
+ * 7. End-of-Turn World Advancement (cities, wonders, upkeep, research, healing, borders, vision, turn++)
+ */
+export function resolveTurn(
+  state: GameState,
+  ordersByPlayer: ReadonlyMap<number, TurnOrders>,
+): TurnResolutionResult {
+  const events: GameEvent[] = [];
+  const rejectedByPlayer = new Map<number, string[]>();
+  const recordReject = (playerId: number, res: ActionExecResult) => {
+    if (res.ok) return;
+    const list = rejectedByPlayer.get(playerId) ?? [];
+    list.push(res.reason);
+    rejectedByPlayer.set(playerId, list);
+  };
+
+  if (state.gameOver) {
+    return { events, rejectedOrders: rejectedByPlayer };
+  }
+
+  const alivePlayerIds = state.playerOrder.filter((pid) => state.players.get(pid)?.alive);
+
+  // =========================================================================
+  // PHASE 1: Diplomacy & Empire/City Administration
+  // =========================================================================
+  for (const pid of alivePlayerIds) {
+    const orders = ordersByPlayer.get(pid);
+    if (!orders) continue;
+
+    // 1a. Diplomacy: declare wars first (so attacks this turn are valid), then respond, then propose
+    if (orders.diplomacy?.declareWars) {
+      for (const targetId of orders.diplomacy.declareWars) {
+        recordReject(pid, execDeclareWar(state, pid, targetId, events));
+      }
+    }
+    if (orders.diplomacy?.respondTreaties) {
+      for (const r of orders.diplomacy.respondTreaties) {
+        recordReject(pid, execRespondTreaty(state, pid, r.treatyId, r.accept, events));
+      }
+    }
+    if (orders.diplomacy?.proposeTreaties) {
+      for (const p of orders.diplomacy.proposeTreaties) {
+        recordReject(pid, execProposeTreaty(state, pid, p.toPlayerId, p.clauses, events));
+      }
+    }
+
+    // 1b. Empire settings
+    if (orders.empire) {
+      if (orders.empire.researchGoal !== undefined) {
+        recordReject(pid, execSetResearchGoal(state, pid, orders.empire.researchGoal));
+      }
+      if (orders.empire.research !== undefined) {
+        recordReject(pid, execSetResearch(state, pid, orders.empire.research));
+      }
+      if (orders.empire.revolution !== undefined) {
+        recordReject(pid, execStartRevolution(state, pid, orders.empire.revolution, events));
+      }
+      if (orders.empire.taxRates !== undefined) {
+        const { tax, luxury, science } = orders.empire.taxRates;
+        recordReject(pid, execSetTaxRates(state, pid, tax, luxury, science));
+      }
+    }
+
+    // 1c. City settings (production, queue, workers, specialists)
+    const sortedCityOrders = [...orders.cities].sort((a, b) => a.cityId - b.cityId);
+    for (const co of sortedCityOrders) {
+      if (co.production !== undefined) {
+        recordReject(pid, execSetCityProduction(state, pid, co.cityId, co.production, co.buildQueue));
+      } else if (co.buildQueue !== undefined) {
+        const city = state.cities.get(co.cityId);
+        if (city && city.ownerId === pid) {
+          recordReject(pid, execSetCityProduction(state, pid, co.cityId, city.production, co.buildQueue));
+        }
+      }
+      if (co.workedTileIndices !== undefined) {
+        recordReject(pid, execSetCityWorkers(state, pid, co.cityId, co.workedTileIndices));
+      }
+      if (co.specialists !== undefined) {
+        recordReject(pid, execSetCitySpecialists(state, pid, co.cityId, co.specialists));
+      }
+    }
+  }
+
+  // =========================================================================
+  // PHASE 2: Economic Spending (Rush-Buy & Unit Upgrades)
+  // =========================================================================
+  for (const pid of alivePlayerIds) {
+    const orders = ordersByPlayer.get(pid);
+    if (!orders) continue;
+
+    const sortedCityOrders = [...orders.cities].sort((a, b) => a.cityId - b.cityId);
+    for (const co of sortedCityOrders) {
+      if (co.buyProduction) {
+        recordReject(pid, execBuyProduction(state, pid, co.cityId, events));
+      }
+    }
+
+    const sortedUnitOrders = [...orders.units].sort((a, b) => a.unitId - b.unitId);
+    for (const uo of sortedUnitOrders) {
+      if (uo.action?.kind === "upgrade") {
+        recordReject(pid, execUpgradeUnit(state, pid, uo.unitId, events));
+      }
+    }
+  }
+
+  // Build lookup of submitted UnitOrder per unitId
+  const submittedUnitOrders = new Map<number, { playerId: number; order: UnitOrder }>();
+  for (const pid of alivePlayerIds) {
+    const orders = ordersByPlayer.get(pid);
+    if (!orders) continue;
+    for (const uo of orders.units) {
+      const u = state.units.get(uo.unitId);
+      if (u && u.ownerId === pid) {
+        submittedUnitOrders.set(uo.unitId, { playerId: pid, order: uo });
+      }
+    }
+  }
+
+  // =========================================================================
+  // PHASE 3: Immediate Embarkation (`load` with no preceding path)
+  // =========================================================================
+  const immediateLoads = [...submittedUnitOrders.values()]
+    .filter((entry) => entry.order.action?.kind === "load" && (!entry.order.path || entry.order.path.length === 0))
+    .sort((a, b) => a.order.unitId - b.order.unitId);
+  for (const entry of immediateLoads) {
+    if (entry.order.action?.kind === "load") {
+      recordReject(entry.playerId, execLoadUnit(state, entry.playerId, entry.order.unitId, entry.order.action.transportId, events));
+    }
+  }
+
+  // =========================================================================
+  // PHASE 4: Interleaved Step-by-Step Movement & Combat
+  // =========================================================================
+  interface ActiveUnitQueue {
+    readonly ownerId: number;
+    path: HexCoord[];
+    action?: UnitOrderAction;
+    interrupted: boolean;
+  }
+
+  const activeQueues = new Map<number, ActiveUnitQueue>();
+  const allUnitsSorted = [...state.units.values()].sort((a, b) => a.id - b.id);
+  for (const unit of allUnitsSorted) {
+    const player = state.players.get(unit.ownerId);
+    if (!player?.alive) continue;
+
+    const sub = submittedUnitOrders.get(unit.id);
+    if (sub) {
+      if (sub.order.clearStandingOrder) {
+        unit.standingOrder = null;
+        continue;
+      }
+      unit.standingOrder = null;
+      const path = sub.order.path ? [...sub.order.path] : [];
+      const action = sub.order.action;
+      // Skip already-executed Phase 2/3 actions
+      const remainingAction =
+        action?.kind === "upgrade" || (action?.kind === "load" && path.length === 0) ? undefined : action;
+      if (path.length > 0 || remainingAction) {
+        activeQueues.set(unit.id, {
+          ownerId: unit.ownerId,
+          path,
+          ...(remainingAction ? { action: remainingAction } : {}),
+          interrupted: false,
+        });
+      }
+    } else if (unit.standingOrder) {
+      activeQueues.set(unit.id, {
+        ownerId: unit.ownerId,
+        path: [...unit.standingOrder.path],
+        ...(unit.standingOrder.action ? { action: unit.standingOrder.action } : {}),
+        interrupted: false,
+      });
+    }
+  }
+
+  let stepRounds = 0;
+  while (stepRounds++ < 64) {
+    const stepCandidates: number[] = [];
+    for (const [unitId, q] of activeQueues.entries()) {
+      if (q.interrupted || q.path.length === 0) continue;
+      const unit = state.units.get(unitId);
+      if (!unit || unit.movesLeft <= 0 || unit.transportId != null) continue;
+      stepCandidates.push(unitId);
+    }
+    if (stepCandidates.length === 0) break;
+
+    stepCandidates.sort((a, b) => a - b);
+    shuffleDeterministic(stepCandidates, state.rng);
+
+    let anyMovedOrFought = false;
+    for (const unitId of stepCandidates) {
+      const q = activeQueues.get(unitId);
+      const unit = state.units.get(unitId);
+      if (!q || !unit || q.interrupted || q.path.length === 0 || unit.movesLeft <= 0) continue;
+
+      const nextHex = q.path[0]!;
+      if (
+        nextHex.col < 0 ||
+        nextHex.col >= state.topology.width ||
+        nextHex.row < 0 ||
+        nextHex.row >= state.topology.height ||
+        hexDistance(unit, nextHex, state.topology) !== 1
+      ) {
+        q.interrupted = true;
+        q.path = [];
+        continue;
+      }
+
+      if (hasEnemyUnitsAt(state, nextHex, unit.ownerId)) {
+        const aDef = UNIT_TYPES[unit.type];
+        if (aDef.attack > 0) {
+          recordReject(unit.ownerId, execAttackUnit(state, unit.ownerId, unit.id, nextHex, events));
+          anyMovedOrFought = true;
+        }
+        q.path = [];
+        q.interrupted = true;
+        continue;
+      }
+
+      if (hasNonAlliedForeignUnitsAt(state, nextHex, unit.ownerId)) {
+        q.path = [];
+        q.interrupted = true;
+        continue;
+      }
+
+      const moveRes = execMoveUnit(state, unit.ownerId, unit.id, nextHex, events);
+      if (!moveRes.ok) {
+        recordReject(unit.ownerId, moveRes);
+        q.path = [];
+        q.interrupted = true;
+        continue;
+      }
+
+      anyMovedOrFought = true;
+      q.path.shift();
+
+      // Enemy sighting along a multi-turn goto interrupts remaining standing path after this turn
+      if (q.path.length > 0 && hasAdjacentEnemy(state, unit.ownerId, unit)) {
+        q.interrupted = true;
+      }
+    }
+
+    if (!anyMovedOrFought) break;
+  }
+
+  // Persist uncompleted multi-turn standing orders
+  for (const [unitId, q] of activeQueues.entries()) {
+    const unit = state.units.get(unitId);
+    if (!unit) continue;
+    if (!q.interrupted && q.path.length > 0) {
+      unit.standingOrder = {
+        path: [...q.path],
+        ...(q.action ? { action: q.action } : {}),
+      };
+    } else {
+      unit.standingOrder = null;
+    }
+  }
+
+  // =========================================================================
+  // PHASE 5: Tactical & Special Actions (seeded shuffle)
+  // =========================================================================
+  const tacticalUnits = [...activeQueues.entries()]
+    .filter(([unitId, q]) => {
+      if (q.interrupted || q.path.length > 0 || !q.action) return false;
+      if (!state.units.has(unitId)) return false;
+      return (
+        q.action.kind === "attack" ||
+        q.action.kind === "bombard" ||
+        q.action.kind === "load" ||
+        q.action.kind === "unload" ||
+        q.action.kind === "paradrop" ||
+        q.action.kind === "detonate_nuke" ||
+        q.action.kind === "diplomat_action" ||
+        q.action.kind === "establish_trade_route" ||
+        q.action.kind === "establish_embassy"
+      );
+    })
+    .map(([unitId]) => unitId)
+    .sort((a, b) => a - b);
+  shuffleDeterministic(tacticalUnits, state.rng);
+
+  for (const unitId of tacticalUnits) {
+    const unit = state.units.get(unitId);
+    const q = activeQueues.get(unitId);
+    if (!unit || !q?.action) continue;
+    const act = q.action;
+    switch (act.kind) {
+      case "attack":
+        recordReject(unit.ownerId, execAttackUnit(state, unit.ownerId, unit.id, act.target, events));
+        break;
+      case "bombard":
+        recordReject(unit.ownerId, execBombardTile(state, unit.ownerId, unit.id, act.target, events));
+        break;
+      case "load":
+        recordReject(unit.ownerId, execLoadUnit(state, unit.ownerId, unit.id, act.transportId, events));
+        break;
+      case "unload":
+        recordReject(unit.ownerId, execUnloadUnit(state, unit.ownerId, unit.id, act.to, events));
+        break;
+      case "paradrop":
+        recordReject(unit.ownerId, execParadropUnit(state, unit.ownerId, unit.id, act.to, events));
+        break;
+      case "detonate_nuke":
+        recordReject(unit.ownerId, execDetonateNuke(state, unit.ownerId, unit.id, act.target, events));
+        break;
+      case "diplomat_action":
+        recordReject(
+          unit.ownerId,
+          execDiplomatAction(
+            state,
+            unit.ownerId,
+            unit.id,
+            act.action,
+            {
+              targetCityId: act.targetCityId,
+              targetUnitId: act.targetUnitId,
+              targetTechId: act.targetTechId,
+              targetBuildingId: act.targetBuildingId,
+            },
+            events,
+          ),
+        );
+        break;
+      case "establish_trade_route":
+        recordReject(unit.ownerId, execEstablishTradeRoute(state, unit.ownerId, unit.id, act.targetCityId, events));
+        break;
+      case "establish_embassy":
+        recordReject(unit.ownerId, execEstablishEmbassy(state, unit.ownerId, unit.id, act.targetCityId, events));
+        break;
+    }
+  }
+
+  // =========================================================================
+  // PHASE 6: City Founding, Worker Tasks & Fortify (seeded shuffle)
+  // =========================================================================
+  const civilUnits = [...activeQueues.entries()]
+    .filter(([unitId, q]) => {
+      if (q.interrupted || q.path.length > 0 || !q.action) return false;
+      if (!state.units.has(unitId)) return false;
+      return (
+        q.action.kind === "found_city" ||
+        q.action.kind === "work_tile" ||
+        q.action.kind === "fortify" ||
+        q.action.kind === "skip"
+      );
+    })
+    .map(([unitId]) => unitId)
+    .sort((a, b) => a - b);
+  shuffleDeterministic(civilUnits, state.rng);
+
+  for (const unitId of civilUnits) {
+    const unit = state.units.get(unitId);
+    const q = activeQueues.get(unitId);
+    if (!unit || !q?.action) continue;
+    const act = q.action;
+    if (act.kind === "found_city") {
+      recordReject(unit.ownerId, execFoundCity(state, unit.ownerId, unit.id, act.name, events));
+    } else if (act.kind === "work_tile") {
+      recordReject(unit.ownerId, execWorkTile(state, unit.ownerId, unit.id, act.task));
+    } else if (act.kind === "fortify") {
+      recordReject(unit.ownerId, execFortifyUnit(state, unit.ownerId, unit.id));
+    } else if (act.kind === "skip") {
+      unit.movesLeft = 0;
+    }
+  }
+
+  // =========================================================================
+  // PHASE 7: End-of-Turn World Advancement
+  // =========================================================================
+  const contestedWonderWinners = resolveContestedWonders(state);
+
+  for (const pid of state.playerOrder) {
+    const player = state.players.get(pid)!;
+    if (!player.alive) continue;
+
+    // Anarchy countdown
+    if (player.government === "anarchy") {
+      player.anarchyTurnsLeft = Math.max(0, player.anarchyTurnsLeft - 1);
+      if (player.anarchyTurnsLeft === 0 && player.targetGovernment) {
+        player.government = player.targetGovernment;
+        player.targetGovernment = null;
+        clampRatesForGovernment(player);
+        events.push({ type: "government_changed", playerId: pid, government: player.government });
+      }
+    }
+
+    // Cities
+    const playerCities = [...state.cities.values()]
+      .filter((c) => c.ownerId === pid)
+      .sort((a, b) => a.id - b.id);
+    for (const city of playerCities) {
+      events.push(...processCityTurn(state, city, player, contestedWonderWinners));
+    }
+
+    // Mixed gold upkeep step 2: lump-sum unit gold upkeep across empire
+    events.push(...processEmpireUnitGoldUpkeep(state, player));
+
+    // Research completion
+    if (!player.currentResearch) {
+      if (player.researchGoal) {
+        player.currentResearch = getNextTechForGoal(player.researchGoal, player.knownTechs);
+      }
+      if (!player.currentResearch) {
+        const avail = getAvailableTechs(player.knownTechs);
+        if (avail.length > 0) player.currentResearch = avail[0]!;
+      }
+    }
+    if (player.currentResearch) {
+      const leakDisc = getEmbassyTechLeakDiscount(state, pid, player.currentResearch);
+      const cost = getTechBulbCost(player.currentResearch, player.knownTechs.size, leakDisc);
+      if (player.researchBulbs >= cost) {
+        const researched = player.currentResearch;
+        player.researchBulbs -= cost;
+        player.knownTechs.add(researched);
+        events.push({ type: "tech_researched", playerId: pid, techId: researched });
+
+        if (player.researchGoal === researched) {
+          player.researchGoal = null;
+        }
+        if (player.researchGoal) {
+          player.currentResearch = getNextTechForGoal(player.researchGoal, player.knownTechs);
+        } else {
+          const avail = getAvailableTechs(player.knownTechs);
+          player.currentResearch = avail[0] ?? null;
+        }
+      }
+    }
+
+    // Refresh units, advance worker tasks, air fuel/heli attrition, and heal resting units
+    const ownedUnits = [...state.units.values()]
+      .filter((u) => u.ownerId === pid)
+      .sort((a, b) => a.id - b.id);
+
+    for (const unit of ownedUnits) {
+      if (!state.units.has(unit.id)) continue;
+      const uDef = UNIT_TYPES[unit.type];
+
+      if (uDef.fuel > 0) {
+        if (isAirRefuelPoint(state, unit)) {
+          unit.fuelLeft = uDef.fuel;
+        } else {
+          const remaining = (unit.fuelLeft ?? uDef.fuel) - 1;
+          if (remaining <= 0) {
+            const coord = { col: unit.col, row: unit.row };
+            removeUnitAndCargo(state, unit.id);
+            events.push({ type: "unit_crashed_fuel", unitId: unit.id, ownerId: pid, coord });
+            continue;
+          }
+          unit.fuelLeft = remaining;
+        }
+      }
+
+      if (uDef.unitClass === "heli" && !isAirRefuelPoint(state, unit)) {
+        const loss = Math.max(1, Math.floor(uDef.hitpoints * 0.1));
+        unit.hp = Math.max(1, unit.hp - loss);
+      }
+
+      if (unit.workerTask) {
+        const nextTurns = unit.workerTask.turnsRemaining - 1;
+        if (nextTurns <= 0) {
+          const tile = state.tiles[hexToIndex(unit, state.topology)]!;
+          const kind = unit.workerTask.kind;
+          if (kind === "clear_terrain") {
+            const nextTerrain = TERRAIN_TRANSFORMS[tile.terrain].clearResult;
+            if (nextTerrain) {
+              tile.terrain = nextTerrain;
+              events.push({ type: "terrain_transformed", coord: { col: unit.col, row: unit.row }, newTerrain: nextTerrain });
+            }
+          } else if (kind === "plant_forest") {
+            const nextTerrain = TERRAIN_TRANSFORMS[tile.terrain].plantResult;
+            if (nextTerrain) {
+              tile.terrain = nextTerrain;
+              tile.extras.delete("irrigation");
+              tile.extras.delete("farmland");
+              events.push({ type: "terrain_transformed", coord: { col: unit.col, row: unit.row }, newTerrain: nextTerrain });
+            }
+          } else if (kind === "transform_terrain") {
+            const nextTerrain = TERRAIN_TRANSFORMS[tile.terrain].transformResult;
+            if (nextTerrain) {
+              tile.terrain = nextTerrain;
+              events.push({ type: "terrain_transformed", coord: { col: unit.col, row: unit.row }, newTerrain: nextTerrain });
+            }
+          } else if (kind === "clean_pollution") {
+            tile.extras.delete("pollution");
+          } else if (kind === "clean_fallout") {
+            tile.extras.delete("fallout");
+          } else {
+            tile.extras.add(kind);
+            if (kind === "fortress" || kind === "airbase" || kind === "buoy") {
+              tile.fortressOwnerId = unit.ownerId;
+              recomputeBorders(state);
+            }
+            events.push({
+              type: "tile_improved",
+              coord: { col: unit.col, row: unit.row },
+              extra: kind,
+            });
+          }
+          unit.workerTask = null;
+        } else {
+          unit.workerTask = { ...unit.workerTask, turnsRemaining: nextTurns };
+        }
+      } else if (!unit.actedThisTurn && unit.hp < uDef.hitpoints && (uDef.unitClass !== "heli" || isAirRefuelPoint(state, unit))) {
+        const city = findCityAt(state, unit);
+        const tile = state.tiles[hexToIndex(unit, state.topology)]!;
+        const fullCityHeal =
+          city &&
+          city.ownerId === pid &&
+          ((isLandClass(uDef.unitClass) &&
+            (cityHasActiveBuilding(state, city, "barracks") ||
+              cityHasActiveBuilding(state, city, "barracks_ii") ||
+              cityHasActiveBuilding(state, city, "barracks_iii"))) ||
+            (isSeaClass(uDef.unitClass) && city.buildings.has("port_facility")) ||
+            (isAirClass(uDef.unitClass) && city.buildings.has("airport")));
+        const healAmount =
+          city && city.ownerId === pid
+            ? fullCityHeal
+              ? uDef.hitpoints
+              : Math.ceil(uDef.hitpoints * 0.35)
+            : isLandClass(uDef.unitClass) && (tile.extras.has("fortress") || tile.extras.has("airbase"))
+              ? Math.ceil((uDef.hitpoints * FORTRESS_HEAL_PCT) / 100)
+              : Math.ceil(uDef.hitpoints * (unit.fortified ? 0.2 : 0.1));
+        unit.hp = Math.min(uDef.hitpoints, unit.hp + healAmount);
+      }
+
+      const effectiveMove = getEffectiveMoveRate(state, player, unit.type);
+      unit.movesLeft = unit.workerTask ? 0 : effectiveMove * SINGLE_MOVE;
+      unit.actedThisTurn = false;
+      unit.paradroppedThisTurn = false;
+    }
+
+    applyTurnStartWonderEffects(state, player, events);
+    player.turnReady = false;
+  }
+
+  advanceDiplomacyTurn(state, events);
+  recomputeBorders(state);
+  for (const pid of state.playerOrder) {
+    const p = state.players.get(pid)!;
+    if (p.alive) recomputePlayerVision(state, pid);
+  }
+  checkFirstContacts(state, events);
+
+  state.turn += 1;
+  checkEliminationAndVictory(state, events);
+
+  if (!state.gameOver) {
+    events.push({ type: "turn_started", turn: state.turn });
+  }
+
+  return { events, rejectedOrders: rejectedByPlayer };
+}

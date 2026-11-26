@@ -1,0 +1,744 @@
+import {
+  BUILDINGS,
+  canResearchTech,
+  getMissingPrereqChain,
+  getNextTechForGoal,
+  getRushBuyCost,
+  getUnitUpgradeCost,
+  getUpgradeTarget,
+  GOVERNMENTS,
+  hexDistance,
+  UNIT_TYPES,
+  type GovernmentId,
+  type HexCoord,
+  type TechId,
+} from "@arete/shared";
+import type {
+  CitySpecialists,
+  CityView,
+  PlayerView,
+  ProductionTarget,
+  TreatyClause,
+  UnitOrderAction,
+  UnitView,
+} from "./state";
+
+export const TURN_ORDERS_VERSION = 1;
+
+export interface UnitOrder {
+  readonly unitId: number;
+  /** Ordered sequence of adjacent hex steps (may enter fogged/unknown tiles). */
+  readonly path?: readonly HexCoord[];
+  /** Optional terminal action performed after path completes (or immediately if no path). */
+  readonly action?: UnitOrderAction;
+  /** Explicitly clears any persisted multi-turn standing order on this unit. */
+  readonly clearStandingOrder?: boolean;
+}
+
+export interface CityOrder {
+  readonly cityId: number;
+  readonly production?: ProductionTarget;
+  readonly buildQueue?: readonly ProductionTarget[];
+  /** `null` re-enables Auto-Governor; array sets manual worked tile indices. */
+  readonly workedTileIndices?: readonly number[] | null;
+  readonly specialists?: Readonly<CitySpecialists>;
+  readonly buyProduction?: boolean;
+}
+
+export interface EmpireOrder {
+  readonly research?: TechId;
+  readonly researchGoal?: TechId | null;
+  readonly taxRates?: { readonly tax: number; readonly luxury: number; readonly science: number };
+  readonly revolution?: Exclude<GovernmentId, "anarchy">;
+}
+
+export interface ProposeTreatyOrder {
+  readonly toPlayerId: number;
+  readonly clauses: readonly TreatyClause[];
+}
+
+export interface RespondTreatyOrder {
+  readonly treatyId: number;
+  readonly accept: boolean;
+}
+
+export interface DiplomacyOrder {
+  readonly proposeTreaties?: readonly ProposeTreatyOrder[];
+  readonly respondTreaties?: readonly RespondTreatyOrder[];
+  readonly declareWars?: readonly number[];
+}
+
+export interface TurnOrders {
+  readonly version: number;
+  readonly turn: number;
+  readonly units: readonly UnitOrder[];
+  readonly cities: readonly CityOrder[];
+  readonly empire?: EmpireOrder;
+  readonly diplomacy?: DiplomacyOrder;
+}
+
+export interface OrderValidationIssue {
+  readonly scope: "turn" | "unit" | "city" | "empire" | "diplomacy";
+  readonly entityId?: number;
+  readonly reason: string;
+}
+
+export interface EffectiveUnitPlan {
+  readonly unitId: number;
+  readonly path: readonly HexCoord[];
+  readonly action?: UnitOrderAction;
+  readonly isStanding: boolean;
+}
+
+export interface PlanningPreview {
+  /** Derived PlayerView reflecting planned empire/city/gold changes (strictly fog-safe). */
+  readonly view: PlayerView;
+  /** Planned gold spent this turn (rush-buys + unit upgrades). */
+  readonly plannedGoldSpent: number;
+  /** Effective planned orders per owned unit (merging TurnOrders + unit.standingOrder). */
+  readonly unitPlans: ReadonlyMap<number, EffectiveUnitPlan>;
+  /** Non-fatal validation issues detected against current PlayerView. */
+  readonly issues: readonly OrderValidationIssue[];
+}
+
+export function createEmptyTurnOrders(turn: number): TurnOrders {
+  return {
+    version: TURN_ORDERS_VERSION,
+    turn,
+    units: [],
+    cities: [],
+  };
+}
+
+function isHexCoord(v: unknown): v is HexCoord {
+  if (!v || typeof v !== "object") return false;
+  const o = v as Record<string, unknown>;
+  return typeof o.col === "number" && Number.isInteger(o.col) && typeof o.row === "number" && Number.isInteger(o.row);
+}
+
+function isUnitOrderAction(v: unknown): v is UnitOrderAction {
+  if (!v || typeof v !== "object") return false;
+  const o = v as Record<string, unknown>;
+  if (typeof o.kind !== "string") return false;
+  switch (o.kind) {
+    case "attack":
+    case "bombard":
+    case "detonate_nuke":
+      return isHexCoord(o.target);
+    case "unload":
+    case "paradrop":
+      return isHexCoord(o.to);
+    case "fortify":
+    case "upgrade":
+    case "skip":
+      return true;
+    case "found_city":
+      return o.name === undefined || typeof o.name === "string";
+    case "work_tile":
+      return typeof o.task === "string";
+    case "load":
+      return typeof o.transportId === "number" && Number.isInteger(o.transportId);
+    case "diplomat_action":
+      return typeof o.action === "string";
+    case "establish_trade_route":
+    case "establish_embassy":
+      return typeof o.targetCityId === "number" && Number.isInteger(o.targetCityId);
+    default:
+      return false;
+  }
+}
+
+function isProductionTarget(v: unknown): v is ProductionTarget {
+  if (!v || typeof v !== "object") return false;
+  const o = v as Record<string, unknown>;
+  return (o.kind === "unit" || o.kind === "building") && typeof o.id === "string";
+}
+
+/**
+ * Validates and parses an untrusted JSON payload into a clean `TurnOrders` object.
+ * Returns `null` if structurally invalid.
+ */
+export function parseTurnOrders(raw: unknown): TurnOrders | null {
+  if (!raw || typeof raw !== "object") return null;
+  const obj = raw as Record<string, unknown>;
+  if (typeof obj.version !== "number" || obj.version !== TURN_ORDERS_VERSION) return null;
+  if (typeof obj.turn !== "number" || !Number.isInteger(obj.turn) || obj.turn < 1) return null;
+  if (!Array.isArray(obj.units) || !Array.isArray(obj.cities)) return null;
+
+  const units: UnitOrder[] = [];
+  for (const item of obj.units) {
+    if (!item || typeof item !== "object") return null;
+    const u = item as Record<string, unknown>;
+    if (typeof u.unitId !== "number" || !Number.isInteger(u.unitId)) return null;
+    let path: HexCoord[] | undefined;
+    if (u.path !== undefined) {
+      if (!Array.isArray(u.path)) return null;
+      path = [];
+      for (const h of u.path) {
+        if (!isHexCoord(h)) return null;
+        path.push({ col: h.col, row: h.row });
+      }
+    }
+    let action: UnitOrderAction | undefined;
+    if (u.action !== undefined) {
+      if (!isUnitOrderAction(u.action)) return null;
+      action = u.action;
+    }
+    if (u.clearStandingOrder !== undefined && typeof u.clearStandingOrder !== "boolean") return null;
+    units.push({
+      unitId: u.unitId,
+      ...(path ? { path } : {}),
+      ...(action ? { action } : {}),
+      ...(u.clearStandingOrder ? { clearStandingOrder: true } : {}),
+    });
+  }
+
+  const cities: CityOrder[] = [];
+  for (const item of obj.cities) {
+    if (!item || typeof item !== "object") return null;
+    const c = item as Record<string, unknown>;
+    if (typeof c.cityId !== "number" || !Number.isInteger(c.cityId)) return null;
+    if (c.production !== undefined && !isProductionTarget(c.production)) return null;
+    if (c.buildQueue !== undefined) {
+      if (!Array.isArray(c.buildQueue) || !c.buildQueue.every(isProductionTarget)) return null;
+    }
+    if (c.workedTileIndices !== undefined && c.workedTileIndices !== null) {
+      if (
+        !Array.isArray(c.workedTileIndices) ||
+        !c.workedTileIndices.every((n) => typeof n === "number" && Number.isInteger(n))
+      ) {
+        return null;
+      }
+    }
+    if (c.specialists !== undefined) {
+      if (!c.specialists || typeof c.specialists !== "object") return null;
+      const sp = c.specialists as Record<string, unknown>;
+      if (
+        typeof sp.entertainer !== "number" ||
+        typeof sp.taxman !== "number" ||
+        typeof sp.scientist !== "number"
+      ) {
+        return null;
+      }
+    }
+    if (c.buyProduction !== undefined && typeof c.buyProduction !== "boolean") return null;
+    cities.push({
+      cityId: c.cityId,
+      ...(c.production ? { production: c.production as ProductionTarget } : {}),
+      ...(c.buildQueue ? { buildQueue: [...(c.buildQueue as ProductionTarget[])] } : {}),
+      ...(c.workedTileIndices !== undefined
+        ? { workedTileIndices: c.workedTileIndices === null ? null : [...(c.workedTileIndices as number[])] }
+        : {}),
+      ...(c.specialists ? { specialists: { ...(c.specialists as CitySpecialists) } } : {}),
+      ...(c.buyProduction !== undefined ? { buyProduction: c.buyProduction } : {}),
+    });
+  }
+
+  let empire: EmpireOrder | undefined;
+  if (obj.empire !== undefined) {
+    if (!obj.empire || typeof obj.empire !== "object") return null;
+    const e = obj.empire as Record<string, unknown>;
+    if (e.research !== undefined && typeof e.research !== "string") return null;
+    if (e.researchGoal !== undefined && e.researchGoal !== null && typeof e.researchGoal !== "string") return null;
+    if (e.revolution !== undefined && typeof e.revolution !== "string") return null;
+    if (e.taxRates !== undefined) {
+      if (!e.taxRates || typeof e.taxRates !== "object") return null;
+      const tr = e.taxRates as Record<string, unknown>;
+      if (typeof tr.tax !== "number" || typeof tr.luxury !== "number" || typeof tr.science !== "number") {
+        return null;
+      }
+    }
+    empire = {
+      ...(e.research !== undefined ? { research: e.research as TechId } : {}),
+      ...(e.researchGoal !== undefined ? { researchGoal: e.researchGoal as TechId | null } : {}),
+      ...(e.taxRates !== undefined
+        ? { taxRates: { ...(e.taxRates as { tax: number; luxury: number; science: number }) } }
+        : {}),
+      ...(e.revolution !== undefined ? { revolution: e.revolution as Exclude<GovernmentId, "anarchy"> } : {}),
+    };
+  }
+
+  let diplomacy: DiplomacyOrder | undefined;
+  if (obj.diplomacy !== undefined) {
+    if (!obj.diplomacy || typeof obj.diplomacy !== "object") return null;
+    const d = obj.diplomacy as Record<string, unknown>;
+    if (d.declareWars !== undefined) {
+      if (!Array.isArray(d.declareWars) || !d.declareWars.every((n) => typeof n === "number" && Number.isInteger(n))) {
+        return null;
+      }
+    }
+    if (d.respondTreaties !== undefined) {
+      if (!Array.isArray(d.respondTreaties)) return null;
+      for (const r of d.respondTreaties) {
+        if (!r || typeof r !== "object") return null;
+        const ro = r as Record<string, unknown>;
+        if (typeof ro.treatyId !== "number" || typeof ro.accept !== "boolean") return null;
+      }
+    }
+    if (d.proposeTreaties !== undefined) {
+      if (!Array.isArray(d.proposeTreaties)) return null;
+      for (const p of d.proposeTreaties) {
+        if (!p || typeof p !== "object") return null;
+        const po = p as Record<string, unknown>;
+        if (typeof po.toPlayerId !== "number" || !Array.isArray(po.clauses)) return null;
+      }
+    }
+    diplomacy = {
+      ...(d.declareWars ? { declareWars: [...(d.declareWars as number[])] } : {}),
+      ...(d.respondTreaties ? { respondTreaties: [...(d.respondTreaties as RespondTreatyOrder[])] } : {}),
+      ...(d.proposeTreaties ? { proposeTreaties: [...(d.proposeTreaties as ProposeTreatyOrder[])] } : {}),
+    };
+  }
+
+  return {
+    version: TURN_ORDERS_VERSION,
+    turn: obj.turn,
+    units,
+    cities,
+    ...(empire ? { empire } : {}),
+    ...(diplomacy ? { diplomacy } : {}),
+  };
+}
+
+/**
+ * Pure fog-safe validation of `TurnOrders` against a player's `PlayerView`.
+ */
+export function validateTurnOrders(view: PlayerView, orders: TurnOrders): readonly OrderValidationIssue[] {
+  const issues: OrderValidationIssue[] = [];
+  if (orders.turn !== view.turn) {
+    issues.push({ scope: "turn", reason: `Order turn ${orders.turn} does not match current turn ${view.turn}` });
+  }
+
+  const ownUnits = new Map<number, UnitView>();
+  for (const u of view.units) {
+    if (u.ownerId === view.self.id) ownUnits.set(u.id, u);
+  }
+  const ownCities = new Map<number, CityView>();
+  for (const c of view.cities) {
+    if (c.ownerId === view.self.id) ownCities.set(c.id, c);
+  }
+  const knownTechs = new Set<TechId>(view.self.knownTechs);
+
+  const seenUnits = new Set<number>();
+  for (const uo of orders.units) {
+    if (seenUnits.has(uo.unitId)) {
+      issues.push({ scope: "unit", entityId: uo.unitId, reason: "Duplicate order for unit" });
+      continue;
+    }
+    seenUnits.add(uo.unitId);
+    const unit = ownUnits.get(uo.unitId);
+    if (!unit) {
+      issues.push({ scope: "unit", entityId: uo.unitId, reason: "Unit not found or not owned" });
+      continue;
+    }
+    if (uo.path && uo.path.length > 0) {
+      let prev: HexCoord = { col: unit.col, row: unit.row };
+      for (const step of uo.path) {
+        if (step.col < 0 || step.col >= view.topology.width || step.row < 0 || step.row >= view.topology.height) {
+          issues.push({ scope: "unit", entityId: uo.unitId, reason: "Path step out of bounds" });
+          break;
+        }
+        if (hexDistance(prev, step, view.topology) !== 1) {
+          issues.push({ scope: "unit", entityId: uo.unitId, reason: "Path steps must be adjacent hexes" });
+          break;
+        }
+        prev = step;
+      }
+    }
+  }
+
+  let plannedGold = view.self.gold;
+  const seenCities = new Set<number>();
+  for (const co of orders.cities) {
+    if (seenCities.has(co.cityId)) {
+      issues.push({ scope: "city", entityId: co.cityId, reason: "Duplicate order for city" });
+      continue;
+    }
+    seenCities.add(co.cityId);
+    const city = ownCities.get(co.cityId);
+    if (!city || !city.ownDetails) {
+      issues.push({ scope: "city", entityId: co.cityId, reason: "City not found or not owned" });
+      continue;
+    }
+    if (co.buyProduction) {
+      const target = co.production ?? city.ownDetails.production;
+      if (target.kind === "building" && BUILDINGS[target.id].isCapitalization) {
+        issues.push({ scope: "city", entityId: co.cityId, reason: "Cannot rush-buy Coinage" });
+      } else {
+        const targetCost =
+          target.kind === "unit" ? UNIT_TYPES[target.id].buildCost : BUILDINGS[target.id].buildCost;
+        const remaining = Math.max(0, targetCost - city.ownDetails.shieldStock);
+        const buyKind: "unit" | "improvement" | "wonder" =
+          target.kind === "unit"
+            ? "unit"
+            : BUILDINGS[target.id].isGreatWonder || BUILDINGS[target.id].isSmallWonder
+              ? "wonder"
+              : "improvement";
+        const cost = remaining > 0 ? getRushBuyCost(remaining, city.ownDetails.shieldStock, buyKind) : 0;
+        if (cost > plannedGold) {
+          issues.push({ scope: "city", entityId: co.cityId, reason: `Insufficient gold for rush-buy (need ${cost}g)` });
+        } else {
+          plannedGold -= cost;
+        }
+      }
+    }
+  }
+
+  for (const uo of orders.units) {
+    if (uo.action?.kind !== "upgrade") continue;
+    const unit = ownUnits.get(uo.unitId);
+    if (!unit) continue;
+    const target = getUpgradeTarget(unit.type, knownTechs);
+    if (!target) {
+      issues.push({ scope: "unit", entityId: uo.unitId, reason: `No upgrade available for ${unit.type}` });
+      continue;
+    }
+    const cost = getUnitUpgradeCost(unit.type, target, knownTechs.has("invention"));
+    if (cost > plannedGold) {
+      issues.push({ scope: "unit", entityId: uo.unitId, reason: `Insufficient gold to upgrade (need ${cost}g)` });
+    } else {
+      plannedGold -= cost;
+    }
+  }
+
+  if (orders.empire?.research && !canResearchTech(orders.empire.research, knownTechs)) {
+    issues.push({ scope: "empire", reason: `Cannot research ${orders.empire.research}` });
+  }
+  if (orders.empire?.taxRates) {
+    const { tax, luxury, science } = orders.empire.taxRates;
+    const gov = GOVERNMENTS[view.self.government];
+    if (view.self.government === "anarchy") {
+      issues.push({ scope: "empire", reason: "Cannot change tax rates during Anarchy" });
+    } else if (tax + luxury + science !== 100) {
+      issues.push({ scope: "empire", reason: "Tax, luxury, and science rates must sum to 100" });
+    } else if (tax < 0 || luxury < 0 || science < 0 || tax > gov.maxRatePct || luxury > gov.maxRatePct || science > gov.maxRatePct) {
+      issues.push({ scope: "empire", reason: `Rates must be between 0 and ${gov.maxRatePct}` });
+    }
+  }
+
+  return issues;
+}
+
+/**
+ * Computes a live, strictly fog-safe planning preview from `PlayerView` + `TurnOrders`.
+ * Never reads or leaks hidden server state.
+ */
+export function previewTurnOrders(view: PlayerView, orders: TurnOrders): PlanningPreview {
+  const issues = validateTurnOrders(view, orders);
+  const knownTechs = new Set<TechId>(view.self.knownTechs);
+  const unitOrderMap = new Map<number, UnitOrder>();
+  for (const uo of orders.units) unitOrderMap.set(uo.unitId, uo);
+
+  const cityOrderMap = new Map<number, CityOrder>();
+  for (const co of orders.cities) cityOrderMap.set(co.cityId, co);
+
+  let plannedGoldSpent = 0;
+
+  // 1. Preview cities (production, queue, workers, specialists, rush-buy)
+  const previewCities: CityView[] = view.cities.map((c) => {
+    if (c.ownerId !== view.self.id || !c.ownDetails) return c;
+    const co = cityOrderMap.get(c.id);
+    if (!co) return c;
+
+    const production = co.production ?? c.ownDetails.production;
+    const buildQueue = co.buildQueue !== undefined ? [...co.buildQueue] : c.ownDetails.buildQueue;
+    const workedTileIndices =
+      co.workedTileIndices !== undefined
+        ? co.workedTileIndices === null
+          ? c.ownDetails.workedTileIndices
+          : [...co.workedTileIndices]
+        : c.ownDetails.workedTileIndices;
+    const manualWorkers =
+      co.workedTileIndices === null
+        ? false
+        : co.workedTileIndices !== undefined || co.specialists !== undefined
+          ? true
+          : c.ownDetails.manualWorkers;
+    const specialists = co.specialists ? { ...co.specialists } : c.ownDetails.specialists;
+
+    let shieldStock = c.ownDetails.shieldStock;
+    let boughtThisTurn = c.ownDetails.boughtThisTurn;
+    if (co.buyProduction && !boughtThisTurn) {
+      if (!(production.kind === "building" && BUILDINGS[production.id].isCapitalization)) {
+        const targetCost =
+          production.kind === "unit" ? UNIT_TYPES[production.id].buildCost : BUILDINGS[production.id].buildCost;
+        const remaining = Math.max(0, targetCost - shieldStock);
+        if (remaining > 0) {
+          const buyKind: "unit" | "improvement" | "wonder" =
+            production.kind === "unit"
+              ? "unit"
+              : BUILDINGS[production.id].isGreatWonder || BUILDINGS[production.id].isSmallWonder
+                ? "wonder"
+                : "improvement";
+          const cost = getRushBuyCost(remaining, shieldStock, buyKind);
+          if (view.self.gold - plannedGoldSpent >= cost) {
+            plannedGoldSpent += cost;
+            shieldStock = targetCost;
+            boughtThisTurn = true;
+          }
+        }
+      }
+    }
+
+    return {
+      ...c,
+      ownDetails: {
+        ...c.ownDetails,
+        production,
+        buildQueue,
+        workedTileIndices,
+        manualWorkers,
+        specialists,
+        shieldStock,
+        boughtThisTurn,
+      },
+    };
+  });
+
+  // 2. Preview effective unit plans (merging explicit orders with standing orders) & upgrade gold cost
+  const unitPlans = new Map<number, EffectiveUnitPlan>();
+  for (const u of view.units) {
+    if (u.ownerId !== view.self.id) continue;
+    const uo = unitOrderMap.get(u.id);
+    if (uo) {
+      if (uo.action?.kind === "upgrade") {
+        const target = getUpgradeTarget(u.type, knownTechs);
+        if (target) {
+          const cost = getUnitUpgradeCost(u.type, target, knownTechs.has("invention"));
+          if (view.self.gold - plannedGoldSpent >= cost) {
+            plannedGoldSpent += cost;
+          }
+        }
+      }
+      if (!uo.clearStandingOrder && ((uo.path && uo.path.length > 0) || uo.action)) {
+        unitPlans.set(u.id, {
+          unitId: u.id,
+          path: uo.path ?? [],
+          ...(uo.action ? { action: uo.action } : {}),
+          isStanding: false,
+        });
+      }
+    } else if (u.standingOrder && (u.standingOrder.path.length > 0 || u.standingOrder.action)) {
+      unitPlans.set(u.id, {
+        unitId: u.id,
+        path: u.standingOrder.path,
+        ...(u.standingOrder.action ? { action: u.standingOrder.action } : {}),
+        isStanding: true,
+      });
+    }
+  }
+
+  // 3. Preview empire settings (gold, research, goal, tax rates, revolution)
+  let currentResearch = view.self.currentResearch;
+  let researchGoal = view.self.researchGoal;
+  if (orders.empire?.researchGoal !== undefined) {
+    researchGoal = orders.empire.researchGoal;
+    if (researchGoal) {
+      const chain = getMissingPrereqChain(researchGoal, knownTechs);
+      if (!currentResearch || !chain.includes(currentResearch)) {
+        const next = getNextTechForGoal(researchGoal, knownTechs);
+        if (next) currentResearch = next;
+      }
+    }
+  }
+  if (orders.empire?.research !== undefined) {
+    currentResearch = orders.empire.research;
+    if (researchGoal === currentResearch) researchGoal = null;
+  }
+
+  const taxRate = orders.empire?.taxRates?.tax ?? view.self.taxRate;
+  const luxuryRate = orders.empire?.taxRates?.luxury ?? view.self.luxuryRate;
+  const scienceRate = orders.empire?.taxRates?.science ?? view.self.scienceRate;
+  const targetGovernment = orders.empire?.revolution ?? view.self.targetGovernment;
+
+  // 4. Preview diplomacy (planned war declarations & responded treaties)
+  const declaredWars = new Set(orders.diplomacy?.declareWars ?? []);
+  const previewDiplomacy = view.diplomacy.map((d) =>
+    declaredWars.has(d.playerId) ? { ...d, state: "war" as const, turnsLeft: 0 } : d,
+  );
+  const respondedTreatyIds = new Set((orders.diplomacy?.respondTreaties ?? []).map((r) => r.treatyId));
+  const previewTreaties = view.treaties.filter((t) => !respondedTreatyIds.has(t.id));
+
+  const previewView: PlayerView = {
+    ...view,
+    self: {
+      ...view.self,
+      gold: Math.max(0, view.self.gold - plannedGoldSpent),
+      currentResearch,
+      researchGoal,
+      taxRate,
+      luxuryRate,
+      scienceRate,
+      targetGovernment,
+    },
+    diplomacy: previewDiplomacy,
+    treaties: previewTreaties,
+    cities: previewCities,
+  };
+
+  return {
+    view: previewView,
+    plannedGoldSpent,
+    unitPlans,
+    issues,
+  };
+}
+
+interface DraftSnapshot {
+  units: Map<number, UnitOrder>;
+  cities: Map<number, CityOrder>;
+  empire: EmpireOrder | undefined;
+  declareWars: number[];
+  proposeTreaties: ProposeTreatyOrder[];
+  respondTreaties: RespondTreatyOrder[];
+}
+
+/**
+ * Headless, undoable builder for `TurnOrders`.
+ * Shared by `@arete/client-sdl`, `@arete/bot`, and external scripts.
+ */
+export class OrderDraft {
+  private turn: number;
+  private units = new Map<number, UnitOrder>();
+  private cities = new Map<number, CityOrder>();
+  private empire: EmpireOrder | undefined = undefined;
+  private declareWars: number[] = [];
+  private proposeTreaties: ProposeTreatyOrder[] = [];
+  private respondTreaties: RespondTreatyOrder[] = [];
+  private undoStack: DraftSnapshot[] = [];
+
+  constructor(turn: number) {
+    this.turn = turn;
+  }
+
+  getTurn(): number {
+    return this.turn;
+  }
+
+  canUndo(): boolean {
+    return this.undoStack.length > 0;
+  }
+
+  hasAnyOrders(): boolean {
+    return (
+      this.units.size > 0 ||
+      this.cities.size > 0 ||
+      this.empire !== undefined ||
+      this.declareWars.length > 0 ||
+      this.proposeTreaties.length > 0 ||
+      this.respondTreaties.length > 0
+    );
+  }
+
+  private pushUndo(): void {
+    this.undoStack.push({
+      units: new Map(this.units),
+      cities: new Map(this.cities),
+      empire: this.empire ? { ...this.empire } : undefined,
+      declareWars: [...this.declareWars],
+      proposeTreaties: [...this.proposeTreaties],
+      respondTreaties: [...this.respondTreaties],
+    });
+    if (this.undoStack.length > 100) {
+      this.undoStack.shift();
+    }
+  }
+
+  undo(): boolean {
+    const prev = this.undoStack.pop();
+    if (!prev) return false;
+    this.units = prev.units;
+    this.cities = prev.cities;
+    this.empire = prev.empire;
+    this.declareWars = prev.declareWars;
+    this.proposeTreaties = prev.proposeTreaties;
+    this.respondTreaties = prev.respondTreaties;
+    return true;
+  }
+
+  reset(newTurn?: number): void {
+    if (newTurn !== undefined) {
+      this.turn = newTurn;
+    }
+    this.units.clear();
+    this.cities.clear();
+    this.empire = undefined;
+    this.declareWars = [];
+    this.proposeTreaties = [];
+    this.respondTreaties = [];
+    this.undoStack = [];
+  }
+
+  getUnitOrder(unitId: number): UnitOrder | undefined {
+    return this.units.get(unitId);
+  }
+
+  setUnitOrder(order: UnitOrder): void {
+    this.pushUndo();
+    this.units.set(order.unitId, order);
+  }
+
+  clearUnitOrder(unitId: number, clearStandingOrder = true): void {
+    this.pushUndo();
+    if (clearStandingOrder) {
+      this.units.set(unitId, { unitId, clearStandingOrder: true });
+    } else {
+      this.units.delete(unitId);
+    }
+  }
+
+  getCityOrder(cityId: number): CityOrder | undefined {
+    return this.cities.get(cityId);
+  }
+
+  patchCityOrder(cityId: number, patch: Omit<CityOrder, "cityId">): void {
+    this.pushUndo();
+    const existing = this.cities.get(cityId);
+    this.cities.set(cityId, { ...existing, ...patch, cityId });
+  }
+
+  patchEmpireOrder(patch: Partial<EmpireOrder>): void {
+    this.pushUndo();
+    this.empire = { ...(this.empire ?? {}), ...patch };
+  }
+
+  addDeclareWar(targetPlayerId: number): void {
+    if (this.declareWars.includes(targetPlayerId)) return;
+    this.pushUndo();
+    this.declareWars.push(targetPlayerId);
+  }
+
+  addProposeTreaty(toPlayerId: number, clauses: readonly TreatyClause[]): void {
+    this.pushUndo();
+    this.proposeTreaties.push({ toPlayerId, clauses: [...clauses] });
+  }
+
+  addRespondTreaty(treatyId: number, accept: boolean): void {
+    this.pushUndo();
+    this.respondTreaties = this.respondTreaties.filter((r) => r.treatyId !== treatyId);
+    this.respondTreaties.push({ treatyId, accept });
+  }
+
+  toTurnOrders(): TurnOrders {
+    const units = [...this.units.values()].sort((a, b) => a.unitId - b.unitId);
+    const cities = [...this.cities.values()].sort((a, b) => a.cityId - b.cityId);
+    const hasDiplo =
+      this.declareWars.length > 0 || this.proposeTreaties.length > 0 || this.respondTreaties.length > 0;
+    return {
+      version: TURN_ORDERS_VERSION,
+      turn: this.turn,
+      units,
+      cities,
+      ...(this.empire ? { empire: { ...this.empire } } : {}),
+      ...(hasDiplo
+        ? {
+            diplomacy: {
+              ...(this.declareWars.length > 0 ? { declareWars: [...this.declareWars] } : {}),
+              ...(this.proposeTreaties.length > 0 ? { proposeTreaties: [...this.proposeTreaties] } : {}),
+              ...(this.respondTreaties.length > 0 ? { respondTreaties: [...this.respondTreaties] } : {}),
+            },
+          }
+        : {}),
+    };
+  }
+}

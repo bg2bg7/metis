@@ -1,11 +1,13 @@
 import { describe, expect, it } from "bun:test";
 import {
-  applyCommand,
   buildPlayerView,
+  createEmptyTurnOrders,
   createGameState,
   getCityBorderRadius,
   hashGameState,
+  OrderDraft,
   recomputeBorders,
+  resolveTurn,
 } from "@arete/engine";
 import { hexDistance, hexSpiral, hexToIndex } from "@arete/shared";
 
@@ -17,7 +19,7 @@ function makeState(seed = 11) {
       height: 14,
       wrapX: true,
       wrapY: false,
-      turnMode: "alternating",
+      turnMode: "wego",
       maxTurns: 50,
     },
     [
@@ -33,18 +35,17 @@ describe("National Borders & Culture", () => {
     const settler = [...state.units.values()].find((u) => u.ownerId === 1 && u.type === "settlers")!;
     const center = { col: settler.col, row: settler.row };
 
-    const res = applyCommand(state, 1, { type: "found_city", unitId: settler.id, name: "Roma" });
-    expect(res.ok).toBe(true);
+    const draft = new OrderDraft(state.turn);
+    draft.setUnitOrder({ unitId: settler.id, action: { kind: "found_city", name: "Roma" } });
+    resolveTurn(state, new Map([[1, draft.toTurnOrders()], [2, createEmptyTurnOrders(state.turn)]]));
 
     const city = [...state.cities.values()].find((c) => c.ownerId === 1)!;
     expect(getCityBorderRadius(city)).toBe(1);
 
-    // Center and ring-1 tiles are owned by player 1
     for (const h of hexSpiral(center, 1, state.topology)) {
       expect(state.tiles[hexToIndex(h, state.topology)]!.ownerId).toBe(1);
     }
 
-    // Grow city to size 3 -> border expands to ring 2
     city.size = 3;
     recomputeBorders(state);
     expect(getCityBorderRadius(city)).toBe(2);
@@ -52,7 +53,6 @@ describe("National Borders & Culture", () => {
       expect(state.tiles[hexToIndex(h, state.topology)]!.ownerId).toBe(1);
     }
 
-    // Culture >= 100 expands to ring 3
     city.culture = 100;
     recomputeBorders(state);
     expect(getCityBorderRadius(city)).toBe(3);
@@ -63,7 +63,6 @@ describe("National Borders & Culture", () => {
     const p1 = state.players.get(1)!;
     p1.knownTechs.add("construction");
 
-    // Spawn a worker on a clean grassland tile without a river
     const coord = { col: 6, row: 6 };
     const tile = state.tiles[hexToIndex(coord, state.topology)]!;
     tile.terrain = "grassland";
@@ -85,13 +84,13 @@ describe("National Borders & Culture", () => {
     };
     state.units.set(worker.id, worker);
 
-    const workRes = applyCommand(state, 1, { type: "work_tile", unitId: worker.id, task: "fortress" });
-    expect(workRes.ok).toBe(true);
+    const draft = new OrderDraft(state.turn);
+    draft.setUnitOrder({ unitId: worker.id, action: { kind: "work_tile", task: "fortress" } });
+    resolveTurn(state, new Map([[1, draft.toTurnOrders()], [2, createEmptyTurnOrders(state.turn)]]));
 
-    // Advance 3 full turns (P1 + P2 each turn)
-    for (let t = 0; t < 3; t++) {
-      applyCommand(state, 1, { type: "end_turn" });
-      applyCommand(state, 2, { type: "end_turn" });
+    // Advance 2 more full turns (3 total ticks including the turn started)
+    for (let t = 0; t < 2; t++) {
+      resolveTurn(state, new Map([[1, createEmptyTurnOrders(state.turn)], [2, createEmptyTurnOrders(state.turn)]]));
     }
 
     expect(tile.extras.has("fortress")).toBe(true);
@@ -106,7 +105,9 @@ describe("National Borders & Culture", () => {
     const hashBefore = hashGameState(state);
 
     const settler = [...state.units.values()].find((u) => u.ownerId === 1 && u.type === "settlers")!;
-    applyCommand(state, 1, { type: "found_city", unitId: settler.id, name: "Roma" });
+    const draft = new OrderDraft(state.turn);
+    draft.setUnitOrder({ unitId: settler.id, action: { kind: "found_city", name: "Roma" } });
+    resolveTurn(state, new Map([[1, draft.toTurnOrders()], [2, createEmptyTurnOrders(state.turn)]]));
     const hashAfter = hashGameState(state);
     expect(hashAfter).not.toBe(hashBefore);
 
@@ -117,7 +118,6 @@ describe("National Borders & Culture", () => {
       }
     }
 
-    // Distance check: P1 sees own border tiles as ownerId = 1
     const p1View = buildPlayerView(state, 1);
     const ownedVisible = p1View.tiles.filter((t) => t.ownerId === 1);
     expect(ownedVisible.length).toBeGreaterThanOrEqual(7);

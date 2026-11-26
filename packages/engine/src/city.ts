@@ -702,7 +702,12 @@ function advanceCityQueue(state: GameState, city: CityState, owner: PlayerState,
   }
 }
 
-export function processCityTurn(state: GameState, city: CityState, owner: PlayerState): GameEvent[] {
+export function processCityTurn(
+  state: GameState,
+  city: CityState,
+  owner: PlayerState,
+  contestedWonderWinners?: ReadonlyMap<BuildingId, number>,
+): GameEvent[] {
   const events: GameEvent[] = [];
 
   if (!city.manualWorkers) {
@@ -872,6 +877,15 @@ export function processCityTurn(state: GameState, city: CityState, owner: Player
   } else {
     const bDef = BUILDINGS[city.production.id];
     if (!city.buildings.has(bDef.id) && city.shieldStock >= bDef.buildCost) {
+      if (bDef.isGreatWonder) {
+        const winnerCityId = contestedWonderWinners?.get(bDef.id);
+        const alreadyTaken = state.builtWonders.has(bDef.id) || state.destroyedWonders.has(bDef.id);
+        if (alreadyTaken || (winnerCityId !== undefined && winnerCityId !== city.id)) {
+          // Another city won the simultaneous Great Wonder race; retain shields and advance build queue
+          advanceCityQueue(state, city, owner, true);
+          return events;
+        }
+      }
       city.shieldStock -= bDef.buildCost;
       city.buildings.add(bDef.id);
       events.push({ type: "production_completed", cityId: city.id, target: city.production });

@@ -29,7 +29,15 @@ export const TOP_BAR_H = 38;
 export const BOTTOM_BAR_H = 96;
 
 export interface HudButtonRect {
-  readonly id: "end_turn" | "open_tech" | "open_gov" | "open_diplo" | "open_city" | "options";
+  readonly id:
+    | "end_turn"
+    | "reset_turn"
+    | "undo_order"
+    | "open_tech"
+    | "open_gov"
+    | "open_diplo"
+    | "open_city"
+    | "options";
   readonly x: number;
   readonly y: number;
   readonly w: number;
@@ -118,7 +126,7 @@ export class ClientRenderer {
     sdl.setDrawColor(14, 18, 26, 255);
     sdl.clear();
 
-    const view = controller.view;
+    const view = controller.getPreviewView();
     if (!view) {
       this.drawText(controller.statusMessage, 24, 24);
       sdl.present();
@@ -283,7 +291,91 @@ export class ClientRenderer {
       }
     }
 
-    // Pass 3: Hover hex outline & selected-unit A* pathing (when no modal is open)
+    // Pass 3: Queued WeGo planning paths/actions + hover hex outline & A* path preview
+    const unitPlans = controller.getUnitPlans();
+    const unitById = new Map<number, UnitView>();
+    for (const u of view.units) {
+      if (u.ownerId === view.self.id) unitById.set(u.id, u);
+    }
+
+    for (const [unitId, plan] of unitPlans.entries()) {
+      const unit = unitById.get(unitId);
+      if (!unit) continue;
+      const isSelected = unitId === controller.selectedUnitId;
+      const [pr, pg, pb, pa] = isSelected
+        ? ([90, 235, 255, 245] as const)
+        : plan.isStanding
+          ? ([160, 200, 140, 190] as const)
+          : ([120, 200, 230, 205] as const);
+
+      // Draw planned path segments & waypoint dots
+      let prevCoord = { col: unit.col, row: unit.row };
+      for (const step of plan.path) {
+        const c1 = hexToWorldCenter(prevCoord);
+        const c2 = hexToWorldCenter(step);
+        for (const shift of wrapShifts) {
+          const x1 = (c1.x + shift - camera.x) * z;
+          const y1 = (c1.y - camera.y) * z;
+          const x2 = (c2.x + shift - camera.x) * z;
+          const y2 = (c2.y - camera.y) * z;
+          if (Math.max(x1, x2) < 0 || Math.min(x1, x2) > camera.viewportW) continue;
+          this.sdl.setDrawColor(pr, pg, pb, pa);
+          this.sdl.drawLine(x1, y1, x2, y2);
+          this.sdl.fillRect(x2 - 3, y2 - 3, 6, 6);
+        }
+        prevCoord = step;
+      }
+
+      // Draw action badge at planned destination
+      if (plan.action) {
+        const badgeCoord =
+          plan.action.kind === "attack" || plan.action.kind === "bombard" || plan.action.kind === "detonate_nuke"
+            ? plan.action.target
+            : plan.action.kind === "unload" || plan.action.kind === "paradrop"
+              ? plan.action.to
+              : prevCoord;
+        const badgeLabel =
+          plan.action.kind === "attack"
+            ? "[ATK]"
+            : plan.action.kind === "bombard"
+              ? "[BMD]"
+              : plan.action.kind === "found_city"
+                ? "[CITY]"
+                : plan.action.kind === "fortify"
+                  ? "[FRT]"
+                  : plan.action.kind === "work_tile"
+                    ? "[WRK]"
+                    : plan.action.kind === "upgrade"
+                      ? "[UPG]"
+                      : plan.action.kind === "load"
+                        ? "[LD]"
+                        : plan.action.kind === "unload"
+                          ? "[UNL]"
+                          : plan.action.kind === "paradrop"
+                            ? "[DRP]"
+                            : plan.action.kind === "detonate_nuke"
+                              ? "[NUK]"
+                              : plan.action.kind === "diplomat_action"
+                                ? "[SPY]"
+                                : plan.action.kind === "establish_trade_route"
+                                  ? "[TRD]"
+                                  : plan.action.kind === "establish_embassy"
+                                    ? "[EMB]"
+                                    : "[SKP]";
+        const bc = hexToWorldCenter(badgeCoord);
+        for (const shift of wrapShifts) {
+          const bx = Math.floor((bc.x + shift - camera.x) * z) - 18;
+          const by = Math.floor((bc.y - camera.y) * z) - 22;
+          if (bx < -40 || bx > camera.viewportW + 40) continue;
+          this.sdl.setDrawColor(16, 22, 32, 220);
+          this.sdl.fillRect(bx - 2, by - 2, 42, 18);
+          this.sdl.setDrawColor(pr, pg, pb, 240);
+          this.sdl.drawRect(bx - 2, by - 2, 42, 18);
+          this.drawText(badgeLabel, bx, by, pr, pg, pb);
+        }
+      }
+    }
+
     if (controller.openCityModalId === null && !controller.techModalOpen && !controller.optionsModalOpen && !controller.govModalOpen && !controller.diploModalOpen) {
       if (controller.hoveredHex) {
         const tl = hexToWorldTopLeft(controller.hoveredHex);
@@ -578,7 +670,11 @@ export class ClientRenderer {
     this.sdl.setDrawColor(60, 72, 95, 255);
     this.sdl.drawLine(0, TOP_BAR_H, W, TOP_BAR_H);
 
-    const turnTag = controller.isMyTurn() ? "YOUR TURN" : "WAITING...";
+    const aliveCount = view.players.filter((p) => p.alive).length;
+    const readyCount = controller.readyPlayerIds.length;
+    const turnTag = controller.committed
+      ? `COMMITTED (${readyCount}/${aliveCount})`
+      : `PLANNING (${readyCount}/${aliveCount})`;
     const researchName = view.self.currentResearch ? TECHS[view.self.currentResearch].name : "None";
     const netSign = view.self.netGoldPerTurn >= 0 ? "+" : "";
     const topLeftText = `Turn ${view.turn} | ${turnTag} | Gold: ${view.self.gold} (${netSign}${view.self.netGoldPerTurn}/t) | Cul: ${view.self.culture}`;
@@ -588,12 +684,15 @@ export class ClientRenderer {
     const diploLabel = incomingTreaties > 0 ? `Diplo [P] (${incomingTreaties}!)` : "Diplo [P]";
     const diploW = incomingTreaties > 0 ? 116 : 84;
     const govLabel = `Gov [V]: ${GOVERNMENTS[view.self.government].name}`;
-    const govW = Math.max(142, govLabel.length * 8.0 + 16);
-    const resLabel = `Tech [T]: ${researchName} (${view.self.researchBulbs}b)`;
-    const resW = Math.max(195, resLabel.length * 8.0 + 16);
-    const optW = 86;
-    const endX = W - 130;
-    const optX = endX - optW - 6;
+    const govW = Math.max(132, govLabel.length * 7.6 + 14);
+    const resLabel = `Tech [T]: ${researchName}`;
+    const resW = Math.max(150, resLabel.length * 7.6 + 14);
+    const optW = 82;
+    const resetW = 88;
+    const endW = 136;
+    const endX = W - endW - 10;
+    const resetX = endX - resetW - 6;
+    const optX = resetX - optW - 6;
     const resX = optX - resW - 6;
     const govX = resX - govW - 6;
     const diploX = govX - diploW - 6;
@@ -626,12 +725,19 @@ export class ClientRenderer {
     this.drawText("Options [O]", optX + 6, 10, 225, 232, 245);
     this.hudButtons.push({ id: "options", x: optX, y: 5, w: optW, h: 28 });
 
-    this.sdl.setDrawColor(controller.isMyTurn() ? 45 : 40, controller.isMyTurn() ? 120 : 45, 65, 255);
-    this.sdl.fillRect(endX, 5, 120, 28);
-    this.sdl.setDrawColor(120, 220, 150, 255);
-    this.sdl.drawRect(endX, 5, 120, 28);
-    this.drawText("End Turn [Enter]", endX + 6, 10, 245, 255, 245);
-    this.hudButtons.push({ id: "end_turn", x: endX, y: 5, w: 120, h: 28 });
+    this.sdl.setDrawColor(78, 42, 42, 255);
+    this.sdl.fillRect(resetX, 5, resetW, 28);
+    this.sdl.setDrawColor(210, 120, 120, 255);
+    this.sdl.drawRect(resetX, 5, resetW, 28);
+    this.drawText("Reset Turn", resetX + 8, 10, 250, 220, 220);
+    this.hudButtons.push({ id: "reset_turn", x: resetX, y: 5, w: resetW, h: 28 });
+
+    this.sdl.setDrawColor(controller.committed ? 130 : 45, controller.committed ? 98 : 120, controller.committed ? 35 : 65, 255);
+    this.sdl.fillRect(endX, 5, endW, 28);
+    this.sdl.setDrawColor(controller.committed ? 245 : 120, controller.committed ? 205 : 220, controller.committed ? 90 : 150, 255);
+    this.sdl.drawRect(endX, 5, endW, 28);
+    this.drawText(controller.committed ? "Uncommit [Enter]" : "Commit [Enter]", endX + 8, 10, 245, 255, 245);
+    this.hudButtons.push({ id: "end_turn", x: endX, y: 5, w: endW, h: 28 });
 
     const by = H - BOTTOM_BAR_H;
     this.sdl.setDrawColor(20, 25, 36, 238);

@@ -25,7 +25,7 @@ describe("Phase 3A SDL3 UI (National Borders, City Specialists, Gov/Tax Modal)",
         height: 12,
         wrapX: true,
         wrapY: false,
-        turnMode: "alternating",
+        turnMode: "wego",
         maxTurns: 50,
       },
     });
@@ -37,10 +37,11 @@ describe("Phase 3A SDL3 UI (National Borders, City Specialists, Gov/Tax Modal)",
     await new Promise((r) => setTimeout(r, 15));
 
     expect(controller.view).not.toBeNull();
-    // Found a city so national borders & City Modal are active
+    // Queue found city and commit turn so national borders & City Modal are active
     const settler = controller.view!.units.find((u) => u.type === "settlers")!;
     controller.selectedUnitId = settler.id;
     controller.issueUnitOrder("found_city");
+    controller.toggleCommitTurn();
     await new Promise((r) => setTimeout(r, 15));
 
     const city = controller.view!.cities.find((c) => c.ownerId === controller.view!.self.id)!;

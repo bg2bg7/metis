@@ -1,11 +1,19 @@
 import { describe, expect, test } from "bun:test";
 import { hexToIndex, SINGLE_MOVE } from "@arete/shared";
-import { applyCommand, computeTileYield, createGameState, getStepMoveCost, type UnitState } from "../src";
+import {
+  computeTileYield,
+  createEmptyTurnOrders,
+  createGameState,
+  execWorkTile,
+  getStepMoveCost,
+  resolveTurn,
+  type UnitState,
+} from "../src";
 
 describe("Milestone 4 Terrain Extras & Worker/Engineer Transformations", () => {
   test("Railroad/Maglev movement & shields, Farmland + Supermarket, Pollution/Fallout penalty & cleanup, and Engineer 2x transforms", () => {
     const state = createGameState(
-      { seed: 404, width: 10, height: 8, wrapX: true, wrapY: false, turnMode: "alternating", maxTurns: 100 },
+      { seed: 404, width: 10, height: 8, wrapX: true, wrapY: false, turnMode: "wego", maxTurns: 100 },
       [
         { id: 1, name: "P1", isBot: false },
         { id: 2, name: "P2", isBot: false },
@@ -83,27 +91,37 @@ describe("Milestone 4 Terrain Extras & Worker/Engineer Transformations", () => {
       row: 7,
       hp: 10,
     });
-    expect(applyCommand(state, 1, { type: "work_tile", unitId: eng.id, task: "clean_fallout" }).ok).toBe(true);
+    expect(execWorkTile(state, 1, eng.id, "clean_fallout").ok).toBe(true);
     expect(eng.workerTask?.turnsRemaining).toBe(2);
 
     for (let i = 0; i < 2; i++) {
-      expect(applyCommand(state, 1, { type: "end_turn" }).ok).toBe(true);
-      expect(applyCommand(state, 2, { type: "end_turn" }).ok).toBe(true);
+      resolveTurn(
+        state,
+        new Map([
+          [1, createEmptyTurnOrders(state.turn)],
+          [2, createEmptyTurnOrders(state.turn)],
+        ]),
+      );
     }
     expect(grass.extras.has("fallout")).toBe(false);
 
     // Worker cannot transform_terrain; Engineer can
     const wrk: UnitState = { ...eng, id: state.nextUnitId++, type: "workers", col: 2, row: 3, workerTask: null, movesLeft: SINGLE_MOVE };
     state.units.set(wrk.id, wrk);
-    expect(applyCommand(state, 1, { type: "work_tile", unitId: wrk.id, task: "transform_terrain" }).ok).toBe(false);
+    expect(execWorkTile(state, 1, wrk.id, "transform_terrain").ok).toBe(false);
 
     eng.col = 2;
     eng.row = 3;
-    expect(applyCommand(state, 1, { type: "work_tile", unitId: eng.id, task: "transform_terrain" }).ok).toBe(true);
+    expect(execWorkTile(state, 1, eng.id, "transform_terrain").ok).toBe(true);
     expect(eng.workerTask?.turnsRemaining).toBe(12);
     for (let i = 0; i < 12; i++) {
-      expect(applyCommand(state, 1, { type: "end_turn" }).ok).toBe(true);
-      expect(applyCommand(state, 2, { type: "end_turn" }).ok).toBe(true);
+      resolveTurn(
+        state,
+        new Map([
+          [1, createEmptyTurnOrders(state.turn)],
+          [2, createEmptyTurnOrders(state.turn)],
+        ]),
+      );
     }
     expect(state.tiles[hexToIndex({ col: 2, row: 3 }, state.topology)]!.terrain).toBe("plains");
   });

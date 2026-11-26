@@ -376,7 +376,14 @@ export class GameRoom {
   private broadcastLobby(): void {
     const players: LobbyPlayerSummary[] = [...this.slots.values()]
       .sort((a, b) => a.playerId - b.playerId)
-      .map((s) => ({ id: s.playerId, name: s.name, isBot: s.isBot, ready: s.ready }));
+      .map((s) => ({
+        id: s.playerId,
+        name: s.name,
+        isBot: s.isBot,
+        ready: s.ready,
+        ...(s.nationId ? { nationId: s.nationId } : {}),
+        ...(s.leaderId ? { leaderId: s.leaderId } : {}),
+      }));
     for (const s of this.slots.values()) {
       s.conn.send({ type: "lobby_state", players, started: this.state !== null });
     }
@@ -467,14 +474,29 @@ export class GameRoom {
       case "building_sold":
       case "unit_disbanded_upkeep":
         return ev.ownerId === playerId;
-      case "city_founded":
-      case "city_captured":
-      case "city_grew":
-      case "city_disorder":
-      case "city_celebrating":
       case "production_completed": {
         const city = this.state.cities.get(ev.cityId);
-        if (!city) return true;
+        return city !== undefined && city.ownerId === playerId;
+      }
+      case "city_founded": {
+        if (ev.ownerId === playerId) return true;
+        const p = this.state.players.get(playerId);
+        const idx = ev.coord.row * this.state.topology.width + ev.coord.col;
+        return (p?.vision.levels[idx] ?? 0) === 2;
+      }
+      case "city_captured": {
+        if (ev.oldOwnerId === playerId || ev.newOwnerId === playerId) return true;
+        const city = this.state.cities.get(ev.cityId);
+        if (!city) return false;
+        const p = this.state.players.get(playerId);
+        const idx = city.row * this.state.topology.width + city.col;
+        return (p?.vision.levels[idx] ?? 0) === 2;
+      }
+      case "city_grew":
+      case "city_disorder":
+      case "city_celebrating": {
+        const city = this.state.cities.get(ev.cityId);
+        if (!city) return false;
         if (city.ownerId === playerId) return true;
         const p = this.state.players.get(playerId);
         const idx = city.row * this.state.topology.width + city.col;

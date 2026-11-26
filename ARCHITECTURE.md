@@ -67,7 +67,7 @@ arete/
     │   ├── hex.ts                  # Flat-top odd-q hex math, X-wrap, 19-tile spiral
     │   ├── mapgen-types.ts         # MapScriptId, MapGenParams, MAP_SIZE_PRESETS & preset metadata
     │   └── ruleset/
-    │       ├── terrains.ts         # 13 terrains, 10 resources, tile extras
+    │       ├── terrains.ts         # 14 terrains, 20 resources, tile extras
     │       ├── units.ts            # UnitTypeDef + SINGLE_MOVE = 3 fragments
     │       ├── buildings.ts        # BuildingDef (city improvements)
     │       ├── techs.ts            # All 87 Freeciv 3.2 civ2civ3 techs + DAG/goal helpers
@@ -158,6 +158,7 @@ arete/
   - All randomness uses `state.rng` (`SeededRng`). `Math.random()` is forbidden in `shared/` and `engine/`.
   - All entity iterations that affect simulation order (cities, units, players, combat targets) MUST sort by numeric `id` before mutating state or consuming `rng`.
   - Every new persistent field in `GameState` MUST be mixed into `hashGameState()` in `packages/engine/src/state.ts`.
+  - Automated compliance guardrails in `packages/server/test/compliance-audit.test.ts` enforce the package DAG, manifest licenses, zero `Math.random()` / `any` / `@ts-ignore`, `hashGameState()` field sensitivity, fog-of-war event isolation, protocol validation, and SDL3 `NEAREST`/clip-rect invariants.
 
 ### 3.2 Authoritative Server & Fog-of-War Isolation
 - **Rule**: Clients and bots MUST NEVER receive unseen tiles, hidden enemy units, enemy internal city details, or out-of-vision events.

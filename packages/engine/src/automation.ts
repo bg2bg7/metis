@@ -42,6 +42,119 @@ interface AutomationThreatCache {
   readonly foreignUnitTiles: ReadonlySet<number>;
   readonly foreignCityTiles: ReadonlySet<number>;
   readonly friendlyPortTiles: ReadonlySet<number>;
+  readonly allCityTiles: ReadonlySet<number>;
+}
+
+interface WorkerContextCache {
+  readonly ownCities: readonly CityState[];
+  readonly workedSet: ReadonlySet<number>;
+  readonly cityCenterSet: ReadonlySet<number>;
+  readonly cityByTile: ReadonlyMap<number, CityState>;
+  readonly corridorSet: ReadonlySet<number>;
+  readonly candidateIndices: ReadonlySet<number>;
+}
+
+/**
+ * Reusable per-player automation context cached across all automated units of a player
+ * during a single turn's Phase 4 planning, avoiding redundant O(map) rebuilds.
+ */
+export interface AutomationTurnContext {
+  readonly threatCache: AutomationThreatCache;
+  readonly hasLighthouse: boolean;
+  readonly unknownCountByRadius: Map<number, Int8Array>;
+  workerCache?: WorkerContextCache;
+}
+
+export function createAutomationTurnContext(state: GameState, player: PlayerState): AutomationTurnContext {
+  return {
+    threatCache: buildThreatCache(state, player),
+    hasLighthouse: hasActiveWonder(state, player.id, "lighthouse"),
+    unknownCountByRadius: new Map(),
+  };
+}
+
+/**
+ * Lazily computes and caches the number of unknown (`levels === 0`) tiles within `visionRadius`
+ * of an explored tile `curIdx` (shared across all explorers of the same player in a turn).
+ */
+function getLazyUnknownCountTable(
+  totalTiles: number,
+  visionRadius: number,
+  turnCtx?: AutomationTurnContext,
+): Int8Array | null {
+  if (!turnCtx) return null;
+  let table = turnCtx.unknownCountByRadius.get(visionRadius);
+  if (!table) {
+    table = new Int8Array(totalTiles);
+    table.fill(-1);
+    turnCtx.unknownCountByRadius.set(visionRadius, table);
+  }
+  return table;
+}
+
+/** Deterministic binary min-heap ordering strictly by (cost asc, tileIdx asc). */
+class DijkstraMinHeap {
+  private readonly idxBuf: number[] = [];
+  private readonly costBuf: number[] = [];
+
+  get size(): number {
+    return this.idxBuf.length;
+  }
+
+  push(tileIdx: number, cost: number): void {
+    let i = this.idxBuf.length;
+    this.idxBuf.push(tileIdx);
+    this.costBuf.push(cost);
+    while (i > 0) {
+      const parent = (i - 1) >> 1;
+      if (!this.less(i, parent)) break;
+      this.swap(i, parent);
+      i = parent;
+    }
+  }
+
+  pop(): { idx: number; cost: number } {
+    const idx = this.idxBuf[0]!;
+    const cost = this.costBuf[0]!;
+    const last = this.idxBuf.length - 1;
+    if (last > 0) {
+      this.idxBuf[0] = this.idxBuf[last]!;
+      this.costBuf[0] = this.costBuf[last]!;
+      this.idxBuf.pop();
+      this.costBuf.pop();
+      let i = 0;
+      const len = this.idxBuf.length;
+      while (true) {
+        const left = (i << 1) + 1;
+        const right = left + 1;
+        let smallest = i;
+        if (left < len && this.less(left, smallest)) smallest = left;
+        if (right < len && this.less(right, smallest)) smallest = right;
+        if (smallest === i) break;
+        this.swap(i, smallest);
+        i = smallest;
+      }
+    } else {
+      this.idxBuf.pop();
+      this.costBuf.pop();
+    }
+    return { idx, cost };
+  }
+
+  private less(a: number, b: number): boolean {
+    const ca = this.costBuf[a]!;
+    const cb = this.costBuf[b]!;
+    return ca < cb || (ca === cb && this.idxBuf[a]! < this.idxBuf[b]!);
+  }
+
+  private swap(a: number, b: number): void {
+    const ti = this.idxBuf[a]!;
+    this.idxBuf[a] = this.idxBuf[b]!;
+    this.idxBuf[b] = ti;
+    const tc = this.costBuf[a]!;
+    this.costBuf[a] = this.costBuf[b]!;
+    this.costBuf[b] = tc;
+  }
 }
 
 function buildThreatCache(state: GameState, player: PlayerState): AutomationThreatCache {
@@ -51,6 +164,7 @@ function buildThreatCache(state: GameState, player: PlayerState): AutomationThre
   const foreignUnitTiles = new Set<number>();
   const foreignCityTiles = new Set<number>();
   const friendlyPortTiles = new Set<number>();
+  const allCityTiles = new Set<number>();
 
   for (const other of state.units.values()) {
     if (other.ownerId === player.id) continue;
@@ -67,6 +181,7 @@ function buildThreatCache(state: GameState, player: PlayerState): AutomationThre
 
   for (const c of state.cities.values()) {
     const idx = hexToIndex(c, topo);
+    allCityTiles.add(idx);
     if (c.ownerId === player.id) {
       friendlyPortTiles.add(idx);
     } else if (player.vision.levels[idx] === 2) {
@@ -74,7 +189,15 @@ function buildThreatCache(state: GameState, player: PlayerState): AutomationThre
     }
   }
 
-  return { enemyWithin1, enemyWithin2, foreignUnitTiles, foreignCityTiles, friendlyPortTiles };
+  return { enemyWithin1, enemyWithin2, foreignUnitTiles, foreignCityTiles, friendlyPortTiles, allCityTiles };
+}
+
+function tileHasKnownExtra(state: GameState, player: PlayerState, idx: number, extra: TileExtraId): boolean {
+  const level = player.vision.levels[idx] ?? 0;
+  if (level === 0) return false;
+  if (level === 2) return state.tiles[idx]!.extras.has(extra);
+  const memExtras = player.vision.memory.get(idx)?.extras;
+  return memExtras ? memExtras.includes(extra) : false;
 }
 
 function getKnownTerrain(state: GameState, player: PlayerState, idx: number): TerrainId | null {
@@ -137,26 +260,22 @@ function stepMoveCost(
 ): number {
   const uDef = UNIT_TYPES[unit.type];
   if (!isLandClass(uDef.unitClass)) return 1;
-  const fromExtras = getKnownExtras(state, player, fromIdx);
-  const toExtras = getKnownExtras(state, player, toIdx);
-  if (fromExtras.includes("maglev") && toExtras.includes("maglev")) return 0.15;
-  if (
-    (fromExtras.includes("railroad") || fromExtras.includes("maglev")) &&
-    (toExtras.includes("railroad") || toExtras.includes("maglev"))
-  ) {
-    return 0.25;
-  }
-  const hasFromRoad =
-    fromExtras.includes("road") || fromExtras.includes("railroad") || fromExtras.includes("maglev");
-  const hasToRoad = toExtras.includes("road") || toExtras.includes("railroad") || toExtras.includes("maglev");
-  if (hasFromRoad && hasToRoad) return 0.35;
+  const fromMag = tileHasKnownExtra(state, player, fromIdx, "maglev");
+  const toMag = tileHasKnownExtra(state, player, toIdx, "maglev");
+  if (fromMag && toMag) return 0.15;
+  const fromRail = fromMag || tileHasKnownExtra(state, player, fromIdx, "railroad");
+  const toRail = toMag || tileHasKnownExtra(state, player, toIdx, "railroad");
+  if (fromRail && toRail) return 0.25;
+  const fromRoad = fromRail || tileHasKnownExtra(state, player, fromIdx, "road");
+  const toRoad = toRail || tileHasKnownExtra(state, player, toIdx, "road");
+  if (fromRoad && toRoad) return 0.35;
   if (uDef.igTer) return 1;
   const terrain = getKnownTerrain(state, player, toIdx);
   return terrain ? Math.max(1, TERRAINS[terrain].moveCost) : 1;
 }
 
-function reconstructPath(
-  cameFrom: Map<number, number>,
+function reconstructPathArr(
+  cameFrom: Int32Array,
   startIdx: number,
   goalIdx: number,
   width: number,
@@ -165,8 +284,8 @@ function reconstructPath(
   let cur = goalIdx;
   while (cur !== startIdx) {
     rev.push({ col: cur % width, row: Math.floor(cur / width) });
-    const prev = cameFrom.get(cur);
-    if (prev === undefined) break;
+    const prev = cameFrom[cur]!;
+    if (prev < 0) break;
     cur = prev;
   }
   rev.reverse();
@@ -184,23 +303,30 @@ export function planAutoExplore(
   state: GameState,
   unit: UnitState,
   reservedTargets?: Set<number>,
+  turnCtx?: AutomationTurnContext,
 ): AutoPlanResult | null {
   const player = state.players.get(unit.ownerId);
   if (!player || !player.alive || unit.transportId != null) return null;
 
   const topo = state.topology;
+  const totalTiles = topo.width * topo.height;
   const startIdx = hexToIndex(unit, topo);
-  const cache = buildThreatCache(state, player);
+  const cache = turnCtx?.threatCache ?? buildThreatCache(state, player);
   if (cache.enemyWithin1.has(startIdx)) return null;
 
-  const hasLighthouse = hasActiveWonder(state, player.id, "lighthouse");
+  const hasLighthouse = turnCtx?.hasLighthouse ?? hasActiveWonder(state, player.id, "lighthouse");
   const uDef = UNIT_TYPES[unit.type];
   const visionRadius = Math.max(1, uDef.visionRadius);
+  const unknownCache = getLazyUnknownCountTable(totalTiles, visionRadius, turnCtx);
 
-  const distMap = new Map<number, number>([[startIdx, 0]]);
-  const cameFrom = new Map<number, number>();
-  const open: number[] = [startIdx];
-  const closed = new Set<number>();
+  const distArr = new Float64Array(totalTiles);
+  distArr.fill(Number.POSITIVE_INFINITY);
+  distArr[startIdx] = 0;
+  const cameFrom = new Int32Array(totalTiles);
+  cameFrom.fill(-1);
+  const closed = new Uint8Array(totalTiles);
+  const heap = new DijkstraMinHeap();
+  heap.push(startIdx, 0);
 
   let bestIdx: number | null = null;
   let bestScore = -Infinity;
@@ -213,34 +339,26 @@ export function planAutoExplore(
     }
   }
 
-  while (open.length > 0) {
-    // Deterministic min-cost pop (tie-break by tile index)
-    let minPos = 0;
-    let minCost = distMap.get(open[0]!)!;
-    for (let i = 1; i < open.length; i++) {
-      const idx = open[i]!;
-      const c = distMap.get(idx)!;
-      if (c < minCost || (c === minCost && idx < open[minPos]!)) {
-        minCost = c;
-        minPos = i;
-      }
-    }
-    const curIdx = open.splice(minPos, 1)[0]!;
-    if (closed.has(curIdx)) continue;
-    closed.add(curIdx);
+  while (heap.size > 0) {
+    const { idx: curIdx, cost: minCost } = heap.pop();
+    if (closed[curIdx] === 1) continue;
+    closed[curIdx] = 1;
 
     const curCoord: HexCoord = { col: curIdx % topo.width, row: Math.floor(curIdx / topo.width) };
 
     if (curIdx !== startIdx && !cache.enemyWithin1.has(curIdx)) {
-      let unknownCount = 0;
-      for (const h of hexSpiral(curCoord, visionRadius, topo)) {
-        const hIdx = hexToIndex(h, topo);
-        if ((player.vision.levels[hIdx] ?? 0) === 0) {
-          unknownCount++;
+      let unknownCount = unknownCache ? unknownCache[curIdx]! : -1;
+      if (unknownCount < 0) {
+        unknownCount = 0;
+        for (const h of hexSpiral(curCoord, visionRadius, topo)) {
+          const hIdx = hexToIndex(h, topo);
+          if ((player.vision.levels[hIdx] ?? 0) === 0) {
+            unknownCount++;
+          }
         }
+        if (unknownCache) unknownCache[curIdx] = unknownCount;
       }
-      const extras = getKnownExtras(state, player, curIdx);
-      const hasHut = isLandClass(uDef.unitClass) && extras.includes("hut");
+      const hasHut = isLandClass(uDef.unitClass) && tileHasKnownExtra(state, player, curIdx, "hut");
 
       if (unknownCount > 0 || hasHut) {
         let score = 500 - minCost * 14 + unknownCount * 11;
@@ -270,39 +388,51 @@ export function planAutoExplore(
 
     for (const n of hexNeighbors(curCoord, topo)) {
       const nIdx = hexToIndex(n, topo);
-      if (closed.has(nIdx)) continue;
+      if (closed[nIdx] === 1) continue;
       if (cache.enemyWithin1.has(nIdx)) continue;
       if (!isExploredTilePassable(state, player, unit, n, cache, hasLighthouse)) continue;
       const nextCost = minCost + stepMoveCost(state, player, unit, curIdx, nIdx);
       if (nextCost > MAX_COST) continue;
-      const prevBest = distMap.get(nIdx);
-      if (prevBest === undefined || nextCost < prevBest) {
-        distMap.set(nIdx, nextCost);
-        cameFrom.set(nIdx, curIdx);
-        open.push(nIdx);
+      if (nextCost < distArr[nIdx]!) {
+        distArr[nIdx] = nextCost;
+        cameFrom[nIdx] = curIdx;
+        heap.push(nIdx, nextCost);
       }
     }
   }
 
   if (bestIdx === null) return null;
   reservedTargets?.add(bestIdx);
-  const path = reconstructPath(cameFrom, startIdx, bestIdx, topo.width);
+  const path = reconstructPathArr(cameFrom, startIdx, bestIdx, topo.width);
   return path.length > 0 ? { path } : null;
 }
 
-function hasWaterAccess(state: GameState, player: PlayerState, coord: HexCoord): boolean {
+function hasWaterAccess(
+  state: GameState,
+  player: PlayerState,
+  coord: HexCoord,
+  allCityTiles: ReadonlySet<number>,
+): boolean {
   const idx = hexToIndex(coord, state.topology);
-  const extras = getKnownExtras(state, player, idx);
-  if (extras.includes("river") || extras.includes("irrigation") || extras.includes("farmland")) return true;
+  if (
+    tileHasKnownExtra(state, player, idx, "river") ||
+    tileHasKnownExtra(state, player, idx, "irrigation") ||
+    tileHasKnownExtra(state, player, idx, "farmland")
+  ) {
+    return true;
+  }
   for (const n of hexNeighbors(coord, state.topology)) {
     const nIdx = hexToIndex(n, state.topology);
     const nTerrain = getKnownTerrain(state, player, nIdx);
     if (nTerrain && TERRAINS[nTerrain].isWater) return true;
-    const nExtras = getKnownExtras(state, player, nIdx);
-    if (nExtras.includes("river") || nExtras.includes("irrigation") || nExtras.includes("farmland")) return true;
-    for (const c of state.cities.values()) {
-      if (c.col === n.col && c.row === n.row) return true;
+    if (
+      tileHasKnownExtra(state, player, nIdx, "river") ||
+      tileHasKnownExtra(state, player, nIdx, "irrigation") ||
+      tileHasKnownExtra(state, player, nIdx, "farmland")
+    ) {
+      return true;
     }
+    if (allCityTiles.has(nIdx)) return true;
   }
   return false;
 }
@@ -403,6 +533,7 @@ function pickBestWorkerTask(
   workedSet: ReadonlySet<number>,
   corridorSet: ReadonlySet<number>,
   isCityCenter: boolean,
+  allCityTiles: ReadonlySet<number>,
 ): { task: WorkerTaskKind; score: number } | null {
   const idx = hexToIndex(coord, state.topology);
   const tile = state.tiles[idx]!;
@@ -474,7 +605,7 @@ function pickBestWorkerTask(
       !extras.has("irrigation") &&
       !extras.has("farmland") &&
       !extras.has("mine") &&
-      hasWaterAccess(state, player, coord)
+      hasWaterAccess(state, player, coord, allCityTiles)
     ) {
       const nextExtras = new Set(extras);
       nextExtras.add("irrigation");
@@ -534,31 +665,11 @@ function pickBestWorkerTask(
   return bestTask && bestScore > 0 ? { task: bestTask, score: bestScore } : null;
 }
 
-/**
- * Deterministic, strictly fog-safe Auto-Worker planner.
- * - Evaluates improvements via exact `computeTileYield()` deltas under current government & city governor focus
- * - Connects cities with road/railroad/maglev networks
- * - Coordinates across multiple workers via `reservedTargets` so workers don't clump
- * - Avoids tiles threatened by visible hostile units
- */
-export function planAutoWorker(
-  state: GameState,
-  unit: UnitState,
-  reservedTargets?: Set<number>,
-): AutoPlanResult | null {
-  if (!isAutoWorkerCapable(unit) || unit.transportId != null) return null;
-  const player = state.players.get(unit.ownerId);
-  if (!player || !player.alive) return null;
-
+function buildWorkerContextCache(state: GameState, player: PlayerState): WorkerContextCache {
   const topo = state.topology;
-  const startIdx = hexToIndex(unit, topo);
-  const cache = buildThreatCache(state, player);
-  if (cache.enemyWithin1.has(startIdx)) return null;
-
   const ownCities = [...state.cities.values()]
     .filter((c) => c.ownerId === player.id)
     .sort((a, b) => a.id - b.id);
-  if (ownCities.length === 0) return null;
 
   const workedSet = new Set<number>();
   const cityCenterSet = new Set<number>();
@@ -585,6 +696,40 @@ export function planAutoWorker(
     }
   }
 
+  return { ownCities, workedSet, cityCenterSet, cityByTile, corridorSet, candidateIndices };
+}
+
+/**
+ * Deterministic, strictly fog-safe Auto-Worker planner.
+ * - Evaluates improvements via exact `computeTileYield()` deltas under current government & city governor focus
+ * - Connects cities with road/railroad/maglev networks
+ * - Coordinates across multiple workers via `reservedTargets` so workers don't clump
+ * - Avoids tiles threatened by visible hostile units
+ */
+export function planAutoWorker(
+  state: GameState,
+  unit: UnitState,
+  reservedTargets?: Set<number>,
+  turnCtx?: AutomationTurnContext,
+): AutoPlanResult | null {
+  if (!isAutoWorkerCapable(unit) || unit.transportId != null) return null;
+  const player = state.players.get(unit.ownerId);
+  if (!player || !player.alive) return null;
+
+  const topo = state.topology;
+  const totalTiles = topo.width * topo.height;
+  const startIdx = hexToIndex(unit, topo);
+  const cache = turnCtx?.threatCache ?? buildThreatCache(state, player);
+  if (cache.enemyWithin1.has(startIdx)) return null;
+
+  let wCache = turnCtx?.workerCache;
+  if (!wCache) {
+    wCache = buildWorkerContextCache(state, player);
+    if (turnCtx) turnCtx.workerCache = wCache;
+  }
+  const { ownCities, workedSet, cityCenterSet, cityByTile, corridorSet, candidateIndices } = wCache;
+  if (ownCities.length === 0) return null;
+
   // Exclude tiles already reserved or where another owned worker is busy
   const busyTileIndices = new Set<number>(reservedTargets ?? []);
   for (const other of state.units.values()) {
@@ -594,30 +739,24 @@ export function planAutoWorker(
   }
 
   // Dijkstra over explored passable land tiles from unit's current tile
-  const distMap = new Map<number, number>([[startIdx, 0]]);
-  const cameFrom = new Map<number, number>();
-  const open: number[] = [startIdx];
-  const closed = new Set<number>();
+  const distArr = new Float64Array(totalTiles);
+  distArr.fill(Number.POSITIVE_INFINITY);
+  distArr[startIdx] = 0;
+  const cameFrom = new Int32Array(totalTiles);
+  cameFrom.fill(-1);
+  const closed = new Uint8Array(totalTiles);
+  const heap = new DijkstraMinHeap();
+  heap.push(startIdx, 0);
 
   let bestIdx: number | null = null;
   let bestTask: WorkerTaskKind | null = null;
   let bestScore = -Infinity;
   const MAX_COST = 16;
 
-  while (open.length > 0) {
-    let minPos = 0;
-    let minCost = distMap.get(open[0]!)!;
-    for (let i = 1; i < open.length; i++) {
-      const idx = open[i]!;
-      const c = distMap.get(idx)!;
-      if (c < minCost || (c === minCost && idx < open[minPos]!)) {
-        minCost = c;
-        minPos = i;
-      }
-    }
-    const curIdx = open.splice(minPos, 1)[0]!;
-    if (closed.has(curIdx)) continue;
-    closed.add(curIdx);
+  while (heap.size > 0) {
+    const { idx: curIdx, cost: minCost } = heap.pop();
+    if (closed[curIdx] === 1) continue;
+    closed[curIdx] = 1;
 
     const curCoord: HexCoord = { col: curIdx % topo.width, row: Math.floor(curIdx / topo.width) };
 
@@ -634,6 +773,7 @@ export function planAutoWorker(
         workedSet,
         corridorSet,
         cityCenterSet.has(curIdx),
+        cache.allCityTiles,
       );
       if (picked) {
         const score = picked.score - minCost * 7;
@@ -648,16 +788,15 @@ export function planAutoWorker(
     if (minCost >= MAX_COST) continue;
     for (const n of hexNeighbors(curCoord, topo)) {
       const nIdx = hexToIndex(n, topo);
-      if (closed.has(nIdx)) continue;
+      if (closed[nIdx] === 1) continue;
       if (cache.enemyWithin1.has(nIdx)) continue;
       if (!isExploredTilePassable(state, player, unit, n, cache, false)) continue;
       const nextCost = minCost + stepMoveCost(state, player, unit, curIdx, nIdx);
       if (nextCost > MAX_COST) continue;
-      const prevBest = distMap.get(nIdx);
-      if (prevBest === undefined || nextCost < prevBest) {
-        distMap.set(nIdx, nextCost);
-        cameFrom.set(nIdx, curIdx);
-        open.push(nIdx);
+      if (nextCost < distArr[nIdx]!) {
+        distArr[nIdx] = nextCost;
+        cameFrom[nIdx] = curIdx;
+        heap.push(nIdx, nextCost);
       }
     }
   }
@@ -667,6 +806,6 @@ export function planAutoWorker(
   if (bestIdx === startIdx) {
     return { path: [], action: { kind: "work_tile", task: bestTask } };
   }
-  const path = reconstructPath(cameFrom, startIdx, bestIdx, topo.width);
+  const path = reconstructPathArr(cameFrom, startIdx, bestIdx, topo.width);
   return { path, action: { kind: "work_tile", task: bestTask } };
 }

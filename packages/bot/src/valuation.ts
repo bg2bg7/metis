@@ -655,6 +655,45 @@ export function scoreGovernmentForEmpire(
   );
 }
 
+const TECH_ROLES_TO_CHECK: readonly UnitRole[] = [
+  "attacker",
+  "defender",
+  "siege",
+  "raider",
+  "worker",
+  "transport",
+  "naval_escort",
+  "air_fighter",
+  "air_bomber",
+  "trade",
+  "diplomat",
+];
+
+interface TechScoreCache {
+  readonly currentGov: Exclude<GovernmentId, "anarchy">;
+  readonly currentGovScore: number;
+  readonly baseBestRoleScore: ReadonlyMap<UnitRole, number>;
+  readonly govScoreCache: Map<GovernmentId, number>;
+}
+
+function buildTechScoreCache(
+  view: PlayerView,
+  known: ReadonlySet<TechId>,
+  ownCities: readonly CityView[],
+  ownUnits: readonly UnitView[],
+  ctx: ValuationContext,
+): TechScoreCache {
+  const currentGov = view.self.government === "anarchy" ? "despotism" : view.self.government;
+  const currentGovScore = scoreGovernmentForEmpire(currentGov, view, ownCities, ownUnits, ctx.warIntensity, ctx.personality);
+  const baseBestRoleScore = new Map<UnitRole, number>();
+  for (const role of TECH_ROLES_TO_CHECK) {
+    const curBestId = pickBestUnitForRole(role, known, currentGov, { nationId: view.self.nationId });
+    baseBestRoleScore.set(role, curBestId ? scoreUnitForRole(UNIT_TYPES[curBestId], role, view.self.nationId) : 0);
+  }
+  const govScoreCache = new Map<GovernmentId, number>([[currentGov, currentGovScore]]);
+  return { currentGov, currentGovScore, baseBestRoleScore, govScoreCache };
+}
+
 /**
  * Scores a directly unlocked tech by inspecting everything it unlocks via `getTechUnlocks()`
  * (units, buildings, wonders, governments, tile extras) plus 1-hop lookahead in the tech DAG,
@@ -668,10 +707,13 @@ export function scoreTech(
   ownUnits: readonly UnitView[],
   ctx: ValuationContext,
   depth = 0,
+  cache?: TechScoreCache,
 ): number {
   const unlocks = getTechUnlocks(techId);
-  const currentGov = view.self.government === "anarchy" ? "despotism" : view.self.government;
-  const currentGovScore = scoreGovernmentForEmpire(currentGov, view, ownCities, ownUnits, ctx.warIntensity, ctx.personality);
+  const currentGov = cache?.currentGov ?? (view.self.government === "anarchy" ? "despotism" : view.self.government);
+  const currentGovScore =
+    cache?.currentGovScore ??
+    scoreGovernmentForEmpire(currentGov, view, ownCities, ownUnits, ctx.warIntensity, ctx.personality);
   const p = ctx.personality;
   const aggFactor = personalityFactor(p?.aggression, 0.28);
   const sciFactor = personalityFactor(p?.science, 0.25);
@@ -683,28 +725,20 @@ export function scoreTech(
   let value = 6; // small baseline for advancing the tree
 
   // 1. Unlocked units: value the improvement over our current best in each role
-  const rolesToCheck: UnitRole[] = [
-    "attacker",
-    "defender",
-    "siege",
-    "raider",
-    "worker",
-    "transport",
-    "naval_escort",
-    "air_fighter",
-    "air_bomber",
-    "trade",
-    "diplomat",
-  ];
   for (const uId of unlocks.units) {
     const def = UNIT_TYPES[uId];
     if (def.unbuildable) continue;
-    for (const role of rolesToCheck) {
+    for (const role of TECH_ROLES_TO_CHECK) {
       const newScore = scoreUnitForRole(def, role, view.self.nationId);
       if (newScore <= 0) continue;
       if ((role === "transport" || role === "naval_escort") && !ctx.hasRemoteOverseasTargets && (p?.navalAffinity ?? 50) < 75) continue;
-      const curBestId = pickBestUnitForRole(role, known, currentGov, { nationId: view.self.nationId });
-      const curScore = curBestId ? scoreUnitForRole(UNIT_TYPES[curBestId], role, view.self.nationId) : 0;
+      let curScore: number;
+      if (cache && depth === 0) {
+        curScore = cache.baseBestRoleScore.get(role) ?? 0;
+      } else {
+        const curBestId = pickBestUnitForRole(role, known, currentGov, { nationId: view.self.nationId });
+        curScore = curBestId ? scoreUnitForRole(UNIT_TYPES[curBestId], role, view.self.nationId) : 0;
+      }
       if (newScore > curScore * 1.08) {
         const baseRoleWeight =
           role === "attacker" || role === "defender" || role === "siege"
@@ -749,7 +783,11 @@ export function scoreTech(
   // 3. Unlocked governments: value positive delta over current government
   for (const gId of unlocks.governments) {
     if (gId === "anarchy") continue;
-    const candScore = scoreGovernmentForEmpire(gId, view, ownCities, ownUnits, ctx.warIntensity, ctx.personality);
+    let candScore = cache?.govScoreCache.get(gId);
+    if (candScore === undefined) {
+      candScore = scoreGovernmentForEmpire(gId, view, ownCities, ownUnits, ctx.warIntensity, ctx.personality);
+      cache?.govScoreCache.set(gId, candScore);
+    }
     if (candScore > currentGovScore + 10) {
       value += Math.min(90, (candScore - currentGovScore) * 0.9);
     }
@@ -772,7 +810,7 @@ export function scoreTech(
       if (nextKnown.has(nextId)) continue;
       const reqs = getDirectTechPrereqs(nextId);
       if (reqs.includes(techId) && reqs.every((r) => nextKnown.has(r))) {
-        const childVal = scoreTech(nextId, view, nextKnown, ownCities, ownUnits, ctx, 1);
+        const childVal = scoreTech(nextId, view, nextKnown, ownCities, ownUnits, ctx, 1, cache);
         if (childVal > bestChild) bestChild = childVal;
       }
     }
@@ -796,10 +834,11 @@ export function pickBestAvailableTech(
 ): TechId | null {
   const avail = getAvailableTechs(known);
   if (avail.length === 0) return null;
+  const cache = buildTechScoreCache(view, known, ownCities, ownUnits, ctx);
   let best: TechId = avail[0]!;
   let bestScore = -Infinity;
   for (const t of avail) {
-    const s = scoreTech(t, view, known, ownCities, ownUnits, ctx, 0);
+    const s = scoreTech(t, view, known, ownCities, ownUnits, ctx, 0, cache);
     if (s > bestScore) {
       bestScore = s;
       best = t;

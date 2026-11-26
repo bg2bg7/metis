@@ -127,6 +127,35 @@ function isHexCoord(v: unknown): v is HexCoord {
   return typeof o.col === "number" && Number.isInteger(o.col) && typeof o.row === "number" && Number.isInteger(o.row);
 }
 
+const VALID_WORKER_TASKS = new Set<string>([
+  "road",
+  "railroad",
+  "maglev",
+  "irrigation",
+  "farmland",
+  "mine",
+  "fortress",
+  "airbase",
+  "buoy",
+  "clear_terrain",
+  "plant_forest",
+  "transform_terrain",
+  "clean_pollution",
+  "clean_fallout",
+]);
+
+const VALID_DIPLOMAT_ACTIONS = new Set<string>([
+  "establish_embassy",
+  "investigate_city",
+  "steal_tech",
+  "sabotage_production",
+  "sabotage_building",
+  "bribe_unit",
+  "incite_revolt",
+  "poison_water",
+  "sabotage_unit",
+]);
+
 function isUnitOrderAction(v: unknown): v is UnitOrderAction {
   if (!v || typeof v !== "object") return false;
   const o = v as Record<string, unknown>;
@@ -148,11 +177,16 @@ function isUnitOrderAction(v: unknown): v is UnitOrderAction {
     case "found_city":
       return o.name === undefined || typeof o.name === "string";
     case "work_tile":
-      return typeof o.task === "string";
+      return typeof o.task === "string" && VALID_WORKER_TASKS.has(o.task);
     case "load":
       return typeof o.transportId === "number" && Number.isInteger(o.transportId);
     case "diplomat_action":
-      return typeof o.action === "string";
+      return (
+        typeof o.action === "string" &&
+        VALID_DIPLOMAT_ACTIONS.has(o.action) &&
+        (o.targetCityId === undefined || (typeof o.targetCityId === "number" && Number.isInteger(o.targetCityId))) &&
+        (o.targetUnitId === undefined || (typeof o.targetUnitId === "number" && Number.isInteger(o.targetUnitId)))
+      );
     case "establish_trade_route":
     case "establish_embassy":
       return typeof o.targetCityId === "number" && Number.isInteger(o.targetCityId);
@@ -164,7 +198,9 @@ function isUnitOrderAction(v: unknown): v is UnitOrderAction {
 function isProductionTarget(v: unknown): v is ProductionTarget {
   if (!v || typeof v !== "object") return false;
   const o = v as Record<string, unknown>;
-  return (o.kind === "unit" || o.kind === "building") && typeof o.id === "string";
+  if (o.kind === "unit") return typeof o.id === "string" && o.id in UNIT_TYPES;
+  if (o.kind === "building") return typeof o.id === "string" && o.id in BUILDINGS;
+  return false;
 }
 
 /**
@@ -228,8 +264,14 @@ export function parseTurnOrders(raw: unknown): TurnOrders | null {
       const sp = c.specialists as Record<string, unknown>;
       if (
         typeof sp.entertainer !== "number" ||
+        !Number.isInteger(sp.entertainer) ||
+        sp.entertainer < 0 ||
         typeof sp.taxman !== "number" ||
-        typeof sp.scientist !== "number"
+        !Number.isInteger(sp.taxman) ||
+        sp.taxman < 0 ||
+        typeof sp.scientist !== "number" ||
+        !Number.isInteger(sp.scientist) ||
+        sp.scientist < 0
       ) {
         return null;
       }
@@ -274,7 +316,20 @@ export function parseTurnOrders(raw: unknown): TurnOrders | null {
     if (e.taxRates !== undefined) {
       if (!e.taxRates || typeof e.taxRates !== "object") return null;
       const tr = e.taxRates as Record<string, unknown>;
-      if (typeof tr.tax !== "number" || typeof tr.luxury !== "number" || typeof tr.science !== "number") {
+      if (
+        typeof tr.tax !== "number" ||
+        !Number.isInteger(tr.tax) ||
+        tr.tax < 0 ||
+        tr.tax > 100 ||
+        typeof tr.luxury !== "number" ||
+        !Number.isInteger(tr.luxury) ||
+        tr.luxury < 0 ||
+        tr.luxury > 100 ||
+        typeof tr.science !== "number" ||
+        !Number.isInteger(tr.science) ||
+        tr.science < 0 ||
+        tr.science > 100
+      ) {
         return null;
       }
     }
@@ -303,7 +358,7 @@ export function parseTurnOrders(raw: unknown): TurnOrders | null {
       for (const r of d.respondTreaties) {
         if (!r || typeof r !== "object") return null;
         const ro = r as Record<string, unknown>;
-        if (typeof ro.treatyId !== "number" || typeof ro.accept !== "boolean") return null;
+        if (typeof ro.treatyId !== "number" || !Number.isInteger(ro.treatyId) || typeof ro.accept !== "boolean") return null;
       }
     }
     if (d.proposeTreaties !== undefined) {
@@ -311,7 +366,7 @@ export function parseTurnOrders(raw: unknown): TurnOrders | null {
       for (const p of d.proposeTreaties) {
         if (!p || typeof p !== "object") return null;
         const po = p as Record<string, unknown>;
-        if (typeof po.toPlayerId !== "number" || !Array.isArray(po.clauses)) return null;
+        if (typeof po.toPlayerId !== "number" || !Number.isInteger(po.toPlayerId) || !Array.isArray(po.clauses)) return null;
       }
     }
     diplomacy = {

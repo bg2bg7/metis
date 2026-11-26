@@ -2,6 +2,7 @@
   "name": "@arete/bot",
   "version": "0.1.0",
   "private": true,
+  "license": "AGPL-3.0-or-later",
   "type": "module",
   "exports": {
     ".": "./src/index.ts"
@@ -9,6 +10,7 @@
   "dependencies": {
     "@arete/engine": "workspace:*",
     "@arete/protocol": "workspace:*",
+    "@arete/server": "workspace:*",
     "@arete/shared": "workspace:*"
   }
 }

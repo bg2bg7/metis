@@ -54,7 +54,12 @@ export function parseClientMessage(raw: string): ClientMessage | null {
     if (!obj || typeof obj !== "object" || typeof obj.type !== "string") return null;
     switch (obj.type) {
       case "hello": {
-        if (typeof obj.version !== "number" || typeof obj.name !== "string" || typeof obj.isBot !== "boolean") {
+        if (
+          typeof obj.version !== "number" ||
+          !Number.isInteger(obj.version) ||
+          typeof obj.name !== "string" ||
+          typeof obj.isBot !== "boolean"
+        ) {
           return null;
         }
         const nationId = isNationId(obj.nationId) ? obj.nationId : undefined;
@@ -62,7 +67,7 @@ export function parseClientMessage(raw: string): ClientMessage | null {
         return {
           type: "hello",
           version: obj.version,
-          name: obj.name,
+          name: obj.name.slice(0, 64),
           isBot: obj.isBot,
           ...(nationId ? { nationId } : {}),
           ...(leaderId ? { leaderId } : {}),
@@ -74,7 +79,10 @@ export function parseClientMessage(raw: string): ClientMessage | null {
       case "submit_orders": {
         if (
           typeof obj.seq !== "number" ||
+          !Number.isInteger(obj.seq) ||
           typeof obj.turn !== "number" ||
+          !Number.isInteger(obj.turn) ||
+          obj.turn < 1 ||
           typeof obj.ready !== "boolean"
         ) {
           return null;
@@ -85,7 +93,7 @@ export function parseClientMessage(raw: string): ClientMessage | null {
       }
       case "chat":
         if (typeof obj.text !== "string") return null;
-        return { type: "chat", text: obj.text };
+        return { type: "chat", text: obj.text.slice(0, 500) };
       default:
         return null;
     }

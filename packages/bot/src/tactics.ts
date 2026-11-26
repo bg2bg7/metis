@@ -1,5 +1,6 @@
 import {
   findHexPath,
+  VETERAN_MULTIPLIERS,
   type CityView,
   type OrderDraft,
   type PlayerView,
@@ -21,8 +22,6 @@ import {
 } from "@arete/shared";
 import { ownsWonder } from "./strategy";
 
-const VETERAN_MULTS = [1.0, 1.5, 1.75, 2.0] as const;
-
 /**
  * Fog-safe analytical combat win probability estimator operating strictly on `PlayerView`.
  * Never accesses server `GameState`.
@@ -36,8 +35,8 @@ export function estimateViewCombatWinProb(
   const dDef = UNIT_TYPES[defender.type];
   if (aDef.attack <= 0) return 0;
 
-  const aVet = VETERAN_MULTS[Math.max(0, Math.min(3, attacker.veteranLevel))]!;
-  const dVet = VETERAN_MULTS[Math.max(0, Math.min(3, defender.veteranLevel))]!;
+  const aVet = VETERAN_MULTIPLIERS[Math.max(0, Math.min(VETERAN_MULTIPLIERS.length - 1, attacker.veteranLevel))]!;
+  const dVet = VETERAN_MULTIPLIERS[Math.max(0, Math.min(VETERAN_MULTIPLIERS.length - 1, defender.veteranLevel))]!;
 
   let atkPower = aDef.attack * 10 * aVet;
   if (attacker.movesLeft < SINGLE_MOVE) {
@@ -53,7 +52,8 @@ export function estimateViewCombatWinProb(
   if (isLandClass(dDef.unitClass)) {
     defPower *= 1 + tDef.defenseBonusPct / 100;
     if (extras.includes("river")) defPower *= 1.25;
-    if (defender.fortified || cityOnTile) defPower *= 1.5;
+    if (defender.fortified) defPower *= 1.5;
+    else if (cityOnTile) defPower *= 1.25;
   }
   if (extras.includes("fortress") || extras.includes("airbase")) {
     defPower *= 1 + FORTRESS_DEFENSE_BONUS_PCT / 100;

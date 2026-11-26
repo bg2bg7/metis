@@ -97,13 +97,18 @@ export class AudioManager {
         return AudioManager.createNoop();
       }
       const mgr = new AudioManager(sym, mixer);
+      const loadedByFile = new Map<string, Pointer>();
       for (const [id, file] of Object.entries(SOUND_FILES) as Array<[SoundEffectId, string]>) {
-        const fullPath = resolve(soundsDir, file);
-        if (!existsSync(fullPath)) continue;
-        const audio = sym.MIX_LoadAudio(mixer, cstr(fullPath), true);
-        if (audio) {
-          mgr.sounds.set(id, audio);
+        let audio = loadedByFile.get(file);
+        if (!audio) {
+          const fullPath = resolve(soundsDir, file);
+          if (!existsSync(fullPath)) continue;
+          const loaded = sym.MIX_LoadAudio(mixer, cstr(fullPath), true);
+          if (!loaded) continue;
+          audio = loaded;
+          loadedByFile.set(file, audio);
         }
+        mgr.sounds.set(id, audio);
       }
       return mgr;
     } catch {
@@ -134,7 +139,10 @@ export class AudioManager {
     if (this.destroyed) return;
     this.destroyed = true;
     if (this.symbols && this.mixer) {
+      const destroyedAudio = new Set<Pointer>();
       for (const audio of this.sounds.values()) {
+        if (destroyedAudio.has(audio)) continue;
+        destroyedAudio.add(audio);
         this.symbols.MIX_DestroyAudio(audio);
       }
       this.sounds.clear();

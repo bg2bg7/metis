@@ -116,58 +116,121 @@ export function findHexPath(
 ): HexCoord[] | null {
   if (hexEquals(start, goal)) return [];
 
+  const totalTiles = topology.width * topology.height;
   const startIdx = hexToIndex(start, topology);
   const goalIdx = hexToIndex(goal, topology);
 
-  const open = new Set<number>([startIdx]);
-  const cameFrom = new Map<number, number>();
-  const gScore = new Map<number, number>([[startIdx, 0]]);
-  const fScore = new Map<number, number>([[startIdx, hexDistance(start, goal, topology)]]);
+  const gScore = new Float64Array(totalTiles);
+  gScore.fill(Number.POSITIVE_INFINITY);
+  gScore[startIdx] = 0;
+
+  const cameFrom = new Int32Array(totalTiles);
+  cameFrom.fill(-1);
+  const closed = new Uint8Array(totalTiles);
+
+  // Binary min-heap storing parallel (heapIdx, heapF, heapSeq) for deterministic O(log N) pops
+  const heapIdx: number[] = [startIdx];
+  const heapF: number[] = [hexDistance(start, goal, topology)];
+  const heapSeq: number[] = [0];
+  let nextSeq = 1;
+
+  const heapLess = (a: number, b: number): boolean => {
+    const fa = heapF[a]!;
+    const fb = heapF[b]!;
+    return fa < fb || (fa === fb && heapSeq[a]! < heapSeq[b]!);
+  };
+
+  const heapSwap = (a: number, b: number): void => {
+    const ti = heapIdx[a]!;
+    heapIdx[a] = heapIdx[b]!;
+    heapIdx[b] = ti;
+    const tf = heapF[a]!;
+    heapF[a] = heapF[b]!;
+    heapF[b] = tf;
+    const ts = heapSeq[a]!;
+    heapSeq[a] = heapSeq[b]!;
+    heapSeq[b] = ts;
+  };
+
+  const heapPush = (idx: number, f: number): void => {
+    let i = heapIdx.length;
+    heapIdx.push(idx);
+    heapF.push(f);
+    heapSeq.push(nextSeq++);
+    while (i > 0) {
+      const parent = (i - 1) >> 1;
+      if (!heapLess(i, parent)) break;
+      heapSwap(i, parent);
+      i = parent;
+    }
+  };
+
+  const heapPop = (): number => {
+    const top = heapIdx[0]!;
+    const last = heapIdx.length - 1;
+    if (last > 0) {
+      heapIdx[0] = heapIdx[last]!;
+      heapF[0] = heapF[last]!;
+      heapSeq[0] = heapSeq[last]!;
+      heapIdx.pop();
+      heapF.pop();
+      heapSeq.pop();
+      let i = 0;
+      const len = heapIdx.length;
+      while (true) {
+        const left = (i << 1) + 1;
+        const right = left + 1;
+        let smallest = i;
+        if (left < len && heapLess(left, smallest)) smallest = left;
+        if (right < len && heapLess(right, smallest)) smallest = right;
+        if (smallest === i) break;
+        heapSwap(i, smallest);
+        i = smallest;
+      }
+    } else {
+      heapIdx.pop();
+      heapF.pop();
+      heapSeq.pop();
+    }
+    return top;
+  };
 
   let expanded = 0;
 
-  while (open.size > 0 && expanded < maxSteps) {
-    let current = -1;
-    let bestF = Number.POSITIVE_INFINITY;
-    for (const idx of open) {
-      const f = fScore.get(idx) ?? Number.POSITIVE_INFINITY;
-      if (f < bestF) {
-        bestF = f;
-        current = idx;
-      }
-    }
+  while (heapIdx.length > 0 && expanded < maxSteps) {
+    const current = heapPop();
+    if (closed[current] === 1) continue;
+    closed[current] = 1;
 
-    if (current === -1) break;
     if (current === goalIdx) {
       const path: HexCoord[] = [];
       let cur = goalIdx;
       while (cur !== startIdx) {
         path.push(indexToHex(cur, topology));
-        cur = cameFrom.get(cur)!;
+        cur = cameFrom[cur]!;
       }
       path.reverse();
       return path;
     }
 
-    open.delete(current);
     expanded++;
 
     const curHex = indexToHex(current, topology);
     const curTile = getTile(current);
-    const curG = gScore.get(current) ?? Number.POSITIVE_INFINITY;
+    const curG = gScore[current]!;
 
     for (const neighbor of hexNeighbors(curHex, topology)) {
       const nIdx = hexToIndex(neighbor, topology);
+      if (closed[nIdx] === 1) continue;
       const nTile = getTile(nIdx);
       const stepCost = getStepMoveCost(unitType, curTile, nTile, options);
       if (!Number.isFinite(stepCost)) continue;
 
       const tentativeG = curG + stepCost;
-      if (tentativeG < (gScore.get(nIdx) ?? Number.POSITIVE_INFINITY)) {
-        cameFrom.set(nIdx, current);
-        gScore.set(nIdx, tentativeG);
-        fScore.set(nIdx, tentativeG + hexDistance(neighbor, goal, topology) * 0.5);
-        open.add(nIdx);
+      if (tentativeG < gScore[nIdx]!) {
+        cameFrom[nIdx] = current;
+        gScore[nIdx] = tentativeG;
+        heapPush(nIdx, tentativeG + hexDistance(neighbor, goal, topology) * 0.5);
       }
     }
   }

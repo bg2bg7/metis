@@ -16,7 +16,7 @@ import {
 import type { CityState, GameEvent, GameState, UnitState } from "./state";
 import { hasActiveWonder } from "./wonders";
 
-const VETERAN_MULTIPLIERS = [1.0, 1.25, 1.5, 1.75] as const;
+export const VETERAN_MULTIPLIERS = [1.0, 1.25, 1.5, 1.75] as const;
 
 function getVeteranMultiplier(level: number): number {
   const clamped = Math.max(0, Math.min(VETERAN_MULTIPLIERS.length - 1, level));

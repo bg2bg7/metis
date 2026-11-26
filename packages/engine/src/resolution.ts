@@ -53,7 +53,13 @@ import {
   removeUnitAndCargo,
   type ActionExecResult,
 } from "./actions";
-import { isAutoWorkerCapable, planAutoExplore, planAutoWorker } from "./automation";
+import {
+  createAutomationTurnContext,
+  isAutoWorkerCapable,
+  planAutoExplore,
+  planAutoWorker,
+  type AutomationTurnContext,
+} from "./automation";
 import { recomputeBorders } from "./borders";
 import {
   assignCityWorkers,
@@ -318,6 +324,15 @@ export function resolveTurn(
   const activeQueues = new Map<number, ActiveUnitQueue>();
   const reservedExploreByPlayer = new Map<number, Set<number>>();
   const reservedWorkerByPlayer = new Map<number, Set<number>>();
+  const autoCtxByPlayer = new Map<number, AutomationTurnContext>();
+  const getAutoCtx = (ownerId: number): AutomationTurnContext => {
+    let ctx = autoCtxByPlayer.get(ownerId);
+    if (!ctx) {
+      ctx = createAutomationTurnContext(state, state.players.get(ownerId)!);
+      autoCtxByPlayer.set(ownerId, ctx);
+    }
+    return ctx;
+  };
   const getReserved = (map: Map<number, Set<number>>, ownerId: number): Set<number> => {
     let set = map.get(ownerId);
     if (!set) {
@@ -352,8 +367,8 @@ export function resolveTurn(
         }
         const planned =
           autoMode === "explore"
-            ? planAutoExplore(state, unit, getReserved(reservedExploreByPlayer, unit.ownerId))
-            : planAutoWorker(state, unit, getReserved(reservedWorkerByPlayer, unit.ownerId));
+            ? planAutoExplore(state, unit, getReserved(reservedExploreByPlayer, unit.ownerId), getAutoCtx(unit.ownerId))
+            : planAutoWorker(state, unit, getReserved(reservedWorkerByPlayer, unit.ownerId), getAutoCtx(unit.ownerId));
         if (planned) {
           activeQueues.set(unit.id, {
             ownerId: unit.ownerId,
@@ -388,8 +403,8 @@ export function resolveTurn(
         }
         const planned =
           autoMode === "explore"
-            ? planAutoExplore(state, unit, getReserved(reservedExploreByPlayer, unit.ownerId))
-            : planAutoWorker(state, unit, getReserved(reservedWorkerByPlayer, unit.ownerId));
+            ? planAutoExplore(state, unit, getReserved(reservedExploreByPlayer, unit.ownerId), getAutoCtx(unit.ownerId))
+            : planAutoWorker(state, unit, getReserved(reservedWorkerByPlayer, unit.ownerId), getAutoCtx(unit.ownerId));
         if (planned) {
           activeQueues.set(unit.id, {
             ownerId: unit.ownerId,

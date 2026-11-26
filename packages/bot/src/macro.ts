@@ -247,6 +247,8 @@ export function chooseCityGovernorFocus(
   return "balanced";
 }
 
+const EMPTY_TILE_EXTRAS = new Set<import("@arete/shared").TileExtraId>();
+
 /**
  * Evaluates a candidate city site using `computeTileYield()` over the 19-tile city radius.
  * Zero hardcoded terrain yield constants.
@@ -277,7 +279,7 @@ export function scoreCitySiteDynamic(
     if (!t?.terrain) continue;
     const isCenter = h.col === coord.col && h.row === coord.row;
     const dist = hexDistance(coord, h, view.topology);
-    const extras = new Set(t.extras ?? []);
+    const extras = t.extras && t.extras.length > 0 ? new Set(t.extras) : EMPTY_TILE_EXTRAS;
     if (dist <= 1 && (extras.has("river") || t.terrain === "lake")) hasFreshWater = true;
     if (dist === 1 && (t.terrain === "ocean" || t.terrain === "deep_ocean")) hasOcean = true;
 
@@ -305,6 +307,30 @@ export function scoreCitySiteDynamic(
   }
 
   return score;
+}
+
+/**
+ * Fast short-circuiting check for whether any viable city site (`rawScore >= 20`) exists
+ * within `searchRadius` of any owned city, avoiding redundant checks on overlapping spirals.
+ */
+export function hasOpenCitySiteDynamic(
+  view: PlayerView,
+  ownCities: readonly HexCoord[],
+  existingCities: readonly HexCoord[],
+  searchRadius = 7,
+): boolean {
+  const checked = new Set<number>();
+  for (const c of ownCities) {
+    for (const h of hexSpiral(c, searchRadius, view.topology)) {
+      const idx = hexToIndex(h, view.topology);
+      if (checked.has(idx)) continue;
+      checked.add(idx);
+      if (scoreCitySiteDynamic(view, h, existingCities) >= 20) {
+        return true;
+      }
+    }
+  }
+  return false;
 }
 
 export function findBestCitySiteDynamic(

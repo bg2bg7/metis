@@ -22,7 +22,7 @@ import {
   computeEmpirePosture,
   computeUnknownFraction,
   createStrategicMemory,
-  findBestCitySiteDynamic,
+  hasOpenCitySiteDynamic,
   planCivilianAndAutomationUnits,
   planDynamicTaxRates,
   planEconomySpending,
@@ -109,8 +109,7 @@ export class StrategicAgent implements PlayerAgent {
     // 3. Check whether viable expansion sites exist near our empire
     const allCityCoords: HexCoord[] = view.cities.map((c) => ({ col: c.col, row: c.row }));
     const openSitesAvailable =
-      ownCities.length > 0 &&
-      ownCities.some((c) => findBestCitySiteDynamic(view, c, allCityCoords, enemyUnits, 7) !== null);
+      ownCities.length > 0 && hasOpenCitySiteDynamic(view, ownCities, allCityCoords, 7);
 
     // 4. Empire macro posture & City Roles (Core / Fringe / Frontier / Naval Hub)
     const posture = computeEmpirePosture(view, ownCities, warPlan, unknownFraction, openSitesAvailable, personality);

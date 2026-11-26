@@ -679,8 +679,21 @@ export function hashGameState(state: GameState): string {
 
   const mg = resolveMapGenParams(state.config.mapGen);
   const diffTag = state.config.difficulty && state.config.difficulty !== "prince" ? `|DIFF:${state.config.difficulty}` : "";
+  const cfgFlags = [
+    state.config.maxTurns,
+    state.config.victoryConquest === false ? 0 : 1,
+    state.config.victoryAllied === false ? 0 : 1,
+    state.config.victorySpaceRace === false ? 0 : 1,
+    state.config.victoryCulture === false ? 0 : 1,
+    state.config.victoryScore === false ? 0 : 1,
+    state.config.goodyHuts === false ? 0 : 1,
+    state.config.barbarians === false ? 0 : 1,
+    state.config.disasters === false ? 0 : 1,
+    state.config.globalWarming === false ? 0 : 1,
+    state.config.disasterFrequency ?? 10,
+  ].join(",");
   mix(
-    `T:${state.turn}|R:${state.rng.getState()}|MG:${mg.script}/${mg.worldAge}/${mg.temperature}/${mg.rainfall}/${mg.seaLevel}/${mg.resources}/${mg.startBalance}${diffTag}|GO:${state.gameOver}|W:${state.winnerId}|WS:${state.winnerIds.join(",")}|VT:${state.victoryType ?? ""}|GW:${state.globalWarmingCounter}/${state.globalWarmingEvents}|NW:${state.nuclearWinterCounter}/${state.nuclearWinterEvents}`,
+    `T:${state.turn}|R:${state.rng.getState()}|N:${state.nextUnitId}/${state.nextCityId}/${state.nextTreatyId}|PO:${state.playerOrder.join(",")}|CFG:${cfgFlags}|MG:${mg.script}/${mg.worldAge}/${mg.temperature}/${mg.rainfall}/${mg.seaLevel}/${mg.resources}/${mg.startBalance}${diffTag}|GO:${state.gameOver}|W:${state.winnerId}|WS:${state.winnerIds.join(",")}|VT:${state.victoryType ?? ""}|GW:${state.globalWarmingCounter}/${state.globalWarmingEvents}|NW:${state.nuclearWinterCounter}/${state.nuclearWinterEvents}`,
   );
 
   for (const tile of state.tiles) {
@@ -695,7 +708,7 @@ export function hashGameState(state: GameState): string {
     const sv = [...p.sharedVisionTo].sort((a, b) => a - b).join(",");
     const ss = p.spaceship;
     mix(
-      `|p:${p.id},${p.alive},${p.isBarbarian ? 1 : 0},${p.nationId ?? ""},${p.leaderId ?? ""},${p.gold},${p.culture},${p.government},${p.targetGovernment ?? ""},${p.anarchyTurnsLeft},${p.taxRate}/${p.luxuryRate}/${p.scienceRate},${p.currentResearch ?? ""},${p.researchGoal ?? ""},${p.researchBulbs},${techs},e=[${embs}],sv=[${sv}],ss=${ss.structurals}/${ss.propulsion}/${ss.fuel}/${ss.habitation}/${ss.lifeSupport}/${ss.solarPanel}/${ss.launched ? 1 : 0}/${ss.launchTurn ?? ""}/${ss.arrivalTurn ?? ""}`,
+      `|p:${p.id},${p.alive},${p.isBarbarian ? 1 : 0},${p.nationId ?? ""},${p.leaderId ?? ""},${p.gold},${p.culture},${p.government},${p.targetGovernment ?? ""},${p.anarchyTurnsLeft},${p.taxRate}/${p.luxuryRate}/${p.scienceRate},${p.currentResearch ?? ""},${p.researchGoal ?? ""},${p.researchBulbs},cn=${p.cityNameCounter},${techs},e=[${embs}],sv=[${sv}],ss=${ss.structurals}/${ss.propulsion}/${ss.fuel}/${ss.habitation}/${ss.lifeSupport}/${ss.solarPanel}/${ss.launched ? 1 : 0}/${ss.launchTurn ?? ""}/${ss.arrivalTurn ?? ""}`,
     );
   }
 
@@ -742,8 +755,9 @@ export function hashGameState(state: GameState): string {
     const sp = `${c.specialists.entertainer}/${c.specialists.taxman}/${c.specialists.scientist}`;
     const routes = c.tradeRoutes.map((r) => `${r.partnerCityId}:${r.tradePerTurn}:${r.intercontinental ? 1 : 0}`).join(",");
     const claimed = (c.claimedTileIndices ?? []).join(",");
+    const worked = c.workedTileIndices.join(",");
     mix(
-      `|c:${c.id},${c.ownerId},${c.col},${c.row},${c.size},${c.foodStock},${c.shieldStock},${c.culture},${c.celebrating ? 1 : 0},${c.inDisorder ? 1 : 0},${c.disorderTurns},${c.boughtThisTurn ? 1 : 0},${c.stealCount ?? 0},${sp},gf=${c.governorFocus ?? "balanced"},tr=[${routes}],cl=[${claimed}],ct=${c.cultureTargetTileIdx ?? ""},${c.production.kind}:${c.production.id},q=[${q}],${bldgs}`,
+      `|c:${c.id},${c.ownerId},${c.col},${c.row},${c.size},${c.foodStock},${c.shieldStock},${c.culture},${c.celebrating ? 1 : 0},${c.inDisorder ? 1 : 0},${c.disorderTurns},${c.boughtThisTurn ? 1 : 0},${c.stealCount ?? 0},${sp},mw=${c.manualWorkers ? 1 : 0},wk=[${worked}],gf=${c.governorFocus ?? "balanced"},tr=[${routes}],cl=[${claimed}],ct=${c.cultureTargetTileIdx ?? ""},${c.production.kind}:${c.production.id},q=[${q}],${bldgs}`,
     );
   }
 
@@ -754,7 +768,7 @@ export function hashGameState(state: GameState): string {
       ? `${u.standingOrder.path.map((h) => `${h.col},${h.row}`).join(";")}:${u.standingOrder.action?.kind ?? ""}:${u.standingOrder.autoMode ?? ""}`
       : "";
     mix(
-      `|u:${u.id},${u.type},${u.ownerId},${u.col},${u.row},${u.hp},${u.movesLeft},${u.veteranLevel},${u.fortified},${u.fuelLeft ?? 0},${u.transportId ?? ""},[${cargo}],${u.paradroppedThisTurn ? 1 : 0},${u.workerTask?.kind ?? ""}:${u.workerTask?.turnsRemaining ?? 0},so=[${standing}]`,
+      `|u:${u.id},${u.type},${u.ownerId},${u.col},${u.row},${u.hp},${u.movesLeft},${u.veteranLevel},${u.fortified},${u.actedThisTurn ? 1 : 0},${u.homeCityId ?? ""},${u.fuelLeft ?? 0},${u.transportId ?? ""},[${cargo}],${u.paradroppedThisTurn ? 1 : 0},${u.workerTask?.kind ?? ""}:${u.workerTask?.turnsRemaining ?? 0},so=[${standing}]`,
     );
   }
 

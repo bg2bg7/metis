@@ -60,9 +60,12 @@ export function recomputePlayerVision(state: GameState, playerId: number): void 
     });
   }
 
+  const revealedThisPass = new Uint8Array(levels.length);
   const reveal = (col: number, row: number, radius: number) => {
     for (const hex of hexSpiral({ col, row }, radius, state.topology)) {
       const idx = hexToIndex(hex, state.topology);
+      if (revealedThisPass[idx] === 1) continue;
+      revealedThisPass[idx] = 1;
       levels[idx] = VIS_VISIBLE;
       const tile = state.tiles[idx]!;
       memory.set(idx, {
@@ -170,11 +173,29 @@ export function buildPlayerView(state: GameState, playerId: number): PlayerView 
   }
 
   // Add all own cities (full details) and currently visible enemy cities (live summary)
+  let sciencePerTurn = 0;
+  let grossGoldPerTurn = 0;
+  let totalBuildingUpkeep = 0;
+  let totalUnitGoldUpkeep = 0;
+
   for (const city of state.cities.values()) {
     const idx = hexToIndex(city, state.topology);
     const isOwn = city.ownerId === playerId;
     const isVisible = levels[idx] === VIS_VISIBLE;
     if (!isOwn && !isVisible) continue;
+
+    let ownSummary: ReturnType<typeof evaluateCity> | undefined;
+    if (isOwn) {
+      ownSummary = evaluateCity(state, city);
+      if (player.government !== "anarchy" && !ownSummary.inDisorder) {
+        sciencePerTurn += ownSummary.scienceOutput;
+      }
+      if (!ownSummary.inDisorder) {
+        grossGoldPerTurn += ownSummary.goldOutput;
+      }
+      totalBuildingUpkeep += ownSummary.buildingUpkeep;
+      totalUnitGoldUpkeep += ownSummary.unitGoldUpkeep;
+    }
 
     if (seenCityIds.has(city.id)) continue;
     seenCityIds.add(city.id);
@@ -216,7 +237,7 @@ export function buildPlayerView(state: GameState, playerId: number): PlayerView 
               };
             }),
             boughtThisTurn: Boolean(city.boughtThisTurn),
-            summary: evaluateCity(state, city),
+            summary: ownSummary!,
           }
         : undefined,
     });
@@ -270,8 +291,11 @@ export function buildPlayerView(state: GameState, playerId: number): PlayerView 
     });
   }
 
+  let selfScore: number | undefined;
   const players: PlayerPublicInfo[] = state.playerOrder.map((pid) => {
     const p = state.players.get(pid)!;
+    const score = computePlayerScore(state, p.id);
+    if (p.id === playerId) selfScore = score;
     return {
       id: p.id,
       name: p.name,
@@ -279,29 +303,12 @@ export function buildPlayerView(state: GameState, playerId: number): PlayerView 
       turnReady: p.turnReady,
       ...(p.nationId ? { nationId: p.nationId } : {}),
       ...(p.leaderId ? { leaderId: p.leaderId } : {}),
-      score: computePlayerScore(state, p.id),
+      score,
       culture: p.culture,
       spaceship: buildSpaceshipView(p.spaceship),
     };
   });
 
-  let sciencePerTurn = 0;
-  let grossGoldPerTurn = 0;
-  let totalBuildingUpkeep = 0;
-  let totalUnitGoldUpkeep = 0;
-  for (const city of state.cities.values()) {
-    if (city.ownerId === playerId) {
-      const s = evaluateCity(state, city);
-      if (player.government !== "anarchy" && !s.inDisorder) {
-        sciencePerTurn += s.scienceOutput;
-      }
-      if (!s.inDisorder) {
-        grossGoldPerTurn += s.goldOutput;
-      }
-      totalBuildingUpkeep += s.buildingUpkeep;
-      totalUnitGoldUpkeep += s.unitGoldUpkeep;
-    }
-  }
   const netGoldPerTurn = grossGoldPerTurn - totalBuildingUpkeep - totalUnitGoldUpkeep;
 
   const diplomacy: DiplomaticPlayerView[] = [];
@@ -371,7 +378,7 @@ export function buildPlayerView(state: GameState, playerId: number): PlayerView 
       turnReady: player.turnReady,
       ...(player.nationId ? { nationId: player.nationId } : {}),
       ...(player.leaderId ? { leaderId: player.leaderId } : {}),
-      score: computePlayerScore(state, player.id),
+      score: selfScore ?? computePlayerScore(state, player.id),
       spaceship: buildSpaceshipView(player.spaceship),
       gold: player.gold,
       culture: player.culture,

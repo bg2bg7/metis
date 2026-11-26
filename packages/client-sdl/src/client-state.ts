@@ -1,12 +1,15 @@
 import {
   findHexPath,
   type CityView,
+  type DiplomatActionKind,
   type GameCommand,
+  type InvestigatedCityReport,
   type PlayerView,
   type ProductionTarget,
   type TileView,
   type TreatyClause,
   type UnitView,
+  type WorkerTaskKind,
 } from "@arete/engine";
 import {
   PROTOCOL_VERSION,
@@ -18,8 +21,12 @@ import {
   getAvailableTechs,
   GOVERNMENTS,
   hexDistance,
+  hexNeighbors,
   hexToIndex,
+  isLandClass,
+  isSeaClass,
   SINGLE_MOVE,
+  TERRAIN_TRANSFORMS,
   TERRAINS,
   UNIT_TYPES,
   type BuildingId,
@@ -29,6 +36,12 @@ import {
   type TechId,
   type UnitTypeId,
 } from "@arete/shared";
+
+export interface SpyModalTarget {
+  readonly unitId: number;
+  readonly targetCityId?: number;
+  readonly targetUnitId?: number;
+}
 
 const VETERAN_MULTS = [1.0, 1.5, 1.75, 2.0] as const;
 
@@ -58,10 +71,14 @@ export class ClientController {
   selectedUnitId: number | null = null;
   selectedCityId: number | null = null;
   openCityModalId: number | null = null;
+  cityCatalogScroll = 0;
   techModalOpen = false;
   optionsModalOpen = false;
   govModalOpen = false;
   diploModalOpen = false;
+  spyModal: SpyModalTarget | null = null;
+  investigatedCity: InvestigatedCityReport | null = null;
+  paradropMode = false;
   options: ClientOptions = { showTileBorders: false, showNationalBorders: true };
   hoveredHex: HexCoord | null = null;
   hoverPath: HexCoord[] = [];
@@ -136,6 +153,22 @@ export class ClientController {
             this.statusMessage = `Trade route established! +${ev.oneTimeGold}g bonus (+${ev.tradePerTurn} trade/turn)`;
           } else if (ev.type === "embassy_established") {
             this.statusMessage = `Embassy established!`;
+          } else if (ev.type === "unit_upgraded") {
+            this.statusMessage = `Upgraded ${UNIT_TYPES[ev.fromType].name} -> ${UNIT_TYPES[ev.toType].name} (${ev.costGold}g)`;
+          } else if (ev.type === "production_bought") {
+            this.statusMessage = `Rush-bought production for ${ev.costGold}g!`;
+          } else if (ev.type === "wonder_built") {
+            this.statusMessage = `${BUILDINGS[ev.buildingId].name} has been completed!`;
+          } else if (ev.type === "nuke_detonated") {
+            this.statusMessage = ev.interceptedBySdi
+              ? `Nuclear missile intercepted by SDI Defense!`
+              : `Nuclear strike detonated! (${ev.destroyedUnitIds.length} units destroyed)`;
+          } else if (ev.type === "spy_action") {
+            this.statusMessage = ev.detail;
+          } else if (ev.type === "city_investigated" && ev.viewerId === msg.view.self.id) {
+            this.investigatedCity = ev.report;
+          } else if (ev.type === "unit_crashed_fuel") {
+            this.statusMessage = `Air unit ran out of fuel and crashed!`;
           } else if (ev.type === "turn_started") {
             this.statusMessage = `Turn ${ev.turn}`;
           } else if (ev.type === "game_over") {
@@ -486,7 +519,7 @@ export class ClientController {
     let def = dDef.defense * 10 * (VETERAN_MULTS[defender.veteranLevel] ?? 1);
     if (tile.terrain) def *= 1 + TERRAINS[tile.terrain].defenseBonusPct / 100;
     if (tile.extras?.includes("river")) def *= 1.25;
-    if (dDef.unitClass === "land" && (defender.fortified || city !== null)) def *= 1.5;
+    if (isLandClass(dDef.unitClass) && (defender.fortified || city !== null)) def *= 1.5;
 
     const pHit = atk / Math.max(1, atk + def);
     const aSteps = Math.ceil(attacker.hp / Math.max(1, dDef.firepower));
@@ -512,15 +545,31 @@ export class ClientController {
     const unit = this.getSelectedUnit();
     if (!unit || unit.movesLeft <= 0) return;
 
+    if (this.paradropMode) {
+      this.paradropMode = false;
+      this.sendCommand({ type: "paradrop_unit", unitId: unit.id, to: target });
+      return;
+    }
+
     const enemyHere = this.view.units.some(
       (u) => u.ownerId !== this.view!.self.id && u.col === target.col && u.row === target.row,
     );
     const dist = hexDistance(unit, target, this.view.topology);
 
     if (dist === 1) {
+      if (unit.transportId != null) {
+        if (enemyHere && UNIT_TYPES[unit.type].marines) {
+          this.sendCommand({ type: "attack_unit", unitId: unit.id, target });
+        } else {
+          this.sendCommand({ type: "unload_unit", unitId: unit.id, to: target });
+        }
+        return;
+      }
       if (enemyHere) {
         const uDef = UNIT_TYPES[unit.type];
-        if (uDef.bombardRate > 0) {
+        if (uDef.isNuclear) {
+          this.sendCommand({ type: "detonate_nuke", unitId: unit.id, target });
+        } else if (uDef.bombardRate > 0) {
           this.sendCommand({ type: "bombard_tile", unitId: unit.id, target });
         } else {
           this.sendCommand({ type: "attack_unit", unitId: unit.id, target });
@@ -538,9 +587,24 @@ export class ClientController {
     }
   }
 
-  issueUnitOrder(kind: "found_city" | "fortify" | "irrigate" | "mine" | "road" | "fortress" | "skip"): void {
+  issueUnitOrder(
+    kind:
+      | "found_city"
+      | "fortify"
+      | "irrigate"
+      | "mine"
+      | "road"
+      | "fortress"
+      | "airbase"
+      | "transform"
+      | "clean"
+      | "skip",
+  ): void {
     const unit = this.getSelectedUnit();
-    if (!unit || !this.isMyTurn()) return;
+    if (!unit || !this.isMyTurn() || !this.view) return;
+    const tile = this.view.tiles[hexToIndex(unit, this.view.topology)];
+    const extras = tile?.extras ?? [];
+
     switch (kind) {
       case "found_city":
         this.sendCommand({ type: "found_city", unitId: unit.id });
@@ -548,23 +612,144 @@ export class ClientController {
       case "fortify":
         this.sendCommand({ type: "fortify_unit", unitId: unit.id });
         break;
-      case "irrigate":
-        this.sendCommand({ type: "work_tile", unitId: unit.id, task: "irrigation" });
+      case "irrigate": {
+        const task: WorkerTaskKind = extras.includes("irrigation") ? "farmland" : "irrigation";
+        this.sendCommand({ type: "work_tile", unitId: unit.id, task });
         break;
+      }
       case "mine":
         this.sendCommand({ type: "work_tile", unitId: unit.id, task: "mine" });
         break;
-      case "road":
-        this.sendCommand({ type: "work_tile", unitId: unit.id, task: "road" });
+      case "road": {
+        const task: WorkerTaskKind = extras.includes("railroad")
+          ? "maglev"
+          : extras.includes("road")
+            ? "railroad"
+            : "road";
+        this.sendCommand({ type: "work_tile", unitId: unit.id, task });
         break;
+      }
       case "fortress":
         this.sendCommand({ type: "work_tile", unitId: unit.id, task: "fortress" });
         break;
+      case "airbase": {
+        const isWater = tile?.terrain ? TERRAINS[tile.terrain].isWater : false;
+        this.sendCommand({ type: "work_tile", unitId: unit.id, task: isWater ? "buoy" : "airbase" });
+        break;
+      }
+      case "transform": {
+        if (!tile?.terrain) break;
+        const spec = TERRAIN_TRANSFORMS[tile.terrain];
+        const task: WorkerTaskKind = UNIT_TYPES[unit.type].canTransformTerrain && spec.transformResult
+          ? "transform_terrain"
+          : spec.clearResult
+            ? "clear_terrain"
+            : "plant_forest";
+        this.sendCommand({ type: "work_tile", unitId: unit.id, task });
+        break;
+      }
+      case "clean": {
+        const task: WorkerTaskKind = extras.includes("fallout") ? "clean_fallout" : "clean_pollution";
+        this.sendCommand({ type: "work_tile", unitId: unit.id, task });
+        break;
+      }
       case "skip":
         this.sendCommand({ type: "skip_unit", unitId: unit.id });
         this.autoSelectNextUnit();
         break;
     }
+  }
+
+  upgradeSelectedUnit(): void {
+    const unit = this.getSelectedUnit();
+    if (!unit || !this.isMyTurn()) return;
+    this.sendCommand({ type: "upgrade_unit", unitId: unit.id });
+  }
+
+  buyCityProduction(cityId: number): void {
+    if (!this.view || !this.isMyTurn()) return;
+    this.sendCommand({ type: "buy_production", cityId });
+  }
+
+  loadOrUnloadSelectedUnit(): void {
+    const unit = this.getSelectedUnit();
+    if (!unit || !this.isMyTurn() || !this.view) return;
+    if (unit.transportId != null) {
+      // Unload onto first valid adjacent land tile
+      for (const n of hexNeighbors(unit, this.view.topology)) {
+        const t = this.view.tiles[hexToIndex(n, this.view.topology)];
+        if (t?.terrain && !TERRAINS[t.terrain].isWater) {
+          this.sendCommand({ type: "unload_unit", unitId: unit.id, to: n });
+          return;
+        }
+      }
+      this.statusMessage = "No adjacent land tile to unload onto";
+      return;
+    }
+    const uCls = UNIT_TYPES[unit.type].unitClass;
+    const tr = this.view.units.find(
+      (other) =>
+        other.id !== unit.id &&
+        other.ownerId === this.view!.self.id &&
+        hexDistance(unit, other, this.view!.topology) <= 1 &&
+        UNIT_TYPES[other.type].cargoCapacity > other.cargoIds.length &&
+        UNIT_TYPES[other.type].cargoClasses?.includes(uCls),
+    );
+    if (tr) {
+      this.sendCommand({ type: "load_unit", unitId: unit.id, transportId: tr.id });
+    } else {
+      this.statusMessage = "No adjacent transport with capacity found";
+    }
+  }
+
+  toggleParadropMode(): void {
+    const unit = this.getSelectedUnit();
+    if (!unit || !UNIT_TYPES[unit.type].paratroopersRange) return;
+    this.paradropMode = !this.paradropMode;
+    this.statusMessage = this.paradropMode
+      ? "Paradrop mode: Right-click target land tile (within 10 hexes)"
+      : "Paradrop cancelled";
+  }
+
+  openSpyModal(): boolean {
+    const unit = this.getSelectedUnit();
+    if (!unit || !this.view || !UNIT_TYPES[unit.type].isDiplomat) return false;
+    const adjCity = this.view.cities.find(
+      (c) => c.ownerId !== this.view!.self.id && hexDistance(unit, c, this.view!.topology) <= 1,
+    );
+    if (adjCity) {
+      this.spyModal = { unitId: unit.id, targetCityId: adjCity.id };
+      return true;
+    }
+    const adjUnit = this.view.units.find(
+      (u) => u.ownerId !== this.view!.self.id && hexDistance(unit, u, this.view!.topology) <= 1,
+    );
+    if (adjUnit) {
+      this.spyModal = { unitId: unit.id, targetUnitId: adjUnit.id };
+      return true;
+    }
+    return false;
+  }
+
+  executeSpyAction(action: DiplomatActionKind): void {
+    if (!this.spyModal || !this.isMyTurn()) return;
+    const target = this.spyModal;
+    this.spyModal = null;
+    this.sendCommand({
+      type: "diplomat_action",
+      unitId: target.unitId,
+      action,
+      targetCityId: target.targetCityId,
+      targetUnitId: target.targetUnitId,
+    });
+  }
+
+  closeSpyModal(): void {
+    this.spyModal = null;
+  }
+
+  closeInvestigatedCity(): void {
+    this.investigatedCity = null;
   }
 
   autoSelectNextUnit(): UnitView | null {
@@ -585,19 +770,40 @@ export class ClientController {
     if (!this.view || !city.ownDetails) return [];
     const known = new Set<TechId>(this.view.self.knownTechs);
     const built = new Set<BuildingId>(city.ownDetails.buildings);
+    const builtWonders = new Set<BuildingId>(this.view.builtWonders.map((w) => w.id));
+    const hasWaterAdj = hexNeighbors(city, this.view.topology).some((n) => {
+      const t = this.view!.tiles[hexToIndex(n, this.view!.topology)]?.terrain;
+      return t === "ocean" || t === "deep_ocean" || t === "lake";
+    });
+    const hasOceanAdj = hexNeighbors(city, this.view.topology).some((n) => {
+      const t = this.view!.tiles[hexToIndex(n, this.view!.topology)]?.terrain;
+      return t === "ocean" || t === "deep_ocean";
+    });
 
     const options: ProductionTarget[] = [];
     for (const id of Object.keys(UNIT_TYPES) as UnitTypeId[]) {
       const def = UNIT_TYPES[id];
-      if (!def.techReq || known.has(def.techReq)) {
-        options.push({ kind: "unit", id });
+      if (def.unbuildable) continue;
+      if (def.techReq && !known.has(def.techReq)) continue;
+      if (def.govReq && this.view.self.government !== def.govReq) continue;
+      if (def.isNuclear && !this.view.manhattanProjectBuilt) continue;
+      if (isSeaClass(def.unitClass) && !hasWaterAdj) continue;
+      if (def.obsoleteBy) {
+        const obs = UNIT_TYPES[def.obsoleteBy];
+        if (!obs.unbuildable && (!obs.techReq || known.has(obs.techReq))) continue;
       }
+      options.push({ kind: "unit", id });
     }
     for (const id of Object.keys(BUILDINGS) as BuildingId[]) {
       const def = BUILDINGS[id];
-      if (!built.has(id) && (!def.techReq || known.has(def.techReq))) {
-        options.push({ kind: "building", id });
-      }
+      if (!def.isCapitalization && built.has(id)) continue;
+      if (def.techReq && !known.has(def.techReq)) continue;
+      if (def.buildingReq && !built.has(def.buildingReq)) continue;
+      if (def.isGreatWonder && builtWonders.has(id)) continue;
+      if (def.requiresAdjacentOcean && !hasOceanAdj) continue;
+      if (def.minCitySize && city.size < def.minCitySize) continue;
+      if (def.isSpacePart && !builtWonders.has("apollo_program")) continue;
+      options.push({ kind: "building", id });
     }
     return options;
   }

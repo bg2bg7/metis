@@ -6,6 +6,7 @@ import type { GovModalRenderer } from "./gov-modal";
 import { worldToHex, type Camera } from "./hex-projection";
 import type { OptionsModalRenderer } from "./options-modal";
 import { BOTTOM_BAR_H, TOP_BAR_H, type HudButtonRect } from "./renderer";
+import type { SpyModalRenderer } from "./spy-modal";
 import type { TechModalRenderer } from "./tech-modal";
 import {
   SDLK_A,
@@ -18,7 +19,9 @@ import {
   SDLK_F,
   SDLK_G,
   SDLK_I,
+  SDLK_J,
   SDLK_K,
+  SDLK_L,
   SDLK_LEFT,
   SDLK_M,
   SDLK_N,
@@ -31,9 +34,12 @@ import {
   SDLK_SPACE,
   SDLK_T,
   SDLK_TAB,
+  SDLK_U,
   SDLK_UP,
   SDLK_V,
   SDLK_W,
+  SDLK_X,
+  SDLK_Y,
   type SdlEvent,
 } from "./sdl3";
 
@@ -56,6 +62,7 @@ export class InputHandler {
     optionsModal: OptionsModalRenderer,
     govModal?: GovModalRenderer,
     diploModal?: DiploModalRenderer,
+    spyModal?: SpyModalRenderer,
   ): { quit: boolean } {
     const view = controller.view;
 
@@ -161,10 +168,29 @@ export class InputHandler {
         continue;
       }
 
+      // Spy / Investigate City modals intercept input while open
+      if (controller.spyModal || controller.investigatedCity) {
+        if (ev.type === "key_down" && !ev.repeat && ev.key === SDLK_ESCAPE) {
+          controller.closeSpyModal();
+          controller.closeInvestigatedCity();
+        } else if (ev.type === "mouse_down" && ev.button === 1 && spyModal) {
+          const hit = spyModal.hitTest(ev.x, ev.y);
+          if (hit?.kind === "close") {
+            controller.closeSpyModal();
+            controller.closeInvestigatedCity();
+          } else if (hit?.kind === "action") {
+            controller.executeSpyAction(hit.action);
+          }
+        }
+        continue;
+      }
+
       // If City UI modal is open, intercept input exclusively for the modal
       if (controller.openCityModalId !== null) {
         if (ev.type === "key_down" && !ev.repeat && ev.key === SDLK_ESCAPE) {
           controller.closeCityModal();
+        } else if (ev.type === "mouse_wheel") {
+          controller.cityCatalogScroll = Math.max(0, controller.cityCatalogScroll + (ev.y > 0 ? -1 : 1));
         } else if (ev.type === "mouse_down" && (ev.button === 1 || ev.button === 3)) {
           const hit = cityModal.hitTest(ev.x, ev.y);
           if (hit) {
@@ -175,6 +201,12 @@ export class InputHandler {
                 break;
               case "auto_governor":
                 controller.resetCityAutoGovernor(cid);
+                break;
+              case "buy_production":
+                controller.buyCityProduction(cid);
+                break;
+              case "catalog_scroll":
+                controller.cityCatalogScroll = Math.max(0, controller.cityCatalogScroll + hit.delta);
                 break;
               case "tile":
                 controller.toggleCityWorkerTile(cid, hit.tileIdx);
@@ -237,7 +269,19 @@ export class InputHandler {
             } else if (ev.key === SDLK_P) {
               controller.toggleDiploModal();
             } else if (ev.key === SDLK_E) {
-              controller.establishAdjacentAction();
+              if (!controller.openSpyModal()) {
+                controller.establishAdjacentAction();
+              }
+            } else if (ev.key === SDLK_U) {
+              controller.upgradeSelectedUnit();
+            } else if (ev.key === SDLK_L) {
+              controller.loadOrUnloadSelectedUnit();
+            } else if (ev.key === SDLK_J) {
+              controller.toggleParadropMode();
+            } else if (ev.key === SDLK_X) {
+              controller.issueUnitOrder("transform");
+            } else if (ev.key === SDLK_Y) {
+              controller.issueUnitOrder("airbase");
             } else if (ev.key === SDLK_I) {
               controller.issueUnitOrder("irrigate");
             } else if (ev.key === SDLK_M) {

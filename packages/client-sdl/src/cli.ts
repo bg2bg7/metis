@@ -99,6 +99,7 @@ async function main(): Promise<void> {
       renderer.optionsModal,
       renderer.govModal,
       renderer.diploModal,
+      renderer.spyModal,
     );
     if (res.quit) {
       running = false;

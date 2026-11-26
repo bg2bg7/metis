@@ -1,6 +1,8 @@
 /**
- * Hardcoded Freeciv 3.1/3.2 `civ2civ3` terrain, resource, and tile extra tables.
+ * Hardcoded Freeciv 3.2 `civ2civ3` terrain, resource, tile extra, and transformation tables.
  */
+
+import type { TechId } from "./techs";
 
 export type TerrainId =
   | "ocean"
@@ -29,13 +31,164 @@ export type ResourceId =
   | "oasis"
   | "gems";
 
-export type TileExtraId = "road" | "irrigation" | "mine" | "river" | "fortress";
+export type TileExtraId =
+  | "road"
+  | "railroad"
+  | "maglev"
+  | "irrigation"
+  | "farmland"
+  | "mine"
+  | "river"
+  | "fortress"
+  | "airbase"
+  | "buoy"
+  | "pollution"
+  | "fallout";
 
-export const FORTRESS_TECH_REQ = "construction" as const;
+export const FORTRESS_TECH_REQ: TechId = "construction";
 export const FORTRESS_BUILD_TURNS = 3;
 export const FORTRESS_DEFENSE_BONUS_PCT = 50;
 export const FORTRESS_HEAL_PCT = 25;
 export const FORTRESS_BORDER_RADIUS = 1;
+
+export interface TileExtraDef {
+  readonly id: TileExtraId;
+  readonly name: string;
+  readonly techReq: TechId | null;
+  readonly buildTurns: number;
+  readonly defenseBonusPct: number;
+  readonly requiresExtra?: TileExtraId;
+  readonly waterOnly?: boolean;
+  readonly landOnly?: boolean;
+}
+
+export const TILE_EXTRAS: Record<TileExtraId, TileExtraDef> = {
+  road: {
+    id: "road",
+    name: "Road",
+    techReq: null,
+    buildTurns: 2,
+    defenseBonusPct: 0,
+    landOnly: true,
+  },
+  railroad: {
+    id: "railroad",
+    name: "Railroad",
+    techReq: "railroad",
+    buildTurns: 3,
+    defenseBonusPct: 0,
+    requiresExtra: "road",
+    landOnly: true,
+  },
+  maglev: {
+    id: "maglev",
+    name: "Maglev",
+    techReq: "superconductors",
+    buildTurns: 3,
+    defenseBonusPct: 0,
+    requiresExtra: "railroad",
+    landOnly: true,
+  },
+  irrigation: {
+    id: "irrigation",
+    name: "Irrigation",
+    techReq: null,
+    buildTurns: 5,
+    defenseBonusPct: 0,
+    landOnly: true,
+  },
+  farmland: {
+    id: "farmland",
+    name: "Farmland",
+    techReq: "refrigeration",
+    buildTurns: 5,
+    defenseBonusPct: 0,
+    requiresExtra: "irrigation",
+    landOnly: true,
+  },
+  mine: {
+    id: "mine",
+    name: "Mine",
+    techReq: null,
+    buildTurns: 5,
+    defenseBonusPct: 0,
+    landOnly: true,
+  },
+  river: {
+    id: "river",
+    name: "River",
+    techReq: null,
+    buildTurns: 0,
+    defenseBonusPct: 25,
+    landOnly: true,
+  },
+  fortress: {
+    id: "fortress",
+    name: "Fortress",
+    techReq: "construction",
+    buildTurns: 3,
+    defenseBonusPct: 50,
+    landOnly: true,
+  },
+  airbase: {
+    id: "airbase",
+    name: "Airbase",
+    techReq: "radio",
+    buildTurns: 3,
+    defenseBonusPct: 50,
+    landOnly: true,
+  },
+  buoy: {
+    id: "buoy",
+    name: "Buoy",
+    techReq: "radio",
+    buildTurns: 3,
+    defenseBonusPct: 0,
+    waterOnly: true,
+  },
+  pollution: {
+    id: "pollution",
+    name: "Pollution",
+    techReq: null,
+    buildTurns: 3,
+    defenseBonusPct: 0,
+  },
+  fallout: {
+    id: "fallout",
+    name: "Fallout",
+    techReq: null,
+    buildTurns: 3,
+    defenseBonusPct: 0,
+  },
+};
+
+export interface TerrainTransformSpec {
+  /** Worker/Engineer clear terrain (e.g. clear forest -> plains, jungle -> grassland, swamp -> grassland). */
+  readonly clearResult: TerrainId | null;
+  readonly clearTurns: number;
+  /** Worker/Engineer plant forest (e.g. plains/grassland/tundra -> forest). */
+  readonly plantResult: TerrainId | null;
+  readonly plantTurns: number;
+  /** Engineer-only terrain transform (civ2civ3 transform_result / transform_time). */
+  readonly transformResult: TerrainId | null;
+  readonly transformTurns: number;
+}
+
+export const TERRAIN_TRANSFORMS: Record<TerrainId, TerrainTransformSpec> = {
+  ocean: { clearResult: null, clearTurns: 0, plantResult: null, plantTurns: 0, transformResult: "grassland", transformTurns: 36 },
+  deep_ocean: { clearResult: null, clearTurns: 0, plantResult: null, plantTurns: 0, transformResult: null, transformTurns: 0 },
+  lake: { clearResult: null, clearTurns: 0, plantResult: null, plantTurns: 0, transformResult: "grassland", transformTurns: 36 },
+  grassland: { clearResult: null, clearTurns: 0, plantResult: "forest", plantTurns: 15, transformResult: "lake", transformTurns: 36 },
+  plains: { clearResult: null, clearTurns: 0, plantResult: "forest", plantTurns: 15, transformResult: "lake", transformTurns: 36 },
+  desert: { clearResult: null, clearTurns: 0, plantResult: null, plantTurns: 0, transformResult: "plains", transformTurns: 24 },
+  hills: { clearResult: null, clearTurns: 0, plantResult: null, plantTurns: 0, transformResult: "plains", transformTurns: 24 },
+  mountains: { clearResult: null, clearTurns: 0, plantResult: null, plantTurns: 0, transformResult: "hills", transformTurns: 36 },
+  forest: { clearResult: "plains", clearTurns: 5, plantResult: null, plantTurns: 0, transformResult: "hills", transformTurns: 24 },
+  jungle: { clearResult: "grassland", clearTurns: 15, plantResult: null, plantTurns: 0, transformResult: "forest", transformTurns: 24 },
+  swamp: { clearResult: "grassland", clearTurns: 15, plantResult: null, plantTurns: 0, transformResult: "grassland", transformTurns: 24 },
+  tundra: { clearResult: null, clearTurns: 0, plantResult: "forest", plantTurns: 15, transformResult: "plains", transformTurns: 24 },
+  glacier: { clearResult: null, clearTurns: 0, plantResult: null, plantTurns: 0, transformResult: "lake", transformTurns: 24 },
+};
 
 export type SpecialistId = "entertainer" | "taxman" | "scientist";
 
@@ -217,7 +370,6 @@ export const TERRAINS: Record<TerrainId, TerrainDef> = {
     isWater: false,
     isDeepWater: false,
     canFoundCity: true,
-    // civ2civ3: Hills base is 1/1/0, defense +50%, mine +2 shields
     baseYield: { food: 1, shields: 1, trade: 0 },
     moveCost: 2,
     defenseBonusPct: 50,
@@ -236,7 +388,6 @@ export const TERRAINS: Record<TerrainId, TerrainDef> = {
     isWater: false,
     isDeepWater: false,
     canFoundCity: false,
-    // civ2civ3: Mountains base 0/1/0, defense +100%, mine +2 shields
     baseYield: { food: 0, shields: 1, trade: 0 },
     moveCost: 3,
     defenseBonusPct: 100,
@@ -255,7 +406,6 @@ export const TERRAINS: Record<TerrainId, TerrainDef> = {
     isWater: false,
     isDeepWater: false,
     canFoundCity: true,
-    // civ2civ3: Forest base 1/2/0, defense +25%
     baseYield: { food: 1, shields: 2, trade: 0 },
     moveCost: 2,
     defenseBonusPct: 25,

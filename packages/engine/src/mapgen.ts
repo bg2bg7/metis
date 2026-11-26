@@ -252,6 +252,10 @@ export function createGameState(config: GameConfig, playerSetups: readonly Playe
       actedThisTurn: false,
       homeCityId: null,
       workerTask: null,
+      fuelLeft: def.fuel,
+      transportId: null,
+      cargoIds: [],
+      paradroppedThisTurn: false,
     };
     units.set(unit.id, unit);
     return unit;
@@ -303,6 +307,8 @@ export function createGameState(config: GameConfig, playerSetups: readonly Playe
     cities,
     diplomacy: new Map(),
     treaties: new Map(),
+    builtWonders: new Map(),
+    destroyedWonders: new Set(),
     turn: 1,
     activePlayerId: config.turnMode === "alternating" ? (playerOrder[0] ?? null) : null,
     nextUnitId,

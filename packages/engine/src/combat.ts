@@ -2,13 +2,19 @@ import {
   BUILDINGS,
   FORTRESS_DEFENSE_BONUS_PCT,
   GOVERNMENTS,
+  hexDistance,
+  hexSpiral,
   hexToIndex,
+  isAirClass,
+  isLandClass,
+  isSeaClass,
   SINGLE_MOVE,
   TERRAINS,
   UNIT_TYPES,
   type HexCoord,
 } from "@arete/shared";
-import type { CityState, GameState, UnitState } from "./state";
+import type { CityState, GameEvent, GameState, UnitState } from "./state";
+import { hasActiveWonder } from "./wonders";
 
 const VETERAN_MULTIPLIERS = [1.0, 1.5, 1.75, 2.0] as const;
 
@@ -33,53 +39,129 @@ export function getDefensePower(
   state: GameState,
   defender: UnitState,
   cityOnTile: CityState | null,
+  attacker?: UnitState,
 ): number {
   const uDef = UNIT_TYPES[defender.type];
+  const aDef = attacker ? UNIT_TYPES[attacker.type] : null;
   const tile = state.tiles[hexToIndex(defender, state.topology)]!;
   const tDef = TERRAINS[tile.terrain];
 
   let power = uDef.defense * 10 * getVeteranMultiplier(defender.veteranLevel);
 
-  // Terrain defense bonus
-  power *= 1 + tDef.defenseBonusPct / 100;
-
-  // civ2civ3 river defense bonus (+25%)
-  if (tile.extras.has("river")) {
-    power *= 1.25;
+  // Terrain defense bonus (for land units)
+  if (isLandClass(uDef.unitClass)) {
+    power *= 1 + tDef.defenseBonusPct / 100;
+    // civ2civ3 river defense bonus (+25%)
+    if (tile.extras.has("river")) {
+      power *= 1.25;
+    }
   }
 
   // Fortified or inside a city (+50% for land units)
-  if (uDef.unitClass === "land" && (defender.fortified || cityOnTile !== null)) {
+  if (isLandClass(uDef.unitClass) && (defender.fortified || cityOnTile !== null)) {
     power *= 1.5;
   }
 
-  // Fortress defense bonus (+50% in civ2civ3)
-  if (tile.extras.has("fortress")) {
+  // Fortress or Airbase defense bonus (+50% in civ2civ3)
+  if (tile.extras.has("fortress") || tile.extras.has("airbase")) {
     power *= 1 + FORTRESS_DEFENSE_BONUS_PCT / 100;
   }
 
-  // City Walls (+100% land defense in civ2civ3)
-  if (uDef.unitClass === "land" && cityOnTile?.buildings.has("city_walls")) {
+  // Pikemen 2x defense vs mounted units
+  if (uDef.isPikemen && aDef?.isMounted) {
+    power *= 2.0;
+  }
+
+  // AEGIS Cruiser 5x defense vs air & missiles
+  if (uDef.isAegis && aDef && isAirClass(aDef.unitClass)) {
+    power *= 5.0;
+  }
+
+  // Fighter / Stealth Fighter 2x defense vs air/heli
+  if (uDef.isFighter && aDef && isAirClass(aDef.unitClass)) {
+    power *= 2.0;
+  }
+
+  // City Walls or Great Wall (+100% land defense, bypassed by igWall / Sea / Air / Missiles)
+  const hasWalls =
+    cityOnTile !== null &&
+    (cityOnTile.buildings.has("city_walls") || hasActiveWonder(state, cityOnTile.ownerId, "great_wall"));
+  if (
+    isLandClass(uDef.unitClass) &&
+    hasWalls &&
+    (!aDef || (isLandClass(aDef.unitClass) && !aDef.igWall))
+  ) {
     power *= 1 + BUILDINGS.city_walls.landDefenseBonusPct / 100;
+  }
+
+  // Coastal Defense (+100% defense vs sea attackers)
+  if (cityOnTile?.buildings.has("coastal_defense") && aDef && isSeaClass(aDef.unitClass)) {
+    power *= 2.0;
+  }
+
+  // SAM Battery (+100% defense vs air/heli attackers)
+  if (cityOnTile?.buildings.has("sam_battery") && aDef && (aDef.unitClass === "air" || aDef.unitClass === "heli")) {
+    power *= 2.0;
   }
 
   return Math.max(1, power);
 }
 
-/** Selects the strongest defender on a tile (Freeciv best-defender rule). */
+/**
+ * Checks whether `attacker` is legally allowed to attack `defender` based on unit classes & embarkation.
+ */
+export function canUnitAttackTarget(
+  state: GameState,
+  attacker: UnitState,
+  defender: UnitState,
+): { ok: true } | { ok: false; reason: string } {
+  const aDef = UNIT_TYPES[attacker.type];
+  const dDef = UNIT_TYPES[defender.type];
+
+  if (aDef.attack <= 0) {
+    return { ok: false, reason: "Non-combat unit cannot attack" };
+  }
+
+  // Only Air, Missile, or AEGIS units can attack airborne Air units outside a city
+  const defCity = findCityAt(state, defender);
+  if (dDef.unitClass === "air" && !defCity && !isAirClass(aDef.unitClass) && !aDef.isAegis) {
+    return { ok: false, reason: "Ground/naval units cannot attack airborne aircraft" };
+  }
+
+  // Embarked land unit attacking onto land requires Marines flag
+  if (attacker.transportId != null && isLandClass(aDef.unitClass)) {
+    const targetTile = state.tiles[hexToIndex(defender, state.topology)]!;
+    if (!TERRAINS[targetTile.terrain].isWater && !aDef.marines) {
+      return { ok: false, reason: `${aDef.name} cannot perform amphibious assaults (requires Marines)` };
+    }
+  }
+
+  return { ok: true };
+}
+
+/** Selects the strongest defender on a tile (Freeciv best-defender rule, including air interception). */
 export function selectBestDefender(
   state: GameState,
   coord: HexCoord,
   attackerOwnerId: number,
+  attacker?: UnitState,
 ): UnitState | null {
   const cityOnTile = findCityAt(state, coord);
+  const aDef = attacker ? UNIT_TYPES[attacker.type] : null;
   let best: UnitState | null = null;
   let bestScore = -1;
 
   for (const unit of state.units.values()) {
     if (unit.ownerId === attackerOwnerId) continue;
     if (unit.col !== coord.col || unit.row !== coord.row) continue;
-    const defPower = getDefensePower(state, unit, cityOnTile);
+
+    // Air-to-air interception: if an Air attacker strikes a tile with an enemy Fighter,
+    // Fighters get priority bonus to scramble and intercept.
+    const uDef = UNIT_TYPES[unit.type];
+    let defPower = getDefensePower(state, unit, cityOnTile, attacker);
+    if (aDef && isAirClass(aDef.unitClass) && uDef.isFighter) {
+      defPower *= 1.5;
+    }
     const score = defPower * unit.hp;
     if (score > bestScore || (score === bestScore && best && unit.id < best.id)) {
       bestScore = score;
@@ -121,7 +203,7 @@ export function predictCombatOdds(
   const cityOnTile = findCityAt(state, defender);
 
   const attackPower = getAttackPower(attacker);
-  const defensePower = getDefensePower(state, defender, cityOnTile);
+  const defensePower = getDefensePower(state, defender, cityOnTile, attacker);
 
   if (attackPower <= 0) {
     return {
@@ -139,7 +221,6 @@ export function predictCombatOdds(
   const aSteps = Math.ceil(attacker.hp / Math.max(1, dDef.firepower));
   const dSteps = Math.ceil(defender.hp / Math.max(1, aDef.firepower));
 
-  // DP table: prob[i][j] = probability attacker wins with i hits-to-die left, defender j hits-to-die left
   const winProb: number[][] = Array.from({ length: aSteps + 1 }, () => new Array<number>(dSteps + 1).fill(0));
   const expA: number[][] = Array.from({ length: aSteps + 1 }, () => new Array<number>(dSteps + 1).fill(0));
   const expD: number[][] = Array.from({ length: aSteps + 1 }, () => new Array<number>(dSteps + 1).fill(0));
@@ -192,7 +273,7 @@ export function resolveCombat(
   const cityOnTile = findCityAt(state, defender);
 
   const attackPower = getAttackPower(attacker);
-  const defensePower = getDefensePower(state, defender, cityOnTile);
+  const defensePower = getDefensePower(state, defender, cityOnTile, attacker);
   const pHit = attackPower > 0 ? attackPower / (attackPower + defensePower) : 0;
 
   while (attacker.hp > 0 && defender.hp > 0) {
@@ -211,7 +292,7 @@ export function resolveCombat(
     const owner = state.players.get(u.ownerId);
     const gov = owner ? GOVERNMENTS[owner.government] : null;
     let base = 0.5;
-    if (gov && gov.landVeteranBonusPct > 0 && def.unitClass === "land" && def.attack > 0) {
+    if (gov && gov.landVeteranBonusPct > 0 && isLandClass(def.unitClass) && def.attack > 0) {
       base *= 1 + gov.landVeteranBonusPct / 100;
     }
     return Math.min(1, base);
@@ -231,7 +312,7 @@ export function resolveCombat(
 }
 
 /**
- * Resolves civ2civ3 bombardment (e.g. Catapult):
+ * Resolves civ2civ3 bombardment (Catapult, Cannon, Artillery, Howitzer, Bomber, Stealth Bomber, Helicopter):
  * Attacks every enemy unit on `coord` for `bombardRate` rounds, never killing
  * (clamped to min_hp = 1) and never risking the attacker's HP.
  */
@@ -250,7 +331,7 @@ export function resolveBombard(
     .sort((a, b) => a.id - b.id);
 
   for (const defender of targets) {
-    const defensePower = getDefensePower(state, defender, cityOnTile);
+    const defensePower = getDefensePower(state, defender, cityOnTile, attacker);
     const pHit = attackPower / (attackPower + defensePower);
     let dealtDamage = false;
 
@@ -270,4 +351,77 @@ export function resolveBombard(
   attacker.movesLeft = 0;
   attacker.actedThisTurn = true;
   return damagedUnitIds;
+}
+
+/**
+ * Resolves a Nuclear detonation at `targetCoord`:
+ * - Checks for enemy SDI Defense within 2 hexes of `targetCoord`.
+ * - If not intercepted: destroys all units in 7-hex blast radius (target + 6 neighbors),
+ *   halves city populations (min 1), and places `fallout` on affected land tiles.
+ * - Always consumes the Nuclear unit.
+ */
+export function resolveNuclearStrike(
+  state: GameState,
+  nuke: UnitState,
+  targetCoord: HexCoord,
+  events: GameEvent[],
+): { intercepted: boolean; destroyedUnitIds: number[] } {
+  // Check enemy SDI Defense within 2 hexes
+  for (const city of state.cities.values()) {
+    if (city.ownerId !== nuke.ownerId && city.buildings.has("sdi_defense")) {
+      if (hexDistance(city, targetCoord, state.topology) <= 2) {
+        state.units.delete(nuke.id);
+        events.push({
+          type: "nuke_detonated",
+          attackerId: nuke.id,
+          coord: targetCoord,
+          interceptedBySdi: true,
+          destroyedUnitIds: [],
+        });
+        return { intercepted: true, destroyedUnitIds: [] };
+      }
+    }
+  }
+
+  const blastHexes = hexSpiral(targetCoord, 1, state.topology);
+  const blastIndices = new Set(blastHexes.map((h) => hexToIndex(h, state.topology)));
+
+  // Destroy all units in blast radius (including the nuke itself)
+  const destroyedUnitIds: number[] = [];
+  const unitsToDelete = [...state.units.values()]
+    .filter((u) => u.id === nuke.id || blastIndices.has(hexToIndex(u, state.topology)))
+    .sort((a, b) => a.id - b.id);
+
+  for (const u of unitsToDelete) {
+    state.units.delete(u.id);
+    if (u.id !== nuke.id) {
+      destroyedUnitIds.push(u.id);
+    }
+  }
+
+  // Halve city sizes in blast radius
+  for (const city of state.cities.values()) {
+    if (blastIndices.has(hexToIndex(city, state.topology))) {
+      city.size = Math.max(1, Math.floor(city.size / 2));
+      city.foodStock = 0;
+    }
+  }
+
+  // Place nuclear fallout on affected land tiles
+  for (const idx of blastIndices) {
+    const tile = state.tiles[idx]!;
+    if (!TERRAINS[tile.terrain].isWater) {
+      tile.extras.add("fallout");
+    }
+  }
+
+  events.push({
+    type: "nuke_detonated",
+    attackerId: nuke.id,
+    coord: targetCoord,
+    interceptedBySdi: false,
+    destroyedUnitIds,
+  });
+
+  return { intercepted: false, destroyedUnitIds };
 }

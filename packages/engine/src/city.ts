@@ -4,6 +4,9 @@ import {
   hexDistance,
   hexSpiral,
   hexToIndex,
+  isAirClass,
+  isLandClass,
+  isSeaClass,
   RESOURCES,
   SINGLE_MOVE,
   SPECIALISTS,
@@ -16,6 +19,16 @@ import {
 } from "@arete/shared";
 import { recomputeBorders } from "./borders";
 import type { CityEconomySummary, CityState, GameEvent, GameState, PlayerState, TileState } from "./state";
+import {
+  canBuildBuildingInCity,
+  canBuildUnitInCity,
+  cityHasActiveBuilding,
+  cityHasHooverDam,
+  getCityMaxSize,
+  getEffectiveMoveRate,
+  hasActiveWonder,
+  onWonderCompleted,
+} from "./wonders";
 
 export const CITY_RADIUS = 2; // 19-tile 2-ring hex cluster
 export const MIN_CITY_DISTANCE = 2;
@@ -32,15 +45,16 @@ export function getFoodBoxSize(citySize: number): number {
 export interface TileYieldOptions {
   readonly celebrating?: boolean;
   readonly hasRailroad?: boolean;
+  readonly hasPyramids?: boolean;
+  readonly hasSupermarket?: boolean;
+  readonly hasHarbor?: boolean;
+  readonly hasOffshorePlatform?: boolean;
+  readonly hasSuperHighways?: boolean;
+  readonly hasColossus?: boolean;
 }
 
 /**
- * Computes exact civ2civ3 tile yields under a given government.
- * Includes base terrain, resource, irrigation/mine/road/river,
- * city center minimums (at least 1 food, 1 shield),
- * Republic/Democracy +1 trade on land tiles with >= 1 trade,
- * Celebration +1 trade on worked tiles with >= 1 trade (Monarchy/Federation/Republic/Democracy),
- * and Despotism/Anarchy/Tribal -1 penalty on outputs > 2 (cancelled by celebration or Railroad).
+ * Computes exact civ2civ3 tile yields under a given government and city bonuses.
  */
 export function computeTileYield(
   tile: TileState,
@@ -70,10 +84,38 @@ export function computeTileYield(
   if (tile.extras.has("mine") && tDef.canMine) {
     shields += tDef.miningShieldBonus;
   }
-  if (tile.extras.has("road") || isCityCenter) {
+  const hasRoadLike =
+    tile.extras.has("road") || tile.extras.has("railroad") || tile.extras.has("maglev") || isCityCenter;
+  if (hasRoadLike) {
     trade += tDef.roadTradeBonus;
   }
   if (tile.extras.has("river")) {
+    trade += 1;
+  }
+
+  // Harbor (+1 food on ocean/deep_ocean) & Offshore Platform (+1 shield on ocean/deep_ocean)
+  if (tile.terrain === "ocean" || tile.terrain === "deep_ocean") {
+    if (options?.hasHarbor) food += 1;
+    if (options?.hasOffshorePlatform) shields += 1;
+  }
+
+  // Farmland (+50% food if city has Supermarket)
+  if (tile.extras.has("farmland") && options?.hasSupermarket) {
+    food = Math.floor((food * 3) / 2);
+  }
+
+  // Railroad / Maglev (+50% shields on tile)
+  if (tile.extras.has("railroad") || tile.extras.has("maglev")) {
+    shields = Math.floor((shields * 3) / 2);
+  }
+
+  // Super Highways (+50% trade on tiles with road/railroad/maglev)
+  if (options?.hasSuperHighways && hasRoadLike && trade > 0) {
+    trade = Math.floor((trade * 3) / 2);
+  }
+
+  // Colossus (+1 trade on tiles already producing >= 1 trade)
+  if (options?.hasColossus && trade >= 1) {
     trade += 1;
   }
 
@@ -93,11 +135,18 @@ export function computeTileYield(
     trade += 1;
   }
 
-  // Anarchy / Tribal / Despotism: -1 penalty on any output > 2 unless celebrating or Railroad known
-  if (gov.outputPenaltyThreshold !== null && !celebrating && !hasRailroad) {
+  // Anarchy / Tribal / Despotism: -1 penalty on any output > 2 unless celebrating, Railroad known, or Pyramids active
+  if (gov.outputPenaltyThreshold !== null && !celebrating && !hasRailroad && !options?.hasPyramids) {
     if (food > gov.outputPenaltyThreshold) food -= 1;
     if (shields > gov.outputPenaltyThreshold) shields -= 1;
     if (trade > gov.outputPenaltyThreshold) trade -= 1;
+  }
+
+  // Pollution or Nuclear Fallout halves tile outputs in civ2civ3
+  if (tile.extras.has("pollution") || tile.extras.has("fallout")) {
+    food = Math.floor(food / 2);
+    shields = Math.floor(shields / 2);
+    trade = Math.floor(trade / 2);
   }
 
   return { food, shields, trade };
@@ -198,6 +247,12 @@ export function assignCityWorkers(state: GameState, city: CityState): void {
   const yieldOpts: TileYieldOptions = {
     celebrating: city.celebrating,
     hasRailroad: owner.knownTechs.has("railroad"),
+    hasPyramids: hasActiveWonder(state, owner.id, "pyramids"),
+    hasSupermarket: city.buildings.has("supermarket"),
+    hasHarbor: city.buildings.has("harbor"),
+    hasOffshorePlatform: city.buildings.has("offshore_platform"),
+    hasSuperHighways: city.buildings.has("super_highways"),
+    hasColossus: cityHasActiveBuilding(state, city, "colossus"),
   };
 
   const scored = workable.map((idx) => {
@@ -299,6 +354,12 @@ export function evaluateCity(state: GameState, city: CityState): CitySummary {
   const yieldOpts: TileYieldOptions = {
     celebrating: city.celebrating,
     hasRailroad: owner.knownTechs.has("railroad"),
+    hasPyramids: hasActiveWonder(state, owner.id, "pyramids"),
+    hasSupermarket: city.buildings.has("supermarket"),
+    hasHarbor: city.buildings.has("harbor"),
+    hasOffshorePlatform: city.buildings.has("offshore_platform"),
+    hasSuperHighways: city.buildings.has("super_highways"),
+    hasColossus: cityHasActiveBuilding(state, city, "colossus"),
   };
 
   const centerTile = state.tiles[hexToIndex(city, state.topology)]!;
@@ -354,7 +415,27 @@ export function evaluateCity(state: GameState, city: CityState): CitySummary {
   const netTrade = Math.max(0, trade - corruptionTrade);
 
   const wasteShields = Math.floor((shields * wastePct) / 100);
-  const netShields = Math.max(0, shields - wasteShields);
+  let netShields = Math.max(0, shields - wasteShields);
+
+  // Factory (+25%), Mfg. Plant (+25%), and mutually exclusive Power Plant / Hoover Dam (+25% if Factory present)
+  let shieldBonusPct = 0;
+  if (city.buildings.has("factory")) {
+    shieldBonusPct += 25;
+    if (city.buildings.has("mfg_plant")) shieldBonusPct += 25;
+    const hasPower =
+      city.buildings.has("power_plant") ||
+      city.buildings.has("hydro_plant") ||
+      city.buildings.has("nuclear_plant") ||
+      city.buildings.has("solar_plant") ||
+      cityHasHooverDam(state, city);
+    if (hasPower) shieldBonusPct += 25;
+  }
+  if (shieldBonusPct > 0) {
+    netShields = Math.floor((netShields * (100 + shieldBonusPct)) / 100);
+  }
+  if (cityHasActiveBuilding(state, city, "king_richards_crusade")) {
+    netShields += 1;
+  }
 
   // Unit upkeep & military presence
   let rawShieldUpkeep = 0;
@@ -432,32 +513,68 @@ export function evaluateCity(state: GameState, city: CityState): CitySummary {
   let culturePerTurn = 0;
 
   const hasMysticism = owner.knownTechs.has("mysticism");
+  const hasTheology = owner.knownTechs.has("theology");
+  const hasAsmith = hasActiveWonder(state, owner.id, "asmiths_trading_co");
 
   for (const bId of city.buildings) {
     const bDef = BUILDINGS[bId];
-    goldMult += bDef.goldBonusPct;
-    luxMult += bDef.luxuryBonusPct;
-    sciMult += bDef.scienceBonusPct;
+    const active = cityHasActiveBuilding(state, city, bId);
+    if (active) {
+      goldMult += bDef.goldBonusPct;
+      luxMult += bDef.luxuryBonusPct;
+      sciMult += bDef.scienceBonusPct;
+    }
     culturePerTurn += bDef.culturePerTurn;
 
     if (bId === "palace" && gov.palaceGoldBonusPct > 0) {
       goldMult += gov.palaceGoldBonusPct;
     }
 
-    let contentFromBuilding = bDef.contentCitizens;
+    let contentFromBuilding = active ? bDef.contentCitizens : 0;
     if (bId === "temple" && hasMysticism && !gov.cancelsMysticism) {
       contentFromBuilding += 1;
     }
+    if (bId === "cathedral" && hasTheology) {
+      contentFromBuilding += 1;
+    }
+
+    const effectiveUpkeep = hasAsmith && bDef.upkeep <= 1 ? 0 : bDef.upkeep;
 
     if (gov.happinessToGold && contentFromBuilding > 0) {
       // Fundamentalism Tithes: happiness buildings cost 0 upkeep and generate gold = contentCitizens
       tithesGold += contentFromBuilding;
     } else {
       buildingContent += contentFromBuilding;
-      if (bDef.upkeep > gov.buildingUpkeepFreeUpTo) {
-        buildingUpkeep += bDef.upkeep;
+      if (effectiveUpkeep > gov.buildingUpkeepFreeUpTo) {
+        buildingUpkeep += effectiveUpkeep;
       }
     }
+  }
+
+  // Empire-wide Wonder bonuses
+  if (hasActiveWonder(state, owner.id, "internet") && city.buildings.has("research_lab")) {
+    sciMult += 50;
+  }
+  if (hasActiveWonder(state, owner.id, "michelangelos_chapel") && !city.buildings.has("cathedral")) {
+    buildingContent += 3 + (hasTheology ? 1 : 0);
+  }
+  if (hasActiveWonder(state, owner.id, "js_bachs_cathedral")) {
+    buildingContent += 2;
+  }
+  if (hasActiveWonder(state, owner.id, "hanging_gardens")) {
+    buildingContent += city.buildings.has("hanging_gardens") ? 3 : 1;
+  }
+  if (hasActiveWonder(state, owner.id, "cure_for_cancer")) {
+    buildingContent += 1;
+  }
+  if (hasActiveWonder(state, owner.id, "temple_of_artemis") && city.buildings.has("temple")) {
+    buildingContent += 2;
+  }
+  if (hasActiveWonder(state, owner.id, "mausoleum_of_mausolos") && (city.buildings.has("courthouse") || city.buildings.has("city_walls"))) {
+    buildingContent += 1;
+  }
+  if (city.buildings.has("shakespeares_theatre")) {
+    buildingContent += city.size;
   }
 
   const goldOutput = Math.floor((rawGold * Math.max(0, goldMult)) / 100) + tithesGold;
@@ -509,7 +626,16 @@ export function evaluateCity(state: GameState, city: CityState): CitySummary {
 
   // 5. War weariness (aggressive military units outside national borders/cities)
   const excessAggr = Math.max(0, aggressiveUnits - gov.freeAggressiveUnits);
-  const warWearinessUnhappy = excessAggr * gov.warUnhappyPerUnit;
+  let warWearinessUnhappy = excessAggr * gov.warUnhappyPerUnit;
+  if (city.buildings.has("police_station")) {
+    warWearinessUnhappy = Math.max(0, warWearinessUnhappy - 2);
+  }
+  if (hasActiveWonder(state, owner.id, "womens_suffrage")) {
+    warWearinessUnhappy = Math.max(0, warWearinessUnhappy - 2);
+  }
+  if (hasActiveWonder(state, owner.id, "statue_of_zeus")) {
+    warWearinessUnhappy = Math.max(0, warWearinessUnhappy - 1);
+  }
   if (warWearinessUnhappy > 0) {
     let toMakeUnhappy = warWearinessUnhappy;
     const fromContent = Math.min(content, toMakeUnhappy);
@@ -555,24 +681,24 @@ export function evaluateCity(state: GameState, city: CityState): CitySummary {
   };
 }
 
-function advanceCityQueue(city: CityState, owner: PlayerState, fallbackToWarriors: boolean): void {
+function advanceCityQueue(state: GameState, city: CityState, owner: PlayerState, fallbackToWarriors: boolean): void {
   while (city.buildQueue.length > 0) {
     const next = city.buildQueue.shift()!;
     if (next.kind === "building") {
-      const bDef = BUILDINGS[next.id];
-      if (city.buildings.has(bDef.id)) continue;
-      if (bDef.techReq && !owner.knownTechs.has(bDef.techReq)) continue;
+      if (!canBuildBuildingInCity(state, city, owner, next.id).ok) continue;
       city.production = next;
       return;
     } else {
-      const uDef = UNIT_TYPES[next.id];
-      if (uDef.techReq && !owner.knownTechs.has(uDef.techReq)) continue;
+      if (!canBuildUnitInCity(state, city, owner, next.id).ok) continue;
       city.production = next;
       return;
     }
   }
   if (fallbackToWarriors) {
-    city.production = { kind: "unit", id: "warriors" };
+    // Pick warriors or musketeers if warriors is obsolete
+    city.production = canBuildUnitInCity(state, city, owner, "warriors").ok
+      ? { kind: "unit", id: "warriors" }
+      : { kind: "building", id: "capitalization" };
   }
 }
 
@@ -646,17 +772,23 @@ export function processCityTurn(state: GameState, city: CityState, owner: Player
     owner.researchBulbs += summary.scienceOutput;
   }
 
-  // Food & growth
+  // Food & growth (respecting Aqueduct / Sewer System size caps)
   city.foodStock += summary.foodSurplus;
   const foodBox = getFoodBoxSize(city.size);
+  const maxCitySize = getCityMaxSize(city);
   if (city.foodStock >= foodBox) {
-    city.size += 1;
-    const retention = city.buildings.has("granary") ? Math.floor(foodBox * 0.5) : 0;
-    city.foodStock = retention;
-    events.push({ type: "city_grew", cityId: city.id, newSize: city.size });
-    if (!city.manualWorkers) assignCityWorkers(state, city);
-    else reconcileCityCitizens(state, city);
-    recomputeBorders(state);
+    if (city.size < maxCitySize) {
+      city.size += 1;
+      const retention = city.buildings.has("granary") ? Math.floor(foodBox * 0.5) : 0;
+      city.foodStock = retention;
+      events.push({ type: "city_grew", cityId: city.id, newSize: city.size });
+      if (!city.manualWorkers) assignCityWorkers(state, city);
+      else reconcileCityCitizens(state, city);
+      recomputeBorders(state);
+    } else {
+      // Capped until Aqueduct / Sewer System is built
+      city.foodStock = foodBox;
+    }
   } else if (city.foodStock < 0) {
     city.foodStock = 0;
     if (city.size > 1) {
@@ -682,7 +814,13 @@ export function processCityTurn(state: GameState, city: CityState, owner: Player
     }
   }
 
-  // Production
+  // Production (with Coinage / Capitalization conversion & rush-buy reset)
+  city.boughtThisTurn = false;
+  if (city.production.kind === "building" && BUILDINGS[city.production.id].isCapitalization) {
+    owner.gold += Math.max(0, effectiveShieldSurplus);
+    return events;
+  }
+
   city.shieldStock = Math.max(0, city.shieldStock + Math.max(0, effectiveShieldSurplus));
 
   if (city.production.kind === "unit") {
@@ -696,7 +834,19 @@ export function processCityTurn(state: GameState, city: CityState, owner: Player
         else reconcileCityCitizens(state, city);
       }
 
-      const vet = uDef.unitClass === "land" && city.buildings.has("barracks") ? 1 : 0;
+      const hasLandVet =
+        cityHasActiveBuilding(state, city, "barracks") ||
+        cityHasActiveBuilding(state, city, "barracks_ii") ||
+        cityHasActiveBuilding(state, city, "barracks_iii") ||
+        hasActiveWonder(state, owner.id, "sun_tzus_war_academy");
+      const vet =
+        (isLandClass(uDef.unitClass) && hasLandVet) ||
+        (isSeaClass(uDef.unitClass) && city.buildings.has("port_facility")) ||
+        (isAirClass(uDef.unitClass) && city.buildings.has("airport"))
+          ? 1
+          : 0;
+
+      const moveRate = getEffectiveMoveRate(state, owner, uDef.id);
       const newUnit = {
         id: state.nextUnitId++,
         type: uDef.id,
@@ -704,16 +854,20 @@ export function processCityTurn(state: GameState, city: CityState, owner: Player
         col: city.col,
         row: city.row,
         hp: uDef.hitpoints,
-        movesLeft: uDef.moveRate * SINGLE_MOVE,
+        movesLeft: moveRate * SINGLE_MOVE,
         veteranLevel: vet,
         fortified: false,
         actedThisTurn: false,
         homeCityId: city.id,
         workerTask: null,
+        fuelLeft: uDef.fuel,
+        transportId: null,
+        cargoIds: [],
+        paradroppedThisTurn: false,
       };
       state.units.set(newUnit.id, newUnit);
       events.push({ type: "production_completed", cityId: city.id, target: city.production });
-      advanceCityQueue(city, owner, false);
+      advanceCityQueue(state, city, owner, false);
     }
   } else {
     const bDef = BUILDINGS[city.production.id];
@@ -721,7 +875,10 @@ export function processCityTurn(state: GameState, city: CityState, owner: Player
       city.shieldStock -= bDef.buildCost;
       city.buildings.add(bDef.id);
       events.push({ type: "production_completed", cityId: city.id, target: city.production });
-      advanceCityQueue(city, owner, true);
+      if (bDef.isGreatWonder) {
+        onWonderCompleted(state, city, owner, bDef.id, events);
+      }
+      advanceCityQueue(state, city, owner, true);
     }
   }
 
@@ -735,7 +892,7 @@ export function processCityTurn(state: GameState, city: CityState, owner: Player
  */
 function sellBuildingsForBankruptcy(city: CityState, owner: PlayerState, events: GameEvent[]): void {
   const sellable = ([...city.buildings] as BuildingId[])
-    .filter((id) => !BUILDINGS[id].isSmallWonder)
+    .filter((id) => !BUILDINGS[id].isSmallWonder && !BUILDINGS[id].isGreatWonder)
     .sort();
   for (const bId of sellable) {
     if (owner.gold >= 0) break;

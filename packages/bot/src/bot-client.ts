@@ -14,17 +14,22 @@ import {
 } from "@arete/protocol";
 import {
   getAvailableTechs,
+  getUnitUpgradeCost,
+  getUpgradeTarget,
   GOVERNMENTS,
   hexDistance,
   hexNeighbors,
   hexSpiral,
   hexToIndex,
+  isAirClass,
+  isSeaClass,
   RESOURCES,
   TERRAINS,
   UNIT_TYPES,
   type GovernmentId,
   type HexCoord,
   type TechId,
+  type UnitTypeId,
 } from "@arete/shared";
 
 const PREFERRED_TECH_ORDER: readonly TechId[] = [
@@ -233,16 +238,53 @@ export class HeuristicBot {
       }
     }
 
-    // 4. Unit orders (compute one action per unit per turn; simple and deterministic)
+    // 4. Unit orders (upgrade obsolete units in cities if affordable, then order active units)
     const plannedCitySites: HexCoord[] = view.cities.map((c) => ({ col: c.col, row: c.row }));
+    let budgetGold = view.self.gold;
 
     for (const unit of ownUnits) {
-      if (unit.movesLeft <= 0 || unit.workerTask) continue;
+      if (unit.movesLeft <= 0 || unit.workerTask || unit.transportId != null) continue;
+
+      // Upgrade obsolete unit inside an owned city when treasury has comfortable buffer
+      const inOwnCity = ownCities.some((c) => c.col === unit.col && c.row === unit.row);
+      if (inOwnCity) {
+        const upgTarget = getUpgradeTarget(unit.type, known);
+        if (upgTarget) {
+          const cost = getUnitUpgradeCost(unit.type, upgTarget, known.has("invention"));
+          if (budgetGold >= cost + 50) {
+            budgetGold -= cost;
+            this.sendCommand({ type: "upgrade_unit", unitId: unit.id });
+            continue;
+          }
+        }
+      }
+
+      // Skip complex air/sea/missile units safely until M7 AI overhaul
+      const uCls = UNIT_TYPES[unit.type].unitClass;
+      if (isAirClass(uCls) || isSeaClass(uCls)) {
+        this.sendCommand({ type: "skip_unit", unitId: unit.id });
+        continue;
+      }
+
       this.orderUnit(view, unit, ownCities, enemyUnits, enemyCities, plannedCitySites);
     }
 
     // 5. End turn
     this.sendCommand({ type: "end_turn" });
+  }
+
+  private pickBestUnlockedUnit(candidates: readonly UnitTypeId[], known: ReadonlySet<TechId>): UnitTypeId | null {
+    for (const id of candidates) {
+      const def = UNIT_TYPES[id];
+      if (def.unbuildable || def.govReq) continue;
+      if (def.techReq && !known.has(def.techReq)) continue;
+      if (def.obsoleteBy) {
+        const obs = UNIT_TYPES[def.obsoleteBy];
+        if (!obs.unbuildable && (!obs.techReq || known.has(obs.techReq))) continue;
+      }
+      return id;
+    }
+    return null;
   }
 
   private chooseCityProduction(
@@ -257,10 +299,13 @@ export class HeuristicBot {
       (u) => u.col === city.col && u.row === city.row && UNIT_TYPES[u.type].defense >= 1 && UNIT_TYPES[u.type].attack >= 1,
     );
 
+    const bestDefender =
+      this.pickBestUnlockedUnit(["mech_inf", "marines", "riflemen", "musketeers", "pikemen", "phalanx", "warriors"], known) ??
+      "warriors";
+
     // Ensure at least 1 defender in each city
     if (garrison.length === 0) {
-      if (known.has("bronze_working")) return { kind: "unit", id: "phalanx" };
-      return { kind: "unit", id: "warriors" };
+      return { kind: "unit", id: bestDefender };
     }
 
     const settlersCount = ownUnits.filter((u) => u.type === "settlers").length;
@@ -268,30 +313,55 @@ export class HeuristicBot {
       return { kind: "unit", id: "settlers" };
     }
 
-    const workersCount = ownUnits.filter((u) => u.type === "workers").length;
+    const workersCount = ownUnits.filter((u) => u.type === "workers" || u.type === "engineers").length;
     if (workersCount < ownCities.length) {
-      return { kind: "unit", id: "workers" };
+      return { kind: "unit", id: known.has("explosives") ? "engineers" : "workers" };
     }
 
+    // Key M4 growth, happiness, science, gold, and production buildings
+    const hasAqueduct = buildings.has("aqueduct") || buildings.has("aqueduct_lake") || buildings.has("aqueduct_river");
+    if (city.size >= 7 && !hasAqueduct && known.has("construction")) {
+      return { kind: "building", id: "aqueduct" };
+    }
     if (known.has("pottery") && !buildings.has("granary") && city.size >= 2) {
       return { kind: "building", id: "granary" };
     }
-    if (!buildings.has("barracks") && city.size >= 2) {
+    if (!buildings.has("barracks") && !buildings.has("barracks_ii") && !buildings.has("barracks_iii") && city.size >= 2) {
+      if (known.has("mobile_warfare")) return { kind: "building", id: "barracks_iii" };
+      if (known.has("gunpowder")) return { kind: "building", id: "barracks_ii" };
       return { kind: "building", id: "barracks" };
+    }
+    if (known.has("ceremonial_burial") && !buildings.has("temple") && city.size >= 4) {
+      return { kind: "building", id: "temple" };
     }
     if (known.has("writing") && !buildings.has("library") && city.size >= 3) {
       return { kind: "building", id: "library" };
     }
-
-    // Build strongest offensive unit available
-    if (known.has("mathematics") && ownUnits.filter((u) => u.type === "catapult").length < 2) {
-      return { kind: "unit", id: "catapult" };
+    if (known.has("currency") && !buildings.has("marketplace") && city.size >= 4) {
+      return { kind: "building", id: "marketplace" };
     }
-    if (known.has("the_wheel")) return { kind: "unit", id: "chariot" };
-    if (known.has("warrior_code")) return { kind: "unit", id: "archers" };
-    if (known.has("horseback_riding")) return { kind: "unit", id: "horsemen" };
-    if (known.has("bronze_working")) return { kind: "unit", id: "phalanx" };
-    return { kind: "unit", id: "warriors" };
+    if (known.has("university") && buildings.has("library") && !buildings.has("university") && city.size >= 5) {
+      return { kind: "building", id: "university" };
+    }
+    if (known.has("banking") && buildings.has("marketplace") && !buildings.has("bank") && city.size >= 5) {
+      return { kind: "building", id: "bank" };
+    }
+    if (known.has("industrialization") && !buildings.has("factory") && city.size >= 6) {
+      return { kind: "building", id: "factory" };
+    }
+
+    // Build strongest era-appropriate siege or offensive unit
+    const bestSiege = this.pickBestUnlockedUnit(["howitzer", "artillery", "cannon", "catapult"], known);
+    if (bestSiege && ownUnits.filter((u) => UNIT_TYPES[u.type].bombardRate > 0).length < 2) {
+      return { kind: "unit", id: bestSiege };
+    }
+
+    const bestOffense =
+      this.pickBestUnlockedUnit(
+        ["armor", "cavalry", "dragoons", "knights", "crusaders", "legion", "chariot", "archers", "horsemen", "phalanx", "warriors"],
+        known,
+      ) ?? bestDefender;
+    return { kind: "unit", id: bestOffense };
   }
 
   private orderUnit(

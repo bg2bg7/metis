@@ -22,6 +22,7 @@ import {
 } from "./hex-projection";
 import { OptionsModalRenderer } from "./options-modal";
 import type { Sdl3Context } from "./sdl3";
+import { SpyModalRenderer } from "./spy-modal";
 import { TechModalRenderer } from "./tech-modal";
 
 export const TOP_BAR_H = 38;
@@ -73,6 +74,7 @@ export class ClientRenderer {
   readonly optionsModal: OptionsModalRenderer;
   readonly govModal: GovModalRenderer;
   readonly diploModal: DiploModalRenderer;
+  readonly spyModal: SpyModalRenderer;
   hudButtons: HudButtonRect[] = [];
 
   constructor(sdl: Sdl3Context, atlas: HexemplioAtlas) {
@@ -83,6 +85,7 @@ export class ClientRenderer {
     this.optionsModal = new OptionsModalRenderer(sdl);
     this.govModal = new GovModalRenderer(sdl);
     this.diploModal = new DiploModalRenderer(sdl);
+    this.spyModal = new SpyModalRenderer(sdl);
   }
 
   private getTextEntry(text: string, r = 240, g = 240, b = 245): CachedText | null {
@@ -136,6 +139,10 @@ export class ClientRenderer {
       this.diploModal.render(view, camera.viewportW, camera.viewportH, this.drawText);
     } else if (controller.optionsModalOpen) {
       this.optionsModal.render(controller, camera.viewportW, camera.viewportH, this.drawText);
+    } else if (controller.spyModal) {
+      this.spyModal.renderActionPicker(view, controller.spyModal, camera.viewportW, camera.viewportH, this.drawText);
+    } else if (controller.investigatedCity) {
+      this.spyModal.renderInvestigationReport(controller.investigatedCity, camera.viewportW, camera.viewportH, this.drawText);
     }
 
     sdl.present();
@@ -411,25 +418,48 @@ export class ClientRenderer {
     if (extras.includes("river")) {
       this.drawSpriteAt("road.river_s_n0e0se0s0w0nw0", sx, sy, w, h, tint);
     }
-    if (extras.includes("irrigation")) {
+    if (extras.includes("farmland")) {
+      this.drawSpriteAt("tx.farmland", sx, sy, w, h, tint);
+    } else if (extras.includes("irrigation")) {
       this.drawSpriteAt("tx.irrigation", sx, sy, w, h, tint);
     }
     if (extras.includes("mine")) {
       this.drawSpriteAt("tx.mine", sx, sy, w, h, tint);
     }
-    if (extras.includes("road")) {
+    if (extras.includes("maglev")) {
+      this.drawSpriteAt("road.maglev_n0e0se0s0w0nw0", sx, sy, w, h, tint);
+    } else if (extras.includes("railroad")) {
+      this.drawSpriteAt("road.rail_n0e0se0s0w0nw0", sx, sy, w, h, tint);
+    } else if (extras.includes("road")) {
       this.drawSpriteAt("road.road_isolated", sx, sy, w, h, tint);
     }
     if (extras.includes("fortress")) {
-      // Draw a crisp stone bastion outline at the hex center
-      const fx = Math.floor(sx + w * 0.36);
-      const fy = Math.floor(sy + h * 0.30);
-      const fw = Math.max(12, Math.floor(w * 0.28));
-      const fh = Math.max(10, Math.floor(h * 0.36));
-      this.sdl.setDrawColor(90, 96, 108, 220);
-      this.sdl.fillRect(fx, fy, fw, fh);
-      this.sdl.setDrawColor(215, 220, 232, 240);
-      this.sdl.drawRect(fx, fy, fw, fh);
+      const fSprite = this.atlas.getSprite("base.fortress_bg");
+      if (fSprite) {
+        this.drawSpriteAt("base.fortress_bg", sx, sy - h * 0.25, w, h * 1.25, tint);
+        this.drawSpriteAt("base.fortress_fg", sx, sy - h * 0.25, w, h * 1.25, tint);
+      } else {
+        const fx = Math.floor(sx + w * 0.36);
+        const fy = Math.floor(sy + h * 0.30);
+        const fw = Math.max(12, Math.floor(w * 0.28));
+        const fh = Math.max(10, Math.floor(h * 0.36));
+        this.sdl.setDrawColor(90, 96, 108, 220);
+        this.sdl.fillRect(fx, fy, fw, fh);
+        this.sdl.setDrawColor(215, 220, 232, 240);
+        this.sdl.drawRect(fx, fy, fw, fh);
+      }
+    }
+    if (extras.includes("airbase")) {
+      this.drawSpriteAt("base.airbase_mg", sx, sy - h * 0.25, w, h * 1.25, tint);
+    }
+    if (extras.includes("buoy")) {
+      this.drawSpriteAt("base.buoy_mg", sx, sy - h * 0.25, w, h * 1.25, tint);
+    }
+    if (extras.includes("pollution")) {
+      this.drawSpriteAt("tx.pollution", sx, sy, w, h, tint);
+    }
+    if (extras.includes("fallout")) {
+      this.drawSpriteAt("tx.fallout", sx, sy, w, h, tint);
     }
 
     if (tile.resource) {
@@ -517,6 +547,18 @@ export class ClientRenderer {
     this.sdl.fillRect(barX, barY, barW, 4);
     this.sdl.setDrawColor(hpFrac > 0.5 ? 80 : 230, hpFrac > 0.25 ? 210 : 70, 70, 255);
     this.sdl.fillRect(barX, barY + 5, barW * hpFrac, 3);
+
+    const uDef = UNIT_TYPES[unit.type];
+    const tags: string[] = [];
+    if (uDef.cargoCapacity > 0 && unit.cargoIds.length > 0) {
+      tags.push(`C:${unit.cargoIds.length}/${uDef.cargoCapacity}`);
+    }
+    if (uDef.fuel > 0 && unit.fuelLeft > 0) {
+      tags.push(`F:${unit.fuelLeft}`);
+    }
+    if (tags.length > 0) {
+      this.drawText(tags.join(" "), barX, barY - 14, 240, 230, 145);
+    }
 
     if (stackCount > 1) {
       this.drawText(`+${stackCount - 1}`, barX + barW + 3, barY - 4, 255, 240, 140);

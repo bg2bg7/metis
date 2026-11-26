@@ -14,8 +14,8 @@ Source of truth on disk: `/usr/share/freeciv/civ2civ3/*.ruleset` and `README.civ
 | Technologies | 87 | **87 / 87** (100%) |
 | Terrains | 14 | **13 / 14** (Inaccessible remaining) |
 | Governments | 9 | **9 / 9** (100%) |
-| Units | 57 | **12 / 57** (Ancient Era + Caravan, Freight) |
-| Buildings & Wonders | 73 | **8 / 73** (Ancient Era + Courthouse) |
+| Units | 57 | **57 / 57** (100%) |
+| Buildings & Wonders | 73 | **73 / 73** (100%) |
 
 ---
 
@@ -51,18 +51,18 @@ Source of truth on disk: `/usr/share/freeciv/civ2civ3/*.ruleset` and `README.civ
 - [x] **Trade Routes & Caravans**: `Caravan` and `Freight` units establishing foreign non-war inter-city trade routes (one-time Gold bonus + ongoing trade, `2×` intercontinental, capped at 2 per city, auto-cancel on war).
 - [x] **Diplomacy & Treaties**: First-contact discovery, diplomatic states (`No Contact`, `War`, `Cease-Fire`, `Armistice`, `Peace`, `Alliance`), Embassies (with Tech Leakage & Explorer establish-embassy), Shared Vision, deterministic treaty proposals (gold, tech, maps, cease-fire/peace/alliance) over `@arete/protocol`, bot treaty evaluation, and live SDL3 Diplomacy & Nations modal (`P`).
 
+### Milestone 4 — Complete `civ2civ3` Content (57 Units & 73 Buildings/Wonders) `[COMPLETED]`
+- [x] **Full 57 Units**: Imported all 57 Classical, Medieval, Renaissance, Industrial, Modern, and Future units from `units.ruleset` across all 9 `civ2civ3` unit classes (including Pikemen, Legion, Knights, Musketeers, Riflemen, Alpine Troops, Marines, Paratroopers, Armor, Mech. Inf., Artillery, Howitzer, Galleon, Frigate, Ironclad, Destroyer, Cruiser, AEGIS Cruiser, Battleship, Submarine, Carrier, Fighter, Bomber, Helicopter, Cruise Missile, Nuclear, Diplomat, Spy, Caravan, Freight, Engineers, AWACS, plus unbuildable special units).
+- [x] **Naval Transport & Embarkation**: Cargo loading/unloading onto Trireme/Caravel/Galleon/Transport/Carrier/Submarine/Helicopter, synchronized transport movement & sinking, amphibious assaults (`Marines`), and Trireme coastal/deep-ocean restrictions (overridden by Lighthouse).
+- [x] **Air Units, Fuel & Missiles**: Air movement over land/sea, fuel turns & refueling at cities/airbases/carriers (and crashing on depletion), air-to-air Fighter interception, Helicopter HP attrition, Paratrooper paradrop, Cruise Missile one-shot, and Nuclear strike + SDI Defense interception + fallout.
+- [x] **Diplomat & Spy Actions**: Full `civ2civ3` espionage suite (Establish Embassy, Investigate City, Steal Tech, Sabotage Production/Building, Bribe Unit, Incite Revolt, plus Spy Poison Water & Sabotage Unit) with diplomatic defender combat, Spy escape chance, veteran promotion, and SDL3 Spy/Intel modals.
+- [x] **Full 73 Buildings, Small Wonders & Great Wonders**: Imported all 73 improvements, Small Wonders, Great Wonders, Space parts metadata, pollution-reduction metadata, and Coinage (`capitalization`) from `buildings.ruleset` + `effects.ruleset` (Aqueduct/Sewer System size caps, Bank/Stock Exchange, University/Research Lab, Factory/Mfg. Plant/Power Plants/Hoover Dam, Harbor/Offshore Platform, Cathedral/Amphitheater, Pyramids, Great Library, Leonardo's Workshop, Michelangelo's Chapel, Magellan's Expedition, Darwin's Voyage, Statue of Liberty, United Nations, Apollo Program, Manhattan Project, etc.).
+- [x] **Full Terrain Extras & Transformations**: Farmland (Supermarket +50% food), Railroad (+50% shields, 1/6 move), Maglev (0 move), Fortress, Airbase, Buoy, Fallout, Pollution, and Worker/Engineer terrain transformations (clear forest/jungle/swamp, plant forest, Engineer 2× speed & terrain transforms, cleanup) with self-contained Hexemplio sprites.
+- [x] **Unit Upgrades & Rush-Buying**: Gold-based unit upgrades (Invention -50% discount & Leonardo's Workshop auto-upgrade), city production rush-buying (with exact `civ2civ3` formula), scrollable City Modal catalog with Wonder tags & Rush-Buy button, and lightweight `HeuristicBot` M4 awareness.
+
 ---
 
 ## Upcoming Milestones
-
-### Milestone 4 — Complete `civ2civ3` Content (57 Units & 73 Buildings/Wonders)
-- [ ] **Full 57 Units**: Import all Classical, Medieval, Renaissance, Industrial, Modern, and Future units from `units.ruleset` (including Pikemen, Legion, Knights, Musketeers, Riflemen, Alpine Troops, Marines, Paratroopers, Armor, Mech. Inf., Artillery, Howitzer, Galleon, Frigate, Ironclad, Destroyer, Cruiser, Battleship, Submarine, Carrier, Fighter, Bomber, Helicopter, Cruise Missile, Nuclear, Diplomat, Spy, Caravan, Freight, Engineers).
-- [ ] **Naval Transport & Embarkation**: Cargo loading/unloading onto Trireme/Caravel/Galleon/Transport/Carrier, amphibious assaults (Marines), coastal/deep-ocean restrictions.
-- [ ] **Air Units, Fuel & Missiles**: Air movement over land/sea, fuel turns & refueling at cities/airbases/carriers, air-to-air interception, helicopter rules, nuclear strike + fallout.
-- [ ] **Diplomat & Spy Actions**: Establish embassy, investigate city, sabotage production/building, steal tech, bribe unit, incite revolt.
-- [ ] **Full 73 Buildings, Small Wonders & Great Wonders**: Import all improvements and wonders from `buildings.ruleset` + `effects.ruleset` (Aqueduct/Sewer System size caps, Bank/Stock Exchange, University/Research Lab, Factory/Mfg. Plant/Power Plants, Harbour/Offshore Platform, Courthouse, Cathedral/Colosseum, Pyramids, Great Library, Leonardo's Workshop, Michelangelo's Chapel, Magellan's Expedition, United Nations, Apollo Program, etc.).
-- [ ] **Full Terrain Extras & Transformations**: Farmland (Supermarket +50% food), Railroad, Maglev, Fortress, Airbase, Buoy, Fallout, Pollution, and Worker/Engineer terrain transformations (clear forest/jungle/swamp, plant forest, transform hills/desert/tundra).
-- [ ] **Unit Upgrades & Rush-Buying**: Gold-based unit upgrades (and Leonardo's Workshop), city production rush-buying (with `civ2civ3` cost formula).
 
 ### Milestone 5 — Victory Conditions & World Systems
 - [ ] **Space Race**: Apollo Program, Structural/Component/Module spaceship parts, launch & flight-time calculation, Space Race victory.

@@ -1,6 +1,7 @@
-import { hexSpiral, hexToIndex, UNIT_TYPES } from "@arete/shared";
+import { hexDistance, hexSpiral, hexToIndex, UNIT_TYPES } from "@arete/shared";
 import { evaluateCity, getWorkableTileIndices } from "./city";
-import { getDiplomaticRelation, hasEmbassy, hasSharedVision } from "./diplomacy";
+import { areAllied, getDiplomaticRelation, hasEmbassy, hasSharedVision } from "./diplomacy";
+import { isManhattanProjectBuilt } from "./wonders";
 import type {
   CityView,
   DiplomaticPlayerView,
@@ -85,6 +86,13 @@ export function recomputePlayerVision(state: GameState, playerId: number): void 
     if (visionProviders.has(city.ownerId)) {
       // City sees its full 2-ring city radius (19 hexes)
       reveal(city.col, city.row, 2);
+    }
+  }
+
+  // Owned Buoys & Airbases provide radius-2 vision
+  for (const tile of state.tiles) {
+    if ((tile.extras.has("buoy") || tile.extras.has("airbase")) && tile.fortressOwnerId !== null && visionProviders.has(tile.fortressOwnerId)) {
+      reveal(tile.col, tile.row, 2);
     }
   }
 }
@@ -196,17 +204,41 @@ export function buildPlayerView(state: GameState, playerId: number): PlayerView 
                 intercontinental: r.intercontinental,
               };
             }),
+            boughtThisTurn: Boolean(city.boughtThisTurn),
             summary: evaluateCity(state, city),
           }
         : undefined,
     });
   }
 
-  // Only include own units or enemy units on currently VISIBLE tiles
+  // Only include own units or enemy units on currently VISIBLE tiles (respecting Submarine stealth)
   const units: UnitView[] = [];
   for (const unit of state.units.values()) {
     const idx = hexToIndex(unit, state.topology);
-    if (unit.ownerId !== playerId && levels[idx] !== VIS_VISIBLE) continue;
+    if (unit.ownerId !== playerId) {
+      if (levels[idx] !== VIS_VISIBLE) continue;
+      if (UNIT_TYPES[unit.type].isSubmarine && !areAllied(state, playerId, unit.ownerId)) {
+        // Submarine is only visible if adjacent to our unit/city or within vision of our anti-sub unit
+        let detected = false;
+        for (const ownU of state.units.values()) {
+          if (ownU.ownerId !== playerId) continue;
+          const dist = hexDistance(ownU, unit, state.topology);
+          if (dist <= 1 || (UNIT_TYPES[ownU.type].isAntiSub && dist <= UNIT_TYPES[ownU.type].visionRadius)) {
+            detected = true;
+            break;
+          }
+        }
+        if (!detected) {
+          for (const ownC of state.cities.values()) {
+            if (ownC.ownerId === playerId && hexDistance(ownC, unit, state.topology) <= 1) {
+              detected = true;
+              break;
+            }
+          }
+        }
+        if (!detected) continue;
+      }
+    }
     units.push({
       id: unit.id,
       type: unit.type,
@@ -220,6 +252,9 @@ export function buildPlayerView(state: GameState, playerId: number): PlayerView 
       actedThisTurn: unit.actedThisTurn,
       homeCityId: unit.ownerId === playerId ? unit.homeCityId : null,
       workerTask: unit.ownerId === playerId ? unit.workerTask : null,
+      fuelLeft: unit.ownerId === playerId ? (unit.fuelLeft ?? UNIT_TYPES[unit.type].fuel) : 0,
+      transportId: unit.ownerId === playerId ? (unit.transportId ?? null) : null,
+      cargoIds: unit.ownerId === playerId ? [...(unit.cargoIds ?? [])] : [],
     });
   }
 
@@ -324,5 +359,9 @@ export function buildPlayerView(state: GameState, playerId: number): PlayerView 
     tiles,
     units,
     cities,
+    builtWonders: [...state.builtWonders.entries()]
+      .sort((a, b) => a[0].localeCompare(b[0]))
+      .map(([id, info]) => ({ id, ownerId: info.ownerId, cityId: info.cityId })),
+    manhattanProjectBuilt: isManhattanProjectBuilt(state),
   };
 }

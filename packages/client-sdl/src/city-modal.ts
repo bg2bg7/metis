@@ -8,6 +8,7 @@ import {
 } from "@arete/engine";
 import {
   BUILDINGS,
+  getRushBuyCost,
   hexSpiral,
   hexToIndex,
   UNIT_TYPES,
@@ -33,6 +34,8 @@ import type { Sdl3Context } from "./sdl3";
 export type CityModalHit =
   | { readonly kind: "close" }
   | { readonly kind: "auto_governor" }
+  | { readonly kind: "buy_production" }
+  | { readonly kind: "catalog_scroll"; readonly delta: number }
   | { readonly kind: "tile"; readonly tileIdx: number }
   | { readonly kind: "specialist"; readonly specialist: SpecialistId; readonly delta: number }
   | { readonly kind: "queue_up"; readonly queueIndex: number }
@@ -377,14 +380,50 @@ export class CityModalRenderer {
     drawText("BUILD QUEUE", px + 10, y, 255, 220, 120);
     y += 22;
 
-    // Active production row
+    // Active production row + Rush-Buy button
     const active = productionLabel(details.production);
     const activeTurns = turnsText(active.cost - details.shieldStock, details.summary.shieldSurplus);
+    const isCap = details.production.kind === "building" && Boolean(BUILDINGS[details.production.id].isCapitalization);
+    const remShields = Math.max(0, active.cost - details.shieldStock);
+    const buyKind: "unit" | "improvement" | "wonder" =
+      details.production.kind === "unit"
+        ? "unit"
+        : BUILDINGS[details.production.id].isGreatWonder || BUILDINGS[details.production.id].isSmallWonder
+          ? "wonder"
+          : "improvement";
+    const buyCost = isCap ? 0 : getRushBuyCost(remShields, details.shieldStock, buyKind);
+    const canBuy = !isCap && !details.boughtThisTurn && remShields > 0 && !details.inDisorder && (controller.view?.self.gold ?? 0) >= buyCost;
+
+    const buyBtnW = 94;
     sdl.setDrawColor(38, 60, 88, 255);
-    sdl.fillRect(px + 8, y, pw - 16, 24);
+    sdl.fillRect(px + 8, y, pw - 22 - buyBtnW, 24);
     sdl.setDrawColor(120, 175, 235, 255);
-    sdl.drawRect(px + 8, y, pw - 16, 24);
-    drawText(`1. ${active.name} (${details.shieldStock}/${active.cost}s, ${activeTurns})`, px + 14, y + 3, 245, 250, 255);
+    sdl.drawRect(px + 8, y, pw - 22 - buyBtnW, 24);
+    drawText(
+      isCap ? `1. ${active.name} (Shields -> Gold)` : `1. ${active.name} (${details.shieldStock}/${active.cost}s, ${activeTurns})`,
+      px + 14,
+      y + 3,
+      245,
+      250,
+      255,
+    );
+
+    const buyX = px + pw - 8 - buyBtnW;
+    sdl.setDrawColor(canBuy ? 42 : 34, canBuy ? 88 : 38, canBuy ? 56 : 46, 255);
+    sdl.fillRect(buyX, y, buyBtnW, 24);
+    sdl.setDrawColor(canBuy ? 120 : 75, canBuy ? 215 : 85, canBuy ? 145 : 95, 255);
+    sdl.drawRect(buyX, y, buyBtnW, 24);
+    drawText(
+      isCap ? "N/A" : details.boughtThisTurn ? "Bought" : `Buy ${buyCost}g`,
+      buyX + 8,
+      y + 3,
+      canBuy ? 235 : 135,
+      canBuy ? 255 : 145,
+      canBuy ? 225 : 155,
+    );
+    if (canBuy) {
+      this.hitBoxes.push({ x: buyX, y, w: buyBtnW, h: 24, action: { kind: "buy_production" } });
+    }
     y += 28;
 
     // Queued items (show up to 5)
@@ -419,28 +458,60 @@ export class CityModalRenderer {
     sdl.drawLine(px + 8, y, px + pw - 8, y);
     y += 8;
 
-    drawText("ADD TO QUEUE (Left-Click: Queue | Right-Click: Build Now)", px + 10, y, 185, 215, 245);
+    drawText("ADD TO QUEUE (L-Click: Queue | R-Click: Now | Wheel: Scroll)", px + 10, y, 185, 215, 245);
+    // Scroll Up / Down buttons for large M4 catalog
+    const scUpX = px + pw - 64;
+    const scDnX = px + pw - 34;
+    sdl.setDrawColor(40, 52, 74, 255);
+    sdl.fillRect(scUpX, y - 1, 24, 18);
+    sdl.fillRect(scDnX, y - 1, 24, 18);
+    drawText("^", scUpX + 8, y - 1, 220, 235, 255);
+    drawText("v", scDnX + 8, y - 1, 220, 235, 255);
+    this.hitBoxes.push({ x: scUpX, y: y - 1, w: 24, h: 18, action: { kind: "catalog_scroll", delta: -2 } });
+    this.hitBoxes.push({ x: scDnX, y: y - 1, w: 24, h: 18, action: { kind: "catalog_scroll", delta: 2 } });
     y += 22;
 
     const options = controller.getAvailableProductionOptions(city);
     const colW = Math.floor((pw - 24) / 2);
     const maxY = py + ph - 48;
+    const maxVisibleRows = Math.max(1, Math.floor((maxY - y) / 26));
+    const totalRows = Math.ceil(options.length / 2);
+    const maxScroll = Math.max(0, totalRows - maxVisibleRows);
+    const scrollRow = Math.max(0, Math.min(maxScroll, controller.cityCatalogScroll));
+    controller.cityCatalogScroll = scrollRow;
 
-    for (let i = 0; i < options.length; i++) {
+    const startIdx = scrollRow * 2;
+    for (let i = startIdx; i < options.length; i++) {
       const opt = options[i]!;
-      const col = i % 2;
-      const row = Math.floor(i / 2);
+      const rel = i - startIdx;
+      const col = rel % 2;
+      const row = Math.floor(rel / 2);
       const bx = px + 8 + col * (colW + 8);
       const by = y + row * 26;
       if (by + 24 > maxY) break;
 
       const info = productionLabel(opt);
       const isUnit = opt.kind === "unit";
+      const tag =
+        !isUnit && BUILDINGS[opt.id].isGreatWonder
+          ? "[W] "
+          : !isUnit && BUILDINGS[opt.id].isSmallWonder
+            ? "[SW] "
+            : !isUnit && BUILDINGS[opt.id].isCapitalization
+              ? "[G] "
+              : "";
       sdl.setDrawColor(isUnit ? 32 : 42, isUnit ? 44 : 40, isUnit ? 62 : 56, 255);
       sdl.fillRect(bx, by, colW, 22);
       sdl.setDrawColor(75, 95, 130, 255);
       sdl.drawRect(bx, by, colW, 22);
-      drawText(`${info.name} (${info.cost}s)`, bx + 6, by + 2, isUnit ? 220 : 245, isUnit ? 235 : 225, isUnit ? 255 : 185);
+      drawText(
+        `${tag}${info.name} (${info.cost}s)`,
+        bx + 6,
+        by + 2,
+        isUnit ? 220 : 245,
+        isUnit ? 235 : 225,
+        isUnit ? 255 : 185,
+      );
       this.hitBoxes.push({ x: bx, y: by, w: colW, h: 22, action: { kind: "catalog_item", target: opt } });
     }
 

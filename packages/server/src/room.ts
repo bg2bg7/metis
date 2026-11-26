@@ -174,10 +174,31 @@ export class GameRoom {
       case "turn_started":
       case "game_over":
       case "player_eliminated":
+      case "wonder_built":
         return true;
       case "tech_researched":
       case "government_changed":
         return ev.playerId === playerId;
+      case "city_investigated":
+        return ev.viewerId === playerId;
+      case "spy_action":
+        return ev.actorPlayerId === playerId || ev.targetPlayerId === playerId;
+      case "unit_upgraded":
+      case "production_bought":
+      case "unit_crashed_fuel":
+        return ev.ownerId === playerId;
+      case "unit_loaded": {
+        const u = this.state.units.get(ev.unitId);
+        return u?.ownerId === playerId;
+      }
+      case "unit_unloaded":
+      case "unit_paradropped": {
+        const p = this.state.players.get(playerId);
+        const toIdx = ev.to.row * this.state.topology.width + ev.to.col;
+        return (p?.vision.levels[toIdx] ?? 0) === 2;
+      }
+      case "nuke_detonated":
+        return true;
       case "first_contact":
       case "diplomacy_changed":
         return ev.playerA === playerId || ev.playerB === playerId;
@@ -217,7 +238,8 @@ export class GameRoom {
       }
       case "combat_resolved":
       case "tile_bombarded":
-      case "tile_improved": {
+      case "tile_improved":
+      case "terrain_transformed": {
         const p = this.state.players.get(playerId);
         const idx = ev.coord.row * this.state.topology.width + ev.coord.col;
         return (p?.vision.levels[idx] ?? 0) === 2;

@@ -4,6 +4,9 @@ import {
   hexNeighbors,
   hexToIndex,
   indexToHex,
+  isAirClass,
+  isLandClass,
+  isSeaClass,
   SINGLE_MOVE,
   TERRAINS,
   UNIT_TYPES,
@@ -18,6 +21,13 @@ export interface PathTileInfo {
   readonly terrain?: TerrainId;
   readonly extras?: ReadonlySet<TileExtraId> | readonly TileExtraId[];
   readonly blocked?: boolean;
+  /** True if a friendly city occupies this tile (allows sea units to enter coastal cities). */
+  readonly hasFriendlyCity?: boolean;
+}
+
+export interface PathOptions {
+  /** True if the moving player owns the Lighthouse (allows Triremes on deep ocean). */
+  readonly hasLighthouse?: boolean;
 }
 
 function hasExtra(extras: ReadonlySet<TileExtraId> | readonly TileExtraId[] | undefined, extra: TileExtraId): boolean {
@@ -33,6 +43,7 @@ export function getStepMoveCost(
   unitType: UnitTypeId,
   fromTile: PathTileInfo,
   toTile: PathTileInfo,
+  options?: PathOptions,
 ): number {
   if (toTile.blocked) return Number.POSITIVE_INFINITY;
   if (!toTile.terrain) {
@@ -43,13 +54,23 @@ export function getStepMoveCost(
   const uDef = UNIT_TYPES[unitType];
   const tDef = TERRAINS[toTile.terrain];
 
-  if (uDef.unitClass === "land" && tDef.isWater) return Number.POSITIVE_INFINITY;
-  if (uDef.unitClass === "sea" && !tDef.isWater) return Number.POSITIVE_INFINITY;
-  if (uDef.unitClass === "sea" && uDef.id === "trireme" && tDef.isDeepWater) {
-    return Number.POSITIVE_INFINITY;
+  // Air, Helicopter, and Missile units fly freely over both land and water
+  if (isAirClass(uDef.unitClass)) {
+    return SINGLE_MOVE;
   }
 
-  if (uDef.unitClass === "land") {
+  // Land classes cannot enter water tiles
+  if (isLandClass(uDef.unitClass)) {
+    if (tDef.isWater) return Number.POSITIVE_INFINITY;
+
+    // Maglev-to-maglev costs 0 movement in civ2civ3
+    if (hasExtra(fromTile.extras, "maglev") && hasExtra(toTile.extras, "maglev")) {
+      return 0;
+    }
+    // Railroad-to-railroad costs 0.5 fragment (1/6 move) in civ2civ3 — use 1 fragment for integer safety or 0.5
+    if (hasExtra(fromTile.extras, "railroad") && hasExtra(toTile.extras, "railroad")) {
+      return 0.5;
+    }
     // Road-to-road or river-to-river costs 1 fragment (1/3 move) in civ2civ3
     if (hasExtra(fromTile.extras, "road") && hasExtra(toTile.extras, "road")) {
       return 1;
@@ -61,6 +82,15 @@ export function getStepMoveCost(
       return 1;
     }
     return tDef.moveCost * SINGLE_MOVE;
+  }
+
+  // Sea & Trireme classes
+  if (isSeaClass(uDef.unitClass)) {
+    if (!tDef.isWater && !toTile.hasFriendlyCity) return Number.POSITIVE_INFINITY;
+    if (uDef.unitClass === "trireme" && tDef.isDeepWater && !options?.hasLighthouse) {
+      return Number.POSITIVE_INFINITY;
+    }
+    return SINGLE_MOVE;
   }
 
   return tDef.moveCost * SINGLE_MOVE;
@@ -77,6 +107,7 @@ export function findHexPath(
   topology: MapTopology,
   getTile: (idx: number) => PathTileInfo,
   maxSteps = 400,
+  options?: PathOptions,
 ): HexCoord[] | null {
   if (hexEquals(start, goal)) return [];
 
@@ -123,14 +154,14 @@ export function findHexPath(
     for (const neighbor of hexNeighbors(curHex, topology)) {
       const nIdx = hexToIndex(neighbor, topology);
       const nTile = getTile(nIdx);
-      const stepCost = getStepMoveCost(unitType, curTile, nTile);
+      const stepCost = getStepMoveCost(unitType, curTile, nTile, options);
       if (!Number.isFinite(stepCost)) continue;
 
       const tentativeG = curG + stepCost;
       if (tentativeG < (gScore.get(nIdx) ?? Number.POSITIVE_INFINITY)) {
         cameFrom.set(nIdx, current);
         gScore.set(nIdx, tentativeG);
-        fScore.set(nIdx, tentativeG + hexDistance(neighbor, goal, topology));
+        fScore.set(nIdx, tentativeG + hexDistance(neighbor, goal, topology) * 0.5);
         open.add(nIdx);
       }
     }

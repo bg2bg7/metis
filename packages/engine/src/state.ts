@@ -18,10 +18,52 @@ export type ProductionTarget =
   | { readonly kind: "unit"; readonly id: UnitTypeId }
   | { readonly kind: "building"; readonly id: BuildingId };
 
+export type WorkerTaskKind =
+  | "road"
+  | "railroad"
+  | "maglev"
+  | "irrigation"
+  | "farmland"
+  | "mine"
+  | "fortress"
+  | "airbase"
+  | "buoy"
+  | "clear_terrain"
+  | "plant_forest"
+  | "transform_terrain"
+  | "clean_pollution"
+  | "clean_fallout";
+
 export type WorkerTask = {
-  readonly kind: "road" | "irrigation" | "mine" | "fortress";
+  readonly kind: WorkerTaskKind;
   readonly turnsRemaining: number;
 };
+
+export type DiplomatActionKind =
+  | "establish_embassy"
+  | "investigate_city"
+  | "steal_tech"
+  | "sabotage_production"
+  | "sabotage_building"
+  | "bribe_unit"
+  | "incite_revolt"
+  | "poison_water"
+  | "sabotage_unit";
+
+export interface InvestigatedCityReport {
+  readonly cityId: number;
+  readonly name: string;
+  readonly ownerId: number;
+  readonly col: number;
+  readonly row: number;
+  readonly size: number;
+  readonly foodStock: number;
+  readonly shieldStock: number;
+  readonly production: ProductionTarget;
+  readonly buildings: readonly BuildingId[];
+  readonly garrisonCount: number;
+  readonly summary: CityEconomySummary;
+}
 
 export interface CitySpecialists {
   entertainer: number;
@@ -76,7 +118,7 @@ export interface TileState {
 
 export interface UnitState {
   readonly id: number;
-  readonly type: UnitTypeId;
+  type: UnitTypeId;
   ownerId: number;
   col: number;
   row: number;
@@ -87,6 +129,14 @@ export interface UnitState {
   actedThisTurn: boolean;
   homeCityId: number | null;
   workerTask: WorkerTask | null;
+  /** Remaining fuel turns for air/missile units (0 = unlimited or empty). */
+  fuelLeft?: number;
+  /** ID of transport unit carrying this unit, or null if not embarked. */
+  transportId?: number | null;
+  /** IDs of cargo units currently aboard this transport. */
+  cargoIds?: number[];
+  /** Whether a Paratrooper has already paradropped this turn. */
+  paradroppedThisTurn?: boolean;
 }
 
 export interface CityState {
@@ -117,6 +167,10 @@ export interface CityState {
   disorderTurns: number;
   /** Active inter-city trade routes (max 2 per city in civ2civ3). */
   tradeRoutes: TradeRoute[];
+  /** Whether production was already rush-bought this turn. */
+  boughtThisTurn?: boolean;
+  /** Number of times tech has been stolen from this city (increases Spy/Diplomat difficulty). */
+  stealCount?: number;
 }
 
 export interface FoggedTileSnapshot {
@@ -187,6 +241,10 @@ export interface GameState {
   readonly diplomacy: Map<string, DiplomaticRelation>;
   /** Active pending treaty proposals keyed by proposal id. */
   readonly treaties: Map<number, TreatyProposal>;
+  /** Great Wonders currently standing in the world. */
+  readonly builtWonders: Map<BuildingId, { cityId: number; ownerId: number }>;
+  /** Great Wonders that were built and later destroyed (cannot be rebuilt). */
+  readonly destroyedWonders: Set<BuildingId>;
   turn: number;
   /** In alternating mode, the playerId whose phase is currently active. Null in simultaneous mode. */
   activePlayerId: number | null;
@@ -225,6 +283,9 @@ export interface UnitView {
   readonly actedThisTurn: boolean;
   readonly homeCityId: number | null;
   readonly workerTask: WorkerTask | null;
+  readonly fuelLeft: number;
+  readonly transportId: number | null;
+  readonly cargoIds: readonly number[];
 }
 
 export interface CityEconomySummary {
@@ -305,6 +366,7 @@ export interface CityView {
     readonly inDisorder: boolean;
     readonly disorderTurns: number;
     readonly tradeRoutes: readonly TradeRouteView[];
+    readonly boughtThisTurn: boolean;
     readonly summary: CityEconomySummary;
   };
 }
@@ -350,6 +412,8 @@ export interface PlayerView {
   readonly tiles: readonly TileView[];
   readonly units: readonly UnitView[];
   readonly cities: readonly CityView[];
+  readonly builtWonders: readonly { readonly id: BuildingId; readonly ownerId: number; readonly cityId: number }[];
+  readonly manhattanProjectBuilt: boolean;
 }
 
 export type GameEvent =
@@ -396,6 +460,25 @@ export type GameEvent =
   | { readonly type: "trade_route_canceled"; readonly cityAId: number; readonly cityBId: number }
   | { readonly type: "tech_researched"; readonly playerId: number; readonly techId: TechId }
   | { readonly type: "tile_improved"; readonly coord: HexCoord; readonly extra: TileExtraId }
+  | { readonly type: "terrain_transformed"; readonly coord: HexCoord; readonly newTerrain: TerrainId }
+  | { readonly type: "unit_upgraded"; readonly unitId: number; readonly ownerId: number; readonly fromType: UnitTypeId; readonly toType: UnitTypeId; readonly costGold: number }
+  | { readonly type: "production_bought"; readonly cityId: number; readonly ownerId: number; readonly target: ProductionTarget; readonly costGold: number }
+  | { readonly type: "wonder_built"; readonly buildingId: BuildingId; readonly cityId: number; readonly ownerId: number }
+  | { readonly type: "unit_loaded"; readonly unitId: number; readonly transportId: number }
+  | { readonly type: "unit_unloaded"; readonly unitId: number; readonly transportId: number; readonly to: HexCoord }
+  | { readonly type: "unit_paradropped"; readonly unitId: number; readonly from: HexCoord; readonly to: HexCoord }
+  | { readonly type: "unit_crashed_fuel"; readonly unitId: number; readonly ownerId: number; readonly coord: HexCoord }
+  | { readonly type: "nuke_detonated"; readonly attackerId: number; readonly coord: HexCoord; readonly interceptedBySdi: boolean; readonly destroyedUnitIds: readonly number[] }
+  | {
+      readonly type: "spy_action";
+      readonly actorPlayerId: number;
+      readonly targetPlayerId: number;
+      readonly action: DiplomatActionKind;
+      readonly success: boolean;
+      readonly detail: string;
+      readonly coord: HexCoord;
+    }
+  | { readonly type: "city_investigated"; readonly viewerId: number; readonly report: InvestigatedCityReport }
   | { readonly type: "player_eliminated"; readonly playerId: number }
   | { readonly type: "turn_started"; readonly turn: number; readonly activePlayerId: number | null }
   | { readonly type: "game_over"; readonly winnerId: number | null };
@@ -442,6 +525,13 @@ export function hashGameState(state: GameState): string {
     mix(`|tr:${tr.id},${tr.fromPlayerId}->${tr.toPlayerId}@${tr.createdTurn}[${cl}]`);
   }
 
+  const sortedWonders = [...state.builtWonders.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+  for (const [bId, info] of sortedWonders) {
+    mix(`|w:${bId}=${info.ownerId}@${info.cityId}`);
+  }
+  const destroyedW = [...state.destroyedWonders].sort().join(",");
+  if (destroyedW) mix(`|dw:${destroyedW}`);
+
   const sortedCities = [...state.cities.values()].sort((a, b) => a.id - b.id);
   for (const c of sortedCities) {
     const bldgs = [...c.buildings].sort().join(",");
@@ -449,14 +539,15 @@ export function hashGameState(state: GameState): string {
     const sp = `${c.specialists.entertainer}/${c.specialists.taxman}/${c.specialists.scientist}`;
     const routes = c.tradeRoutes.map((r) => `${r.partnerCityId}:${r.tradePerTurn}:${r.intercontinental ? 1 : 0}`).join(",");
     mix(
-      `|c:${c.id},${c.ownerId},${c.col},${c.row},${c.size},${c.foodStock},${c.shieldStock},${c.culture},${c.celebrating ? 1 : 0},${c.inDisorder ? 1 : 0},${c.disorderTurns},${sp},tr=[${routes}],${c.production.kind}:${c.production.id},q=[${q}],${bldgs}`,
+      `|c:${c.id},${c.ownerId},${c.col},${c.row},${c.size},${c.foodStock},${c.shieldStock},${c.culture},${c.celebrating ? 1 : 0},${c.inDisorder ? 1 : 0},${c.disorderTurns},${c.boughtThisTurn ? 1 : 0},${c.stealCount ?? 0},${sp},tr=[${routes}],${c.production.kind}:${c.production.id},q=[${q}],${bldgs}`,
     );
   }
 
   const sortedUnits = [...state.units.values()].sort((a, b) => a.id - b.id);
   for (const u of sortedUnits) {
+    const cargo = (u.cargoIds ?? []).join(",");
     mix(
-      `|u:${u.id},${u.type},${u.ownerId},${u.col},${u.row},${u.hp},${u.movesLeft},${u.veteranLevel},${u.fortified},${u.workerTask?.kind ?? ""}:${u.workerTask?.turnsRemaining ?? 0}`,
+      `|u:${u.id},${u.type},${u.ownerId},${u.col},${u.row},${u.hp},${u.movesLeft},${u.veteranLevel},${u.fortified},${u.fuelLeft ?? 0},${u.transportId ?? ""},[${cargo}],${u.paradroppedThisTurn ? 1 : 0},${u.workerTask?.kind ?? ""}:${u.workerTask?.turnsRemaining ?? 0}`,
     );
   }
 

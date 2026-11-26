@@ -11,6 +11,8 @@ import {
   UNIT_TYPES,
   type BuildingId,
   type HexCoord,
+  type LeaderId,
+  type NationId,
   type TechId,
 } from "@arete/shared";
 import {
@@ -48,11 +50,15 @@ import { assessNeighbors, updateWarPlan } from "./war-planner";
 export class StrategicAgent implements PlayerAgent {
   readonly name: string;
   readonly isBot = true;
+  readonly nationId?: NationId;
+  readonly leaderId?: LeaderId;
   readonly memory: StrategicMemory = createStrategicMemory();
   readonly groupManager = new UnitGroupManager();
 
-  constructor(name: string) {
+  constructor(name: string, opts?: { readonly nationId?: NationId; readonly leaderId?: LeaderId }) {
     this.name = name;
+    this.nationId = opts?.nationId;
+    this.leaderId = opts?.leaderId;
   }
 
   decideTurn(view: PlayerView, events: readonly GameEvent[]): TurnOrders {
@@ -339,9 +345,13 @@ export class StrategicBot {
   readonly agent: StrategicAgent;
   readonly client: AgentClient;
 
-  constructor(name: string, transport: ClientTransport) {
+  constructor(
+    name: string,
+    transport: ClientTransport,
+    opts?: { readonly nationId?: NationId; readonly leaderId?: LeaderId },
+  ) {
     this.name = name;
-    this.agent = new StrategicAgent(name);
+    this.agent = new StrategicAgent(name, opts);
     this.client = new AgentClient(this.agent, transport);
   }
 

@@ -566,6 +566,7 @@ export function scoreStartLocation(
   coord: HexCoord,
   tiles: readonly TileState[],
   topology: MapTopology,
+  minLandTiles = 10,
 ): number {
   const center = tiles[hexToIndex(coord, topology)]!;
   const centerDef = TERRAINS[center.terrain];
@@ -595,7 +596,7 @@ export function scoreStartLocation(
     score += food * 3 + shields * 2.5 + trade;
   }
 
-  if (landCount < 10) return -500;
+  if (landCount < minLandTiles) return -500;
   if (hasFreshWater) score += 8;
   return Math.round(score);
 }
@@ -609,53 +610,100 @@ function selectAndBalanceStarts(
 ): HexCoord[] {
   if (playerCount <= 0) return [];
 
-  // Identify primary continent (important on Pangaea so players don't get stranded on 2-tile islets)
+  // Tally connected landmass sizes
   const continentCounts = new Map<number, number>();
+  let totalLand = 0;
   for (const t of tiles) {
     if (t.continentId > 0) {
       continentCounts.set(t.continentId, (continentCounts.get(t.continentId) ?? 0) + 1);
+      totalLand++;
     }
   }
-  let primaryContinent = 0;
-  let primarySize = 0;
-  for (const [cid, sz] of continentCounts) {
-    if (sz > primarySize) {
-      primarySize = sz;
-      primaryContinent = cid;
-    }
-  }
+  const sortedContinents = [...continentCounts.entries()].sort((a, b) => b[1] - a[1]);
+  const primaryContinent = sortedContinents[0]?.[0] ?? 0;
 
-  const candidates: Array<{ coord: HexCoord; score: number; primary: boolean }> = [];
+  const minLandTiles = params.script === "archipelago" ? 6 : 10;
+  const candidates: Array<{ coord: HexCoord; score: number; continentId: number; primary: boolean }> = [];
   for (let row = 2; row < topology.height - 2; row++) {
     for (let col = 0; col < topology.width; col++) {
       const coord = { col, row };
       const tile = tiles[hexToIndex(coord, topology)]!;
-      const score = scoreStartLocation(coord, tiles, topology);
+      const score = scoreStartLocation(coord, tiles, topology, minLandTiles);
       if (score > 0) {
         candidates.push({
           coord,
           score,
+          continentId: tile.continentId,
           primary: tile.continentId === primaryContinent,
         });
       }
     }
   }
 
-  // Prefer primary continent on Pangaea; on Lakes all large land regions qualify
+  const maxPossibleSpacing = Math.max(
+    4,
+    Math.floor(Math.sqrt((topology.width * topology.height) / Math.max(2, playerCount)) * 0.72),
+  );
+  const starts: HexCoord[] = [];
+
+  if (params.script === "continents") {
+    // Distribute players evenly across the top 2-3 major continents (>= 12% of total land)
+    const majorContinents = sortedContinents
+      .filter(([, sz]) => sz >= Math.max(18, Math.floor(totalLand * 0.12)))
+      .slice(0, topology.width >= 60 ? 3 : 2)
+      .map(([cid]) => cid);
+
+    if (majorContinents.length >= 2) {
+      for (let i = 0; i < playerCount; i++) {
+        const targetCid = majorContinents[i % majorContinents.length]!;
+        const cPool = candidates
+          .filter((c) => c.continentId === targetCid)
+          .sort((a, b) => b.score - a.score);
+        let picked: HexCoord | null = null;
+        for (let spacing = maxPossibleSpacing; spacing >= 3 && !picked; spacing--) {
+          for (const c of cPool) {
+            if (starts.every((s) => hexDistance(s, c.coord, topology) >= spacing)) {
+              picked = c.coord;
+              break;
+            }
+          }
+        }
+        if (picked) starts.push(picked);
+      }
+    }
+  } else if (params.script === "archipelago") {
+    // Prefer distinct habitable islands first so each player starts on their own island when possible
+    const sorted = [...candidates].sort((a, b) => b.score - a.score);
+    const usedIslands = new Set<number>();
+    for (let spacing = maxPossibleSpacing; spacing >= 3 && starts.length < playerCount; spacing--) {
+      for (const c of sorted) {
+        if (starts.length >= playerCount) break;
+        if (usedIslands.has(c.continentId)) continue;
+        if ((continentCounts.get(c.continentId) ?? 0) < 6) continue;
+        if (starts.every((s) => hexDistance(s, c.coord, topology) >= spacing)) {
+          starts.push(c.coord);
+          usedIslands.add(c.continentId);
+        }
+      }
+    }
+  }
+
+  // Standard / fallback placement (Pangaea, Lakes, Fractal, or any remaining seats)
   const preferPrimary = params.script === "pangaea";
+  const preferViableFractal = params.script === "fractal";
   candidates.sort((a, b) => {
     if (preferPrimary && a.primary !== b.primary) return a.primary ? -1 : 1;
+    if (preferViableFractal) {
+      const aViable = (continentCounts.get(a.continentId) ?? 0) >= 14;
+      const bViable = (continentCounts.get(b.continentId) ?? 0) >= 14;
+      if (aViable !== bViable) return aViable ? -1 : 1;
+    }
     return b.score - a.score;
   });
 
   // Restrict to top ~45% of candidates first for high-quality starts, then relax spacing if needed
   const topPool = candidates.slice(0, Math.max(playerCount * 12, Math.floor(candidates.length * 0.45)));
-  const maxPossibleSpacing = Math.max(
-    4,
-    Math.floor(Math.sqrt((topology.width * topology.height) / Math.max(2, playerCount)) * 0.72),
-  );
 
-  const starts: HexCoord[] = [];
   for (const pool of [topPool, candidates]) {
     for (let spacing = maxPossibleSpacing; spacing >= 3 && starts.length < playerCount; spacing--) {
       for (const c of pool) {

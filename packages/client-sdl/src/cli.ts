@@ -1,7 +1,12 @@
 import { existsSync, readFileSync } from "node:fs";
 import { basename, resolve } from "node:path";
-import { DEFAULT_MAPGEN_PARAMS, type MapScriptId } from "@arete/shared";
-import { StrategicBot } from "@arete/bot";
+import {
+  DEFAULT_MAPGEN_PARAMS,
+  DIFFICULTY_PRESETS,
+  resolveDifficultyId,
+  resolveMapScriptId,
+} from "@arete/shared";
+import { HeuristicBot, StrategicBot } from "@arete/bot";
 import { deserializeGameState, parseReplayLog } from "@arete/engine";
 import { createMemoryTransportPair, WebSocketClientTransport, type ClientTransport } from "@arete/protocol";
 import { GameRoom, startWebSocketServer, type AreteWsServer } from "@arete/server";
@@ -74,16 +79,20 @@ function launchSession(
     const botPlayers = loadedState.playerOrder
       .map((pid) => loadedState.players.get(pid)!)
       .filter((p) => p.isBot);
+    const loadedBrain = DIFFICULTY_PRESETS[resolveDifficultyId(loadedState.config.difficulty)].botBrain;
     for (let i = 0; i < botPlayers.length; i++) {
       const bp = botPlayers[i]!;
       const botPair = createMemoryTransportPair(`bot-${bp.id}`);
       localRoom.attachConnection(botPair.server);
-      const bot = new StrategicBot(bp.name, botPair.client);
+      const bot =
+        loadedBrain === "heuristic"
+          ? new HeuristicBot(bp.name, botPair.client)
+          : new StrategicBot(bp.name, botPair.client);
       bot.start();
     }
   } else if (action.kind === "host_server") {
     console.log(
-      `[Arete Client] Hosting WebSocket server on port ${action.port} (${action.totalPlayers} players, ${action.bots} bots)...`,
+      `[Arete Client] Hosting WebSocket server on port ${action.port} (${action.totalPlayers} players, ${action.bots} bots, difficulty=${action.difficulty})...`,
     );
     hostedServer = startWebSocketServer(action.port, {
       minPlayers: action.totalPlayers,
@@ -98,6 +107,7 @@ function launchSession(
         maxTurns: action.maxTurns,
         barbarians: action.barbarians,
         goodyHuts: action.goodyHuts,
+        difficulty: action.difficulty,
         mapGen: action.mapGen,
       },
     });
@@ -106,15 +116,19 @@ function launchSession(
     hostedServer.room.attachConnection(hostPair.server);
     transport = hostPair.client;
 
+    const hostBrain = DIFFICULTY_PRESETS[resolveDifficultyId(action.difficulty)].botBrain;
     for (let i = 1; i <= action.bots; i++) {
       const botPair = createMemoryTransportPair(`bot-${i}`);
       hostedServer.room.attachConnection(botPair.server);
-      const bot = new StrategicBot(`Bot-${i}`, botPair.client);
+      const bot =
+        hostBrain === "heuristic"
+          ? new HeuristicBot(`Bot-${i}`, botPair.client)
+          : new StrategicBot(`Bot-${i}`, botPair.client);
       bot.start();
     }
   } else {
     console.log(
-      `[Arete Client] Starting local WeGo quick-play (seed=${action.seed}, bots=${action.bots}, ${action.width}x${action.height})...`,
+      `[Arete Client] Starting local WeGo quick-play (seed=${action.seed}, bots=${action.bots}, difficulty=${action.difficulty}, ${action.width}x${action.height})...`,
     );
     localRoom = new GameRoom({
       minPlayers: 1 + action.bots,
@@ -129,6 +143,7 @@ function launchSession(
         maxTurns: action.maxTurns,
         barbarians: action.barbarians,
         goodyHuts: action.goodyHuts,
+        difficulty: action.difficulty,
         mapGen: action.mapGen,
       },
     });
@@ -137,10 +152,14 @@ function launchSession(
     localRoom.attachConnection(humanPair.server);
     transport = humanPair.client;
 
+    const localBrain = DIFFICULTY_PRESETS[resolveDifficultyId(action.difficulty)].botBrain;
     for (let i = 1; i <= action.bots; i++) {
       const botPair = createMemoryTransportPair(`bot-${i}`);
       localRoom.attachConnection(botPair.server);
-      const bot = new StrategicBot(`Bot-${i}`, botPair.client);
+      const bot =
+        localBrain === "heuristic"
+          ? new HeuristicBot(`Bot-${i}`, botPair.client)
+          : new StrategicBot(`Bot-${i}`, botPair.client);
       bot.start();
     }
   }
@@ -196,10 +215,11 @@ async function main(): Promise<void> {
   const botCount = Number(getArg("bots", "3"));
   const width = Number(getArg("width", "32"));
   const height = Number(getArg("height", "22"));
-  const scriptArg = getArg("script", "pangaea") as MapScriptId;
+  const scriptArg = resolveMapScriptId(getArg("script", "pangaea"));
+  const difficultyArg = resolveDifficultyId(getArg("difficulty", "prince"));
   const directMapGen = {
     ...DEFAULT_MAPGEN_PARAMS,
-    script: scriptArg === "lakes" ? ("lakes" as const) : ("pangaea" as const),
+    script: scriptArg,
   };
 
   const assetsRoot = resolve(import.meta.dir, "../../../assets/hexemplio");
@@ -237,6 +257,7 @@ async function main(): Promise<void> {
           width,
           height,
           bots: botCount,
+          difficulty: difficultyArg,
           mapGen: directMapGen,
           maxTurns: 250,
           barbarians: true,

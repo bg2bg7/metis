@@ -1,7 +1,9 @@
 import {
+  DIFFICULTY_PRESETS,
   getLeadersForNation,
   LEADERS,
   NATION_IDS,
+  resolveDifficultyId,
   SeededRng,
   SINGLE_MOVE,
   UNIT_TYPES,
@@ -81,6 +83,8 @@ export function createGameState(config: GameConfig, playerSetups: readonly Playe
   }
   let nextRandomNationIdx = 0;
 
+  const diffPreset = DIFFICULTY_PRESETS[resolveDifficultyId(config.difficulty)];
+
   for (let i = 0; i < playerSetups.length; i++) {
     const setup = playerSetups[i]!;
     const start = startPositions[i]!;
@@ -94,6 +98,8 @@ export function createGameState(config: GameConfig, playerSetups: readonly Playe
       leaderId = nationLeaders[rng.nextInt(0, nationLeaders.length - 1)]!.id;
     }
 
+    const startingGold = 50 + (setup.isBot ? diffPreset.aiStartingGoldBonus : 0);
+
     const player: PlayerState = {
       id: setup.id,
       name: setup.name,
@@ -101,7 +107,7 @@ export function createGameState(config: GameConfig, playerSetups: readonly Playe
       isBot: setup.isBot,
       nationId,
       leaderId,
-      gold: 50,
+      gold: startingGold,
       culture: 0,
       government: "despotism",
       anarchyTurnsLeft: 0,
@@ -123,11 +129,16 @@ export function createGameState(config: GameConfig, playerSetups: readonly Playe
     players.set(player.id, player);
     playerOrder.push(player.id);
 
-    // Classic civ2civ3-style start: 2 Settlers + 1 Explorer + 1 Warriors
+    // Classic civ2civ3-style start: 2 Settlers + 1 Explorer + 1 Warriors (+ optional Emperor AI defender)
     spawnUnit(player.id, "settlers", start);
     spawnUnit(player.id, "settlers", start);
     spawnUnit(player.id, "explorer", start);
     spawnUnit(player.id, "warriors", start);
+    if (setup.isBot && diffPreset.aiExtraStartingWarriors > 0) {
+      for (let w = 0; w < diffPreset.aiExtraStartingWarriors; w++) {
+        spawnUnit(player.id, "warriors", start);
+      }
+    }
   }
 
   const state: GameState = {

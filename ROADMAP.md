@@ -115,14 +115,14 @@ Source of truth on disk: `/usr/share/freeciv/civ2civ3/*.ruleset` and `README.civ
 - [x] **Civ 4-Style Diplomatic Attitude & Visible Modifiers (`@arete/engine`)**: Added directed per-pair diplomatic memory (`aToB`/`bToA`) and `computeDiplomaticAttitude()` mapping transparent `+/-` modifier breakdowns (leader `diplomacyTrust` base, active treaties/war, years of peace, shared war, trade routes, embassies, shared vision, close border tension, war declarations, broken cease-fires, caught spies, and fair/refused dealings) to 5 tiers (`Furious`, `Annoyed`, `Cautious`, `Pleased`, `Friendly`), exposed on `DiplomaticPlayerView`, persisted in `.arete-save.json`, and mixed into `hashGameState()`.
 - [x] **Customizable Per-Leader Diplomatic Dialogue (`@arete/shared` & `@arete/client-sdl`)**: Defined historically flavored dialogue lines for all 24 Leaders across 12 diplomatic triggers (with archetype fallbacks) in `packages/shared/src/ruleset/dialogue.ts`, and upgraded the SDL3 Diplomacy Modal (`[P]`) into a master-detail split layout showing contacted nations with attitude tier badges, selected leader's contextual dialogue box, visible `+/-` attitude breakdown, embassy intel, and quick treaty actions.
 
+### Milestone 13 — Expanded Map Scripts & AI Difficulty Tiers `[COMPLETED]`
+- [x] **New `MapScript`s (`Continents`, `Archipelago`, `Fractal`)**: Extended the Milestone 9 pluggable `MapScript` registry (`packages/engine/src/mapgen/scripts/`) with `continents.ts` (2–3 balanced major continents with round-robin start distribution), `archipelago.ts` (island chains & coastal archipelagos with distinct-island start placement), and `fractal.ts` (organic tectonic landmasses), verified via `bun run mapgen` multi-seed statistical audits.
+- [x] **AI Difficulty Tiers**: Added configurable difficulty presets (`Chieftain`, `Prince`, `Monarch`, `Emperor`) in `packages/shared/src/ruleset/difficulty.ts`, selectable in New Game / Host Server (`lobby-screen.ts`) and CLI (`--difficulty`), pairing hybrid AI brain selection (`HeuristicBot` on Chieftain, `StrategicBot` on Prince/Monarch/Emperor) with transparent bot-only production/research scaling and starting bonuses (zero fog-of-war cheating, mixed into `hashGameState()`).
+- [x] **Strategic AI Pass 2**: Tuned multi-front war orchestration (`war-planner.ts`), faster Lakes/high-land early Settler expansion cadence (`macro.ts`), scaled naval transport/escort deficits for `Continents`/`Archipelago` (`unit-groups.ts`), and added `--benchmark-leaders` per-leader telemetry reporting in `sim-runner.ts`.
+
 ---
 
 ## Upcoming Milestones
-
-### Milestone 13 — Expanded Map Scripts & AI Difficulty Tiers
-- [ ] **New `MapScript`s (`Continents`, `Archipelago`, `Fractal`)**: Extend the Milestone 9 pluggable `MapScript` registry (`packages/engine/src/mapgen/scripts/`) with multi-continent, island-chain (making `Seafaring` nations and naval invasions shine), and organic fractal scripts, verified via `bun run mapgen` statistical audits.
-- [ ] **AI Difficulty Tiers**: Add configurable difficulty presets (`Chieftain`, `Prince`, `Monarch`, `Emperor`) selectable in New Game / Host Server and CLI (`--difficulty`), pairing transparent ruleset-level production/research scaling or Legacy `HeuristicBot` vs. `StrategicBot` tiers.
-- [ ] **Strategic AI Pass 2**: Tune multi-front war orchestration, Lakes early expansion cadence, naval invasion coordination across `Continents`/`Archipelago`, and add leader-personality A/B benchmark reporting.
 
 ### Milestone 14 — Civilopedia & Flavor Lore
 - [ ] **Structured Lore & Flavor Text (`@arete/shared`)**: Add concise historical/flavor entries for all **87 Techs**, **73 Buildings & Wonders**, **57 Units**, **12 Nations**, **24 Leaders**, **8 Traits**, **14 Terrains**, and **9 Governments**, cleanly separated from mechanical stats.

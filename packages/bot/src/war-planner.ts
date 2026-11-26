@@ -244,20 +244,33 @@ export function updateWarPlan(
   const allEnemyCities = view.cities.filter((c) => c.ownerId !== view.self.id);
   const allEnemyUnits = view.units.filter((u) => u.ownerId !== view.self.id);
 
-  // 1. If already at war with someone, ensure we have an active WarPlan targeting the closest/most urgent war opponent
+  // 1. If already at war with someone, ensure we have an active WarPlan targeting the closest/most urgent war opponent.
+  // Multi-front orchestration: when fighting 2+ wars, dynamically prioritize the opponent threatening our cities closest.
   if (activeWars.length > 0) {
-    const keepCurrent =
-      currentPlan && activeWars.some((w) => w.playerId === currentPlan.targetPlayerId)
-        ? currentPlan.targetPlayerId
-        : activeWars[0]!.playerId;
-    const obj = pickWarObjective(view, landmasses, ownCities, keepCurrent, allEnemyCities, allEnemyUnits);
+    let targetId = activeWars[0]!.playerId;
+    if (activeWars.length >= 2) {
+      const ranked = [...activeWars].sort((a, b) => {
+        const aThreat = allEnemyUnits.some(
+          (u) => u.ownerId === a.playerId && ownCities.some((c) => hexDistance(u, c, view.topology) <= 5),
+        );
+        const bThreat = allEnemyUnits.some(
+          (u) => u.ownerId === b.playerId && ownCities.some((c) => hexDistance(u, c, view.topology) <= 5),
+        );
+        if (aThreat !== bThreat) return aThreat ? -1 : 1;
+        return a.nearestDist - b.nearestDist || a.playerId - b.playerId;
+      });
+      targetId = ranked[0]!.playerId;
+    } else if (currentPlan && activeWars.some((w) => w.playerId === currentPlan.targetPlayerId)) {
+      targetId = currentPlan.targetPlayerId;
+    }
+    const obj = pickWarObjective(view, landmasses, ownCities, targetId, allEnemyCities, allEnemyUnits);
     if (!obj) return null;
     const rallyCoord = pickRallyCoord(view, ownCities, obj.coord);
     const targetAssaultSize = Math.max(4, Math.min(10, 3 + Math.floor(ownCities.length * 0.8)));
     return {
-      targetPlayerId: keepCurrent,
+      targetPlayerId: targetId,
       phase: "active",
-      startedTurn: currentPlan?.targetPlayerId === keepCurrent ? currentPlan.startedTurn : view.turn,
+      startedTurn: currentPlan?.targetPlayerId === targetId ? currentPlan.startedTurn : view.turn,
       rallyCoord,
       primaryObjective: obj,
       requiresNaval: obj.requiresNaval,

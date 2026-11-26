@@ -1,5 +1,6 @@
 import {
   BUILDINGS,
+  DIFFICULTY_PRESETS,
   getEffectiveBuildingBuildCost,
   getEffectiveUnitBuildCost,
   GOVERNMENTS,
@@ -9,6 +10,7 @@ import {
   isAirClass,
   isLandClass,
   isSeaClass,
+  resolveDifficultyId,
   RESOURCES,
   SINGLE_MOVE,
   SPECIALISTS,
@@ -959,13 +961,23 @@ export function processCityTurn(
 
   city.disorderTurns = 0;
 
+  // Transparent AI difficulty scaling (zero fog-of-war cheating; Prince = 100% fair)
+  const diffPreset =
+    owner.isBot && !owner.isBarbarian
+      ? DIFFICULTY_PRESETS[resolveDifficultyId(state.config.difficulty)]
+      : null;
+
   // Treasury & science
   owner.gold += summary.goldOutput - summary.buildingUpkeep;
   if (owner.gold < 0) {
     sellBuildingsForBankruptcy(city, owner, events);
   }
   if (owner.government !== "anarchy") {
-    owner.researchBulbs += summary.scienceOutput;
+    const sciGain =
+      diffPreset && diffPreset.aiResearchPct !== 100 && summary.scienceOutput > 0
+        ? Math.max(1, Math.round((summary.scienceOutput * diffPreset.aiResearchPct) / 100))
+        : summary.scienceOutput;
+    owner.researchBulbs += sciGain;
   }
 
   // Food & growth (respecting Aqueduct / Sewer System size caps)
@@ -1017,7 +1029,11 @@ export function processCityTurn(
     return events;
   }
 
-  city.shieldStock = Math.max(0, city.shieldStock + Math.max(0, effectiveShieldSurplus));
+  const scaledShieldGain =
+    diffPreset && diffPreset.aiProductionPct !== 100 && effectiveShieldSurplus > 0
+      ? Math.max(1, Math.round((effectiveShieldSurplus * diffPreset.aiProductionPct) / 100))
+      : Math.max(0, effectiveShieldSurplus);
+  city.shieldStock = Math.max(0, city.shieldStock + scaledShieldGain);
 
   if (city.production.kind === "unit") {
     const uDef = UNIT_TYPES[city.production.id];

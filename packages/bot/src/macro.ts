@@ -414,14 +414,34 @@ export function chooseCityProductionDynamic(
     return curProd;
   }
 
-  // 3. Expansion: Settlers (safe non-frontier cities keep expanding even during distant wars)
+  // 3. Expansion: Settlers (safe non-frontier cities keep expanding; faster cadence on high-land / Lakes maps)
   const bestSettler = pickBestUnitForRole("settler", ctx.knownTechs, gov, unitOpts);
   if (bestSettler && openSitesAvailable && !immediateThreat && role !== "frontier") {
     const popCost = UNIT_TYPES[bestSettler].popCost;
     const curSettlers = ownUnits.filter((u) => UNIT_TYPES[u.type].canFoundCity).length + plannedSettlers;
+    let knownTotal = 0;
+    let knownLand = 0;
+    for (const t of view.tiles) {
+      if (t.terrain) {
+        knownTotal++;
+        if (!TERRAINS[t.terrain].isWater) knownLand++;
+      }
+    }
+    const highLandMap = knownTotal > 0 && knownLand / knownTotal >= 0.65;
+    const expBonus = (ctx.personality?.expansion ?? 50) >= 75 ? 1 : 0;
     const desiredSettlers =
-      ownCities.length < 5 ? 2 : ctx.posture === "expand" ? 2 : ctx.posture === "war" ? 0 : 1;
-    if (city.size >= popCost + 1 && curSettlers < desiredSettlers && (role === "fringe" || ownCities.length < 6)) {
+      ownCities.length < 5
+        ? (highLandMap ? 3 : 2) + expBonus
+        : ctx.posture === "expand"
+          ? 2 + expBonus
+          : ctx.posture === "war"
+            ? 0
+            : 1;
+    const eligibleRole =
+      role === "fringe" ||
+      ownCities.length < 6 ||
+      (highLandMap && ctx.posture === "expand" && city.size >= popCost + 2);
+    if (city.size >= popCost + 1 && curSettlers < desiredSettlers && eligibleRole) {
       return { kind: "unit", id: bestSettler };
     }
   }

@@ -3,7 +3,7 @@
  * Pure data & types with zero runtime dependencies.
  */
 
-export type MapScriptId = "pangaea" | "lakes";
+export type MapScriptId = "pangaea" | "lakes" | "continents" | "archipelago" | "fractal";
 export type MapSizeId = "small" | "medium" | "large" | "huge";
 export type WorldAgeId = "young" | "normal" | "old";
 export type TemperatureId = "cold" | "temperate" | "hot";
@@ -100,9 +100,44 @@ export const MAP_SCRIPT_META: Record<MapScriptId, MapScriptMeta> = {
     defaultWrapX: true,
     defaultWrapY: false,
   },
+  continents: {
+    id: "continents",
+    name: "Continents",
+    description: "Two to three major continents separated by navigable oceans for mid-game naval contests.",
+    defaultWrapX: true,
+    defaultWrapY: false,
+  },
+  archipelago: {
+    id: "archipelago",
+    name: "Archipelago",
+    description: "Scattered island chains and coastal archipelagos where Seafaring and naval fleets shine.",
+    defaultWrapX: true,
+    defaultWrapY: false,
+  },
+  fractal: {
+    id: "fractal",
+    name: "Fractal",
+    description: "Organic, unpredictable landmasses shaped by tectonic noise with varied seas and straits.",
+    defaultWrapX: true,
+    defaultWrapY: false,
+  },
 };
 
-export const MAP_SCRIPT_IDS: readonly MapScriptId[] = ["pangaea", "lakes"];
+export const MAP_SCRIPT_IDS: readonly MapScriptId[] = [
+  "pangaea",
+  "lakes",
+  "continents",
+  "archipelago",
+  "fractal",
+];
+
+export function isMapScriptId(v: unknown): v is MapScriptId {
+  return typeof v === "string" && (MAP_SCRIPT_IDS as readonly string[]).includes(v);
+}
+
+export function resolveMapScriptId(v: unknown): MapScriptId {
+  return isMapScriptId(v) ? v : DEFAULT_MAPGEN_PARAMS.script;
+}
 export const MAP_SIZE_IDS: readonly MapSizeId[] = ["small", "medium", "large", "huge"];
 export const WORLD_AGE_IDS: readonly WorldAgeId[] = ["young", "normal", "old"];
 export const TEMPERATURE_IDS: readonly TemperatureId[] = ["cold", "temperate", "hot"];

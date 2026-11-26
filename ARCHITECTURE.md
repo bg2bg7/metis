@@ -74,6 +74,7 @@ arete/
     │       ├── governments.ts      # GovernmentDef (penalty threshold, trade bonus, upkeep)
     │       ├── nations.ts          # 8 production-discount Traits, 12 Nations (unique 2-trait pairs, city names) & 24 Leaders
     │       ├── dialogue.ts         # 5-tier Civ 4 attitude types & per-leader diplomatic dialogue (24 leaders + fallbacks)
+    │       ├── difficulty.ts       # AI Difficulty Tiers (Chieftain, Prince, Monarch, Emperor) & bot scaling presets
     │       ├── world-rules.ts      # Space Race, Culture/Victory, Pollution, Barbarians & Disasters rules
     │       └── index.ts            # Re-exports + getTechUnlocks()
     ├── engine/src/
@@ -84,7 +85,7 @@ arete/
     │   │   ├── noise.ts            # Deterministic cylindrical 3D gradient noise, fBm, domain-warp & ridged spines
     │   │   ├── pipeline.ts         # 4-stage pipeline (elevation, wind/rain-shadow biomes, downhill rivers, balanced starts)
     │   │   ├── inspect.ts          # analyzeMap(), ANSI ASCII renderer & P3 PPM image exporter
-    │   │   └── scripts/            # Pluggable MapScript registry (pangaea.ts, lakes.ts)
+    │   │   └── scripts/            # Pluggable MapScript registry (pangaea, lakes, continents, archipelago, fractal)
     │   ├── mapgen-cli.ts           # `bun run mapgen` headless map preview, PPM export & multi-seed audit CLI
     │   ├── visibility.ts           # Per-player unknown/fogged/visible grid, buildPlayerView() & buildObserverView()
     │   ├── pathfinding.ts          # Wrap-aware hex A* (movement fragments, roads, rivers, fog)

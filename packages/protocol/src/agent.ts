@@ -1,4 +1,5 @@
 import type { GameEvent, PlayerView, TurnOrders } from "@arete/engine";
+import type { LeaderId, NationId } from "@arete/shared";
 import { PROTOCOL_VERSION, type ServerMessage } from "./messages";
 import type { ClientTransport } from "./transport";
 
@@ -9,6 +10,8 @@ import type { ClientTransport } from "./transport";
 export interface PlayerAgent {
   readonly name: string;
   readonly isBot?: boolean;
+  readonly nationId?: NationId;
+  readonly leaderId?: LeaderId;
   decideTurn(view: PlayerView, events: readonly GameEvent[]): TurnOrders | Promise<TurnOrders>;
 }
 
@@ -39,6 +42,8 @@ export class AgentClient {
       version: PROTOCOL_VERSION,
       name: this.agent.name,
       isBot: this.agent.isBot ?? true,
+      ...(this.agent.nationId ? { nationId: this.agent.nationId } : {}),
+      ...(this.agent.leaderId ? { leaderId: this.agent.leaderId } : {}),
     });
   }
 

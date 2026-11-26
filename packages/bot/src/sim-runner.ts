@@ -8,7 +8,16 @@ import {
   type GameReplayLog,
   type GameState,
 } from "@arete/engine";
-import type { MapGenParams, MapScriptId } from "@arete/shared";
+import {
+  DIFFICULTY_PRESETS,
+  LEADERS,
+  resolveDifficultyId,
+  resolveMapScriptId,
+  type DifficultyId,
+  type LeaderId,
+  type MapGenParams,
+  type NationId,
+} from "@arete/shared";
 import { createMemoryTransportPair } from "@arete/protocol";
 import { GameRoom } from "@arete/server";
 import { HeuristicBot } from "./bot-client";
@@ -23,6 +32,9 @@ export interface HeadlessSimOptions {
   readonly width?: number;
   readonly height?: number;
   readonly mapGen?: Partial<MapGenParams>;
+  readonly difficulty?: DifficultyId;
+  /** Optional explicit per-seat Nation/Leader assignments (used by `--benchmark-leaders`). */
+  readonly seatLeaders?: readonly { readonly nationId?: NationId; readonly leaderId?: LeaderId }[];
   /** Defaults to `"strategic"` (Milestone 10 AI). Optionally pass per-seat array for A/B benchmarks. */
   readonly botKinds?: BotKind | readonly BotKind[];
 }
@@ -46,6 +58,7 @@ export async function runHeadlessSimulationWithReplay(
         wrapY: false,
         turnMode: "wego",
         maxTurns: options.turns,
+        difficulty: options.difficulty,
         mapGen: options.mapGen,
       },
       onGameOver(finalState) {
@@ -56,16 +69,26 @@ export async function runHeadlessSimulationWithReplay(
       },
     });
 
+    const defaultBrain: BotKind = options.difficulty
+      ? DIFFICULTY_PRESETS[resolveDifficultyId(options.difficulty)].botBrain
+      : "strategic";
+
     for (let i = 1; i <= options.botCount; i++) {
       const pair = createMemoryTransportPair(`bot-${i}`);
       room.attachConnection(pair.server);
       const kind: BotKind = Array.isArray(options.botKinds)
-        ? (options.botKinds[i - 1] ?? "strategic")
-        : (options.botKinds ?? "strategic");
-      const label = Array.isArray(options.botKinds)
-        ? `${kind === "strategic" ? "Strat" : "Heur"}-${i}`
-        : `Bot-${i}`;
-      const bot = kind === "heuristic" ? new HeuristicBot(label, pair.client) : new StrategicBot(label, pair.client);
+        ? (options.botKinds[i - 1] ?? defaultBrain)
+        : (options.botKinds ?? defaultBrain);
+      const seat = options.seatLeaders?.[i - 1];
+      const label = seat?.leaderId
+        ? LEADERS[seat.leaderId].name
+        : Array.isArray(options.botKinds)
+          ? `${kind === "strategic" ? "Strat" : "Heur"}-${i}`
+          : `Bot-${i}`;
+      const bot =
+        kind === "heuristic"
+          ? new HeuristicBot(label, pair.client)
+          : new StrategicBot(label, pair.client, seat);
       bot.start();
     }
   });
@@ -159,6 +182,90 @@ export async function runHeadlessBenchmark(options: {
   return summaries;
 }
 
+export interface LeaderBenchmarkRow {
+  readonly leaderId: LeaderId;
+  readonly leaderName: string;
+  readonly archetype: string;
+  readonly games: number;
+  readonly wins: number;
+  readonly avgScore: number;
+  readonly avgCities: number;
+  readonly avgPop: number;
+  readonly avgTechs: number;
+  readonly avgWonders: number;
+}
+
+/**
+ * Runs multi-seed leader personality benchmarks pitting contrasting leaders
+ * (`StrategicBot`) against each other and aggregates per-leader telemetry.
+ */
+export async function runLeaderBenchmark(options: {
+  readonly seeds: readonly number[];
+  readonly turns: number;
+  readonly leaders?: readonly LeaderId[];
+  readonly mapGen?: Partial<MapGenParams>;
+}): Promise<LeaderBenchmarkRow[]> {
+  const roster: readonly LeaderId[] = options.leaders ?? [
+    "alexander",
+    "gandhi",
+    "ramesses_ii",
+    "elizabeth",
+  ];
+  const stats = new Map<
+    LeaderId,
+    { games: number; wins: number; score: number; cities: number; pop: number; techs: number; wonders: number }
+  >();
+  for (const lid of roster) {
+    stats.set(lid, { games: 0, wins: 0, score: 0, cities: 0, pop: 0, techs: 0, wonders: 0 });
+  }
+
+  for (const seed of options.seeds) {
+    const seatLeaders = roster.map((leaderId) => ({
+      nationId: LEADERS[leaderId].nationId,
+      leaderId,
+    }));
+    const { state } = await runHeadlessSimulationWithReplay({
+      seed,
+      turns: options.turns,
+      botCount: roster.length,
+      seatLeaders,
+      mapGen: options.mapGen,
+    });
+
+    for (const pid of state.playerOrder) {
+      const p = state.players.get(pid)!;
+      if (!p.leaderId || !stats.has(p.leaderId)) continue;
+      const s = stats.get(p.leaderId)!;
+      const cities = [...state.cities.values()].filter((c) => c.ownerId === pid);
+      const wonders = [...state.builtWonders.values()].filter((w) => w.ownerId === pid).length;
+      s.games++;
+      if (state.winnerId === pid) s.wins++;
+      s.score += computePlayerScore(state, pid);
+      s.cities += cities.length;
+      s.pop += cities.reduce((acc, c) => acc + c.size, 0);
+      s.techs += p.knownTechs.size;
+      s.wonders += wonders;
+    }
+  }
+
+  return roster.map((leaderId) => {
+    const s = stats.get(leaderId)!;
+    const g = Math.max(1, s.games);
+    return {
+      leaderId,
+      leaderName: LEADERS[leaderId].name,
+      archetype: LEADERS[leaderId].personality.archetype,
+      games: s.games,
+      wins: s.wins,
+      avgScore: s.score / g,
+      avgCities: s.cities / g,
+      avgPop: s.pop / g,
+      avgTechs: s.techs / g,
+      avgWonders: s.wonders / g,
+    };
+  });
+}
+
 if (import.meta.main) {
   const getArg = (name: string, fallback: string): string => {
     const idx = process.argv.indexOf(`--${name}`);
@@ -166,10 +273,31 @@ if (import.meta.main) {
   };
   const hasFlag = (name: string): boolean => process.argv.includes(`--${name}`);
 
-  const script = getArg("script", "pangaea") as MapScriptId;
+  const script = resolveMapScriptId(getArg("script", "pangaea"));
+  const difficulty = resolveDifficultyId(getArg("difficulty", "prince"));
   const turns = Number(getArg("turns", "50"));
 
-  if (hasFlag("benchmark")) {
+  if (hasFlag("benchmark-leaders")) {
+    const seedsStr = getArg("seeds", "11,22,33,44");
+    const seeds = seedsStr
+      .split(",")
+      .map((s) => Number(s.trim()))
+      .filter((n) => Number.isFinite(n));
+    const t0 = performance.now();
+    const rows = await runLeaderBenchmark({
+      seeds,
+      turns,
+      mapGen: { script },
+    });
+    const elapsedMs = (performance.now() - t0).toFixed(1);
+    console.log(`\n=== Arete Leader Personality Benchmark ===`);
+    console.log(`Map: ${script} | Turns: ${turns} | Seeds: ${seeds.join(", ")} | Time: ${elapsedMs}ms\n`);
+    for (const r of rows) {
+      console.log(
+        `  ${r.leaderName.padEnd(14)} (${r.archetype.padEnd(20)}) | Wins:${r.wins}/${r.games} | Score:${r.avgScore.toFixed(0).padStart(4)} | Cities:${r.avgCities.toFixed(1)} | Pop:${r.avgPop.toFixed(1)} | Techs:${r.avgTechs.toFixed(1)} | Wonders:${r.avgWonders.toFixed(1)}`,
+      );
+    }
+  } else if (hasFlag("benchmark")) {
     const seedsStr = getArg("seeds", "11,22,33,44");
     const seeds = seedsStr
       .split(",")
@@ -179,7 +307,7 @@ if (import.meta.main) {
     const results = await runHeadlessBenchmark({
       seeds,
       turns,
-      mapGen: { script: script === "lakes" ? "lakes" : "pangaea" },
+      mapGen: { script },
     });
     const elapsedMs = (performance.now() - t0).toFixed(1);
     console.log(`\n=== Arete AI A/B Benchmark (StrategicBot vs. HeuristicBot) ===`);
@@ -201,7 +329,10 @@ if (import.meta.main) {
   } else {
     const seed = Number(getArg("seed", "42"));
     const bots = Number(getArg("bots", "4"));
-    const botKind = (getArg("bot", "strategic") === "heuristic" ? "heuristic" : "strategic") as BotKind;
+    const explicitBot = process.argv.includes("--bot");
+    const botKind = explicitBot
+      ? ((getArg("bot", "strategic") === "heuristic" ? "heuristic" : "strategic") as BotKind)
+      : DIFFICULTY_PRESETS[difficulty].botBrain;
     const saveReplayPath = getArg("save-replay", "");
     const saveSnapshotPath = getArg("save-snapshot", "");
 
@@ -211,12 +342,13 @@ if (import.meta.main) {
       turns,
       botCount: bots,
       botKinds: botKind,
-      mapGen: { script: script === "lakes" ? "lakes" : "pangaea" },
+      difficulty,
+      mapGen: { script },
     });
     const elapsedMs = (performance.now() - t0).toFixed(1);
 
     console.log(`\n=== Arete Headless WeGo Simulation Complete ===`);
-    console.log(`Seed: ${seed} | AI: ${botKind} | Mode: wego | Turns: ${finalState.turn - 1} | Time: ${elapsedMs}ms`);
+    console.log(`Seed: ${seed} | Map: ${script} | Difficulty: ${difficulty} | AI: ${botKind} | Turns: ${finalState.turn - 1} | Time: ${elapsedMs}ms`);
     console.log(`Final State Hash: ${hashGameState(finalState)} | Winner: Player ${finalState.winnerId ?? "None"}\n`);
 
     if (saveReplayPath && replayLog) {

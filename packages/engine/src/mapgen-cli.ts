@@ -3,8 +3,8 @@ import { dirname } from "node:path";
 import {
   MAP_SIZE_PRESETS,
   resolveMapGenParams,
+  resolveMapScriptId,
   type MapGenParams,
-  type MapScriptId,
   type MapSizeId,
   type RainfallId,
   type ResourceDensityId,
@@ -26,7 +26,7 @@ function hasFlag(name: string): boolean {
   return process.argv.includes(`--${name}`);
 }
 
-const scriptArg = getArg("script", "pangaea") as MapScriptId;
+const scriptArg = getArg("script", "pangaea");
 const sizeArg = getArg("size", "medium") as MapSizeId;
 const sizePreset = MAP_SIZE_PRESETS[sizeArg] ?? MAP_SIZE_PRESETS.medium;
 const width = Number(getArg("width", String(sizePreset.width)));
@@ -38,7 +38,7 @@ const outPpm = getArg("out", "");
 const noColor = hasFlag("no-color");
 
 const mapGen: MapGenParams = resolveMapGenParams({
-  script: scriptArg === "lakes" ? "lakes" : "pangaea",
+  script: resolveMapScriptId(scriptArg),
   worldAge: getArg("age", "normal") as WorldAgeId,
   temperature: getArg("temp", "temperate") as TemperatureId,
   rainfall: getArg("rain", "normal") as RainfallId,

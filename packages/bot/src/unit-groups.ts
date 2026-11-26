@@ -123,7 +123,11 @@ export class UnitGroupManager {
     const seaUnits = ownUnits.filter((u) => isSeaClass(UNIT_TYPES[u.type].unitClass));
     const curTransports = seaUnits.filter((u) => UNIT_TYPES[u.type].cargoCapacity > 0).length;
     const curEscorts = seaUnits.filter((u) => UNIT_TYPES[u.type].cargoCapacity === 0 && UNIT_TYPES[u.type].attack >= 2).length;
-    const desiredTransports = hasRemoteTargets ? (warPlan?.requiresNaval ? 3 : 1) : 0;
+    const desiredTransports = hasRemoteTargets
+      ? warPlan?.requiresNaval
+        ? 3
+        : Math.min(2, Math.max(1, Math.floor(ownCities.length / 2)))
+      : 0;
     const desiredEscorts = hasRemoteTargets ? Math.max(curTransports, warPlan?.requiresNaval ? 2 : 1) : 0;
 
     return {

@@ -1,6 +1,9 @@
 import type { MapGenParams, MapScriptId, MapTopology, SeededRng } from "@arete/shared";
 import { pangaeaScript } from "./pangaea";
 import { lakesScript } from "./lakes";
+import { continentsScript } from "./continents";
+import { archipelagoScript } from "./archipelago";
+import { fractalScript } from "./fractal";
 
 export interface MapScriptContext {
   readonly topology: MapTopology;
@@ -32,6 +35,9 @@ export interface MapScript {
 export const MAP_SCRIPTS: Record<MapScriptId, MapScript> = {
   pangaea: pangaeaScript,
   lakes: lakesScript,
+  continents: continentsScript,
+  archipelago: archipelagoScript,
+  fractal: fractalScript,
 };
 
 export function getMapScript(id: MapScriptId): MapScript {

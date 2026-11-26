@@ -2,6 +2,7 @@ import type {
   AttitudeBreakdown,
   BuildingId,
   CityDisasterKind,
+  DifficultyId,
   GoodyHutOutcome,
   GovernmentId,
   HexCoord,
@@ -358,6 +359,8 @@ export interface GameConfig {
   readonly disasterFrequency?: number;
   /** Optional Milestone 9 map generation parameters (defaults to Pangaea + normal/balanced presets). */
   readonly mapGen?: Partial<MapGenParams>;
+  /** Optional Milestone 13 AI difficulty tier (defaults to "prince"). */
+  readonly difficulty?: DifficultyId;
 }
 
 export interface GameState {
@@ -670,8 +673,9 @@ export function hashGameState(state: GameState): string {
   };
 
   const mg = resolveMapGenParams(state.config.mapGen);
+  const diffTag = state.config.difficulty && state.config.difficulty !== "prince" ? `|DIFF:${state.config.difficulty}` : "";
   mix(
-    `T:${state.turn}|R:${state.rng.getState()}|MG:${mg.script}/${mg.worldAge}/${mg.temperature}/${mg.rainfall}/${mg.seaLevel}/${mg.resources}/${mg.startBalance}|GO:${state.gameOver}|W:${state.winnerId}|WS:${state.winnerIds.join(",")}|VT:${state.victoryType ?? ""}|GW:${state.globalWarmingCounter}/${state.globalWarmingEvents}|NW:${state.nuclearWinterCounter}/${state.nuclearWinterEvents}`,
+    `T:${state.turn}|R:${state.rng.getState()}|MG:${mg.script}/${mg.worldAge}/${mg.temperature}/${mg.rainfall}/${mg.seaLevel}/${mg.resources}/${mg.startBalance}${diffTag}|GO:${state.gameOver}|W:${state.winnerId}|WS:${state.winnerIds.join(",")}|VT:${state.victoryType ?? ""}|GW:${state.globalWarmingCounter}/${state.globalWarmingEvents}|NW:${state.nuclearWinterCounter}/${state.nuclearWinterEvents}`,
   );
 
   for (const tile of state.tiles) {

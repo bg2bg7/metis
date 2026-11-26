@@ -1,0 +1,144 @@
+import { describe, expect, test } from "bun:test";
+import {
+  buildPlayerView,
+  createGameState,
+  execFoundCity,
+  setDiplomaticRelation,
+  type GameEvent,
+} from "@arete/engine";
+import {
+  runLeaderBenchmark,
+  UnitGroupManager,
+  updateWarPlan,
+} from "../src/index";
+import { computeKnownLandmasses } from "../src/tactics";
+
+describe("Milestone 13 — Strategic AI Pass 2 (Multi-Front, Naval Deficit & Leader Benchmark)", () => {
+  test("multi-front WarPlanner prioritizes the war opponent threatening our cities closest", () => {
+    const state = createGameState(
+      { seed: 131, width: 28, height: 18, wrapX: true, wrapY: false, turnMode: "wego", maxTurns: 100 },
+      [
+        { id: 1, name: "P1", isBot: true },
+        { id: 2, name: "FarEnemy", isBot: true },
+        { id: 3, name: "NearEnemy", isBot: true },
+      ],
+    );
+    const events: GameEvent[] = [];
+    for (const pid of [1, 2, 3]) {
+      const s = [...state.units.values()].find((u) => u.ownerId === pid && u.type === "settlers")!;
+      execFoundCity(state, pid, s.id, undefined, events);
+    }
+    setDiplomaticRelation(state, 1, 2, "war", 0);
+    setDiplomaticRelation(state, 1, 3, "war", 0);
+
+    const view = buildPlayerView(state, 1);
+    const ownCities = view.cities.filter((c) => c.ownerId === 1);
+    const ownUnits = view.units.filter((u) => u.ownerId === 1);
+    const p1City = ownCities[0]!;
+    const landmasses = computeKnownLandmasses(view);
+
+    // Place synthetic visible enemy cities & an immediate threat unit from Player 3 right next to P1's city
+    const farCity = { id: 902, name: "Far", ownerId: 2, col: (p1City.col + 12) % 28, row: p1City.row, size: 3 };
+    const nearCity = { id: 903, name: "Near", ownerId: 3, col: (p1City.col + 5) % 28, row: p1City.row, size: 3 };
+    const threatUnit = {
+      ...ownUnits[0]!,
+      id: 999,
+      ownerId: 3,
+      type: "warriors" as const,
+      col: (p1City.col + 2) % 28,
+      row: p1City.row,
+    };
+    const augmentedView = {
+      ...view,
+      cities: [...view.cities, farCity, nearCity],
+      units: [...view.units, threatUnit],
+    };
+
+    const neighbors = [
+      {
+        playerId: 2,
+        relation: "war",
+        turnsLeft: 0,
+        attitudeScore: -6,
+        attitudeTier: "annoyed" as const,
+        theirScore: 40,
+        powerRatio: 1.0,
+        nearestDist: 12,
+        sameLandmass: true,
+        visibleCities: [farCity],
+        visibleMilitary: 1,
+      },
+      {
+        playerId: 3,
+        relation: "war",
+        turnsLeft: 0,
+        attitudeScore: -6,
+        attitudeTier: "annoyed" as const,
+        theirScore: 40,
+        powerRatio: 1.0,
+        nearestDist: 2,
+        sameLandmass: true,
+        visibleCities: [nearCity],
+        visibleMilitary: 2,
+      },
+    ];
+
+    const plan = updateWarPlan(null, augmentedView, landmasses, ownCities, ownUnits, neighbors);
+    expect(plan).not.toBeNull();
+    expect(plan!.targetPlayerId).toBe(3);
+  });
+
+  test("UnitGroupManager scales naval transport and escort deficits when remote targets exist", () => {
+    const gm = new UnitGroupManager();
+    const dummyCities = Array.from({ length: 4 }, (_, i) => ({
+      id: i + 1,
+      name: `C${i + 1}`,
+      ownerId: 1,
+      col: i * 3,
+      row: 4,
+      size: 4,
+    }));
+    const roles = new Map<number, "core" | "naval_hub">([
+      [1, "core"],
+      [2, "naval_hub"],
+      [3, "core"],
+      [4, "core"],
+    ]);
+
+    const peaceRemote = gm.computeMilitaryDeficit(dummyCities, roles, [], null, true);
+    expect(peaceRemote.transport).toBe(2);
+    expect(peaceRemote.naval_escort).toBe(1);
+
+    const warNaval = gm.computeMilitaryDeficit(
+      dummyCities,
+      roles,
+      [],
+      {
+        targetPlayerId: 2,
+        phase: "active",
+        startedTurn: 20,
+        rallyCoord: { col: 0, row: 4 },
+        primaryObjective: { targetCityId: 9, targetPlayerId: 2, coord: { col: 15, row: 4 }, priority: 20, requiresNaval: true },
+        requiresNaval: true,
+        targetAssaultSize: 6,
+      },
+      true,
+    );
+    expect(warNaval.transport).toBe(3);
+    expect(warNaval.naval_escort).toBe(2);
+  });
+
+  test("runLeaderBenchmark executes deterministically across contrasting leaders on Continents", async () => {
+    const rows = await runLeaderBenchmark({
+      seeds: [11],
+      turns: 20,
+      leaders: ["alexander", "gandhi", "ramesses_ii", "elizabeth"],
+      mapGen: { script: "continents" },
+    });
+    expect(rows.length).toBe(4);
+    for (const r of rows) {
+      expect(r.games).toBe(1);
+      expect(r.avgScore).toBeGreaterThan(0);
+    }
+  });
+});

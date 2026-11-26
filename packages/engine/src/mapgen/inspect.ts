@@ -74,7 +74,8 @@ export function analyzeMap(state: GameState): MapAuditReport {
     const u = [...state.units.values()].find((unit) => unit.ownerId === pid);
     if (u) startCoords.push({ col: u.col, row: u.row });
   }
-  const startScores = startCoords.map((c) => scoreStartLocation(c, tiles, topology));
+  const minStartLand = params.script === "archipelago" ? 6 : 10;
+  const startScores = startCoords.map((c) => scoreStartLocation(c, tiles, topology, minStartLand));
   const startScoreMin = startScores.length > 0 ? Math.min(...startScores) : 0;
   const startScoreMax = startScores.length > 0 ? Math.max(...startScores) : 0;
   const startScoreMean =

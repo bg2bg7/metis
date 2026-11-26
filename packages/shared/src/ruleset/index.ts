@@ -5,6 +5,7 @@ export * from "./techs";
 export * from "./governments";
 export * from "./nations";
 export * from "./dialogue";
+export * from "./difficulty";
 export * from "./world-rules";
 
 import { BUILDINGS, type BuildingId } from "./buildings";

@@ -1,7 +1,10 @@
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import {
+  DEFAULT_DIFFICULTY,
   DEFAULT_MAPGEN_PARAMS,
+  DIFFICULTY_IDS,
+  DIFFICULTY_PRESETS,
   getLeadersForNation,
   LEADERS,
   MAP_SCRIPT_IDS,
@@ -17,6 +20,7 @@ import {
   TEMPERATURE_IDS,
   TRAITS,
   WORLD_AGE_IDS,
+  type DifficultyId,
   type LeaderId,
   type MapGenParams,
   type MapScriptId,
@@ -63,6 +67,7 @@ export type LobbyLaunchAction =
       readonly width: number;
       readonly height: number;
       readonly bots: number;
+      readonly difficulty: DifficultyId;
       readonly mapGen: MapGenParams;
       readonly maxTurns: number;
       readonly barbarians: boolean;
@@ -76,6 +81,7 @@ export type LobbyLaunchAction =
       readonly port: number;
       readonly totalPlayers: number;
       readonly bots: number;
+      readonly difficulty: DifficultyId;
       readonly seed: number;
       readonly width: number;
       readonly height: number;
@@ -118,6 +124,8 @@ export type LobbyHit =
   | { readonly kind: "toggle_barbarians" }
   | { readonly kind: "toggle_goody_huts" }
   | { readonly kind: "cycle_max_turns" }
+  | { readonly kind: "difficulty"; readonly value: DifficultyId }
+  | { readonly kind: "cycle_difficulty"; readonly delta: number }
   | { readonly kind: "cycle_nation"; readonly delta: number }
   | { readonly kind: "cycle_leader"; readonly delta: number }
   | { readonly kind: "bots_delta"; readonly delta: number }
@@ -181,6 +189,7 @@ export class LobbyController {
 
   // Match Rules
   bots = 3;
+  difficulty: DifficultyId = DEFAULT_DIFFICULTY;
   maxTurns = 250;
   barbarians = true;
   goodyHuts = true;
@@ -298,6 +307,12 @@ export class LobbyController {
     this.maxTurns = MAX_TURN_PRESETS[nextIdx]!;
   }
 
+  cycleDifficulty(delta: number): void {
+    const idx = DIFFICULTY_IDS.indexOf(this.difficulty);
+    const nextIdx = (idx + delta + DIFFICULTY_IDS.length) % DIFFICULTY_IDS.length;
+    this.difficulty = DIFFICULTY_IDS[nextIdx]!;
+  }
+
   cycleNation(delta: number): void {
     const options: Array<NationId | null> = [null, ...NATION_IDS];
     const idx = options.indexOf(this.nationId);
@@ -391,6 +406,7 @@ export class LobbyController {
         width: dims.width,
         height: dims.height,
         bots: this.bots,
+        difficulty: this.difficulty,
         mapGen,
         maxTurns: this.maxTurns,
         barbarians: this.barbarians,
@@ -411,6 +427,7 @@ export class LobbyController {
         port,
         totalPlayers: this.hostTotalPlayers,
         bots: this.hostBots,
+        difficulty: this.difficulty,
         seed,
         width: dims.width,
         height: dims.height,
@@ -464,6 +481,12 @@ export class LobbyController {
         return { quit: false, launch: null };
       case "map_script":
         this.mapScript = hit.script;
+        return { quit: false, launch: null };
+      case "difficulty":
+        this.difficulty = hit.value;
+        return { quit: false, launch: null };
+      case "cycle_difficulty":
+        this.cycleDifficulty(hit.delta);
         return { quit: false, launch: null };
       case "map_size":
         this.mapSize = hit.size;
@@ -659,20 +682,39 @@ export class LobbyRenderer {
     drawText("MAP GENERATION", x, y, 250, 225, 150);
     y += 26;
 
-    // Map Script
+    // Map Script (2 clean rows so all 5 script names fit without clipping)
+    const scriptRow1 = MAP_SCRIPT_IDS.slice(0, 3);
+    const scriptRow2 = MAP_SCRIPT_IDS.slice(3);
     this.drawOptionRow(
       x,
       y,
       w,
       labelW,
       "Map Script:",
-      MAP_SCRIPT_IDS,
+      scriptRow1,
       lobby.mapScript,
       (id) => MAP_SCRIPT_META[id].name,
       (script) => ({ kind: "map_script", script }),
       drawText,
     );
-    y += 38;
+    y += 32;
+    if (scriptRow2.length > 0) {
+      this.drawOptionRow(
+        x,
+        y,
+        w,
+        labelW,
+        "",
+        scriptRow2,
+        lobby.mapScript,
+        (id) => MAP_SCRIPT_META[id].name,
+        (script) => ({ kind: "map_script", script }),
+        drawText,
+      );
+      y += 34;
+    } else {
+      y += 6;
+    }
 
     // Map Size
     this.drawOptionRow(
@@ -964,17 +1006,24 @@ export class LobbyRenderer {
       y += 34;
 
       drawText("AI Opponents:", leftX, y + 5, 190, 208, 232);
-      this.drawBtn(leftX + 118, y, 32, 28, "-", [48, 58, 78], [130, 155, 195], { kind: "bots_delta", delta: -1 }, drawText, 11);
+      this.drawBtn(leftX + 118, y, 32, 26, "-", [48, 58, 78], [130, 155, 195], { kind: "bots_delta", delta: -1 }, drawText, 11);
       drawText(`${lobby.bots} Bots`, leftX + 162, y + 5, 240, 245, 255);
-      this.drawBtn(leftX + 236, y, 32, 28, "+", [48, 58, 78], [130, 155, 195], { kind: "bots_delta", delta: 1 }, drawText, 10);
-      y += 40;
+      this.drawBtn(leftX + 236, y, 32, 26, "+", [48, 58, 78], [130, 155, 195], { kind: "bots_delta", delta: 1 }, drawText, 10);
+      y += 32;
+
+      const diffPreset = DIFFICULTY_PRESETS[lobby.difficulty];
+      drawText("Difficulty:", leftX, y + 5, 190, 208, 232);
+      this.drawBtn(leftX + 118, y, 28, 26, "<", [48, 58, 78], [130, 155, 195], { kind: "cycle_difficulty", delta: -1 }, drawText, 9);
+      drawText(diffPreset.name, leftX + 154, y + 5, 250, 225, 130);
+      this.drawBtn(leftX + leftW - 28, y, 28, 26, ">", [48, 58, 78], [130, 155, 195], { kind: "cycle_difficulty", delta: 1 }, drawText, 9);
+      y += 34;
 
       drawText("Turn Limit:", leftX, y + 5, 190, 208, 232);
       this.drawBtn(
         leftX + 118,
         y,
         150,
-        28,
+        26,
         `${lobby.maxTurns} Turns`,
         [34, 48, 70],
         [108, 148, 204],
@@ -982,14 +1031,14 @@ export class LobbyRenderer {
         drawText,
         12,
       );
-      y += 40;
+      y += 34;
 
       drawText("Barbarians:", leftX, y + 5, 190, 208, 232);
       this.drawBtn(
         leftX + 118,
         y,
         150,
-        28,
+        26,
         lobby.barbarians ? "Enabled" : "Disabled",
         lobby.barbarians ? [42, 86, 76] : [58, 38, 46],
         lobby.barbarians ? [115, 224, 178] : [185, 110, 120],
@@ -997,14 +1046,14 @@ export class LobbyRenderer {
         drawText,
         12,
       );
-      y += 40;
+      y += 34;
 
       drawText("Goody Huts:", leftX, y + 5, 190, 208, 232);
       this.drawBtn(
         leftX + 118,
         y,
         150,
-        28,
+        26,
         lobby.goodyHuts ? "Enabled" : "Disabled",
         lobby.goodyHuts ? [42, 86, 76] : [58, 38, 46],
         lobby.goodyHuts ? [115, 224, 178] : [185, 110, 120],
@@ -1012,7 +1061,7 @@ export class LobbyRenderer {
         drawText,
         12,
       );
-      y += 48;
+      y += 38;
 
       // Info summary box for selected script & size
       const scriptMeta = MAP_SCRIPT_META[lobby.mapScript];
@@ -1082,6 +1131,13 @@ export class LobbyRenderer {
         this.drawBtn(leftX + 118, y, 32, 28, "-", [48, 58, 78], [130, 155, 195], { kind: "bots_delta", delta: -1 }, drawText, 11);
         drawText(`${lobby.hostBots}`, leftX + 164, y + 5, 240, 245, 255);
         this.drawBtn(leftX + 196, y, 32, 28, "+", [48, 58, 78], [130, 155, 195], { kind: "bots_delta", delta: 1 }, drawText, 10);
+        y += 40;
+
+        const hostDiffPreset = DIFFICULTY_PRESETS[lobby.difficulty];
+        drawText("Difficulty:", leftX, y + 5, 190, 208, 232);
+        this.drawBtn(leftX + 118, y, 28, 26, "<", [48, 58, 78], [130, 155, 195], { kind: "cycle_difficulty", delta: -1 }, drawText, 9);
+        drawText(hostDiffPreset.name, leftX + 154, y + 5, 250, 225, 130);
+        this.drawBtn(leftX + leftW - 28, y, 28, 26, ">", [48, 58, 78], [130, 155, 195], { kind: "cycle_difficulty", delta: 1 }, drawText, 9);
 
         this.renderMapGenPanel(lobby, rightX, subY, rightW, drawText);
       } else {

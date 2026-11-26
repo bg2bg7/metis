@@ -182,10 +182,10 @@ describe("Milestone 14 — Civilopedia State, Headless SDL3 Rendering & Modal St
     expect(p1.techModalOpen).toBe(true);
     expect(textInputActive).toBe(false);
 
-    // Close Tech Modal, then open Civilopedia from map via '?' hotkey
+    // Close Tech Modal, then open Civilopedia from map via 'F1' hotkey
     p1.closeTechModal();
     input.processEvents(
-      [{ type: "key_down", key: SDLK_QUESTION, repeat: false }],
+      [{ type: "key_down", key: SDLK_F1, repeat: false }],
       p1,
       camera,
       renderer.hudButtons,

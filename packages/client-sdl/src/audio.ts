@@ -45,10 +45,16 @@ interface MixSymbols {
   MIX_LoadAudio: (mixer: Pointer, path: Uint8Array, predecode: boolean) => Pointer | null;
   MIX_DestroyAudio: (audio: Pointer) => void;
   MIX_PlayAudio: (mixer: Pointer, audio: Pointer) => boolean;
+  MIX_SetMixerGain: (mixer: Pointer, gain: number) => boolean;
 }
 
 function cstr(s: string): Uint8Array {
   return Buffer.from(`${s}\0`, "utf8");
+}
+
+function clampGain(v: number): number {
+  if (!Number.isFinite(v)) return 0.8;
+  return Math.max(0, Math.min(1, Math.round(v * 100) / 100));
 }
 
 /**
@@ -61,6 +67,7 @@ export class AudioManager {
   private readonly mixer: Pointer | null;
   private readonly sounds = new Map<SoundEffectId, Pointer>();
   private enabled = true;
+  private volume = 0.8;
   private destroyed = false;
 
   private constructor(symbols: MixSymbols | null, mixer: Pointer | null) {
@@ -86,6 +93,7 @@ export class AudioManager {
         MIX_LoadAudio: { args: [FFIType.ptr, FFIType.cstring, FFIType.bool], returns: FFIType.ptr },
         MIX_DestroyAudio: { args: [FFIType.ptr], returns: FFIType.void },
         MIX_PlayAudio: { args: [FFIType.ptr, FFIType.ptr], returns: FFIType.bool },
+        MIX_SetMixerGain: { args: [FFIType.ptr, FFIType.f32], returns: FFIType.bool },
       });
       const sym = lib.symbols as unknown as MixSymbols;
       if (!sym.MIX_Init()) {
@@ -97,6 +105,7 @@ export class AudioManager {
         return AudioManager.createNoop();
       }
       const mgr = new AudioManager(sym, mixer);
+      mgr.applyGain();
       const loadedByFile = new Map<string, Pointer>();
       for (const [id, file] of Object.entries(SOUND_FILES) as Array<[SoundEffectId, string]>) {
         let audio = loadedByFile.get(file);
@@ -126,10 +135,25 @@ export class AudioManager {
 
   setEnabled(enabled: boolean): void {
     this.enabled = enabled;
+    this.applyGain();
+  }
+
+  getVolume(): number {
+    return this.volume;
+  }
+
+  setVolume(volume: number): void {
+    this.volume = clampGain(volume);
+    this.applyGain();
+  }
+
+  private applyGain(): void {
+    if (!this.symbols || !this.mixer || this.destroyed) return;
+    this.symbols.MIX_SetMixerGain(this.mixer, this.enabled ? this.volume : 0);
   }
 
   play(sfx: SoundEffectId): boolean {
-    if (!this.enabled || !this.symbols || !this.mixer || this.destroyed) return false;
+    if (!this.enabled || this.volume <= 0 || !this.symbols || !this.mixer || this.destroyed) return false;
     const audio = this.sounds.get(sfx);
     if (!audio) return false;
     return this.symbols.MIX_PlayAudio(this.mixer, audio);

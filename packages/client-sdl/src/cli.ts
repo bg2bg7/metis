@@ -13,7 +13,8 @@ import { GameRoom, startWebSocketServer, type AreteWsServer } from "@arete/serve
 import { HexemplioAtlas } from "./atlas";
 import { AudioManager } from "./audio";
 import { CivilopediaState } from "./civilopedia-modal";
-import { ClientController } from "./client-state";
+import { loadClientConfig, saveClientConfig } from "./client-config";
+import { ClientController, type ClientOptions } from "./client-state";
 import { Camera } from "./hex-projection";
 import { InputHandler } from "./input";
 import { LobbyController, type LobbyLaunchAction } from "./lobby-screen";
@@ -44,16 +45,26 @@ function findSystemFont(): string | null {
 }
 
 interface ActiveSession {
+  readonly action: Exclude<LobbyLaunchAction, { readonly kind: "open_replay" }>;
   readonly controller: ClientController;
   readonly transport: ClientTransport;
   readonly hostedServer: AreteWsServer | null;
   readonly localRoom: GameRoom | null;
 }
 
+function rollDifferentSeed(previousSeed: number): number {
+  let next = Math.floor(Math.random() * 999999) + 1;
+  if (next === previousSeed) {
+    next = (next % 999999) + 1;
+  }
+  return next;
+}
+
 function launchSession(
   action: Exclude<LobbyLaunchAction, { readonly kind: "open_replay" }>,
   camera: Camera,
   audio: AudioManager,
+  persistedOptions: Readonly<ClientOptions>,
 ): ActiveSession {
   let transport: ClientTransport;
   let hostedServer: AreteWsServer | null = null;
@@ -170,6 +181,11 @@ function launchSession(
   const controller = new ClientController(action.playerName, transport, { nationId, leaderId });
   controller.onSoundEffect = (sfx) => audio.play(sfx);
   controller.onSoundEnabledChange = (enabled) => audio.setEnabled(enabled);
+  controller.onSoundVolumeChange = (volume) => audio.setVolume(volume);
+  controller.applyOptions(persistedOptions);
+  controller.onOptionsChange = (opts) => {
+    saveClientConfig(opts);
+  };
   if (localRoom) {
     const roomRef = localRoom;
     controller.onSaveGame = () => {
@@ -189,7 +205,7 @@ function launchSession(
     controller.statusMessage = `Hosting on ${hostedServer.url} — waiting for players...`;
   }
 
-  return { controller, transport, hostedServer, localRoom };
+  return { action, controller, transport, hostedServer, localRoom };
 }
 
 function launchReplay(path: string, camera: Camera): ReplayViewerController {
@@ -227,7 +243,10 @@ async function main(): Promise<void> {
   const soundsRoot = resolve(import.meta.dir, "../../../assets/sounds");
   const sdl = Sdl3Context.create("Arete — Freeciv civ2civ3 (SDL3)", 1280, 800, findSystemFont());
   const atlas = new HexemplioAtlas(sdl, assetsRoot);
+  const clientOptions = loadClientConfig();
   const audio = AudioManager.create(soundsRoot);
+  audio.setEnabled(clientOptions.soundEnabled);
+  audio.setVolume(clientOptions.soundVolume);
   const renderer = new ClientRenderer(sdl, atlas);
   const camera = new Camera(1280, 800);
   const input = new InputHandler();
@@ -237,6 +256,7 @@ async function main(): Promise<void> {
   let lobby: LobbyController | null = null;
   const lobbyCivilopedia = new CivilopediaState();
   let returnToMenuRequested = false;
+  let regenerateRequested = false;
 
   const wireSessionCallbacks = (s: ActiveSession) => {
     s.controller.onReturnToMainMenu = () => {
@@ -246,12 +266,19 @@ async function main(): Promise<void> {
       if (active) sdl.startTextInput();
       else sdl.stopTextInput();
     };
+    if (s.action.kind === "start_local") {
+      s.controller.onRegenerateMap = () => {
+        if (s.controller.canRegenerateMap()) {
+          regenerateRequested = true;
+        }
+      };
+    }
   };
 
   if (replayPath) {
     replayViewer = launchReplay(replayPath, camera);
   } else if (loadPath) {
-    session = launchSession({ kind: "load_save", playerName, path: loadPath }, camera, audio);
+    session = launchSession({ kind: "load_save", playerName, path: loadPath }, camera, audio, clientOptions);
     wireSessionCallbacks(session);
   } else if (hasDirectLaunch) {
     const initialAction: Exclude<LobbyLaunchAction, { readonly kind: "open_replay" }> = connectUrl
@@ -269,7 +296,7 @@ async function main(): Promise<void> {
           barbarians: true,
           goodyHuts: true,
         };
-    session = launchSession(initialAction, camera, audio);
+    session = launchSession(initialAction, camera, audio, clientOptions);
     wireSessionCallbacks(session);
   } else {
     lobby = new LobbyController();
@@ -345,7 +372,7 @@ async function main(): Promise<void> {
           if (res.launch.kind === "open_replay") {
             replayViewer = launchReplay(res.launch.path, camera);
           } else {
-            session = launchSession(res.launch, camera, audio);
+            session = launchSession(res.launch, camera, audio, loadClientConfig());
             wireSessionCallbacks(session);
           }
           sdl.stopTextInput();
@@ -380,12 +407,24 @@ async function main(): Promise<void> {
         renderer.stackPanel,
         renderer.civilopediaModal,
         renderer.empireModal,
+        renderer.keybindsModal,
       );
       if (res.quit) {
         cleanupAndExit();
         return;
       }
-      if (returnToMenuRequested) {
+      if (regenerateRequested && session.action.kind === "start_local") {
+        regenerateRequested = false;
+        const currentOptions: ClientOptions = { ...session.controller.options };
+        const nextSeed = rollDifferentSeed(session.action.seed);
+        const nextAction = { ...session.action, seed: nextSeed };
+        session.transport.close();
+        session.hostedServer?.stop();
+        session = launchSession(nextAction, camera, audio, currentOptions);
+        wireSessionCallbacks(session);
+        session.controller.statusMessage = `World regenerated (Seed: ${nextSeed})`;
+        renderer.render(session.controller, camera);
+      } else if (returnToMenuRequested) {
         returnToMenuRequested = false;
         session.transport.close();
         session.hostedServer?.stop();

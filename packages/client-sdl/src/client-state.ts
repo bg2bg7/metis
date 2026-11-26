@@ -79,6 +79,7 @@ export interface ClientOptions {
   showNationalBorders: boolean;
   showMinimap: boolean;
   soundEnabled: boolean;
+  soundVolume: number;
 }
 
 /**
@@ -105,6 +106,7 @@ export class ClientController {
   cityCatalogScroll = 0;
   techModalOpen = false;
   optionsModalOpen = false;
+  keybindsModalOpen = false;
   govModalOpen = false;
   diploModalOpen = false;
   selectedDiploPlayerId: number | null = null;
@@ -121,6 +123,7 @@ export class ClientController {
     showNationalBorders: true,
     showMinimap: true,
     soundEnabled: true,
+    soundVolume: 0.8,
   };
   eventLog: EventLogEntry[] = [];
   recentMapMarkers: MapEventMarker[] = [];
@@ -129,6 +132,9 @@ export class ClientController {
   eventFeedScroll = 0;
   onSoundEffect?: (sfx: SoundEffectId) => void;
   onSoundEnabledChange?: (enabled: boolean) => void;
+  onSoundVolumeChange?: (volume: number) => void;
+  onOptionsChange?: (options: Readonly<ClientOptions>) => void;
+  onRegenerateMap?: () => void;
   onSaveGame?: () => string | null;
   onReturnToMainMenu?: () => void;
   hoveredHex: HexCoord | null = null;
@@ -592,9 +598,11 @@ export class ClientController {
 
   openOptionsModal(): void {
     this.optionsModalOpen = true;
+    this.keybindsModalOpen = false;
     this.techModalOpen = false;
     this.govModalOpen = false;
     this.diploModalOpen = false;
+    this.spaceModalOpen = false;
     this.openCityModalId = null;
     this.hoverPath = [];
     this.hoverOdds = null;
@@ -607,6 +615,27 @@ export class ClientController {
   toggleOptionsModal(): void {
     if (this.optionsModalOpen) this.closeOptionsModal();
     else this.openOptionsModal();
+  }
+
+  openKeybindsModal(): void {
+    this.keybindsModalOpen = true;
+    this.optionsModalOpen = false;
+    this.techModalOpen = false;
+    this.govModalOpen = false;
+    this.diploModalOpen = false;
+    this.spaceModalOpen = false;
+    this.openCityModalId = null;
+    this.hoverPath = [];
+    this.hoverOdds = null;
+  }
+
+  closeKeybindsModal(): void {
+    this.keybindsModalOpen = false;
+  }
+
+  toggleKeybindsModal(): void {
+    if (this.keybindsModalOpen) this.closeKeybindsModal();
+    else this.openKeybindsModal();
   }
 
   openTechModal(): void {
@@ -817,23 +846,90 @@ export class ClientController {
 
   toggleTileBorders(): void {
     this.options.showTileBorders = !this.options.showTileBorders;
+    this.onOptionsChange?.(this.options);
     this.statusMessage = `Tile borders: ${this.options.showTileBorders ? "ON" : "OFF"}`;
   }
 
   toggleNationalBorders(): void {
     this.options.showNationalBorders = !this.options.showNationalBorders;
+    this.onOptionsChange?.(this.options);
     this.statusMessage = `National borders: ${this.options.showNationalBorders ? "ON" : "OFF"}`;
   }
 
   toggleMinimap(): void {
     this.options.showMinimap = !this.options.showMinimap;
+    this.onOptionsChange?.(this.options);
     this.statusMessage = `Minimap: ${this.options.showMinimap ? "ON" : "OFF"}`;
   }
 
   toggleSound(): void {
     this.options.soundEnabled = !this.options.soundEnabled;
     this.onSoundEnabledChange?.(this.options.soundEnabled);
+    this.onOptionsChange?.(this.options);
     this.statusMessage = `Sound effects: ${this.options.soundEnabled ? "ON" : "OFF"}`;
+  }
+
+  setSoundVolume(volume: number): void {
+    const clamped = Math.max(0, Math.min(1, Math.round(volume * 100) / 100));
+    this.options.soundVolume = clamped;
+    if (clamped > 0 && !this.options.soundEnabled) {
+      this.options.soundEnabled = true;
+      this.onSoundEnabledChange?.(true);
+    }
+    this.onSoundVolumeChange?.(clamped);
+    this.onOptionsChange?.(this.options);
+    this.statusMessage = `Sound volume: ${Math.round(clamped * 100)}%`;
+  }
+
+  adjustSoundVolume(delta: number): void {
+    this.setSoundVolume(this.options.soundVolume + delta);
+  }
+
+  playTestSound(): void {
+    if (!this.options.soundEnabled) {
+      this.statusMessage = "Audio is muted — unmute to test sound.";
+      return;
+    }
+    this.onSoundEffect?.("complete");
+    this.statusMessage = `Test sound (${Math.round(this.options.soundVolume * 100)}%)`;
+  }
+
+  applyOptions(opts: Partial<ClientOptions>): void {
+    if (typeof opts.showTileBorders === "boolean") this.options.showTileBorders = opts.showTileBorders;
+    if (typeof opts.showNationalBorders === "boolean") this.options.showNationalBorders = opts.showNationalBorders;
+    if (typeof opts.showMinimap === "boolean") this.options.showMinimap = opts.showMinimap;
+    if (typeof opts.soundEnabled === "boolean") {
+      this.options.soundEnabled = opts.soundEnabled;
+      this.onSoundEnabledChange?.(opts.soundEnabled);
+    }
+    if (typeof opts.soundVolume === "number") {
+      const clamped = Math.max(0, Math.min(1, Math.round(opts.soundVolume * 100) / 100));
+      this.options.soundVolume = clamped;
+      this.onSoundVolumeChange?.(clamped);
+    }
+  }
+
+  canRegenerateMap(): boolean {
+    return Boolean(this.onRegenerateMap) && (this.view?.turn ?? 0) === 1;
+  }
+
+  requestRegenerateMap(): boolean {
+    if (!this.canRegenerateMap()) return false;
+    this.closeOptionsModal();
+    this.onRegenerateMap?.();
+    return true;
+  }
+
+  getSelectionCoord(): HexCoord | null {
+    const unit = this.getSelectedUnit();
+    if (unit) return { col: unit.col, row: unit.row };
+    const city = this.getSelectedCity();
+    if (city) return { col: city.col, row: city.row };
+    if (!this.view) return null;
+    const ownCity = this.view.cities.find((c) => c.ownerId === this.view!.self.id);
+    if (ownCity) return { col: ownCity.col, row: ownCity.row };
+    const ownUnit = this.view.units.find((u) => u.ownerId === this.view!.self.id);
+    return ownUnit ? { col: ownUnit.col, row: ownUnit.row } : null;
   }
 
   toggleEventFeed(): void {
@@ -1260,28 +1356,40 @@ export class ClientController {
     this.investigatedCity = null;
   }
 
-  autoSelectNextUnit(): UnitView | null {
+  cycleIdleUnit(delta: 1 | -1 = 1): UnitView | null {
     if (!this.view) return null;
     const plans = this.getUnitPlans();
-    const movable = this.view.units.filter(
+    const idle = this.view.units.filter(
       (u) =>
         u.ownerId === this.view!.self.id &&
         u.movesLeft > 0 &&
         !u.workerTask &&
         !u.fortified &&
+        !u.standingOrder &&
         !plans.has(u.id),
     );
     const pool =
-      movable.length > 0
-        ? movable
-        : this.view.units.filter((u) => u.ownerId === this.view!.self.id && u.movesLeft > 0 && !u.workerTask && !u.fortified);
+      idle.length > 0
+        ? idle
+        : this.view.units.filter((u) => u.ownerId === this.view!.self.id);
     if (pool.length === 0) return null;
     const curIdx = pool.findIndex((u) => u.id === this.selectedUnitId);
-    const next = pool[(curIdx + 1) % pool.length]!;
+    const nextIdx =
+      curIdx === -1
+        ? delta > 0
+          ? 0
+          : pool.length - 1
+        : (curIdx + delta + pool.length) % pool.length;
+    const next = pool[nextIdx]!;
     this.selectedUnitId = next.id;
     this.selectedCityId = null;
+    this.paradropMode = false;
     this.recomputeHover();
     return next;
+  }
+
+  autoSelectNextUnit(): UnitView | null {
+    return this.cycleIdleUnit(1);
   }
 
   getAvailableProductionOptions(city: CityView): ProductionTarget[] {

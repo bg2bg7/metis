@@ -12,7 +12,7 @@ import { InputHandler } from "../src/input";
 import { LobbyController } from "../src/lobby-screen";
 import { computeMinimapViewportBoxes, getMinimapRect, minimapPixelToHex } from "../src/minimap";
 import { BOTTOM_BAR_H, ClientRenderer } from "../src/renderer";
-import { Sdl3Context, SDLK_Q, SDLK_Z } from "../src/sdl3";
+import { Sdl3Context, SDLK_A, SDLK_Q } from "../src/sdl3";
 
 describe("Milestone 6 — Client UX & Modernization", () => {
   test("Minimap coordinate conversion and cylindrical X-wrap viewport box splitting", () => {
@@ -172,11 +172,11 @@ describe("Milestone 6 — Client UX & Modernization", () => {
     // Render with collapsed Event Feed, Minimap, and Stack Panel
     renderer.render(ctrl1, camera);
 
-    // Press [Q] to expand Event Feed and [Z] to toggle unit automation
+    // Press [Q] to expand Event Feed and [A] to toggle unit automation
     input.processEvents(
       [
         { type: "key_down", key: SDLK_Q, repeat: false },
-        { type: "key_down", key: SDLK_Z, repeat: false },
+        { type: "key_down", key: SDLK_A, repeat: false },
       ],
       ctrl1,
       camera,

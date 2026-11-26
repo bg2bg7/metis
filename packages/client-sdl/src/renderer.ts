@@ -25,6 +25,7 @@ import {
   hexToWorldTopLeft,
   unwrapSegmentEndX,
 } from "./hex-projection";
+import { KeybindsModalRenderer } from "./keybinds-modal";
 import { LobbyRenderer, type LobbyController } from "./lobby-screen";
 import { MinimapRenderer } from "./minimap";
 import { OptionsModalRenderer } from "./options-modal";
@@ -65,6 +66,7 @@ export interface HudButtonRect {
     | "open_civilopedia"
     | "open_city"
     | "toggle_auto"
+    | "toggle_sound"
     | "options";
   readonly x: number;
   readonly y: number;
@@ -188,6 +190,7 @@ export class ClientRenderer {
   readonly cityModal: CityModalRenderer;
   readonly techModal: TechModalRenderer;
   readonly optionsModal: OptionsModalRenderer;
+  readonly keybindsModal: KeybindsModalRenderer;
   readonly govModal: GovModalRenderer;
   readonly diploModal: DiploModalRenderer;
   readonly spaceModal: SpaceModalRenderer;
@@ -207,6 +210,7 @@ export class ClientRenderer {
     this.cityModal = new CityModalRenderer(sdl, atlas);
     this.techModal = new TechModalRenderer(sdl);
     this.optionsModal = new OptionsModalRenderer(sdl);
+    this.keybindsModal = new KeybindsModalRenderer(sdl);
     this.govModal = new GovModalRenderer(sdl);
     this.diploModal = new DiploModalRenderer(sdl);
     this.spaceModal = new SpaceModalRenderer(sdl);
@@ -246,12 +250,14 @@ export class ClientRenderer {
         showNationalBorders: true,
         showMinimap: true,
         soundEnabled: false,
+        soundVolume: 0.8,
       },
       selectedUnitId: null,
       selectedCityId: null,
       openCityModalId: null,
       techModalOpen: false,
       optionsModalOpen: false,
+      keybindsModalOpen: false,
       govModalOpen: false,
       diploModalOpen: false,
       spaceModalOpen: false,
@@ -439,6 +445,8 @@ export class ClientRenderer {
       this.empireModal.render(view, controller.empireModal, camera.viewportW, camera.viewportH, this.drawText, false);
     } else if (controller.optionsModalOpen) {
       this.optionsModal.render(controller, camera.viewportW, camera.viewportH, this.drawText);
+    } else if (controller.keybindsModalOpen) {
+      this.keybindsModal.render(camera.viewportW, camera.viewportH, this.drawText);
     } else if (controller.spyModal) {
       this.spyModal.renderActionPicker(view, controller.spyModal, camera.viewportW, camera.viewportH, this.drawText);
     } else if (controller.investigatedCity) {
@@ -691,6 +699,7 @@ export class ClientRenderer {
       controller.openCityModalId !== null ||
       controller.techModalOpen ||
       controller.optionsModalOpen ||
+      controller.keybindsModalOpen ||
       controller.govModalOpen ||
       controller.diploModalOpen ||
       controller.spaceModalOpen ||
@@ -1169,30 +1178,33 @@ export class ClientRenderer {
         : "";
     const topLeftText = `Turn ${view.turn} | ${turnTag} | Gold: ${view.self.gold} (${netSign}${view.self.netGoldPerTurn}/t) | Cul: ${view.self.culture}${climateTag}`;
     const incomingTreaties = view.treaties.filter((t) => t.toPlayerId === view.self.id).length;
-    const spaceLabel = view.self.spaceship.launched ? `Space [H] (T${view.self.spaceship.arrivalTurn})` : "Victory [H]";
-    const diploLabel = incomingTreaties > 0 ? `Diplo [P] (${incomingTreaties}!)` : "Diplo [P]";
-    const govLabel = `Gov [V]: ${GOVERNMENTS[view.self.government].name}`;
-    const resLabel = `Tech [T]: ${researchName}`;
+    const spaceLabel = view.self.spaceship.launched ? `Space [F6] (T${view.self.spaceship.arrivalTurn})` : "Victory [F6]";
+    const diploLabel = incomingTreaties > 0 ? `Diplo [F4] (${incomingTreaties}!)` : "Diplo [F4]";
+    const govLabel = `Gov [F5]: ${GOVERNMENTS[view.self.government].name}`;
+    const resLabel = `Tech [F3]: ${researchName}`;
+    const soundLabel = controller.options.soundEnabled ? "SFX" : "MUTE";
     const endLabel = controller.committed ? "Uncommit [Enter]" : "Commit [Enter]";
 
     const hudBtnWidth = (lbl: string, minW: number, maxW = 220): number =>
       Math.max(minW, Math.min(maxW, Math.ceil(measureText(this.drawText, lbl, "small").w) + 16));
 
     const endW = hudBtnWidth(endLabel, 118, 160);
-    const resetW = hudBtnWidth("Reset Turn", 78, 110);
-    const optW = hudBtnWidth("Options [O]", 78, 110);
-    const resW = hudBtnWidth(resLabel, 118, W >= 1280 ? 178 : 132);
-    const govW = hudBtnWidth(govLabel, 108, W >= 1280 ? 154 : 118);
+    const resetW = hudBtnWidth("Reset Turn", 76, 108);
+    const optW = hudBtnWidth("Options [O]", 76, 108);
+    const soundW = hudBtnWidth(soundLabel, 44, 58);
+    const resW = hudBtnWidth(resLabel, 112, W >= 1280 ? 172 : 124);
+    const govW = hudBtnWidth(govLabel, 102, W >= 1280 ? 148 : 112);
     const diploW = hudBtnWidth(diploLabel, 72, 128);
     const spaceW = hudBtnWidth(spaceLabel, 76, 134);
     const pediaW = 30;
-    const empW = hudBtnWidth("Empire [F2]", 82, 112);
+    const empW = hudBtnWidth("Empire [F2]", 80, 110);
 
     const gap = 5;
     const endX = W - endW - 8;
     const resetX = endX - resetW - gap;
     const optX = resetX - optW - gap;
-    const resX = optX - resW - gap;
+    const soundX = optX - soundW - gap;
+    const resX = soundX - resW - gap;
     const govX = resX - govW - gap;
     const diploX = govX - diploW - gap;
     const spaceX = diploX - spaceW - gap;
@@ -1241,6 +1253,15 @@ export class ClientRenderer {
     );
     drawTopBtn("open_gov", govX, govW, govLabel, [54, 46, 78], [160, 130, 220], [235, 215, 255]);
     drawTopBtn("open_tech", resX, resW, resLabel, [38, 52, 78], [100, 140, 210], [180, 220, 255]);
+    drawTopBtn(
+      "toggle_sound",
+      soundX,
+      soundW,
+      soundLabel,
+      controller.options.soundEnabled ? [34, 58, 70] : [78, 36, 40],
+      controller.options.soundEnabled ? [115, 195, 225] : [205, 110, 118],
+      controller.options.soundEnabled ? [210, 245, 255] : [255, 215, 218],
+    );
     drawTopBtn("options", optX, optW, "Options [O]", [46, 52, 68], [135, 150, 185], [225, 232, 245]);
     drawTopBtn("reset_turn", resetX, resetW, "Reset Turn", [78, 42, 42], [210, 120, 120], [250, 220, 220]);
     drawTopBtn(
@@ -1268,10 +1289,10 @@ export class ClientRenderer {
       const selPlan = controller.getUnitPlans().get(selUnit.id);
       const isWorkerUnit = selUnit.type === "settlers" || selUnit.type === "workers" || selUnit.type === "engineers";
       const autoLabel = selPlan?.autoMode
-        ? `Stop Auto (${selPlan.autoMode === "worker" ? "AW" : "AE"}) [Z]`
+        ? `Stop Auto (${selPlan.autoMode === "worker" ? "AW" : "AE"}) [A]`
         : isWorkerUnit
-          ? "Auto-Worker [Z]"
-          : "Auto-Explore [Z]";
+          ? "Auto-Worker [A]"
+          : "Auto-Explore [A]";
       const autoBtnW = Math.max(136, Math.ceil(measureText(this.drawText, autoLabel, "small").w) + 20);
       const autoBtnX = W - autoBtnW - 14;
       const autoBtnY = by + 8;
@@ -1287,7 +1308,7 @@ export class ClientRenderer {
         { maxWidth: Math.max(120, autoBtnX - 24), shrinkToFit: true },
       );
       this.drawText(
-        "Orders: [R-Click] Move/Attack  [B] Found  [F] Fortify  [I] Irrig  [M] Mine  [R] Road  [K] Fort  [Z] Auto  [Space] Skip",
+        "Orders: [R-Click] Move/Attack  [Tab/W] Next  [B] Found  [F] Fortify  [I] Irrig  [M] Mine  [R] Road  [A] Auto  [Space] Skip  [?] Keys",
         14,
         by + 38,
         175,

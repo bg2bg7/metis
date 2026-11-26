@@ -7,6 +7,8 @@ import type { EmpireModalRenderer } from "./empire-modal";
 import type { EventFeedRenderer } from "./event-feed";
 import type { GovModalRenderer } from "./gov-modal";
 import { worldToHex, type Camera } from "./hex-projection";
+import { matchKeybind } from "./keybinds";
+import type { KeybindsModalRenderer } from "./keybinds-modal";
 import type { MinimapRenderer } from "./minimap";
 import type { OptionsModalRenderer } from "./options-modal";
 import { BOTTOM_BAR_H, TOP_BAR_H, type HudButtonRect } from "./renderer";
@@ -15,51 +17,28 @@ import type { SpyModalRenderer } from "./spy-modal";
 import type { StackPanelRenderer } from "./stack-panel";
 import type { TechModalRenderer } from "./tech-modal";
 import {
-  SDLK_A,
-  SDLK_B,
-  SDLK_BACKSPACE,
-  SDLK_C,
-  SDLK_D,
-  SDLK_DELETE,
   SDLK_DOWN,
-  SDLK_E,
   SDLK_ESCAPE,
-  SDLK_F,
   SDLK_F1,
+  SDLK_F10,
   SDLK_F2,
+  SDLK_F3,
+  SDLK_F4,
+  SDLK_F5,
+  SDLK_F6,
   SDLK_F9,
   SDLK_G,
-  SDLK_H,
-  SDLK_I,
-  SDLK_J,
-  SDLK_K,
-  SDLK_L,
   SDLK_LCTRL,
   SDLK_LEFT,
   SDLK_LSHIFT,
-  SDLK_M,
   SDLK_N,
   SDLK_O,
-  SDLK_P,
-  SDLK_Q,
   SDLK_QUESTION,
-  SDLK_R,
   SDLK_RCTRL,
-  SDLK_RETURN,
   SDLK_RIGHT,
   SDLK_RSHIFT,
-  SDLK_S,
   SDLK_SLASH,
-  SDLK_SPACE,
-  SDLK_T,
-  SDLK_TAB,
-  SDLK_U,
   SDLK_UP,
-  SDLK_V,
-  SDLK_W,
-  SDLK_X,
-  SDLK_Y,
-  SDLK_Z,
   type SdlEvent,
 } from "./sdl3";
 
@@ -90,6 +69,7 @@ export class InputHandler {
     stackPanel?: StackPanelRenderer,
     civilopediaModal?: CivilopediaModalRenderer,
     empireModal?: EmpireModalRenderer,
+    keybindsModal?: KeybindsModalRenderer,
   ): { quit: boolean } {
     const view = controller.view;
 
@@ -165,10 +145,33 @@ export class InputHandler {
         continue;
       }
 
+      // Keybinds Reference modal intercepts input while open
+      if (controller.keybindsModalOpen) {
+        if (ev.type === "key_down") {
+          this.pressedKeys.add(ev.key);
+          if (!ev.repeat) {
+            const shiftDown = this.pressedKeys.has(SDLK_LSHIFT) || this.pressedKeys.has(SDLK_RSHIFT);
+            if (
+              ev.key === SDLK_ESCAPE ||
+              ev.key === SDLK_QUESTION ||
+              (shiftDown && ev.key === SDLK_SLASH)
+            ) {
+              controller.closeKeybindsModal();
+            }
+          }
+        } else if (ev.type === "key_up") {
+          this.pressedKeys.delete(ev.key);
+        } else if (ev.type === "mouse_down" && ev.button === 1 && keybindsModal) {
+          const hit = keybindsModal.hitTest(ev.x, ev.y);
+          if (hit?.kind === "close") controller.closeKeybindsModal();
+        }
+        continue;
+      }
+
       // Tech Tree modal intercepts input while open
       if (controller.techModalOpen) {
         if (ev.type === "key_down" && !ev.repeat) {
-          if (ev.key === SDLK_ESCAPE || ev.key === SDLK_T) {
+          if (ev.key === SDLK_ESCAPE || ev.key === SDLK_F3) {
             this.techDragging = false;
             controller.closeTechModal();
           } else if (ev.key === SDLK_F1) {
@@ -223,7 +226,7 @@ export class InputHandler {
       // Space Race & Victory modal intercepts input while open
       if (controller.spaceModalOpen) {
         if (ev.type === "key_down" && !ev.repeat) {
-          if (ev.key === SDLK_ESCAPE || ev.key === SDLK_H) {
+          if (ev.key === SDLK_ESCAPE || ev.key === SDLK_F6) {
             controller.closeSpaceModal();
           }
         } else if (ev.type === "mouse_down" && ev.button === 1 && spaceModal) {
@@ -237,7 +240,7 @@ export class InputHandler {
       // Diplomacy modal intercepts input while open
       if (controller.diploModalOpen) {
         if (ev.type === "key_down" && !ev.repeat) {
-          if (ev.key === SDLK_ESCAPE || ev.key === SDLK_P) {
+          if (ev.key === SDLK_ESCAPE || ev.key === SDLK_F4) {
             controller.closeDiploModal();
           } else if (ev.key === SDLK_F1) {
             controller.openCivilopedia();
@@ -264,7 +267,7 @@ export class InputHandler {
       // Government & Tax Rate modal intercepts input while open
       if (controller.govModalOpen) {
         if (ev.type === "key_down" && !ev.repeat) {
-          if (ev.key === SDLK_ESCAPE || ev.key === SDLK_V) {
+          if (ev.key === SDLK_ESCAPE || ev.key === SDLK_F5) {
             controller.closeGovModal();
           } else if (ev.key === SDLK_F1) {
             controller.openCivilopedia(
@@ -287,7 +290,7 @@ export class InputHandler {
       // Options modal intercepts input while open
       if (controller.optionsModalOpen) {
         if (ev.type === "key_down" && !ev.repeat) {
-          if (ev.key === SDLK_ESCAPE || ev.key === SDLK_O) {
+          if (ev.key === SDLK_ESCAPE || ev.key === SDLK_O || ev.key === SDLK_F10) {
             controller.closeOptionsModal();
           } else if (ev.key === SDLK_G) {
             controller.toggleTileBorders();
@@ -301,6 +304,11 @@ export class InputHandler {
           else if (hit?.kind === "toggle_national_borders") controller.toggleNationalBorders();
           else if (hit?.kind === "toggle_minimap") controller.toggleMinimap();
           else if (hit?.kind === "toggle_sound") controller.toggleSound();
+          else if (hit?.kind === "adjust_sound_volume") controller.adjustSoundVolume(hit.delta);
+          else if (hit?.kind === "set_sound_volume") controller.setSoundVolume(hit.volume);
+          else if (hit?.kind === "test_sound") controller.playTestSound();
+          else if (hit?.kind === "open_keybinds") controller.openKeybindsModal();
+          else if (hit?.kind === "regenerate_map") controller.requestRegenerateMap();
           else if (hit?.kind === "save_game") {
             controller.requestSaveGame();
             controller.closeOptionsModal();
@@ -394,86 +402,136 @@ export class InputHandler {
           if (!ev.repeat) {
             const ctrlDown = this.pressedKeys.has(SDLK_LCTRL) || this.pressedKeys.has(SDLK_RCTRL);
             const shiftDown = this.pressedKeys.has(SDLK_LSHIFT) || this.pressedKeys.has(SDLK_RSHIFT);
-            if (ev.key === SDLK_F1 || ev.key === SDLK_QUESTION || (shiftDown && ev.key === SDLK_SLASH)) {
-              controller.toggleCivilopedia();
-            } else if (ev.key === SDLK_F2) {
-              controller.toggleEmpireModal("cities");
-            } else if (ev.key === SDLK_F9) {
-              controller.toggleEmpireModal("demographics");
-            } else if (ctrlDown && ev.key === SDLK_Z) {
-              controller.undoLastOrder();
-            } else if (ctrlDown && ev.key === SDLK_S) {
-              controller.requestSaveGame();
-            } else if (!ctrlDown && ev.key === SDLK_Z) {
-              controller.toggleUnitAutomation();
-            } else if (ev.key === SDLK_Q) {
-              controller.toggleEventFeed();
-            } else if (ctrlDown && ev.key === SDLK_R) {
-              controller.resetTurn();
-            } else if (ev.key === SDLK_BACKSPACE || ev.key === SDLK_DELETE) {
-              controller.cancelSelectedUnitOrder();
-            } else if (ev.key === SDLK_ESCAPE) {
-              // Escape ALWAYS cancels selection & clears pathing (never quits the window)
-              controller.clearSelection();
-            } else if (ev.key === SDLK_C) {
-              if (controller.selectedCityId !== null) {
-                controller.openCityModal(controller.selectedCityId);
-              } else {
-                const u = controller.getSelectedUnit();
-                if (u && view) {
-                  const ownCity = view.cities.find(
-                    (c) => c.ownerId === view.self.id && c.col === u.col && c.row === u.row,
-                  );
-                  if (ownCity) controller.openCityModal(ownCity.id);
+            const action = matchKeybind(ev.key, ctrlDown, shiftDown);
+            switch (action) {
+              case "open_civilopedia":
+                controller.toggleCivilopedia();
+                break;
+              case "open_empire":
+                controller.toggleEmpireModal("cities");
+                break;
+              case "open_demographics":
+                controller.toggleEmpireModal("demographics");
+                break;
+              case "open_tech":
+                controller.toggleTechModal();
+                break;
+              case "open_diplo":
+                controller.toggleDiploModal();
+                break;
+              case "open_gov":
+                controller.toggleGovModal();
+                break;
+              case "open_space":
+                controller.toggleSpaceModal();
+                break;
+              case "open_options":
+                controller.toggleOptionsModal();
+                break;
+              case "open_keybinds":
+                controller.toggleKeybindsModal();
+                break;
+              case "undo_order":
+                controller.undoLastOrder();
+                break;
+              case "save_game":
+                controller.requestSaveGame();
+                break;
+              case "reset_turn":
+                controller.resetTurn();
+                break;
+              case "regenerate_map":
+                controller.requestRegenerateMap();
+                break;
+              case "toggle_mute":
+                controller.toggleSound();
+                break;
+              case "toggle_event_feed":
+                controller.toggleEventFeed();
+                break;
+              case "toggle_tile_borders":
+                controller.toggleTileBorders();
+                break;
+              case "toggle_national_borders":
+                controller.toggleNationalBorders();
+                break;
+              case "cancel_unit_order":
+                controller.cancelSelectedUnitOrder();
+                break;
+              case "cancel_selection":
+                // Escape ALWAYS cancels selection & clears pathing (never quits the window)
+                controller.clearSelection();
+                break;
+              case "center_selection":
+                if (controller.selectedCityId !== null) {
+                  controller.openCityModal(controller.selectedCityId);
+                } else if (view) {
+                  const coord = controller.getSelectionCoord();
+                  if (coord) camera.centerOn(coord, view.topology);
                 }
+                break;
+              case "next_unit": {
+                const next = controller.cycleIdleUnit(1);
+                if (next && view) camera.centerOn(next, view.topology);
+                break;
               }
-            } else if (ev.key === SDLK_B) {
-              controller.issueUnitOrder("found_city");
-            } else if (ev.key === SDLK_F) {
-              controller.issueUnitOrder("fortify");
-            } else if (ev.key === SDLK_G) {
-              controller.toggleTileBorders();
-            } else if (ev.key === SDLK_N) {
-              controller.toggleNationalBorders();
-            } else if (ev.key === SDLK_O) {
-              controller.toggleOptionsModal();
-            } else if (ev.key === SDLK_T) {
-              controller.toggleTechModal();
-            } else if (ev.key === SDLK_V) {
-              controller.toggleGovModal();
-            } else if (ev.key === SDLK_P) {
-              controller.toggleDiploModal();
-            } else if (ev.key === SDLK_H) {
-              controller.toggleSpaceModal();
-            } else if (ev.key === SDLK_E) {
-              if (!controller.openSpyModal()) {
-                controller.establishAdjacentAction();
+              case "prev_unit": {
+                const prev = controller.cycleIdleUnit(-1);
+                if (prev && view) camera.centerOn(prev, view.topology);
+                break;
               }
-            } else if (ev.key === SDLK_U) {
-              controller.upgradeSelectedUnit();
-            } else if (ev.key === SDLK_L) {
-              controller.loadOrUnloadSelectedUnit();
-            } else if (ev.key === SDLK_J) {
-              controller.toggleParadropMode();
-            } else if (ev.key === SDLK_X) {
-              controller.issueUnitOrder("transform");
-            } else if (ev.key === SDLK_Y) {
-              controller.issueUnitOrder("airbase");
-            } else if (ev.key === SDLK_I) {
-              controller.issueUnitOrder("irrigate");
-            } else if (ev.key === SDLK_M) {
-              controller.issueUnitOrder("mine");
-            } else if (ev.key === SDLK_R) {
-              controller.issueUnitOrder("road");
-            } else if (ev.key === SDLK_K) {
-              controller.issueUnitOrder("fortress");
-            } else if (ev.key === SDLK_SPACE) {
-              controller.issueUnitOrder("skip");
-            } else if (ev.key === SDLK_TAB) {
-              const next = controller.autoSelectNextUnit();
-              if (next && view) camera.centerOn(next, view.topology);
-            } else if (ev.key === SDLK_RETURN) {
-              controller.endTurn();
+              case "skip_unit": {
+                controller.issueUnitOrder("skip");
+                const next = controller.getSelectedUnit();
+                if (next && view) camera.centerOn(next, view.topology);
+                break;
+              }
+              case "found_city":
+                controller.issueUnitOrder("found_city");
+                break;
+              case "fortify":
+                controller.issueUnitOrder("fortify");
+                break;
+              case "toggle_auto":
+                controller.toggleUnitAutomation();
+                break;
+              case "irrigate":
+                controller.issueUnitOrder("irrigate");
+                break;
+              case "mine":
+                controller.issueUnitOrder("mine");
+                break;
+              case "road":
+                controller.issueUnitOrder("road");
+                break;
+              case "fortress":
+                controller.issueUnitOrder("fortress");
+                break;
+              case "airbase":
+                controller.issueUnitOrder("airbase");
+                break;
+              case "transform":
+                controller.issueUnitOrder("transform");
+                break;
+              case "upgrade_unit":
+                controller.upgradeSelectedUnit();
+                break;
+              case "load_unload":
+                controller.loadOrUnloadSelectedUnit();
+                break;
+              case "paradrop_mode":
+                controller.toggleParadropMode();
+                break;
+              case "special_action":
+                if (!controller.openSpyModal()) {
+                  controller.establishAdjacentAction();
+                }
+                break;
+              case "end_turn":
+                controller.endTurn();
+                break;
+              case null:
+                break;
             }
           }
           break;
@@ -542,6 +600,7 @@ export class InputHandler {
                 else if (hit.id === "open_space") controller.toggleSpaceModal();
                 else if (hit.id === "open_empire") controller.toggleEmpireModal("cities");
                 else if (hit.id === "open_civilopedia") controller.toggleCivilopedia();
+                else if (hit.id === "toggle_sound") controller.toggleSound();
                 else if (hit.id === "options") controller.toggleOptionsModal();
                 else if (hit.id === "toggle_auto") controller.toggleUnitAutomation();
                 else if (hit.id === "open_city" && controller.selectedCityId !== null) {
@@ -600,14 +659,23 @@ export class InputHandler {
       }
     }
 
-    if (view && controller.openCityModalId === null && !controller.techModalOpen && !controller.optionsModalOpen && !controller.govModalOpen && !controller.diploModalOpen) {
+    if (
+      view &&
+      controller.openCityModalId === null &&
+      !controller.techModalOpen &&
+      !controller.optionsModalOpen &&
+      !controller.keybindsModalOpen &&
+      !controller.govModalOpen &&
+      !controller.diploModalOpen &&
+      !controller.spaceModalOpen
+    ) {
       const panSpeed = 14;
       let dx = 0;
       let dy = 0;
-      if (this.pressedKeys.has(SDLK_A) || this.pressedKeys.has(SDLK_LEFT)) dx += panSpeed;
-      if (this.pressedKeys.has(SDLK_D) || this.pressedKeys.has(SDLK_RIGHT)) dx -= panSpeed;
-      if (this.pressedKeys.has(SDLK_W) || this.pressedKeys.has(SDLK_UP)) dy += panSpeed;
-      if (this.pressedKeys.has(SDLK_S) || this.pressedKeys.has(SDLK_DOWN)) dy -= panSpeed;
+      if (this.pressedKeys.has(SDLK_LEFT)) dx += panSpeed;
+      if (this.pressedKeys.has(SDLK_RIGHT)) dx -= panSpeed;
+      if (this.pressedKeys.has(SDLK_UP)) dy += panSpeed;
+      if (this.pressedKeys.has(SDLK_DOWN)) dy -= panSpeed;
       if (dx !== 0 || dy !== 0) {
         camera.pan(dx, dy, view.topology);
       }

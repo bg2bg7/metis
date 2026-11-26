@@ -1,0 +1,70 @@
+# AGENTS.md — Instructions for AI Agents Working on Arete
+
+> [!CAUTION]
+> **PROTECTED FILES RULE**: `AGENTS.md`, `ARCHITECTURE.md`, and `ROADMAP.md` may **ONLY** be edited with **explicit user permission**. Do NOT modify, reformat, or check off items in these three files unless the user explicitly asks you to edit them.
+
+---
+
+## 1. Project Overview
+
+**Arete** is a modernized, playable implementation of **Freeciv 3.2's `civ2civ3` ruleset** built in **TypeScript + Bun** with a Freeciv-style authoritative server, decoupled client/bot architecture, and a native **SDL3** (`bun:ffi`) desktop client rendering Freeciv's **Hexemplio** tileset.
+
+### Non-Negotiable Constraints
+- **Language & Runtime**: TypeScript on **Bun** (monorepo with Bun workspaces).
+- **Zero Chrome / Electron**: Never introduce Electron, Chromium, Puppeteer, or WebView wrappers. The desktop client is native **SDL3 + SDL3_image + SDL3_ttf** via `bun:ffi`.
+- **Hardcoded `civ2civ3` Ruleset**: All game rules and data tables are hardcoded in TypeScript under `packages/shared/src/ruleset/`. **Do NOT build a modding system or runtime `.ruleset` parser.**
+- **License**: **AGPLv3** (`LICENSE`). Self-contained Hexemplio/Amplio2 sprite sheets live in `assets/hexemplio/` (GPLv2+, credited in `assets/hexemplio/CREDITS.txt`).
+- **Faithful `civ2civ3` Numbers First**: Match Freeciv 3.2 `civ2civ3` mechanics and numbers first. Balance changes will only be applied after `civ2civ3` is fully implemented.
+
+---
+
+## 2. Mandatory Workflow for Every Task
+
+Follow these steps in order for every task:
+
+1. **Read Context First**:
+   - Read this file (`AGENTS.md`) and the relevant sections of `ARCHITECTURE.md` before modifying any code.
+   - Check `ROADMAP.md` if your task references a milestone item.
+2. **Verify `civ2civ3` Ground Truth (Never Guess Stats)**:
+   - When implementing units, buildings, wonders, governments, terrains, or formulas, inspect the local Freeciv 3.2 ruleset files at `/usr/share/freeciv/civ2civ3/*.ruleset` (and `/usr/share/freeciv/civ2civ3/README.civ2civ3`) to confirm exact values.
+   - Never invent stats or substitute Civ4/Civ5/Civ6 rules for `civ2civ3` rules.
+3. **Respect Package Boundaries**:
+   - Follow the strict dependency DAG defined in `ARCHITECTURE.md`. Never import `@arete/server` or `@arete/client-sdl` from `@arete/engine` or `@arete/shared`.
+4. **Write Focused Tests**:
+   - Every new mechanic, protocol command, layout rule, or bugfix MUST include or update unit/integration tests in `packages/<pkg>/test/`.
+   - For SDL3 rendering tests, use `SDL_SetHint("SDL_VIDEO_DRIVER", "dummy")` and `SDL_SetHint("SDL_RENDER_DRIVER", "software")` so `bun test` runs headlessly with zero display server required.
+5. **Verify Before Finishing (Mandatory)**:
+   - Run both `typecheck` and `test` and confirm **0 errors** and **0 failures**:
+     ```bash
+     bun run typecheck && bun test
+     ```
+     *(If `bun` is not in default `PATH`, invoke `/home/ptdn/.bun/bin/bun` directly.)*
+6. **Git Discipline**:
+   - **NEVER run `git commit`, `git push`, `git reset`, or `git rebase`** unless the user explicitly tells you to.
+   - Leave the working tree clean of temporary scripts or debug logs.
+
+---
+
+## 3. Exact Commands Reference
+
+| Action | Command |
+|---|---|
+| Strict TypeScript check | `bun run typecheck` (or `/home/ptdn/.bun/bin/bun x tsc --noEmit`) |
+| Run full test suite | `bun test` (or `/home/ptdn/.bun/bin/bun test`) |
+| Run headless 4-bot sim | `bun run sim --seed 42 --turns 50 --bots 4` |
+| Start WebSocket server | `bun run server --port 7777 --players 2` |
+| Launch native SDL3 client (local quick-play) | `bun run client --seed 42 --bots 3` |
+| Launch native SDL3 client (connect to server) | `bun run client --connect ws://127.0.0.1:7777/ws --name Human` |
+
+---
+
+## 4. Critical Do's & Don'ts (Common Pitfalls)
+
+- **DO NOT use `Math.random()` anywhere in `@arete/engine` or `@arete/shared`.** Always use `state.rng` (`SeededRng`). Determinism is verified by `hashGameState()`.
+- **DO update `hashGameState()` in `packages/engine/src/state.ts`** whenever you add persistent fields to `GameState`, `PlayerState`, `CityState`, `UnitState`, or `TileState`.
+- **DO NOT let `@arete/bot` or `@arete/client-sdl` read `GameState`.** Both MUST operate strictly on fog-of-war-filtered `PlayerView` received over `ClientTransport`.
+- **DO NOT use pointy-top (`odd-r`) hex math.** Arete uses **flat-top (`odd-q`)** hexes (`N, NE, SE, S, SW, NW` neighbors) matching Hexemplio's `126×64` sprites (`HEX_COL_STEP = 63`, `HEX_ROW_STEP = 64`).
+- **DO NOT remove `SDL_SCALEMODE_NEAREST`** on loaded sprite sheets. Bilinear filtering bleeds the opaque bright green `[0, 255, 0, 255]` 1px cell borders from Freeciv sprite sheets onto the map.
+- **DO NOT draw city labels or unit badges inside the terrain tile loop.** Always draw them in Pass 4 of `ClientRenderer.renderMap()` so southern hexes never clip them.
+- **DO NOT make `Escape` quit the SDL3 window.** `Escape` closes the active modal (City / Tech / Options) or cancels unit/city selection and clears `hoverPath`.
+- **DO keep `strict: true` and `noUncheckedIndexedAccess: true` happy.** Avoid `any`; use explicit type guards or non-null assertions only when bounds are proven.

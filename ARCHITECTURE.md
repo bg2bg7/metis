@@ -1,0 +1,151 @@
+# ARCHITECTURE.md — Codebase Layout & Structural Invariants
+
+> [!CAUTION]
+> **PROTECTED FILE**: This file may **ONLY** be edited with **explicit user permission**.
+
+---
+
+## 1. Monorepo Package Dependency DAG
+
+Arete is a Bun workspace monorepo with 6 packages. Dependencies MUST strictly follow this acyclic graph (no upward or circular imports):
+
+```mermaid
+flowchart TD
+  SHARED["@arete/shared<br/>Hex math, SeededRng, hardcoded civ2civ3 tables"]
+  ENGINE["@arete/engine<br/>Authoritative deterministic simulation"]
+  PROTO["@arete/protocol<br/>Wire messages & Transport abstraction"]
+  SERVER["@arete/server<br/>GameRoom & Bun.serve WebSocket server"]
+  BOT["@arete/bot<br/>Fog-respecting HeuristicBot & sim runner"]
+  CLIENT["@arete/client-sdl<br/>Native SDL3 + Hexemplio client (bun:ffi)"]
+
+  ENGINE --> SHARED
+  PROTO --> SHARED
+  PROTO --> ENGINE
+  SERVER --> SHARED
+  SERVER --> ENGINE
+  SERVER --> PROTO
+  BOT --> SHARED
+  BOT --> ENGINE
+  BOT --> PROTO
+  BOT --> SERVER
+  CLIENT --> SHARED
+  CLIENT --> ENGINE
+  CLIENT --> PROTO
+  CLIENT --> SERVER
+  CLIENT --> BOT
+```
+
+### Boundary Rules
+- `@arete/shared`: **Zero** internal or external runtime dependencies. Pure data and math.
+- `@arete/engine`: **Zero** networking, filesystem, or SDL dependencies. Pure state transitions (`applyCommand`) and fog projection (`buildPlayerView`).
+- `@arete/protocol`: Defines the sole contract (`ClientMessage`, `ServerMessage`, `ClientTransport`, `ServerClientConnection`) between server and all clients (human or bot).
+- `@arete/server`: Owns the authoritative `GameState` inside `GameRoom`. Never exposes `GameState` to clients; only emits fog-filtered `PlayerView` and visible `GameEvent[]`.
+- `@arete/bot`: Connects via `ClientTransport` (`MemoryTransportPair` for sims/tests, `WebSocketClientTransport` for live games). Must **never** import or inspect server `GameState`.
+- `@arete/client-sdl`: Native SDL3 frontend via `bun:ffi`. Connects via `ClientTransport` (either an in-process `GameRoom` + bots for local quick-play, or WebSocket via `--connect`).
+
+---
+
+## 2. Directory & File Inventory
+
+```text
+arete/
+├── AGENTS.md                       # Protected agent instructions
+├── ARCHITECTURE.md                 # Protected architecture & invariants (this file)
+├── ROADMAP.md                      # Protected milestone roadmap to full civ2civ3
+├── LICENSE                         # AGPLv3
+├── package.json                    # Bun workspaces & scripts
+├── tsconfig.json                   # Strict TS config + workspace path aliases
+├── assets/
+│   └── hexemplio/                  # Self-contained Freeciv 3.2 GPLv2+ .spec & .png sheets
+│       ├── CREDITS.txt
+│       ├── hexemplio/              # terrain, water1, forests, hills, mountains, rivers, roads, cities, select, grid, embellishments
+│       └── amplio2/                # units.{spec,png}
+└── packages/
+    ├── shared/src/
+    │   ├── rng.ts                  # SeededRng (Mulberry32, serializable)
+    │   ├── hex.ts                  # Flat-top odd-q hex math, X-wrap, 19-tile spiral
+    │   └── ruleset/
+    │       ├── terrains.ts         # 13 terrains, 10 resources, tile extras
+    │       ├── units.ts            # UnitTypeDef + SINGLE_MOVE = 3 fragments
+    │       ├── buildings.ts        # BuildingDef (city improvements)
+    │       ├── techs.ts            # All 87 Freeciv 3.2 civ2civ3 techs + DAG/goal helpers
+    │       ├── governments.ts      # GovernmentDef (penalty threshold, trade bonus, upkeep)
+    │       └── index.ts            # Re-exports + getTechUnlocks()
+    ├── engine/src/
+    │   ├── state.ts                # GameState, CityState, UnitState, PlayerView, hashGameState()
+    │   ├── mapgen.ts               # Seeded fractal-noise continent/biome/resource mapgen
+    │   ├── visibility.ts           # Per-player unknown/fogged/visible grid & buildPlayerView()
+    │   ├── pathfinding.ts          # Wrap-aware hex A* (movement fragments, roads, rivers, fog)
+    │   ├── combat.ts               # civ2civ3 combat (killstack=false), bombard, predictCombatOdds()
+    │   ├── city.ts                 # Tile yields, 19-tile auto-governor, growth, buildQueue
+    │   └── actions.ts              # applyCommand(), alternating & simultaneous phase state machine
+    ├── protocol/src/
+    │   ├── messages.ts             # PROTOCOL_VERSION, ClientMessage, ServerMessage, parsers
+    │   └── transport.ts            # ClientTransport, MemoryTransportPair, WebSocketClientTransport
+    ├── server/src/
+    │   ├── room.ts                 # GameRoom (lobby, command dispatch, event/view filtering)
+    │   ├── ws-server.ts            # Bun.serve WebSocket server (/ws)
+    │   └── cli.ts                  # `bun run server` CLI
+    ├── bot/src/
+    │   ├── bot-client.ts           # Fog-respecting HeuristicBot over ClientTransport
+    │   └── sim-runner.ts           # `bun run sim` headless multi-bot simulation CLI
+    └── client-sdl/src/
+        ├── sdl3.ts                 # bun:ffi bindings (libSDL3, libSDL3_image, libSDL3_ttf)
+        ├── spec-parser.ts          # Pure Freeciv .spec sprite-sheet parser
+        ├── atlas.ts                # Lazy GPU texture atlas + tag mappings (NEAREST scale mode)
+        ├── hex-projection.ts       # Flat-top Hexemplio projection (63x64) & Camera
+        ├── client-state.ts         # Pure ClientController (selection, pathing, modals, options)
+        ├── city-modal.ts           # Interactive 19-tile citizen selector & build queue modal
+        ├── tech-layout.ts          # Pure top-to-bottom 87-tech layered DAG layout
+        ├── tech-modal.ts           # Scrollable DAG + right-hand hovered/active tech inspector
+        ├── options-modal.ts        # Options modal (Show Tile Borders toggle)
+        ├── renderer.ts             # 4-pass layered map renderer + top/bottom HUD + modals
+        ├── input.ts                # SDL3 event router (modal isolation, camera, hotkeys)
+        └── cli.ts                  # `bun run client` entrypoint (local quick-play or --connect)
+```
+
+---
+
+## 3. Strict Structural Invariants
+
+### 3.1 Determinism & State Hashing
+- **Rule**: Given identical `GameConfig` (including `seed`) and identical ordered commands, `@arete/engine` MUST produce bit-identical states.
+- **Implementation**:
+  - All randomness uses `state.rng` (`SeededRng`). `Math.random()` is forbidden in `shared/` and `engine/`.
+  - All entity iterations that affect simulation order (cities, units, players, combat targets) MUST sort by numeric `id` before mutating state or consuming `rng`.
+  - Every new persistent field in `GameState` MUST be mixed into `hashGameState()` in `packages/engine/src/state.ts`.
+
+### 3.2 Authoritative Server & Fog-of-War Isolation
+- **Rule**: Clients and bots MUST NEVER receive unseen tiles, hidden enemy units, enemy internal city details, or out-of-vision events.
+- **Implementation**:
+  - `buildPlayerView(state, playerId)` strips `terrain`/`resource`/`extras` on `unknown` tiles, returns memory snapshots on `fogged` tiles, excludes enemy units on non-`visible` tiles, and omits `ownDetails` on enemy cities.
+  - `GameRoom.isEventVisibleTo(ev, playerId)` filters emitted `GameEvent[]` before sending `state_update`.
+
+### 3.3 Flat-Top (`odd-q`) Hex Geometry & Hexemplio Projection
+- **Rule**: The entire codebase uses **flat-top `odd-q` offset coordinates** `(col, row)` stored in row-major order `idx = row * width + col`.
+- **Neighbors**: Clockwise from North — `N, NE, SE, S, SW, NW` (direct North `(col, row-1)` and direct South `(col, row+1)` exist on every column).
+- **Hexemplio Pixel Geometry** (measured directly from `assets/hexemplio/hexemplio/terrain.png`):
+  - Sprite dimensions: `HEX_TILE_W = 126`, `HEX_TILE_H = 64`.
+  - Exact flat-top polygon vertices within `126×64`: `(46,0), (79,0), (108,32), (79,63), (46,63), (17,32)`.
+  - Zero-gap tiling steps: `HEX_COL_STEP = 63`, `HEX_ROW_STEP = 64`.
+  - World top-left: `x = col * 63`, `y = (row + (col & 1) * 0.5) * 64`.
+  - Cylindrical X-wrap (`wrapX = true`) requires **even** `topology.width`; wrap width is `topology.width * 63`.
+
+### 3.4 Artifact-Free 4-Pass SDL3 Rendering
+- **Scale Mode**: `Sdl3Context.loadTexture()` MUST call `SDL_SetTextureScaleMode(tex, SDL_SCALEMODE_NEAREST)` so GPU bilinear filtering never bleeds the opaque bright green `[0, 255, 0, 255]` 1px cell dividers in Freeciv sprite sheets.
+- **Zero-Gap Subpixel Safety**: Tile draw coordinates are integer-snapped (`Math.floor(sx)`, `Math.floor(sy)`, `Math.ceil(w)`, `Math.ceil(h)`), and Layer 0 base terrain expands by `(sx - 1, sy, w + 2, h + 1)` to prevent 1px subpixel cracks on any GPU at any zoom.
+- **4-Pass Z-Order in `ClientRenderer.renderMap()`**:
+  1. **Pass 1**: Terrain layers (base, overlay, extras, resources) + optional hex tile borders (`showTileBorders`), sorted north-to-south (row by row, even columns then odd columns).
+  2. **Pass 2**: City sprites and Unit sprites (plus unit selection ring).
+  3. **Pass 3**: Hover hex outline and selected-unit A* path dots (only when a unit is explicitly selected and no modal is open).
+  4. **Pass 4**: World-space UI labels (city name/size banners centered to measured TTF width, unit HP/owner/stack badges, combat odds tooltip).
+- **Modal Clipping**: Scrollable views (such as the Tech Tree DAG) MUST clip with `sdl.setClipRect()` and restore via `sdl.clearClipRect()`.
+
+### 3.5 Input, Selection & Modal Isolation
+- **No Auto-Selection**: Units are NOT auto-selected on `game_start` or `turn_started` (`Tab` jumps to the next movable unit).
+- **Modal Exclusivity**: When any modal (`openCityModalId`, `techModalOpen`, `optionsModalOpen`) is open, `InputHandler` routes all events exclusively to that modal and suppresses map pan/hover/clicks.
+- **`Escape` Semantics**: `Escape` closes the currently open modal, or calls `controller.clearSelection()` (clearing `selectedUnitId`, `selectedCityId`, `hoverPath`, `hoverOdds`). `Escape` MUST NEVER quit the application.
+
+### 3.6 Phase State Machine
+- `@arete/engine` supports both `turnMode: "alternating"` (one active player per phase; default for single-player and deterministic sims) and `turnMode: "simultaneous"` (all alive players act concurrently; turn advances when all alive players submit `end_turn`).
+- All new commands MUST pass through `applyCommand()`'s turn-mode guard before mutating state.

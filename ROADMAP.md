@@ -120,13 +120,13 @@ Source of truth on disk: `/usr/share/freeciv/civ2civ3/*.ruleset` and `README.civ
 - [x] **AI Difficulty Tiers**: Added configurable difficulty presets (`Chieftain`, `Prince`, `Monarch`, `Emperor`) in `packages/shared/src/ruleset/difficulty.ts`, selectable in New Game / Host Server (`lobby-screen.ts`) and CLI (`--difficulty`), pairing hybrid AI brain selection (`HeuristicBot` on Chieftain, `StrategicBot` on Prince/Monarch/Emperor) with transparent bot-only production/research scaling and starting bonuses (zero fog-of-war cheating, mixed into `hashGameState()`).
 - [x] **Strategic AI Pass 2**: Tuned multi-front war orchestration (`war-planner.ts`), faster Lakes/high-land early Settler expansion cadence (`macro.ts`), scaled naval transport/escort deficits for `Continents`/`Archipelago` (`unit-groups.ts`), and added `--benchmark-leaders` per-leader telemetry reporting in `sim-runner.ts`.
 
+### Milestone 14 — Civilopedia & Flavor Lore `[COMPLETED]`
+- [x] **Structured Lore & Flavor Text (`@arete/shared`)**: Added concise historical/flavor entries (`tagline`, `history`, optional `tip`) for all **284 ruleset entities** (**87 Techs**, **73 Buildings & Wonders**, **57 Units**, **12 Nations**, **24 Leaders**, **8 Traits**, **14 Terrains**, and **9 Governments**) under `packages/shared/src/ruleset/lore/`, cleanly separated from mechanical stats, with ranked cross-category search (`searchCivilopedia`).
+- [x] **In-Game & Main Menu Civilopedia Modal (`@arete/client-sdl`)**: Built a categorized, live-searchable, cross-linked overlay Civilopedia modal (`civilopedia-modal.ts`) with Back/Forward history, Hexemplio sprite & nation swatch previews, inline Resources & Tile Extras sub-sections, live Nation-discounted build costs in-game (base costs from Main Menu), `F1` / `?` / HUD / Main Menu entry points, and `[?]` / right-click cross-links from City, Tech, Diplomacy, and Government modals.
+
 ---
 
 ## Upcoming Milestones
-
-### Milestone 14 — Civilopedia & Flavor Lore
-- [ ] **Structured Lore & Flavor Text (`@arete/shared`)**: Add concise historical/flavor entries for all **87 Techs**, **73 Buildings & Wonders**, **57 Units**, **12 Nations**, **24 Leaders**, **8 Traits**, **14 Terrains**, and **9 Governments**, cleanly separated from mechanical stats.
-- [ ] **In-Game Civilopedia Modal (`@arete/client-sdl`)**: Build a categorized, searchable, cross-linked in-game Civilopedia (`F1` / `[?]` hotkey and right-click/info links from City, Tech, Diplomacy, and Gov modals) rendering both flavor text and live ruleset stats (including effective nation-discounted costs where applicable).
 
 ### Milestone 15 — Empire Advisors, Demographics & Turn-History Graphs
 - [ ] **Turn-History Telemetry (`@arete/engine`)**: Deterministically record compact per-turn empire snapshots (score, population, cities, military power, science, gold, culture) for live analytics and replays.

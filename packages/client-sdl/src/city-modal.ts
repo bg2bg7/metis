@@ -17,6 +17,7 @@ import {
   hexSpiral,
   hexToIndex,
   UNIT_TYPES,
+  type CivilopediaRef,
   type HexCoord,
   type NationId,
   type SpecialistId,
@@ -48,7 +49,8 @@ export type CityModalHit =
   | { readonly kind: "specialist"; readonly specialist: SpecialistId; readonly delta: number }
   | { readonly kind: "queue_up"; readonly queueIndex: number }
   | { readonly kind: "queue_remove"; readonly queueIndex: number }
-  | { readonly kind: "catalog_item"; readonly target: ProductionTarget };
+  | { readonly kind: "catalog_item"; readonly target: ProductionTarget }
+  | { readonly kind: "pedia"; readonly ref: CivilopediaRef };
 
 export interface CityModalHitBox {
   readonly x: number;
@@ -488,10 +490,11 @@ export class CityModalRenderer {
     const canBuy = !isCap && !details.boughtThisTurn && remShields > 0 && !details.inDisorder && (controller.view?.self.gold ?? 0) >= buyCost;
 
     const buyBtnW = 94;
+    const pediaW = 24;
     sdl.setDrawColor(38, 60, 88, 255);
-    sdl.fillRect(px + 8, y, pw - 22 - buyBtnW, 24);
+    sdl.fillRect(px + 8, y, pw - 26 - buyBtnW - pediaW, 24);
     sdl.setDrawColor(120, 175, 235, 255);
-    sdl.drawRect(px + 8, y, pw - 22 - buyBtnW, 24);
+    sdl.drawRect(px + 8, y, pw - 26 - buyBtnW - pediaW, 24);
     drawText(
       isCap ? `1. ${active.name} (Shields -> Gold)` : `1. ${active.name} (${details.shieldStock}/${active.cost}s, ${activeTurns})`,
       px + 14,
@@ -500,6 +503,23 @@ export class CityModalRenderer {
       250,
       255,
     );
+
+    const activePediaX = px + pw - 8 - buyBtnW - 4 - pediaW;
+    sdl.setDrawColor(40, 56, 84, 255);
+    sdl.fillRect(activePediaX, y, pediaW, 24);
+    sdl.setDrawColor(115, 160, 225, 255);
+    sdl.drawRect(activePediaX, y, pediaW, 24);
+    drawText("?", activePediaX + 8, y + 3, 215, 238, 255);
+    this.hitBoxes.push({
+      x: activePediaX,
+      y,
+      w: pediaW,
+      h: 24,
+      action: {
+        kind: "pedia",
+        ref: { category: details.production.kind === "unit" ? "units" : "buildings", id: details.production.id },
+      },
+    });
 
     const buyX = px + pw - 8 - buyBtnW;
     sdl.setDrawColor(canBuy ? 42 : 34, canBuy ? 88 : 38, canBuy ? 56 : 46, 255);
@@ -528,6 +548,19 @@ export class CityModalRenderer {
       sdl.setDrawColor(28, 36, 52, 255);
       sdl.fillRect(px + 8, y, pw - 16, 24);
       drawText(`${i + 2}. ${info.name} (${info.cost}s, ${t})`, px + 14, y + 3, 215, 225, 240);
+
+      // [?] info button
+      const qPediaX = px + pw - 102;
+      sdl.setDrawColor(40, 56, 84, 255);
+      sdl.fillRect(qPediaX, y + 2, 22, 20);
+      drawText("?", qPediaX + 7, y + 3, 215, 238, 255);
+      this.hitBoxes.push({
+        x: qPediaX,
+        y: y + 2,
+        w: 22,
+        h: 20,
+        action: { kind: "pedia", ref: { category: q.kind === "unit" ? "units" : "buildings", id: q.id } },
+      });
 
       // [Up] button
       const upX = px + pw - 74;
@@ -606,7 +639,21 @@ export class CityModalRenderer {
         isUnit ? 235 : 225,
         isUnit ? 255 : 185,
       );
-      this.hitBoxes.push({ x: bx, y: by, w: colW, h: 22, action: { kind: "catalog_item", target: opt } });
+      this.hitBoxes.push({ x: bx, y: by, w: colW - 22, h: 22, action: { kind: "catalog_item", target: opt } });
+      // Compact [?] info button on right edge of catalog item (preserves R-click for immediate production)
+      const cpX = bx + colW - 21;
+      sdl.setDrawColor(38, 54, 80, 255);
+      sdl.fillRect(cpX, by + 1, 20, 20);
+      sdl.setDrawColor(105, 148, 212, 255);
+      sdl.drawRect(cpX, by + 1, 20, 20);
+      drawText("?", cpX + 6, by + 2, 215, 238, 255);
+      this.hitBoxes.push({
+        x: cpX,
+        y: by + 1,
+        w: 20,
+        h: 20,
+        action: { kind: "pedia", ref: { category: isUnit ? "units" : "buildings", id: opt.id } },
+      });
     }
 
     // Buildings already built & active trade routes

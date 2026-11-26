@@ -1,5 +1,6 @@
 import { canResearchTech } from "@arete/shared";
 import type { CityModalRenderer } from "./city-modal";
+import type { CivilopediaModalRenderer } from "./civilopedia-modal";
 import type { ClientController } from "./client-state";
 import type { DiploModalRenderer } from "./diplo-modal";
 import type { EventFeedRenderer } from "./event-feed";
@@ -23,6 +24,7 @@ import {
   SDLK_E,
   SDLK_ESCAPE,
   SDLK_F,
+  SDLK_F1,
   SDLK_G,
   SDLK_H,
   SDLK_I,
@@ -31,16 +33,20 @@ import {
   SDLK_L,
   SDLK_LCTRL,
   SDLK_LEFT,
+  SDLK_LSHIFT,
   SDLK_M,
   SDLK_N,
   SDLK_O,
   SDLK_P,
   SDLK_Q,
+  SDLK_QUESTION,
   SDLK_R,
   SDLK_RCTRL,
   SDLK_RETURN,
   SDLK_RIGHT,
+  SDLK_RSHIFT,
   SDLK_S,
+  SDLK_SLASH,
   SDLK_SPACE,
   SDLK_T,
   SDLK_TAB,
@@ -79,6 +85,7 @@ export class InputHandler {
     minimap?: MinimapRenderer,
     eventFeed?: EventFeedRenderer,
     stackPanel?: StackPanelRenderer,
+    civilopediaModal?: CivilopediaModalRenderer,
   ): { quit: boolean } {
     const view = controller.view;
 
@@ -89,15 +96,36 @@ export class InputHandler {
         continue;
       }
 
+      // Civilopedia overlay intercepts input first (stacks on top of any open modal)
+      if (controller.civilopedia.open) {
+        if (civilopediaModal) {
+          const pRes = controller.civilopedia.processEvents([ev], civilopediaModal);
+          if (pRes.quit) return { quit: true };
+          if (pRes.closed) controller.onTextInputChange?.(false);
+        } else if (ev.type === "key_down" && !ev.repeat && (ev.key === SDLK_ESCAPE || ev.key === SDLK_F1)) {
+          controller.closeCivilopedia();
+        }
+        continue;
+      }
+
       // Tech Tree modal intercepts input while open
       if (controller.techModalOpen) {
         if (ev.type === "key_down" && !ev.repeat) {
           if (ev.key === SDLK_ESCAPE || ev.key === SDLK_T) {
             this.techDragging = false;
             controller.closeTechModal();
+          } else if (ev.key === SDLK_F1) {
+            controller.openCivilopedia(
+              techModal.hoveredTechId ? { category: "techs", id: techModal.hoveredTechId } : undefined,
+            );
           }
         } else if (ev.type === "mouse_wheel") {
           techModal.scrollBy(0, -ev.y * 56);
+        } else if (ev.type === "mouse_down" && ev.button === 3) {
+          const hit = techModal.hitTest(ev.x, ev.y);
+          if (hit?.kind === "tech") {
+            controller.openCivilopedia({ category: "techs", id: hit.techId });
+          }
         } else if (ev.type === "mouse_down" && ev.button === 1) {
           if (techModal.isInsideDag(ev.x, ev.y)) {
             this.techDragging = true;
@@ -108,6 +136,7 @@ export class InputHandler {
             const hit = techModal.hitTest(ev.x, ev.y);
             if (hit?.kind === "close") controller.closeTechModal();
             else if (hit?.kind === "clear_goal") controller.setResearchGoal(null);
+            else if (hit?.kind === "pedia") controller.openCivilopedia(hit.ref);
           }
         } else if (ev.type === "mouse_motion") {
           if (this.techDragging) {
@@ -153,6 +182,15 @@ export class InputHandler {
         if (ev.type === "key_down" && !ev.repeat) {
           if (ev.key === SDLK_ESCAPE || ev.key === SDLK_P) {
             controller.closeDiploModal();
+          } else if (ev.key === SDLK_F1) {
+            controller.openCivilopedia();
+          }
+        } else if (ev.type === "mouse_down" && ev.button === 3 && diploModal && view) {
+          const hit = diploModal.hitTest(ev.x, ev.y);
+          if (hit?.kind === "select_player") {
+            const pInfo = view.players.find((p) => p.id === hit.playerId);
+            if (pInfo?.leaderId) controller.openCivilopedia({ category: "leaders", id: pInfo.leaderId });
+            else if (pInfo?.nationId) controller.openCivilopedia({ category: "nations", id: pInfo.nationId });
           }
         } else if (ev.type === "mouse_down" && ev.button === 1 && diploModal) {
           const hit = diploModal.hitTest(ev.x, ev.y);
@@ -161,6 +199,7 @@ export class InputHandler {
           else if (hit?.kind === "propose") controller.proposeTreaty(hit.toPlayerId, hit.clauses);
           else if (hit?.kind === "respond") controller.respondTreaty(hit.treatyId, hit.accept);
           else if (hit?.kind === "declare_war") controller.declareWar(hit.targetPlayerId);
+          else if (hit?.kind === "pedia") controller.openCivilopedia(hit.ref);
         }
         continue;
       }
@@ -170,12 +209,20 @@ export class InputHandler {
         if (ev.type === "key_down" && !ev.repeat) {
           if (ev.key === SDLK_ESCAPE || ev.key === SDLK_V) {
             controller.closeGovModal();
+          } else if (ev.key === SDLK_F1) {
+            controller.openCivilopedia(
+              view ? { category: "governments", id: view.self.government } : undefined,
+            );
           }
+        } else if (ev.type === "mouse_down" && ev.button === 3 && govModal) {
+          const govId = govModal.hitTestRow(ev.x, ev.y);
+          if (govId) controller.openCivilopedia({ category: "governments", id: govId });
         } else if (ev.type === "mouse_down" && ev.button === 1 && govModal) {
           const hit = govModal.hitTest(ev.x, ev.y);
           if (hit?.kind === "close") controller.closeGovModal();
           else if (hit?.kind === "rate_delta") controller.adjustTaxRate(hit.rate, hit.delta);
           else if (hit?.kind === "revolution") controller.startRevolution(hit.government);
+          else if (hit?.kind === "pedia") controller.openCivilopedia(hit.ref);
         }
         continue;
       }
@@ -229,6 +276,8 @@ export class InputHandler {
       if (controller.openCityModalId !== null) {
         if (ev.type === "key_down" && !ev.repeat && ev.key === SDLK_ESCAPE) {
           controller.closeCityModal();
+        } else if (ev.type === "key_down" && !ev.repeat && ev.key === SDLK_F1) {
+          controller.openCivilopedia();
         } else if (ev.type === "mouse_wheel") {
           controller.cityCatalogScroll = Math.max(0, controller.cityCatalogScroll + (ev.y > 0 ? -1 : 1));
         } else if (ev.type === "mouse_down" && (ev.button === 1 || ev.button === 3)) {
@@ -273,6 +322,9 @@ export class InputHandler {
                   controller.enqueueCityProduction(cid, hit.target);
                 }
                 break;
+              case "pedia":
+                controller.openCivilopedia(hit.ref);
+                break;
             }
           }
         }
@@ -284,7 +336,10 @@ export class InputHandler {
           this.pressedKeys.add(ev.key);
           if (!ev.repeat) {
             const ctrlDown = this.pressedKeys.has(SDLK_LCTRL) || this.pressedKeys.has(SDLK_RCTRL);
-            if (ctrlDown && ev.key === SDLK_Z) {
+            const shiftDown = this.pressedKeys.has(SDLK_LSHIFT) || this.pressedKeys.has(SDLK_RSHIFT);
+            if (ev.key === SDLK_F1 || ev.key === SDLK_QUESTION || (shiftDown && ev.key === SDLK_SLASH)) {
+              controller.toggleCivilopedia();
+            } else if (ctrlDown && ev.key === SDLK_Z) {
               controller.undoLastOrder();
             } else if (ctrlDown && ev.key === SDLK_S) {
               controller.requestSaveGame();
@@ -424,6 +479,7 @@ export class InputHandler {
                 else if (hit.id === "open_gov") controller.toggleGovModal();
                 else if (hit.id === "open_diplo") controller.toggleDiploModal();
                 else if (hit.id === "open_space") controller.toggleSpaceModal();
+                else if (hit.id === "open_civilopedia") controller.toggleCivilopedia();
                 else if (hit.id === "options") controller.toggleOptionsModal();
                 else if (hit.id === "toggle_auto") controller.toggleUnitAutomation();
                 else if (hit.id === "open_city" && controller.selectedCityId !== null) {

@@ -76,6 +76,7 @@ arete/
     │       ├── dialogue.ts         # 5-tier Civ 4 attitude types & per-leader diplomatic dialogue (24 leaders + fallbacks)
     │       ├── difficulty.ts       # AI Difficulty Tiers (Chieftain, Prince, Monarch, Emperor) & bot scaling presets
     │       ├── world-rules.ts      # Space Race, Culture/Victory, Pollution, Barbarians & Disasters rules
+    │       ├── lore/               # Structured historical/flavor lore for all 284 ruleset entities & Civilopedia search
     │       └── index.ts            # Re-exports + getTechUnlocks()
     ├── engine/src/
     │   ├── state.ts                # GameState, CityState, UnitState, PlayerView, hashGameState()
@@ -136,6 +137,7 @@ arete/
         ├── diplo-modal.ts          # Master-detail Diplomacy Modal: Nations/Leaders, Dialogue, +/- Attitude & Treaties ([P])
         ├── spy-modal.ts            # Diplomat / Spy action picker & City Investigation report
         ├── space-modal.ts          # Victory Status & Space Race assembly/launch modal ([H])
+        ├── civilopedia-modal.ts    # Overlay Civilopedia modal: 8 tabs, live search, Back/Forward, sprites & cross-links ([F1]/[?])
         ├── options-modal.ts        # Options modal (Tile/National Borders, Minimap, Sound, Save [Ctrl+S], Return to Main Menu)
         ├── renderer.ts             # 4-pass layered map renderer + HUD overlays + modals + lobby + replay mode
         ├── input.ts                # SDL3 event router (modal isolation, overlays, camera, hotkeys, Ctrl+S save)

@@ -10,6 +10,7 @@ import {
   GOVERNMENTS,
   TECHS,
   UNIT_TYPES,
+  type CivilopediaRef,
   type TechId,
 } from "@arete/shared";
 import type { DrawTextFn } from "./city-modal";
@@ -20,7 +21,8 @@ import { buildTechTreeLayout, type TechTreeLayout } from "./tech-layout";
 export type TechModalHit =
   | { readonly kind: "close" }
   | { readonly kind: "clear_goal" }
-  | { readonly kind: "tech"; readonly techId: TechId };
+  | { readonly kind: "tech"; readonly techId: TechId }
+  | { readonly kind: "pedia"; readonly ref: CivilopediaRef };
 
 export interface TechModalHitBox {
   readonly x: number;
@@ -369,6 +371,21 @@ export class TechModalRenderer {
                 ? "On Goal Path"
                 : "Locked";
       drawText(`Status: ${status}  (Tier ${depth + 1})`, px + 14, y, 185, 215, 245);
+      // [?] Civilopedia button for inspected tech
+      const tpW = 68;
+      const tpX = px + pw - tpW - 12;
+      sdl.setDrawColor(40, 58, 88, 255);
+      sdl.fillRect(tpX, y - 3, tpW, 22);
+      sdl.setDrawColor(115, 165, 230, 255);
+      sdl.drawRect(tpX, y - 3, tpW, 22);
+      drawText("Info [?]", tpX + 8, y - 1, 215, 238, 255);
+      this.hitBoxes.push({
+        x: tpX,
+        y: y - 3,
+        w: tpW,
+        h: 22,
+        action: { kind: "pedia", ref: { category: "techs", id: techId } },
+      });
       y += 24;
 
       if (!isKnown) {

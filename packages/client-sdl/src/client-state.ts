@@ -36,6 +36,7 @@ import {
   TERRAINS,
   UNIT_TYPES,
   type BuildingId,
+  type CivilopediaRef,
   type DialogueTrigger,
   type GovernmentId,
   type HexCoord,
@@ -46,6 +47,7 @@ import {
   type UnitTypeId,
 } from "@arete/shared";
 import type { SoundEffectId } from "./audio";
+import { CivilopediaState } from "./civilopedia-modal";
 import { formatGameEvent, type EventLogEntry } from "./event-feed";
 
 export interface SpyModalTarget {
@@ -101,6 +103,8 @@ export class ClientController {
   spaceModalOpen = false;
   spyModal: SpyModalTarget | null = null;
   investigatedCity: InvestigatedCityReport | null = null;
+  readonly civilopedia = new CivilopediaState();
+  onTextInputChange?: (active: boolean) => void;
   paradropMode = false;
   options: ClientOptions = {
     showTileBorders: false,
@@ -147,6 +151,24 @@ export class ClientController {
       ...(this.nationId ? { nationId: this.nationId } : {}),
       ...(this.leaderId ? { leaderId: this.leaderId } : {}),
     });
+  }
+
+  openCivilopedia(ref?: CivilopediaRef): void {
+    this.civilopedia.openTo(ref);
+    this.onTextInputChange?.(true);
+  }
+
+  closeCivilopedia(): void {
+    this.civilopedia.close();
+    this.onTextInputChange?.(false);
+  }
+
+  toggleCivilopedia(ref?: CivilopediaRef): void {
+    if (this.civilopedia.open && !ref) {
+      this.closeCivilopedia();
+    } else {
+      this.openCivilopedia(ref);
+    }
   }
 
   requestSaveGame(): boolean {

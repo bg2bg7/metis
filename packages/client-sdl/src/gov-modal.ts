@@ -1,12 +1,13 @@
 import type { PlayerView } from "@arete/engine";
-import { GOVERNMENT_ORDER, GOVERNMENTS, TECHS, type GovernmentId } from "@arete/shared";
+import { GOVERNMENT_ORDER, GOVERNMENTS, TECHS, type CivilopediaRef, type GovernmentId } from "@arete/shared";
 import type { DrawTextFn } from "./city-modal";
 import type { Sdl3Context } from "./sdl3";
 
 export type GovModalHit =
   | { readonly kind: "close" }
   | { readonly kind: "rate_delta"; readonly rate: "tax" | "luxury" | "science"; readonly delta: number }
-  | { readonly kind: "revolution"; readonly government: Exclude<GovernmentId, "anarchy"> };
+  | { readonly kind: "revolution"; readonly government: Exclude<GovernmentId, "anarchy"> }
+  | { readonly kind: "pedia"; readonly ref: CivilopediaRef };
 
 export interface GovModalHitBox {
   readonly x: number;
@@ -19,9 +20,19 @@ export interface GovModalHitBox {
 export class GovModalRenderer {
   private readonly sdl: Sdl3Context;
   hitBoxes: GovModalHitBox[] = [];
+  private rowRects: Array<{ x: number; y: number; w: number; h: number; govId: GovernmentId }> = [];
 
   constructor(sdl: Sdl3Context) {
     this.sdl = sdl;
+  }
+
+  hitTestRow(x: number, y: number): GovernmentId | null {
+    for (const r of this.rowRects) {
+      if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) {
+        return r.govId;
+      }
+    }
+    return null;
   }
 
   hitTest(x: number, y: number): GovModalHit | null {
@@ -41,6 +52,7 @@ export class GovModalRenderer {
     drawText: DrawTextFn,
   ): void {
     this.hitBoxes = [];
+    this.rowRects = [];
     const sdl = this.sdl;
     const self = view.self;
     const curGov = GOVERNMENTS[self.government];
@@ -184,11 +196,27 @@ export class GovModalRenderer {
       sdl.fillRect(mx + 18, rowY, modalW - 36, rowH - 4);
       sdl.setDrawColor(isCurrent ? 130 : 60, isCurrent ? 200 : 75, isCurrent ? 255 : 105, 255);
       sdl.drawRect(mx + 18, rowY, modalW - 36, rowH - 4);
+      this.rowRects.push({ x: mx + 18, y: rowY, w: modalW - 36, h: rowH - 4, govId });
+
+      // Compact [?] Civilopedia button for this government
+      const gpX = mx + 24;
+      sdl.setDrawColor(40, 56, 84, 255);
+      sdl.fillRect(gpX, rowY + 5, 22, 22);
+      sdl.setDrawColor(110, 155, 220, 255);
+      sdl.drawRect(gpX, rowY + 5, 22, 22);
+      drawText("?", gpX + 7, rowY + 7, 215, 238, 255);
+      this.hitBoxes.push({
+        x: gpX,
+        y: rowY + 5,
+        w: 22,
+        h: 22,
+        action: { kind: "pedia", ref: { category: "governments", id: govId } },
+      });
 
       const upkeepStr = `${g.unitUpkeepType === "gold" ? `${g.unitUpkeepFactor}g` : `${g.unitUpkeepFactor}s`} (free ${g.freeUnits})`;
       const cwStr = `C:${g.baseCorruptionPct}% W:${g.baseWastePct}%`;
       const empStr = `Emp:/${g.empireSizeBase}`;
-      drawText(g.name, mx + 28, rowY + 6, unlocked ? 245 : 145, unlocked ? 245 : 150, unlocked ? 250 : 165);
+      drawText(g.name, mx + 52, rowY + 6, unlocked ? 245 : 145, unlocked ? 245 : 150, unlocked ? 250 : 165);
       drawText(
         `Max ${g.maxRatePct}% | Upkeep ${upkeepStr} | ${cwStr} | ${empStr} | ML ${g.martialLawMax}x${g.martialLawEach}`,
         mx + 175,

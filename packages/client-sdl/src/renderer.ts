@@ -9,6 +9,7 @@ import {
   UNIT_TAG,
 } from "./atlas";
 import { CityModalRenderer } from "./city-modal";
+import { CivilopediaModalRenderer, type CivilopediaState } from "./civilopedia-modal";
 import type { ClientController } from "./client-state";
 import { DiploModalRenderer } from "./diplo-modal";
 import { EventFeedRenderer } from "./event-feed";
@@ -48,6 +49,7 @@ export interface HudButtonRect {
     | "open_gov"
     | "open_diplo"
     | "open_space"
+    | "open_civilopedia"
     | "open_city"
     | "toggle_auto"
     | "options";
@@ -104,6 +106,7 @@ export class ClientRenderer {
   readonly diploModal: DiploModalRenderer;
   readonly spaceModal: SpaceModalRenderer;
   readonly spyModal: SpyModalRenderer;
+  readonly civilopediaModal: CivilopediaModalRenderer;
   readonly minimap: MinimapRenderer;
   readonly eventFeed: EventFeedRenderer;
   readonly stackPanel: StackPanelRenderer;
@@ -121,6 +124,7 @@ export class ClientRenderer {
     this.diploModal = new DiploModalRenderer(sdl);
     this.spaceModal = new SpaceModalRenderer(sdl);
     this.spyModal = new SpyModalRenderer(sdl);
+    this.civilopediaModal = new CivilopediaModalRenderer(sdl, atlas);
     this.minimap = new MinimapRenderer(sdl);
     this.eventFeed = new EventFeedRenderer(sdl);
     this.stackPanel = new StackPanelRenderer(sdl);
@@ -128,8 +132,18 @@ export class ClientRenderer {
     this.replayHud = new ReplayHudRenderer(sdl);
   }
 
-  renderLobby(lobby: LobbyController, viewportW: number, viewportH: number): void {
-    this.lobbyRenderer.render(lobby, viewportW, viewportH, this.drawText);
+  renderLobby(
+    lobby: LobbyController,
+    viewportW: number,
+    viewportH: number,
+    civilopedia?: CivilopediaState,
+  ): void {
+    const showPedia = Boolean(civilopedia?.open);
+    this.lobbyRenderer.render(lobby, viewportW, viewportH, this.drawText, !showPedia);
+    if (showPedia && civilopedia) {
+      this.civilopediaModal.render(civilopedia, viewportW, viewportH, this.drawText, null);
+      this.sdl.present();
+    }
   }
 
   renderReplay(replay: ReplayViewerController, camera: Camera): void {
@@ -257,6 +271,18 @@ export class ClientRenderer {
       this.spyModal.renderInvestigationReport(controller.investigatedCity, camera.viewportW, camera.viewportH, this.drawText);
     } else if (view.gameOver) {
       this.renderGameOverBanner(view, camera.viewportW, camera.viewportH);
+    }
+
+    // Civilopedia stacks cleanly on top of any active modal
+    if (controller.civilopedia.open) {
+      const selfNationId = view.players.find((p) => p.id === view.self.id)?.nationId ?? null;
+      this.civilopediaModal.render(
+        controller.civilopedia,
+        camera.viewportW,
+        camera.viewportH,
+        this.drawText,
+        selfNationId,
+      );
     }
 
     sdl.present();
@@ -819,6 +845,15 @@ export class ClientRenderer {
     const govX = resX - govW - 6;
     const diploX = govX - diploW - 6;
     const spaceX = diploX - spaceW - 6;
+    const pediaW = 34;
+    const pediaX = spaceX - pediaW - 6;
+
+    this.sdl.setDrawColor(42, 56, 86, 255);
+    this.sdl.fillRect(pediaX, 5, pediaW, 28);
+    this.sdl.setDrawColor(125, 175, 235, 255);
+    this.sdl.drawRect(pediaX, 5, pediaW, 28);
+    this.drawText("?", pediaX + 12, 10, 235, 245, 255);
+    this.hudButtons.push({ id: "open_civilopedia", x: pediaX, y: 5, w: pediaW, h: 28 });
 
     this.sdl.setDrawColor(36, 62, 68, 255);
     this.sdl.fillRect(spaceX, 5, spaceW, 28);

@@ -7,6 +7,7 @@ export * from "./nations";
 export * from "./dialogue";
 export * from "./difficulty";
 export * from "./world-rules";
+export * from "./lore";
 
 import { BUILDINGS, type BuildingId } from "./buildings";
 import { GOVERNMENTS, type GovernmentId } from "./governments";

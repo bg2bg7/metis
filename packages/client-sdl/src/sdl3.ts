@@ -22,6 +22,8 @@ export const SDLK_TAB = 0x00000009;
 export const SDLK_RETURN = 0x0000000d;
 export const SDLK_ESCAPE = 0x0000001b;
 export const SDLK_SPACE = 0x00000020;
+export const SDLK_SLASH = 0x0000002f;
+export const SDLK_QUESTION = 0x0000003f;
 export const SDLK_DELETE = 0x0000007f;
 export const SDLK_A = 0x00000061;
 export const SDLK_B = 0x00000062;
@@ -49,12 +51,15 @@ export const SDLK_W = 0x00000077;
 export const SDLK_X = 0x00000078;
 export const SDLK_Y = 0x00000079;
 export const SDLK_Z = 0x0000007a;
+export const SDLK_F1 = 0x4000003a;
 export const SDLK_RIGHT = 0x4000004f;
 export const SDLK_LEFT = 0x40000050;
 export const SDLK_DOWN = 0x40000051;
 export const SDLK_UP = 0x40000052;
 export const SDLK_LCTRL = 0x400000e0;
+export const SDLK_LSHIFT = 0x400000e1;
 export const SDLK_RCTRL = 0x400000e4;
+export const SDLK_RSHIFT = 0x400000e5;
 
 export type SdlEvent =
   | { readonly type: "quit" }

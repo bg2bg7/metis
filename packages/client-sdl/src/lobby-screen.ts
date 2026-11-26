@@ -34,7 +34,7 @@ import {
   type WorldAgeId,
 } from "@arete/shared";
 import type { DrawTextFn } from "./city-modal";
-import { SDLK_BACKSPACE, SDLK_ESCAPE, SDLK_RETURN, type SdlEvent, type Sdl3Context } from "./sdl3";
+import { SDLK_BACKSPACE, SDLK_ESCAPE, SDLK_F1, SDLK_RETURN, type SdlEvent, type Sdl3Context } from "./sdl3";
 
 export type MenuScreen =
   | "main_menu"
@@ -109,6 +109,7 @@ export type LobbyLaunchAction =
 
 export type LobbyHit =
   | { readonly kind: "nav"; readonly screen: MenuScreen }
+  | { readonly kind: "open_civilopedia" }
   | { readonly kind: "quit" }
   | { readonly kind: "tab"; readonly tab: LobbyTab }
   | { readonly kind: "focus"; readonly field: LobbyFieldId }
@@ -463,7 +464,7 @@ export class LobbyController {
     };
   }
 
-  handleHit(hit: LobbyHit): { quit: boolean; launch: LobbyLaunchAction | null } {
+  handleHit(hit: LobbyHit): { quit: boolean; launch: LobbyLaunchAction | null; openCivilopedia?: boolean } {
     switch (hit.kind) {
       case "nav":
         this.navigate(hit.screen);
@@ -538,19 +539,23 @@ export class LobbyController {
         return { quit: false, launch: null };
       case "launch":
         return { quit: false, launch: this.buildLaunchAction() };
+      case "open_civilopedia":
+        return { quit: false, launch: null, openCivilopedia: true };
     }
   }
 
   processEvents(
     events: readonly SdlEvent[],
     renderer: LobbyRenderer,
-  ): { quit: boolean; launch: LobbyLaunchAction | null } {
+  ): { quit: boolean; launch: LobbyLaunchAction | null; openCivilopedia?: boolean } {
     for (const ev of events) {
       if (ev.type === "quit") return { quit: true, launch: null };
       if (ev.type === "text_input") {
         this.appendText(ev.text);
       } else if (ev.type === "key_down") {
-        if (ev.key === SDLK_BACKSPACE) {
+        if (ev.key === SDLK_F1 && !ev.repeat) {
+          return { quit: false, launch: null, openCivilopedia: true };
+        } else if (ev.key === SDLK_BACKSPACE) {
           this.backspace();
         } else if (ev.key === SDLK_ESCAPE && !ev.repeat) {
           if (this.focusedField) {
@@ -566,7 +571,7 @@ export class LobbyController {
         const hit = renderer.hitTest(ev.x, ev.y);
         if (hit) {
           const res = this.handleHit(hit);
-          if (res.quit || res.launch) return res;
+          if (res.quit || res.launch || res.openCivilopedia) return res;
         } else {
           this.focusedField = null;
         }
@@ -855,7 +860,7 @@ export class LobbyRenderer {
   ): void {
     const sdl = this.sdl;
     const cardW = Math.min(460, viewportW - 40);
-    const cardH = Math.min(460, viewportH - 40);
+    const cardH = Math.min(516, viewportH - 40);
     const cx = Math.floor((viewportW - cardW) / 2);
     const cy = Math.floor((viewportH - cardH) / 2);
 
@@ -875,12 +880,13 @@ export class LobbyRenderer {
       { label: "Multiplayer (Host / Join)", hit: { kind: "nav", screen: "multiplayer_host" } },
       { label: "Load Saved Game", hit: { kind: "nav", screen: "load_game" } },
       { label: "Replay Viewer", hit: { kind: "nav", screen: "replays" } },
+      { label: "Civilopedia [F1]", hit: { kind: "open_civilopedia" } },
       { label: "Quit", hit: { kind: "quit" }, danger: true },
     ];
 
     const bx = cx + 44;
     const bw = cardW - 88;
-    let by = cy + 114;
+    let by = cy + 108;
     for (const item of items) {
       const bg: [number, number, number] = item.primary
         ? [42, 104, 68]
@@ -892,8 +898,8 @@ export class LobbyRenderer {
         : item.danger
           ? [210, 115, 122]
           : [98, 132, 184];
-      this.drawBtn(bx, by, bw, 46, item.label, bg, border, item.hit, drawText, 20);
-      by += 58;
+      this.drawBtn(bx, by, bw, 42, item.label, bg, border, item.hit, drawText, 20);
+      by += 52;
     }
 
     drawText(lobby.statusMessage, cx + 32, cy + cardH - 34, 175, 195, 220);
@@ -904,6 +910,7 @@ export class LobbyRenderer {
     viewportW: number,
     viewportH: number,
     drawText: DrawTextFn,
+    present = true,
   ): void {
     this.hitBoxes = [];
     const sdl = this.sdl;
@@ -913,7 +920,7 @@ export class LobbyRenderer {
 
     if (lobby.screen === "main_menu") {
       this.renderMainMenu(lobby, viewportW, viewportH, drawText);
-      sdl.present();
+      if (present) sdl.present();
       return;
     }
 
@@ -1223,6 +1230,6 @@ export class LobbyRenderer {
     );
 
     drawText(lobby.statusMessage, cx + 24, cy + cardH - 44, 245, 215, 130);
-    sdl.present();
+    if (present) sdl.present();
   }
 }

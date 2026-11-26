@@ -12,6 +12,7 @@ import { createMemoryTransportPair, WebSocketClientTransport, type ClientTranspo
 import { GameRoom, startWebSocketServer, type AreteWsServer } from "@arete/server";
 import { HexemplioAtlas } from "./atlas";
 import { AudioManager } from "./audio";
+import { CivilopediaState } from "./civilopedia-modal";
 import { ClientController } from "./client-state";
 import { Camera } from "./hex-projection";
 import { InputHandler } from "./input";
@@ -234,11 +235,16 @@ async function main(): Promise<void> {
   let session: ActiveSession | null = null;
   let replayViewer: ReplayViewerController | null = null;
   let lobby: LobbyController | null = null;
+  const lobbyCivilopedia = new CivilopediaState();
   let returnToMenuRequested = false;
 
   const wireSessionCallbacks = (s: ActiveSession) => {
     s.controller.onReturnToMainMenu = () => {
       returnToMenuRequested = true;
+    };
+    s.controller.onTextInputChange = (active) => {
+      if (active) sdl.startTextInput();
+      else sdl.stopTextInput();
     };
   };
 
@@ -313,9 +319,25 @@ async function main(): Promise<void> {
           camera.resize(ev.width, ev.height);
         }
       }
+      if (lobbyCivilopedia.open) {
+        const pRes = lobbyCivilopedia.processEvents(events, renderer.civilopediaModal);
+        if (pRes.quit) {
+          cleanupAndExit();
+          return;
+        }
+        renderer.renderLobby(lobby, camera.viewportW, camera.viewportH, lobbyCivilopedia);
+        setTimeout(loop, 16);
+        return;
+      }
       const res = lobby.processEvents(events, renderer.lobbyRenderer);
       if (res.quit) {
         cleanupAndExit();
+        return;
+      }
+      if (res.openCivilopedia) {
+        lobbyCivilopedia.openTo();
+        renderer.renderLobby(lobby, camera.viewportW, camera.viewportH, lobbyCivilopedia);
+        setTimeout(loop, 16);
         return;
       }
       if (res.launch) {
@@ -334,7 +356,7 @@ async function main(): Promise<void> {
           }
         }
       } else {
-        renderer.renderLobby(lobby, camera.viewportW, camera.viewportH);
+        renderer.renderLobby(lobby, camera.viewportW, camera.viewportH, lobbyCivilopedia);
       }
       setTimeout(loop, 16);
       return;
@@ -356,6 +378,7 @@ async function main(): Promise<void> {
         renderer.minimap,
         renderer.eventFeed,
         renderer.stackPanel,
+        renderer.civilopediaModal,
       );
       if (res.quit) {
         cleanupAndExit();

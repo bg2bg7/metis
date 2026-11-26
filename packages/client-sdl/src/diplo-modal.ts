@@ -8,6 +8,7 @@ import {
   LEADERS,
   NATIONS,
   TRAITS,
+  type CivilopediaRef,
   type DialogueTrigger,
 } from "@arete/shared";
 import type { DrawTextFn } from "./city-modal";
@@ -18,7 +19,8 @@ export type DiploModalHit =
   | { readonly kind: "select_player"; readonly playerId: number }
   | { readonly kind: "propose"; readonly toPlayerId: number; readonly clauses: readonly TreatyClause[] }
   | { readonly kind: "respond"; readonly treatyId: number; readonly accept: boolean }
-  | { readonly kind: "declare_war"; readonly targetPlayerId: number };
+  | { readonly kind: "declare_war"; readonly targetPlayerId: number }
+  | { readonly kind: "pedia"; readonly ref: CivilopediaRef };
 
 export interface DiploModalHitBox {
   readonly x: number;
@@ -259,6 +261,38 @@ export class DiploModalRenderer {
           ? `${nation.name} (${pInfo?.name ?? `Player ${activeDiplo.playerId}`})`
           : pInfo?.name ?? `Player ${activeDiplo.playerId}`;
       drawText(headerTitle, rightX + 30, dy, 250, 245, 215);
+
+      // Compact [?] Civilopedia links for Leader / Nation
+      let infoBtnX = rightX + rightW - 14;
+      if (nation) {
+        infoBtnX -= 76;
+        this.drawBtn(
+          infoBtnX,
+          dy,
+          76,
+          22,
+          "Nation [?]",
+          [38, 54, 82],
+          [115, 160, 225],
+          { kind: "pedia", ref: { category: "nations", id: nation.id } },
+          drawText,
+        );
+        infoBtnX -= 6;
+      }
+      if (leader) {
+        infoBtnX -= 78;
+        this.drawBtn(
+          infoBtnX,
+          dy,
+          78,
+          22,
+          "Leader [?]",
+          [38, 54, 82],
+          [115, 160, 225],
+          { kind: "pedia", ref: { category: "leaders", id: leader.id } },
+          drawText,
+        );
+      }
 
       const traitLine = [
         nation ? `[${TRAITS[nation.traits[0]].name} / ${TRAITS[nation.traits[1]].name}]` : null,

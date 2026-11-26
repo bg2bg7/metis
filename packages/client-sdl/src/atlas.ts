@@ -22,13 +22,27 @@ export const TERRAIN_LAYER0_TAG: Record<TerrainId, string> = {
 
 export const TERRAIN_LAYER1_TAG: Partial<Record<TerrainId, string>> = {
   inaccessible: "t.l1.inaccessible1",
-  hills: "t.l1.hills1",
-  mountains: "t.l1.mountains1",
-  forest: "t.l1.forest1",
-  jungle: "t.l1.jungle1",
   swamp: "t.l1.swamp1",
   tundra: "t.l1.tundra1",
   glacier: "t.l1.arctic1",
+};
+
+/**
+ * Connected 6-direction Layer 2 terrain overlays in Hexemplio (`hills.spec`, `mountains.spec`, `forests.spec`).
+ * Combine with `_n{0|1}e{0|1}se{0|1}s{0|1}w{0|1}nw{0|1}`.
+ */
+export const TERRAIN_LAYER2_PREFIX: Partial<Record<TerrainId, string>> = {
+  hills: "t.l2.hills",
+  mountains: "t.l2.mountains",
+  forest: "t.l2.forest",
+  jungle: "t.l2.jungle",
+};
+
+export const TERRAIN_LAYER2_ISOLATED_TAG: Partial<Record<TerrainId, string>> = {
+  hills: "t.l2.hills_n0e0se0s0w0nw0",
+  mountains: "t.l2.mountains_n0e0se0s0w0nw0",
+  forest: "t.l2.forest_n0e0se0s0w0nw0",
+  jungle: "t.l2.jungle_n0e0se0s0w0nw0",
 };
 
 export const RESOURCE_TAG: Record<ResourceId, string> = {

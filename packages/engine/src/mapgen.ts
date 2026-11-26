@@ -130,11 +130,13 @@ export function createGameState(config: GameConfig, playerSetups: readonly Playe
     players.set(player.id, player);
     playerOrder.push(player.id);
 
-    // Classic civ2civ3-style start: 2 Settlers + 1 Explorer + 1 Warriors (+ optional Emperor AI defender)
+    // Default start: 2 Settlers + 1 Worker + 2 Warriors + 1 Explorer (+ optional Emperor AI defender)
     spawnUnit(player.id, "settlers", start);
     spawnUnit(player.id, "settlers", start);
-    spawnUnit(player.id, "explorer", start);
+    spawnUnit(player.id, "workers", start);
     spawnUnit(player.id, "warriors", start);
+    spawnUnit(player.id, "warriors", start);
+    spawnUnit(player.id, "explorer", start);
     if (setup.isBot && diffPreset.aiExtraStartingWarriors > 0) {
       for (let w = 0; w < diffPreset.aiExtraStartingWarriors; w++) {
         spawnUnit(player.id, "warriors", start);

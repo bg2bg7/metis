@@ -44,6 +44,7 @@ import {
   RESOURCE_TAG,
   TERRAIN_LAYER0_TAG,
   TERRAIN_LAYER1_TAG,
+  TERRAIN_LAYER2_ISOLATED_TAG,
   UNIT_TAG,
 } from "./atlas";
 import {
@@ -726,6 +727,8 @@ export class CivilopediaModalRenderer {
       const l0 = this.atlas.getSprite(TERRAIN_LAYER0_TAG[tid]);
       const l1Tag = TERRAIN_LAYER1_TAG[tid];
       const l1 = l1Tag ? this.atlas.getSprite(l1Tag) : null;
+      const l2Tag = TERRAIN_LAYER2_ISOLATED_TAG[tid];
+      const l2 = l2Tag ? this.atlas.getSprite(l2Tag) : null;
       if (l0) {
         sdl.setDrawColor(14, 20, 32, 255);
         sdl.fillRect(innerX, cy, 96, 54);
@@ -734,6 +737,9 @@ export class CivilopediaModalRenderer {
         sdl.drawTexture(l0.tex, l0.rect.x, l0.rect.y, l0.rect.w, l0.rect.h, innerX + 3, cy + 4, 90, 46);
         if (l1) {
           sdl.drawTexture(l1.tex, l1.rect.x, l1.rect.y, l1.rect.w, l1.rect.h, innerX + 3, cy + 4, 90, 46);
+        }
+        if (l2) {
+          sdl.drawTexture(l2.tex, l2.rect.x, l2.rect.y, l2.rect.w, l2.rect.h, innerX + 3, cy + 4, 90, 46);
         }
         titleX = innerX + 108;
       }

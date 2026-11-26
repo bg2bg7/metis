@@ -6,6 +6,7 @@ import {
   RESOURCE_TAG,
   TERRAIN_LAYER0_TAG,
   TERRAIN_LAYER1_TAG,
+  TERRAIN_LAYER2_PREFIX,
   UNIT_TAG,
 } from "./atlas";
 import { CityModalRenderer } from "./city-modal";
@@ -105,6 +106,68 @@ interface CachedText {
   tex: Pointer;
   w: number;
   h: number;
+}
+
+export interface HexConnectionMask {
+  readonly n: 0 | 1;
+  readonly e: 0 | 1;
+  readonly se: 0 | 1;
+  readonly s: 0 | 1;
+  readonly w: 0 | 1;
+  readonly nw: 0 | 1;
+}
+
+const HEXEMPLIO_DIR_ORDER = ["nw", "n", "e", "se", "s", "w"] as const;
+export type HexemplioDir = (typeof HEXEMPLIO_DIR_ORDER)[number];
+
+/**
+ * Computes the 6-direction Freeciv Hexemplio iso-hex connection bitmask for a flat-top `odd-q` tile.
+ * Verified pixel-centroid mapping from `assets/hexemplio/hexemplio/rivers.png`:
+ *   Arete N  (0) -> Hexemplio `nw`
+ *   Arete NE (1) -> Hexemplio `n`
+ *   Arete SE (2) -> Hexemplio `e`
+ *   Arete S  (3) -> Hexemplio `se`
+ *   Arete SW (4) -> Hexemplio `s`
+ *   Arete NW (5) -> Hexemplio `w`
+ */
+export function computeHexConnectionMask(
+  view: PlayerView,
+  tile: TileView,
+  matches: (neighbor: TileView) => boolean,
+): HexConnectionMask {
+  const { col, row } = tile;
+  const odd = col & 1;
+  const neighborCoords: readonly [number, number][] = [
+    [col, row - 1],           // 0: N  -> nw
+    [col + 1, row - 1 + odd], // 1: NE -> n
+    [col + 1, row + odd],     // 2: SE -> e
+    [col, row + 1],           // 3: S  -> se
+    [col - 1, row + odd],     // 4: SW -> s
+    [col - 1, row - 1 + odd], // 5: NW -> w
+  ];
+
+  const bits: (0 | 1)[] = [0, 0, 0, 0, 0, 0];
+  for (let i = 0; i < 6; i++) {
+    const [nc, nr] = neighborCoords[i]!;
+    const wrapped = wrapCoord({ col: nc, row: nr }, view.topology);
+    if (!wrapped) continue;
+    const nt = view.tiles[hexToIndex(wrapped, view.topology)];
+    if (!nt || nt.visibility === "unknown") continue;
+    if (matches(nt)) bits[i] = 1;
+  }
+
+  return {
+    nw: bits[0]!,
+    n: bits[1]!,
+    e: bits[2]!,
+    se: bits[3]!,
+    s: bits[4]!,
+    w: bits[5]!,
+  };
+}
+
+function formatHexemplioMask(m: HexConnectionMask): string {
+  return `n${m.n}e${m.e}se${m.se}s${m.s}w${m.w}nw${m.nw}`;
 }
 
 export interface RenderedTextSpan {
@@ -472,7 +535,7 @@ export class ClientRenderer {
 
     // Pass 1: Terrain tiles & optional hex tile borders
     for (const d of visibleDraws) {
-      this.drawTile(d.tile, d.sx, d.sy, tileW, tileH);
+      this.drawTile(view, d.tile, d.sx, d.sy, tileW, tileH);
       if (controller.options.showTileBorders) {
         this.drawHexOutline(d.sx, d.sy, z, 220, 230, 245, 70);
       }
@@ -809,7 +872,7 @@ export class ClientRenderer {
     this.sdl.drawTexture(sp.tex, sp.rect.x, sp.rect.y, sp.rect.w, sp.rect.h, x, y, w, h);
   }
 
-  private drawTile(tile: TileView, sx: number, sy: number, w: number, h: number): void {
+  private drawTile(view: PlayerView, tile: TileView, sx: number, sy: number, w: number, h: number): void {
     if (!tile.terrain) return;
     const tint = tile.visibility === "fogged" ? 135 : 255;
 
@@ -852,10 +915,31 @@ export class ClientRenderer {
       this.drawSpriteAt(l1, sx, sy, w, h, tint);
     }
 
-    const extras = tile.extras ?? [];
-    if (extras.includes("river")) {
-      this.drawSpriteAt("road.river_s_n0e0se0s0w0nw0", sx, sy, w, h, tint);
+    const l2Prefix = TERRAIN_LAYER2_PREFIX[tile.terrain];
+    if (l2Prefix) {
+      const tMask = computeHexConnectionMask(view, tile, (nt) => nt.terrain === tile.terrain);
+      this.drawSpriteAt(`${l2Prefix}_${formatHexemplioMask(tMask)}`, sx, sy, w, h, tint);
     }
+
+    const extras = tile.extras ?? [];
+    const isWaterTile = TERRAINS[tile.terrain].isWater;
+
+    // Connected rivers on land tiles (linking to adjacent rivers and water bodies)
+    if (extras.includes("river")) {
+      const rMask = computeHexConnectionMask(view, tile, (nt) =>
+        Boolean(nt.extras?.includes("river") || (nt.terrain && TERRAINS[nt.terrain].isWater)),
+      );
+      this.drawSpriteAt(`road.river_s_${formatHexemplioMask(rMask)}`, sx, sy, w, h, tint);
+    } else if (isWaterTile) {
+      // River mouths / outlets flowing into adjacent water tiles
+      const outMask = computeHexConnectionMask(view, tile, (nt) => Boolean(nt.extras?.includes("river")));
+      for (const dir of HEXEMPLIO_DIR_ORDER) {
+        if (outMask[dir]) {
+          this.drawSpriteAt(`road.river_outlet_${dir}`, sx, sy, w, h, tint);
+        }
+      }
+    }
+
     if (extras.includes("farmland")) {
       this.drawSpriteAt("tx.farmland", sx, sy, w, h, tint);
     } else if (extras.includes("irrigation")) {
@@ -864,12 +948,30 @@ export class ClientRenderer {
     if (extras.includes("mine")) {
       this.drawSpriteAt("tx.mine", sx, sy, w, h, tint);
     }
+
+    // Connected Maglev / Railroad / Road networks
     if (extras.includes("maglev")) {
-      this.drawSpriteAt("road.maglev_n0e0se0s0w0nw0", sx, sy, w, h, tint);
+      const mMask = computeHexConnectionMask(view, tile, (nt) => Boolean(nt.extras?.includes("maglev")));
+      this.drawSpriteAt(`road.maglev_${formatHexemplioMask(mMask)}`, sx, sy, w, h, tint);
     } else if (extras.includes("railroad")) {
-      this.drawSpriteAt("road.rail_n0e0se0s0w0nw0", sx, sy, w, h, tint);
+      const rrMask = computeHexConnectionMask(view, tile, (nt) =>
+        Boolean(nt.extras?.includes("railroad") || nt.extras?.includes("maglev")),
+      );
+      this.drawSpriteAt(`road.rail_${formatHexemplioMask(rrMask)}`, sx, sy, w, h, tint);
     } else if (extras.includes("road")) {
-      this.drawSpriteAt("road.road_isolated", sx, sy, w, h, tint);
+      const rdMask = computeHexConnectionMask(view, tile, (nt) =>
+        Boolean(nt.extras?.includes("road") || nt.extras?.includes("railroad") || nt.extras?.includes("maglev")),
+      );
+      let anyConn = false;
+      for (const dir of HEXEMPLIO_DIR_ORDER) {
+        if (rdMask[dir]) {
+          this.drawSpriteAt(`road.road_${dir}`, sx, sy, w, h, tint);
+          anyConn = true;
+        }
+      }
+      if (!anyConn) {
+        this.drawSpriteAt("road.road_isolated", sx, sy, w, h, tint);
+      }
     }
     if (extras.includes("fortress")) {
       const fSprite = this.atlas.getSprite("base.fortress_bg");

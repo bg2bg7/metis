@@ -177,7 +177,7 @@ export class LobbyController {
   playerName = "Player";
   nationId: NationId | null = null; // null = Random
   leaderId: LeaderId | null = null; // null = Random
-  seedText = "42";
+  seedText = "";
 
   // Map Generation parameters
   mapScript: MapScriptId = DEFAULT_MAPGEN_PARAMS.script;
@@ -391,7 +391,11 @@ export class LobbyController {
 
     const name = this.playerName.trim() || "Player";
     const dims = MAP_SIZE_PRESETS[this.mapSize];
-    const seed = Math.max(1, Number.parseInt(this.seedText, 10) || 42);
+    const parsedSeed = Number.parseInt(this.seedText.trim(), 10);
+    const seed =
+      Number.isInteger(parsedSeed) && parsedSeed >= 1
+        ? parsedSeed
+        : Math.floor(Math.random() * 999999) + 1;
     const mapGen = this.getMapGenParams();
 
     const nationPatch = {
@@ -636,15 +640,27 @@ export class LobbyRenderer {
     focused: boolean,
     field: LobbyFieldId,
     drawText: DrawTextFn,
+    placeholder?: string,
   ): void {
-    drawText(label, x, y + 6, 195, 210, 232);
+    drawText(label, x, y, 195, 210, 232, "body", { maxWidth: Math.max(40, labelW - 6), centerHeight: 28, shrinkToFit: true });
     const fx = x + labelW;
     const fw = Math.max(60, w - labelW);
     this.sdl.setDrawColor(focused ? 34 : 20, focused ? 46 : 26, focused ? 68 : 40, 255);
     this.sdl.fillRect(fx, y, fw, 28);
     this.sdl.setDrawColor(focused ? 125 : 70, focused ? 190 : 90, focused ? 255 : 124, 255);
     this.sdl.drawRect(fx, y, fw, 28);
-    drawText(focused ? `${value}_` : value, fx + 8, y + 5, 245, 248, 255);
+    const showingPlaceholder = !focused && !value && Boolean(placeholder);
+    const display = focused ? `${value}_` : value || placeholder || "";
+    drawText(
+      display,
+      fx + 8,
+      y,
+      showingPlaceholder ? 132 : 245,
+      showingPlaceholder ? 148 : 248,
+      showingPlaceholder ? 174 : 255,
+      "small",
+      { maxWidth: Math.max(20, fw - 16), centerHeight: 28 },
+    );
     this.hitBoxes.push({ x: fx, y, w: fw, h: 28, hit: { kind: "focus", field } });
   }
 
@@ -754,6 +770,7 @@ export class LobbyRenderer {
       lobby.focusedField === "seed",
       "seed",
       drawText,
+      "Random (unset)",
     );
     this.drawBtn(
       x + w - 78,

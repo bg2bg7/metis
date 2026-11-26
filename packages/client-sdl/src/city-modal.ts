@@ -27,6 +27,7 @@ import {
   RESOURCE_TAG,
   TERRAIN_LAYER0_TAG,
   TERRAIN_LAYER1_TAG,
+  TERRAIN_LAYER2_ISOLATED_TAG,
 } from "./atlas";
 import type { ClientController } from "./client-state";
 import {
@@ -363,6 +364,14 @@ export class CityModalRenderer {
           if (l1Sp) {
             sdl.setTextureColorMod(l1Sp.tex, tint, tint, tint);
             sdl.drawTexture(l1Sp.tex, l1Sp.rect.x, l1Sp.rect.y, l1Sp.rect.w, l1Sp.rect.h, item.sx, item.sy, drawW, drawH);
+          }
+        }
+        const l2Tag = TERRAIN_LAYER2_ISOLATED_TAG[tile.terrain];
+        if (l2Tag) {
+          const l2Sp = this.atlas.getSprite(l2Tag);
+          if (l2Sp) {
+            sdl.setTextureColorMod(l2Sp.tex, tint, tint, tint);
+            sdl.drawTexture(l2Sp.tex, l2Sp.rect.x, l2Sp.rect.y, l2Sp.rect.w, l2Sp.rect.h, item.sx, item.sy, drawW, drawH);
           }
         }
         if (tile.resource) {

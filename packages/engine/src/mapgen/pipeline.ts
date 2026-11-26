@@ -50,22 +50,40 @@ export function generateMap(
   const isLand = new Uint8Array(count);
   const landHeight = new Float64Array(count);
   const relief = new Float64Array(count);
-  const elevSpan = Math.max(1e-4, 1 - seaLevel);
 
+  // Measure actual land elevation & ridge dynamic range so every script (including Lakes)
+  // utilizes the full [0, 1] relief range for hills and mountains instead of compressing them.
+  let maxLandElev = seaLevel + 1e-4;
+  let minLandRidge = Number.POSITIVE_INFINITY;
+  let maxLandRidge = Number.NEGATIVE_INFINITY;
   for (let i = 0; i < count; i++) {
     if (elevation[i]! >= seaLevel) {
       isLand[i] = 1;
+      if (elevation[i]! > maxLandElev) maxLandElev = elevation[i]!;
+      const r = ridge[i]!;
+      if (r < minLandRidge) minLandRidge = r;
+      if (r > maxLandRidge) maxLandRidge = r;
+    }
+  }
+  const elevSpan = Math.max(1e-4, maxLandElev - seaLevel);
+  const ridgeSpan = Math.max(1e-4, maxLandRidge - minLandRidge);
+
+  for (let i = 0; i < count; i++) {
+    if (isLand[i]) {
       const h = Math.max(0, Math.min(1, (elevation[i]! - seaLevel) / elevSpan));
+      const rNorm = Number.isFinite(minLandRidge)
+        ? Math.max(0, Math.min(1, (ridge[i]! - minLandRidge) / ridgeSpan))
+        : ridge[i]!;
       landHeight[i] = h;
-      relief[i] = Math.max(0, Math.min(1, h * 0.48 + ridge[i]! * 0.52));
+      relief[i] = Math.max(0, Math.min(1, h * 0.45 + rNorm * 0.55));
     }
   }
 
   // World Age shifts mountain & hill thresholds
   const mountainThresh =
-    params.worldAge === "young" ? 0.66 : params.worldAge === "old" ? 0.80 : 0.73;
+    params.worldAge === "young" ? 0.67 : params.worldAge === "old" ? 0.80 : 0.74;
   const hillThresh =
-    params.worldAge === "young" ? 0.49 : params.worldAge === "old" ? 0.65 : 0.57;
+    params.worldAge === "young" ? 0.50 : params.worldAge === "old" ? 0.65 : 0.58;
 
   // =========================================================================
   // STAGE 2: Climate & Prevailing-Wind Rain-Shadow Biome Simulation
@@ -120,7 +138,7 @@ export function generateMap(
             deposit = Math.min(1.0, carry * 1.08);
             carry *= 0.72;
           } else {
-            carry = carry * 0.89 + 0.03;
+            carry = allowOuterOcean ? carry * 0.89 + 0.03 : carry * 0.93 + 0.045;
           }
           if (pass === 1) {
             advectedMoisture[idx] = Math.max(0, Math.min(1, deposit));
@@ -227,7 +245,7 @@ function chooseBiomeTerrain(
   if (rel >= hillThresh) return "hills";
 
   // Hot equatorial / subtropical zone
-  if (temp > 0.72) {
+  if (temp > 0.75) {
     if (moist < 0.34) return "desert";
     if (moist < 0.48) return "plains";
     if (moist > 0.76 && landH < 0.24) return "swamp";
@@ -236,10 +254,10 @@ function chooseBiomeTerrain(
   }
 
   // Temperate zone
-  if (moist < 0.24) return "desert";
-  if (moist < 0.44) return "plains";
+  if (moist < 0.23) return "desert";
+  if (moist < 0.41) return "plains";
   if (moist > 0.78 && landH < 0.22) return "swamp";
-  if (moist > 0.58) return "forest";
+  if (moist > 0.51) return "forest";
   return "grassland";
 }
 
@@ -501,7 +519,7 @@ function placeStructuredResources(
 ): void {
   const count = tiles.length;
   const densityRate =
-    params.resources === "sparse" ? 0.065 : params.resources === "abundant" ? 0.145 : 0.10;
+    params.resources === "sparse" ? 0.11 : params.resources === "abundant" ? 0.30 : 0.22;
 
   // Precompute valid resources per terrain
   const byTerrain = new Map<TerrainId, ResourceId[]>();
@@ -524,7 +542,7 @@ function placeStructuredResources(
   }
 
   const placedCoords = new Map<ResourceId, HexCoord[]>();
-  const minSameDist = params.resources === "abundant" ? 2 : 3;
+  const minSameDist = params.resources === "abundant" ? 1 : params.resources === "sparse" ? 3 : 2;
 
   for (let k = 0; k < count; k++) {
     const idx = order[k]!;

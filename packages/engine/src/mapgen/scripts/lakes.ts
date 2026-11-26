@@ -33,7 +33,7 @@ export const lakesScript: MapScript = {
       const ny = (row + 0.5) / height;
       // Gently lift extreme northern/southern edge rows so polar edges stay land/glacier rather than ocean bands
       const edgeDist = Math.min(ny, 1 - ny);
-      const edgeLift = edgeDist < 0.08 ? ((0.08 - edgeDist) / 0.08) * 0.25 : 0;
+      const edgeLift = edgeDist < 0.07 ? ((0.07 - edgeDist) / 0.07) * 0.16 : 0;
 
       for (let col = 0; col < width; col++) {
         const nx = (col + 0.5) / width;
@@ -47,10 +47,10 @@ export const lakesScript: MapScript = {
         ridge[idx] = spine;
 
         // Combine broad land elevation with basin hollows and highland ridges
-        let e = macroBasin * 0.56 + microBasin * 0.26 + spine * 0.18 + edgeLift;
+        let e = macroBasin * 0.52 + microBasin * 0.26 + spine * 0.22 + edgeLift;
         // Keep map top/bottom rows landlocked
         if (row === 0 || row === height - 1) {
-          e = Math.max(e, 0.65);
+          e = Math.max(e, 0.58);
         }
 
         elevation[idx] = Math.max(0, Math.min(1, e));

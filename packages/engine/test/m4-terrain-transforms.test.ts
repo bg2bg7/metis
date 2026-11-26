@@ -30,6 +30,8 @@ describe("Milestone 4 Terrain Extras & Worker/Engineer Transformations", () => {
     const t2 = state.tiles[hexToIndex({ col: 3, row: 3 }, state.topology)]!;
     t1.terrain = "hills";
     t2.terrain = "hills";
+    t1.resource = null;
+    t2.resource = null;
     t1.extras.clear();
     t2.extras.clear();
 
@@ -51,6 +53,7 @@ describe("Milestone 4 Terrain Extras & Worker/Engineer Transformations", () => {
     // Farmland + Supermarket (+50% food on irrigated grassland: 2 + 1 = 3 -> 4)
     const grass = state.tiles[hexToIndex({ col: 4, row: 3 }, state.topology)]!;
     grass.terrain = "grassland";
+    grass.resource = null;
     grass.extras.clear();
     grass.extras.add("irrigation");
     grass.extras.add("farmland");

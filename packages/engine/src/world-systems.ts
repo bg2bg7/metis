@@ -1096,78 +1096,8 @@ export function resolveGoodyHutEntry(
     return;
   }
   if (roll === 11) {
-    // Try founding a friendly city if terrain permits and no city within 2 hexes
-    const canFoundHere =
-      TERRAINS[tile.terrain].canFoundCity &&
-      ![...state.cities.values()].some((c) => hexDistance(c, coord, state.topology) <= 2);
-    if (canFoundHere) {
-      const cityId = state.nextCityId++;
-      const name = `${owner.name} ${owner.cityNameCounter++}`;
-      const hasPalace = [...state.cities.values()].some(
-        (c) => c.ownerId === owner.id && c.buildings.has("palace"),
-      );
-      const buildings = new Set<BuildingId>();
-      if (!hasPalace) buildings.add("palace");
-      state.cities.set(cityId, {
-        id: cityId,
-        name,
-        ownerId: owner.id,
-        col: coord.col,
-        row: coord.row,
-        size: 1,
-        foodStock: 0,
-        shieldStock: 0,
-        production: { kind: "unit", id: "warriors" },
-        buildQueue: [],
-        buildings,
-        workedTileIndices: [],
-        specialists: { entertainer: 0, taxman: 0, scientist: 0 },
-        manualWorkers: false,
-        culture: 0,
-        celebrating: false,
-        inDisorder: false,
-        disorderTurns: 0,
-        tradeRoutes: [],
-      });
-      events.push({ type: "city_founded", cityId, ownerId: owner.id, name, coord });
-      events.push({
-        type: "hut_entered",
-        playerId: owner.id,
-        coord,
-        outcome: "city",
-        detail: `A friendly tribe founded ${name}!`,
-      });
-      return;
-    }
-    // Otherwise grant friendly Settlers (nomads)
-    const sDef = UNIT_TYPES.settlers;
-    const nomad: UnitState = {
-      id: state.nextUnitId++,
-      type: "settlers",
-      ownerId: owner.id,
-      col: coord.col,
-      row: coord.row,
-      hp: sDef.hitpoints,
-      movesLeft: sDef.moveRate * SINGLE_MOVE,
-      veteranLevel: 0,
-      fortified: false,
-      actedThisTurn: false,
-      homeCityId: null,
-      workerTask: null,
-      fuelLeft: 0,
-      transportId: null,
-      cargoIds: [],
-      paradroppedThisTurn: false,
-      standingOrder: null,
-    };
-    state.units.set(nomad.id, nomad);
-    events.push({
-      type: "hut_entered",
-      playerId: owner.id,
-      coord,
-      outcome: "settlers",
-      detail: "Friendly nomads (Settlers) joined your empire!",
-    });
+    // Arete balance: replace instant city/settlers RNG snowball with a 75g treasury bonus
+    giveGold(75);
     return;
   }
 

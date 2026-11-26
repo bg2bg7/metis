@@ -25,7 +25,7 @@ describe("Phase 3A civ2civ3 ruleset tables", () => {
     expect(GOVERNMENTS.despotism.palaceGoldBonusPct).toBe(75);
     expect(GOVERNMENTS.despotism.empireSizeBase).toBe(10);
 
-    expect(GOVERNMENTS.monarchy.freeUnits).toBe(3);
+    expect(GOVERNMENTS.monarchy.freeUnits).toBe(4);
     expect(GOVERNMENTS.monarchy.palaceGoldBonusPct).toBe(50);
     expect(GOVERNMENTS.monarchy.celebrateTradeBonus).toBe(true);
 
@@ -36,12 +36,12 @@ describe("Phase 3A civ2civ3 ruleset tables", () => {
     expect(GOVERNMENTS.communism.cancelsMysticism).toBe(true);
 
     expect(GOVERNMENTS.fundamentalism.techReq).toBe("theology");
-    expect(GOVERNMENTS.fundamentalism.scienceBonusPct).toBe(-50);
+    expect(GOVERNMENTS.fundamentalism.scienceBonusPct).toBe(-35);
     expect(GOVERNMENTS.fundamentalism.happinessToGold).toBe(true);
     expect(GOVERNMENTS.fundamentalism.unitUpkeepFactor).toBe(2);
 
     expect(GOVERNMENTS.federation.techReq).toBe("economics");
-    expect(GOVERNMENTS.federation.bonusLuxuryPerCity).toBe(2);
+    expect(GOVERNMENTS.federation.bonusLuxuryPerCity).toBe(3);
     expect(GOVERNMENTS.federation.hasSenate).toBe(true);
     expect(GOVERNMENTS.federation.baseCorruptionPct).toBe(0);
     expect(GOVERNMENTS.federation.corruptionDistPctAfterCorp).toBe(0);

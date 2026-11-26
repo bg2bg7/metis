@@ -12,7 +12,8 @@ Source of truth on disk: `/usr/share/freeciv/civ2civ3/*.ruleset` and `README.civ
 | System | `civ2civ3` Total | Implemented Today |
 |---|---|---|
 | Technologies | 87 | **87 / 87** (100%) |
-| Terrains | 14 | **13 / 14** (Inaccessible remaining) |
+| Terrains | 14 | **14 / 14** (100%) |
+| Resources | 20 | **20 / 20** (100%) |
 | Governments | 9 | **9 / 9** (100%) |
 | Units | 57 | **57 / 57** (100%) |
 | Buildings & Wonders | 73 | **73 / 73** (100%) |
@@ -89,6 +90,6 @@ Source of truth on disk: `/usr/share/freeciv/civ2civ3/*.ruleset` and `README.civ
 
 ## Upcoming Milestones
 
-### Milestone 8 — Post-`civ2civ3` Balance Pass
-- [ ] Lock a verified 100% Freeciv 3.2 `civ2civ3` baseline tag.
-- [ ] Apply user-directed balance tweaks cleanly on top of the complete ruleset.
+### Milestone 8 — Post-`civ2civ3` Balance Pass `[COMPLETED]`
+- [x] Lock a verified 100% Freeciv 3.2 `civ2civ3` baseline tag (`civ2civ3-baseline`, including `inaccessible` terrain, all 20 tile resources, and automated `.ruleset` parity audit).
+- [x] Apply Arete's canonical post-`civ2civ3` balance pass across Combat/Logistics (1/9-move Maglev, smoothed veteran/city-defense scaling, bombard reliability, missile/nuke costs), Economy/Governments (threshold 3 early growth, Monarchy/Communism/Federation/Fundamentalism buffs, ICS curbing, growth-building upkeep relief), Tech/Buildings/Wonders (smoothed early/late tech curve, S-tier vs. situational Wonder & core building cost tuning), and Victory/World Systems (12,000 Culture @ 50% lead, faster min Space Race flight, no turn-5 Goody Hut city/settler snowballs, softer base pollution & 150g Barbarian ransom).

@@ -16,7 +16,7 @@ import {
 import type { CityState, GameEvent, GameState, UnitState } from "./state";
 import { hasActiveWonder } from "./wonders";
 
-const VETERAN_MULTIPLIERS = [1.0, 1.5, 1.75, 2.0] as const;
+const VETERAN_MULTIPLIERS = [1.0, 1.25, 1.5, 1.75] as const;
 
 function getVeteranMultiplier(level: number): number {
   const clamped = Math.max(0, Math.min(VETERAN_MULTIPLIERS.length - 1, level));
@@ -57,9 +57,13 @@ export function getDefensePower(
     }
   }
 
-  // Fortified or inside a city (+50% for land units)
-  if (isLandClass(uDef.unitClass) && (defender.fortified || cityOnTile !== null)) {
-    power *= 1.5;
+  // Field fortify (+50%) or inside a city (+25% in Arete so cities without walls aren't overly brick-walled)
+  if (isLandClass(uDef.unitClass)) {
+    if (defender.fortified) {
+      power *= 1.5;
+    } else if (cityOnTile !== null) {
+      power *= 1.25;
+    }
   }
 
   // Fortress or Airbase defense bonus (+50% in civ2civ3)
@@ -323,7 +327,7 @@ export function resolveBombard(
 ): number[] {
   const aDef = UNIT_TYPES[attacker.type];
   const cityOnTile = findCityAt(state, coord);
-  const attackPower = getAttackPower(attacker);
+  const attackPower = getAttackPower(attacker) * 1.2;
   const damagedUnitIds: number[] = [];
 
   const targets = [...state.units.values()]

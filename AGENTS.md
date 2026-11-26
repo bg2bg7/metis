@@ -12,9 +12,9 @@
 ### Non-Negotiable Constraints
 - **Language & Runtime**: TypeScript on **Bun** (monorepo with Bun workspaces).
 - **Zero Chrome / Electron**: Never introduce Electron, Chromium, Puppeteer, or WebView wrappers. The desktop client is native **SDL3 + SDL3_image + SDL3_ttf** via `bun:ffi`.
-- **Hardcoded `civ2civ3` Ruleset**: All game rules and data tables are hardcoded in TypeScript under `packages/shared/src/ruleset/`. **Do NOT build a modding system or runtime `.ruleset` parser.**
+- **Hardcoded Canonical Ruleset**: All game rules and data tables are hardcoded in TypeScript under `packages/shared/src/ruleset/`. **Do NOT build a modding system or runtime `.ruleset` parser.**
 - **License**: **AGPLv3** (`LICENSE`). Self-contained Hexemplio/Amplio2 sprite sheets live in `assets/hexemplio/` (GPLv2+, credited in `assets/hexemplio/CREDITS.txt`).
-- **Faithful `civ2civ3` Numbers First**: Match Freeciv 3.2 `civ2civ3` mechanics and numbers first. Balance changes will only be applied after `civ2civ3` is fully implemented.
+- **Single Canonical Arete Ruleset**: 100% Freeciv 3.2 `civ2civ3` parity was verified and locked at the `civ2civ3-baseline` git tag. Arete now maintains **one single canonical ruleset** incorporating the Milestone 8 post-`civ2civ3` balance pass (no dual-ruleset toggle).
 
 ---
 

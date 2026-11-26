@@ -137,11 +137,11 @@ describe("WeGo Simultaneous Phased Turn Resolution", () => {
     state.players.get(1)!.knownTechs.add("masonry");
     state.players.get(2)!.knownTechs.add("masonry");
 
-    // Both cities finish Pyramids (cost 200) on the exact same turn, but C2 has higher shield surplus (size 4 vs size 1)
+    // Both cities finish Pyramids (cost 250) on the exact same turn, but C2 has higher shield surplus (size 4 vs size 1)
     c1.production = { kind: "building", id: "pyramids" };
-    c1.shieldStock = 200;
+    c1.shieldStock = 250;
     c2.production = { kind: "building", id: "pyramids" };
-    c2.shieldStock = 200;
+    c2.shieldStock = 250;
     c2.size = 4;
 
     // Make hills around C2 so C2 strictly out-produces C1 in shields

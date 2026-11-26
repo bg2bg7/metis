@@ -5,12 +5,12 @@
  */
 
 export const BARBARIAN_PLAYER_ID = 0;
-export const BARBARIAN_RANSOM_GOLD = 100;
+export const BARBARIAN_RANSOM_GOLD = 150;
 
-export const CULTURE_VICTORY_MIN_POINTS = 20000;
-export const CULTURE_VICTORY_LEAD_PCT = 100;
+export const CULTURE_VICTORY_MIN_POINTS = 12000;
+export const CULTURE_VICTORY_LEAD_PCT = 50;
 
-export const BASE_CITY_POLLUTION = -20;
+export const BASE_CITY_POLLUTION = -25;
 
 export const PLAGUE_MIN_CITY_SIZE = 5; // civ2civ3: cities with size > 4
 export const PLAGUE_POLLUTION_FACTOR = 50;
@@ -106,7 +106,7 @@ export function evaluateSpaceship(parts: SpaceshipParts): SpaceshipEvaluation {
   // Freeciv-faithful travel time: baseline ~15 turns for minimal ship, down to ~5-6 turns with 8 propulsion/fuel pairs
   const thrust = Math.max(1, activeComponents);
   const travelTurns = canLaunch
-    ? Math.max(4, Math.min(25, Math.round(10 + mass / (thrust * 1800))))
+    ? Math.max(3, Math.min(25, Math.round(10 + mass / (thrust * 1800))))
     : 0;
 
   const successPct = canLaunch

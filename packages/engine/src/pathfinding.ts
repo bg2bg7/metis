@@ -68,9 +68,9 @@ export function getStepMoveCost(
   if (isLandClass(uDef.unitClass)) {
     if (tDef.isWater) return Number.POSITIVE_INFINITY;
 
-    // Maglev-to-maglev costs 0 movement in civ2civ3
+    // Arete balance: Maglev-to-maglev costs 1/9 move (1/3 fragment) — fast strategic rail without infinite WeGo teleportation
     if (hasExtra(fromTile.extras, "maglev") && hasExtra(toTile.extras, "maglev")) {
-      return 0;
+      return SINGLE_MOVE / 9;
     }
     // Railroad-to-railroad costs 0.5 fragment (1/6 move) in civ2civ3 — use 1 fragment for integer safety or 0.5
     if (hasExtra(fromTile.extras, "railroad") && hasExtra(toTile.extras, "railroad")) {

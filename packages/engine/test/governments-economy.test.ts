@@ -159,16 +159,18 @@ describe("All 9 Governments & Full civ2civ3 City Economy", () => {
     const p1 = state.players.get(1)!;
     p1.government = "despotism";
 
-    // Celebrating cancels Despotism -1 penalty on tiles > 2
-    const grass = state.tiles[hexToIndex({ col: 6, row: 6 }, state.topology)]!;
-    grass.extras.add("irrigation"); // 3 food raw
-    expect(computeTileYield(grass, "despotism", false, { celebrating: false }).food).toBe(2);
-    expect(computeTileYield(grass, "despotism", false, { celebrating: true }).food).toBe(3);
+    // Celebrating cancels Despotism -1 penalty on tiles > 3
+    const wheatPlains = state.tiles[hexToIndex({ col: 6, row: 6 }, state.topology)]!;
+    wheatPlains.terrain = "plains";
+    wheatPlains.resource = "wheat";
+    wheatPlains.extras.add("irrigation"); // 4 food raw (1 + 2 + 1)
+    expect(computeTileYield(wheatPlains, "despotism", false, { celebrating: false }).food).toBe(3);
+    expect(computeTileYield(wheatPlains, "despotism", false, { celebrating: true }).food).toBe(4);
 
     // Monarchy celebrating grants +1 trade on tiles with >= 1 trade
-    grass.extras.add("road"); // 1 trade raw
-    expect(computeTileYield(grass, "monarchy", false, { celebrating: false }).trade).toBe(1);
-    expect(computeTileYield(grass, "monarchy", false, { celebrating: true }).trade).toBe(2);
+    wheatPlains.extras.add("road"); // 1 trade raw
+    expect(computeTileYield(wheatPlains, "monarchy", false, { celebrating: false }).trade).toBe(1);
+    expect(computeTileYield(wheatPlains, "monarchy", false, { celebrating: true }).trade).toBe(2);
 
     // Democracy revolt after 2 consecutive turns of Civil Disorder
     p1.government = "democracy";
@@ -214,8 +216,8 @@ describe("All 9 Governments & Full civ2civ3 City Economy", () => {
     const fundSum = evaluateCity(state, city);
     expect(fundSum.tithesGold).toBe(2);
     expect(fundSum.buildingUpkeep).toBe(0);
-    // 2 scientists = 4 raw sci -> -50% = 2 science
-    expect(fundSum.scienceOutput).toBe(2);
+    // 2 scientists = 4 raw sci -> -35% = round(2.6) = 3 science
+    expect(fundSum.scienceOutput).toBe(3);
 
     // Bankruptcy building sale test under Despotism
     p1.government = "despotism";
@@ -223,7 +225,7 @@ describe("All 9 Governments & Full civ2civ3 City Economy", () => {
     p1.taxRate = 0;
     p1.luxuryRate = 40;
     p1.scienceRate = 60;
-    city.buildings.add("granary"); // upkeep 1, buildCost 40
+    city.buildings.add("library"); // upkeep 1, buildCost 50
     city.buildings.add("barracks"); // upkeep 1, buildCost 30
     city.specialists = { entertainer: 0, taxman: 0, scientist: 0 };
     const ev = processCityTurn(state, city, p1);

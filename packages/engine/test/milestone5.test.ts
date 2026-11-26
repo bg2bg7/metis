@@ -196,19 +196,19 @@ describe("Milestone 5 — Space Race & All 5 Victory Modes", () => {
     expect(events.some((e) => e.type === "game_over" && e.victoryType === "allied")).toBe(true);
   });
 
-  test("Culture Victory requires >= 20,000 culture AND >= 2x second-best player", () => {
+  test("Culture Victory requires >= 12,000 culture AND >= 1.5x second-best player", () => {
     const state = createTwoPlayerState({ barbarians: false, goodyHuts: false, disasters: false });
     const p1 = state.players.get(1)!;
     const p2 = state.players.get(2)!;
 
-    // 20,000 vs 12,000 -> NOT enough lead (< 24,000)
+    // 12,000 vs 10,000 -> NOT enough lead (< 15,000)
     p1.culture = CULTURE_VICTORY_MIN_POINTS;
-    p2.culture = 12000;
+    p2.culture = 10000;
     evaluateVictoryConditions(state, []);
     expect(state.gameOver).toBe(false);
 
-    // 24,000 vs 12,000 -> exact 100% lead -> Culture Victory!
-    p1.culture = 24000;
+    // 15,000 vs 10,000 -> exact 50% lead -> Culture Victory!
+    p1.culture = 15000;
     const events: GameEvent[] = [];
     evaluateVictoryConditions(state, events);
     expect(state.gameOver).toBe(true);
@@ -241,19 +241,19 @@ describe("Milestone 5 — Pollution, Global Warming & Nuclear Winter", () => {
     const city = state.cities.get(cityId)!;
     city.size = 16;
 
-    // Base: 30 shields -> 30 - 20 = 10
-    expect(computeCityPollution(state, city, p1, 30)).toBe(10);
+    // Base: 30 shields -> 30 - 25 = 5
+    expect(computeCityPollution(state, city, p1, 30)).toBe(5);
 
-    // Add Factory (+25% pop -> 16 * 25% = 4) and Mfg Plant (+25% pop -> 16 * 50% = 8): 30 + 8 - 20 = 18
+    // Add Factory (+25% pop -> 16 * 25% = 4) and Mfg Plant (+25% pop -> 16 * 50% = 8): 30 + 8 - 25 = 13
     city.buildings.add("factory");
     city.buildings.add("mfg_plant");
-    expect(computeCityPollution(state, city, p1, 30)).toBe(18);
+    expect(computeCityPollution(state, city, p1, 30)).toBe(13);
 
-    // Add Mass Transit (-50% pop -> cancels Factory + Mfg Plant): 30 + 0 - 20 = 10
+    // Add Mass Transit (-50% pop -> cancels Factory + Mfg Plant): 30 + 0 - 25 = 5
     city.buildings.add("mass_transit");
-    expect(computeCityPollution(state, city, p1, 30)).toBe(10);
+    expect(computeCityPollution(state, city, p1, 30)).toBe(5);
 
-    // Add Solar Plant (-75% prod -> floor(30 * 25%)=7) -> max(0, 7 - 20) = 0
+    // Add Solar Plant (-75% prod -> floor(30 * 25%)=7) -> max(0, 7 - 25) = 0
     city.buildings.add("solar_plant");
     expect(computeCityPollution(state, city, p1, 30)).toBe(0);
 

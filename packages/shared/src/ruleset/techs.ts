@@ -236,8 +236,10 @@ export function getTechDepth(techId: TechId): number {
 }
 
 /**
- * Freeciv civ2civ3-style research cost in bulbs (base_tech_cost = 20),
- * with optional Embassy Tech Leakage discount (0..50%).
+ * Arete canonical research cost in bulbs:
+ * - Smoothed early base (18 bulbs) with +15% Industrial/Modern era scaling (depth >= 7)
+ *   so Classical/Medieval/Renaissance armies remain relevant longer.
+ * - Optional Embassy Tech Leakage discount (0..50%).
  */
 export function getTechBulbCost(
   techId: TechId,
@@ -245,7 +247,9 @@ export function getTechBulbCost(
   embassyLeakDiscountPct = 0,
 ): number {
   const prereqs = getTechPrereqCount(techId);
-  const raw = Math.floor(20 * (1 + prereqs * 0.5) * (1 + techsKnownCount * 0.15));
+  const depth = getTechDepth(techId);
+  const eraScale = depth >= 7 ? 1.15 : 1.0;
+  const raw = Math.floor(18 * (1 + prereqs * 0.5) * (1 + techsKnownCount * 0.15) * eraScale);
   const clampedDisc = Math.max(0, Math.min(50, embassyLeakDiscountPct));
   return Math.max(10, Math.floor((raw * (100 - clampedDisc)) / 100));
 }

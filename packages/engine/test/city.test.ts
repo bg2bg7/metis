@@ -11,32 +11,32 @@ import {
 import { hexToIndex } from "@arete/shared";
 
 describe("civ2civ3 city & yield rules", () => {
-  it("applies Despotism -1 penalty on outputs >= 3 and removes it under Monarchy/Republic", () => {
-    const irrigatedGrass: TileState = {
+  it("applies Despotism -1 penalty on outputs >= 4 and removes it under Monarchy/Republic", () => {
+    const irrigatedWheat: TileState = {
       col: 2,
       row: 2,
-      terrain: "grassland",
-      resource: null,
+      terrain: "plains",
+      resource: "wheat",
       extras: new Set(["irrigation", "road"]),
       ownerId: null,
       fortressOwnerId: null,
       continentId: 1,
     };
-    // Base grassland 2F + irrigation 1F = 3F; road +1T = 1T
-    expect(computeTileYield(irrigatedGrass, "despotism", false)).toEqual({
-      food: 2, // 3 -> 2 under despotism
-      shields: 0,
+    // Base plains 1F/1S + wheat 2F + irrigation 1F = 4F, 1S; road +1T = 1T
+    expect(computeTileYield(irrigatedWheat, "despotism", false)).toEqual({
+      food: 3, // 4 -> 3 under despotism (threshold 3)
+      shields: 1,
       trade: 1,
     });
-    expect(computeTileYield(irrigatedGrass, "monarchy", false)).toEqual({
-      food: 3,
-      shields: 0,
+    expect(computeTileYield(irrigatedWheat, "monarchy", false)).toEqual({
+      food: 4,
+      shields: 1,
       trade: 1,
     });
     // Republic adds +1 trade on tiles already producing >= 1 trade
-    expect(computeTileYield(irrigatedGrass, "republic", false)).toEqual({
-      food: 3,
-      shields: 0,
+    expect(computeTileYield(irrigatedWheat, "republic", false)).toEqual({
+      food: 4,
+      shields: 1,
       trade: 2,
     });
   });

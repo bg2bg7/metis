@@ -33,7 +33,7 @@ describe("Milestone 4 Terrain Extras & Worker/Engineer Transformations", () => {
     t1.extras.clear();
     t2.extras.clear();
 
-    // Railroad-to-railroad = 0.5 frag; Maglev-to-maglev = 0
+    // Railroad-to-railroad = 0.5 frag; Maglev-to-maglev = 1/3 frag (1/9 move)
     t1.extras.add("road");
     t2.extras.add("road");
     expect(getStepMoveCost("warriors", t1, t2)).toBe(1);
@@ -42,7 +42,7 @@ describe("Milestone 4 Terrain Extras & Worker/Engineer Transformations", () => {
     expect(getStepMoveCost("warriors", t1, t2)).toBe(0.5);
     t1.extras.add("maglev");
     t2.extras.add("maglev");
-    expect(getStepMoveCost("warriors", t1, t2)).toBe(0);
+    expect(getStepMoveCost("warriors", t1, t2)).toBeCloseTo(SINGLE_MOVE / 9, 6);
 
     // Railroad +50% shields on mined hills (1 base + 2 mine = 3 -> floor(4.5) = 4 under Republic)
     t1.extras.add("mine");

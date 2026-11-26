@@ -1,0 +1,795 @@
+import {
+  hexDistance,
+  hexNeighbors,
+  hexSpiral,
+  hexToIndex,
+  resolveMapGenParams,
+  RESOURCES,
+  SeededRng,
+  TERRAINS,
+  type HexCoord,
+  type MapGenParams,
+  type MapTopology,
+  type ResourceId,
+  type TerrainId,
+} from "@arete/shared";
+import type { GameConfig, TileState } from "../state";
+import { GradientNoise3D } from "./noise";
+import { getMapScript } from "./scripts/index";
+
+export interface GeneratedMapResult {
+  readonly tiles: TileState[];
+  readonly startPositions: HexCoord[];
+  readonly params: MapGenParams;
+}
+
+/**
+ * Modern 4-Stage Deterministic Map Generation Pipeline:
+ * 1. Domain-warped elevation & tectonic ridged mountain spines (via pluggable MapScript)
+ * 2. Latitude temperature + prevailing-wind rain-shadow moisture simulation -> coherent biomes
+ * 3. Connected-component freshwater lake / ocean classification + true downhill river carving
+ * 4. Anti-clumping resource placement + region-balanced start selection & fairness normalization
+ */
+export function generateMap(
+  config: GameConfig,
+  topology: MapTopology,
+  playerCount: number,
+  rng: SeededRng,
+): GeneratedMapResult {
+  const params = resolveMapGenParams(config.mapGen);
+  const { width, height, wrapX } = topology;
+  const count = width * height;
+
+  // =========================================================================
+  // STAGE 1: Script Elevation & Tectonic Mountain Spines
+  // =========================================================================
+  const script = getMapScript(params.script);
+  const elevResult = script.generateElevation({ topology, params, rng });
+  const { elevation, ridge, seaLevel, allowOuterOcean } = elevResult;
+
+  const isLand = new Uint8Array(count);
+  const landHeight = new Float64Array(count);
+  const relief = new Float64Array(count);
+  const elevSpan = Math.max(1e-4, 1 - seaLevel);
+
+  for (let i = 0; i < count; i++) {
+    if (elevation[i]! >= seaLevel) {
+      isLand[i] = 1;
+      const h = Math.max(0, Math.min(1, (elevation[i]! - seaLevel) / elevSpan));
+      landHeight[i] = h;
+      relief[i] = Math.max(0, Math.min(1, h * 0.48 + ridge[i]! * 0.52));
+    }
+  }
+
+  // World Age shifts mountain & hill thresholds
+  const mountainThresh =
+    params.worldAge === "young" ? 0.66 : params.worldAge === "old" ? 0.80 : 0.73;
+  const hillThresh =
+    params.worldAge === "young" ? 0.49 : params.worldAge === "old" ? 0.65 : 0.57;
+
+  // =========================================================================
+  // STAGE 2: Climate & Prevailing-Wind Rain-Shadow Biome Simulation
+  // =========================================================================
+  const tempNoise = new GradientNoise3D(rng);
+  const moistNoise = new GradientNoise3D(rng);
+
+  const tempShift =
+    params.temperature === "cold" ? -0.14 : params.temperature === "hot" ? 0.14 : 0;
+  const rainShift =
+    params.rainfall === "arid" ? -0.15 : params.rainfall === "wet" ? 0.15 : 0;
+
+  const temperature = new Float64Array(count);
+  for (let row = 0; row < height; row++) {
+    const ny = (row + 0.5) / height;
+    const lat = Math.abs(ny * 2 - 1); // 0 at equator, 1 at poles
+    const baseTemp = 1 - Math.pow(lat, 1.35);
+    for (let col = 0; col < width; col++) {
+      const nx = (col + 0.5) / width;
+      const idx = row * width + col;
+      const n = (tempNoise.fbm(nx, ny, 4.0, 3.0, wrapX, 3, 2.0, 0.5, 1.9) - 0.5) * 0.16;
+      const lapse = isLand[idx] ? relief[idx]! * 0.14 : 0;
+      temperature[idx] = Math.max(0, Math.min(1, baseTemp + tempShift + n - lapse));
+    }
+  }
+
+  // Prevailing-wind moisture advection (2 passes for seamless X-wrap equilibrium)
+  const advectedMoisture = new Float64Array(count);
+  for (let row = 0; row < height; row++) {
+    const ny = (row + 0.5) / height;
+    const lat = Math.abs(ny * 2 - 1);
+    // Trade winds blow West (dx = -1) in tropics; Westerlies blow East (dx = +1) in mid-latitudes
+    const windDir = lat >= 0.30 && lat < 0.72 ? 1 : -1;
+    let carry = 0.65;
+
+    for (let pass = 0; pass < 2; pass++) {
+      for (let step = 0; step < width; step++) {
+        const col = windDir === 1 ? step : width - 1 - step;
+        const idx = row * width + col;
+
+        if (!isLand[idx]) {
+          carry = Math.min(1.0, carry + (allowOuterOcean ? 0.42 : 0.34));
+          advectedMoisture[idx] = 1.0;
+        } else {
+          const r = relief[idx]!;
+          let deposit = carry;
+          if (r >= mountainThresh) {
+            // Orographic uplift on windward side, strong rain shadow leeward
+            deposit = Math.min(1.0, carry * 1.25);
+            carry *= 0.36;
+          } else if (r >= hillThresh) {
+            deposit = Math.min(1.0, carry * 1.08);
+            carry *= 0.72;
+          } else {
+            carry = carry * 0.89 + 0.03;
+          }
+          if (pass === 1) {
+            advectedMoisture[idx] = Math.max(0, Math.min(1, deposit));
+          }
+        }
+      }
+      if (!wrapX) carry = 0.65;
+    }
+  }
+
+  // Blend advected moisture with smooth regional moisture noise
+  const moisture = new Float64Array(count);
+  for (let row = 0; row < height; row++) {
+    const ny = (row + 0.5) / height;
+    for (let col = 0; col < width; col++) {
+      const nx = (col + 0.5) / width;
+      const idx = row * width + col;
+      const n = moistNoise.domainWarpedFbm(nx, ny, 4.5, 3.5, wrapX, 0.06, 3, 5.1);
+      moisture[idx] = Math.max(0, Math.min(1, advectedMoisture[idx]! * 0.52 + n * 0.48 + rainShift));
+    }
+  }
+
+  // Build initial TileState array from (isLand, relief, temperature, moisture)
+  const tiles: TileState[] = new Array(count);
+  for (let row = 0; row < height; row++) {
+    const ny = (row + 0.5) / height;
+    const lat = Math.abs(ny * 2 - 1);
+    for (let col = 0; col < width; col++) {
+      const idx = row * width + col;
+      const terrain = chooseBiomeTerrain(
+        isLand[idx] === 1,
+        landHeight[idx]!,
+        relief[idx]!,
+        temperature[idx]!,
+        moisture[idx]!,
+        lat,
+        mountainThresh,
+        hillThresh,
+      );
+      tiles[idx] = {
+        col,
+        row,
+        terrain,
+        resource: null,
+        extras: new Set(),
+        ownerId: null,
+        fortressOwnerId: null,
+        continentId: 0,
+      };
+    }
+  }
+
+  // =========================================================================
+  // STAGE 3: Water Body Classification (Lakes vs Ocean/Deep Ocean) & Downhill Rivers
+  // =========================================================================
+  classifyWaterBodies(tiles, topology, allowOuterOcean);
+  carveDownhillRivers(tiles, elevation, relief, moisture, topology, params, rng);
+
+  // Assign deterministic connected landmass continentIds (1..N for land, 0 for water)
+  assignContinentIds(tiles, topology);
+
+  // =========================================================================
+  // STAGE 4: Structured Resource Placement & Region-Balanced Start Positions
+  // =========================================================================
+  placeStructuredResources(tiles, topology, params, rng);
+  const startPositions = selectAndBalanceStarts(tiles, topology, playerCount, params, rng);
+
+  return { tiles, startPositions, params };
+}
+
+function chooseBiomeTerrain(
+  land: boolean,
+  landH: number,
+  rel: number,
+  temp: number,
+  moist: number,
+  lat: number,
+  mountainThresh: number,
+  hillThresh: number,
+): TerrainId {
+  if (!land) {
+    // Organic polar sea ice only in the very coldest pockets (keeps polar seas navigable)
+    if (lat > 0.94 && temp < 0.09) {
+      return "glacier";
+    }
+    return "ocean";
+  }
+
+  // Extreme polar cap
+  if (temp < 0.16) {
+    return rel >= mountainThresh + 0.04 ? "mountains" : "glacier";
+  }
+
+  // Sub-polar / boreal belt
+  if (temp < 0.32) {
+    if (rel >= mountainThresh) return "mountains";
+    if (rel >= hillThresh + 0.04) return "hills";
+    if (moist > 0.58 && temp > 0.22) return "forest";
+    return "tundra";
+  }
+
+  // Tectonic relief
+  if (rel >= mountainThresh) return "mountains";
+  if (rel >= hillThresh) return "hills";
+
+  // Hot equatorial / subtropical zone
+  if (temp > 0.72) {
+    if (moist < 0.34) return "desert";
+    if (moist < 0.48) return "plains";
+    if (moist > 0.76 && landH < 0.24) return "swamp";
+    if (moist > 0.62) return "jungle";
+    return "grassland";
+  }
+
+  // Temperate zone
+  if (moist < 0.24) return "desert";
+  if (moist < 0.44) return "plains";
+  if (moist > 0.78 && landH < 0.22) return "swamp";
+  if (moist > 0.58) return "forest";
+  return "grassland";
+}
+
+function classifyWaterBodies(
+  tiles: TileState[],
+  topology: MapTopology,
+  allowOuterOcean: boolean,
+): void {
+  const count = tiles.length;
+  const visited = new Uint8Array(count);
+
+  // On Lakes, small-to-medium basins are freshwater lakes; only very large inland seas become ocean.
+  // On Pangaea, enclosed water pockets <= 10 tiles are lakes; everything larger is ocean/deep_ocean.
+  const maxLakeSize = allowOuterOcean ? 10 : Math.max(24, Math.floor(count * 0.045));
+
+  for (let i = 0; i < count; i++) {
+    if (visited[i] || !TERRAINS[tiles[i]!.terrain].isWater) continue;
+    const comp: number[] = [];
+    const queue: number[] = [i];
+    visited[i] = 1;
+    let touchesPolarEdge = false;
+
+    while (queue.length > 0) {
+      const cur = queue.pop()!;
+      comp.push(cur);
+      const t = tiles[cur]!;
+      if (t.row === 0 || t.row === topology.height - 1) {
+        touchesPolarEdge = true;
+      }
+      for (const n of hexNeighbors(t, topology)) {
+        const ni = hexToIndex(n, topology);
+        if (!visited[ni] && TERRAINS[tiles[ni]!.terrain].isWater) {
+          visited[ni] = 1;
+          queue.push(ni);
+        }
+      }
+    }
+
+    const isLake = !touchesPolarEdge && comp.length <= maxLakeSize;
+    if (isLake) {
+      for (const idx of comp) {
+        tiles[idx]!.terrain = "lake";
+      }
+    } else {
+      for (const idx of comp) {
+        tiles[idx]!.terrain = "ocean";
+      }
+    }
+  }
+
+  // Differentiate coastal `ocean` (distance 1 from land) vs offshore `deep_ocean`
+  if (allowOuterOcean) {
+    const nearLand = new Uint8Array(count);
+    for (let i = 0; i < count; i++) {
+      if (tiles[i]!.terrain !== "ocean") continue;
+      for (const n of hexNeighbors(tiles[i]!, topology)) {
+        const nt = tiles[hexToIndex(n, topology)]!;
+        if (!TERRAINS[nt.terrain].isWater) {
+          nearLand[i] = 1;
+          break;
+        }
+      }
+    }
+    for (let i = 0; i < count; i++) {
+      if (tiles[i]!.terrain === "ocean" && !nearLand[i]) {
+        tiles[i]!.terrain = "deep_ocean";
+      }
+    }
+  }
+}
+
+function carveDownhillRivers(
+  tiles: TileState[],
+  elevation: Float64Array,
+  relief: Float64Array,
+  moisture: Float64Array,
+  topology: MapTopology,
+  params: MapGenParams,
+  rng: SeededRng,
+): void {
+  const count = tiles.length;
+
+  // Compute BFS distance to nearest water tile so rivers always have a clean drainage gradient
+  const distToWater = new Int32Array(count).fill(-1);
+  const q: number[] = [];
+  for (let i = 0; i < count; i++) {
+    if (TERRAINS[tiles[i]!.terrain].isWater) {
+      distToWater[i] = 0;
+      q.push(i);
+    }
+  }
+  let head = 0;
+  while (head < q.length) {
+    const cur = q[head++]!;
+    const d = distToWater[cur]!;
+    for (const n of hexNeighbors(tiles[cur]!, topology)) {
+      const ni = hexToIndex(n, topology);
+      if (distToWater[ni] === -1) {
+        distToWater[ni] = d + 1;
+        q.push(ni);
+      }
+    }
+  }
+
+  // Combined hydrological potential: higher inland & higher elevation -> flows downhill to water
+  const potential = new Float64Array(count);
+  let maxDist = 1;
+  for (let i = 0; i < count; i++) {
+    if (distToWater[i]! > maxDist) maxDist = distToWater[i]!;
+  }
+  for (let i = 0; i < count; i++) {
+    const dw = distToWater[i]! >= 0 ? distToWater[i]! / maxDist : 1;
+    potential[i] = dw * 0.68 + elevation[i]! * 0.22 + relief[i]! * 0.10;
+  }
+
+  // Gather candidate highland springs (not water, not glacier, not adjacent to water)
+  const springCandidates: Array<{ idx: number; score: number }> = [];
+  let landCount = 0;
+  for (let i = 0; i < count; i++) {
+    const t = tiles[i]!;
+    if (TERRAINS[t.terrain].isWater) continue;
+    landCount++;
+    if (t.terrain === "glacier" || t.terrain === "mountains") continue;
+    if (distToWater[i]! < 2) continue;
+
+    // Prefer hills or mountain-adjacent moist highlands
+    let adjMountain = false;
+    for (const n of hexNeighbors(t, topology)) {
+      if (tiles[hexToIndex(n, topology)]!.terrain === "mountains") {
+        adjMountain = true;
+        break;
+      }
+    }
+    const score =
+      potential[i]! * 1.4 +
+      moisture[i]! * 0.8 +
+      (t.terrain === "hills" ? 0.35 : 0) +
+      (adjMountain ? 0.4 : 0) +
+      rng.next() * 0.25;
+    springCandidates.push({ idx: i, score });
+  }
+
+  springCandidates.sort((a, b) => b.score - a.score);
+
+  const rainMult =
+    params.rainfall === "arid" ? 0.62 : params.rainfall === "wet" ? 1.45 : 1.0;
+  const targetRivers = Math.max(
+    2,
+    Math.round((landCount / 75) * rainMult),
+  );
+
+  const springCoords: HexCoord[] = [];
+  const minSpringSpacing = Math.max(3, Math.floor(Math.sqrt(landCount / Math.max(1, targetRivers)) * 0.65));
+
+  for (const cand of springCandidates) {
+    if (springCoords.length >= targetRivers) break;
+    const startTile = tiles[cand.idx]!;
+    if (startTile.extras.has("river")) continue;
+    if (springCoords.some((s) => hexDistance(s, startTile, topology) < minSpringSpacing)) continue;
+
+    // Trace downhill until reaching water or an existing river
+    const path: number[] = [cand.idx];
+    const inPath = new Set<number>([cand.idx]);
+    let curIdx = cand.idx;
+    let reachedDrain = false;
+    const maxLen = Math.max(12, Math.floor((topology.width + topology.height) * 0.35));
+
+    for (let step = 0; step < maxLen; step++) {
+      const curTile = tiles[curIdx]!;
+      const neighbors = hexNeighbors(curTile, topology);
+
+      // Check if adjacent to water -> river drains cleanly into coast/lake
+      if (neighbors.some((n) => TERRAINS[tiles[hexToIndex(n, topology)]!.terrain].isWater)) {
+        reachedDrain = true;
+        break;
+      }
+
+      // Check if adjacent to an existing river (confluence) after at least 2 tiles
+      if (path.length >= 2) {
+        const confluence = neighbors.find((n) => {
+          const ni = hexToIndex(n, topology);
+          return !inPath.has(ni) && tiles[ni]!.extras.has("river");
+        });
+        if (confluence) {
+          reachedDrain = true;
+          break;
+        }
+      }
+
+      // Pick lowest-potential valid land neighbor (avoiding loops & tight 2-tile river blobs)
+      let bestIdx = -1;
+      let bestScore = Infinity;
+      for (const n of neighbors) {
+        const ni = hexToIndex(n, topology);
+        if (inPath.has(ni)) continue;
+        const nt = tiles[ni]!;
+        if (nt.terrain === "mountains" || nt.terrain === "glacier") continue;
+
+        // Avoid curling back alongside our own path (prevents ugly river knots)
+        let touchesPathCount = 0;
+        for (const nn of hexNeighbors(nt, topology)) {
+          if (inPath.has(hexToIndex(nn, topology))) touchesPathCount++;
+        }
+        if (touchesPathCount > 1) continue;
+
+        const jitter = (rng.next() - 0.5) * 0.04;
+        const sc = potential[ni]! + jitter;
+        if (sc < bestScore) {
+          bestScore = sc;
+          bestIdx = ni;
+        }
+      }
+
+      if (bestIdx === -1) break;
+      path.push(bestIdx);
+      inPath.add(bestIdx);
+      curIdx = bestIdx;
+    }
+
+    // Commit river only if it has meaningful length (>= 2) and reached a coast, lake, or confluence
+    if (reachedDrain && path.length >= 2) {
+      for (const idx of path) {
+        tiles[idx]!.extras.add("river");
+      }
+      springCoords.push({ col: startTile.col, row: startTile.row });
+    }
+  }
+}
+
+function assignContinentIds(tiles: TileState[], topology: MapTopology): void {
+  let nextContinent = 1;
+  for (let idx = 0; idx < tiles.length; idx++) {
+    const startTile = tiles[idx]!;
+    if (TERRAINS[startTile.terrain].isWater || startTile.continentId !== 0) continue;
+    const cid = nextContinent++;
+    const queue: number[] = [idx];
+    startTile.continentId = cid;
+    let head = 0;
+    while (head < queue.length) {
+      const curIdx = queue[head++]!;
+      const cur = tiles[curIdx]!;
+      for (const n of hexNeighbors(cur, topology)) {
+        const nIdx = hexToIndex(n, topology);
+        const nt = tiles[nIdx]!;
+        if (!TERRAINS[nt.terrain].isWater && nt.continentId === 0) {
+          nt.continentId = cid;
+          queue.push(nIdx);
+        }
+      }
+    }
+  }
+}
+
+function placeStructuredResources(
+  tiles: TileState[],
+  topology: MapTopology,
+  params: MapGenParams,
+  rng: SeededRng,
+): void {
+  const count = tiles.length;
+  const densityRate =
+    params.resources === "sparse" ? 0.065 : params.resources === "abundant" ? 0.145 : 0.10;
+
+  // Precompute valid resources per terrain
+  const byTerrain = new Map<TerrainId, ResourceId[]>();
+  for (const resId of Object.keys(RESOURCES) as ResourceId[]) {
+    for (const tId of RESOURCES[resId].terrains) {
+      const list = byTerrain.get(tId) ?? [];
+      list.push(resId);
+      byTerrain.set(tId, list);
+    }
+  }
+
+  // Deterministic Fisher-Yates order of all tile indices
+  const order = new Int32Array(count);
+  for (let i = 0; i < count; i++) order[i] = i;
+  for (let i = count - 1; i > 0; i--) {
+    const j = Math.floor(rng.next() * (i + 1));
+    const tmp = order[i]!;
+    order[i] = order[j]!;
+    order[j] = tmp;
+  }
+
+  const placedCoords = new Map<ResourceId, HexCoord[]>();
+  const minSameDist = params.resources === "abundant" ? 2 : 3;
+
+  for (let k = 0; k < count; k++) {
+    const idx = order[k]!;
+    const tile = tiles[idx]!;
+    const candidates = byTerrain.get(tile.terrain);
+    if (!candidates || candidates.length === 0) continue;
+
+    // Coastal ocean/lake fish/whales are slightly boosted; deep ocean has none
+    if (tile.terrain === "deep_ocean") continue;
+    const localRate =
+      tile.terrain === "ocean" || tile.terrain === "lake" ? densityRate * 0.75 : densityRate;
+    if (!rng.chance(localRate)) continue;
+
+    // Anti-clumping: avoid adjacent resources on sparse/standard
+    if (params.resources !== "abundant") {
+      const hasAdjResource = hexNeighbors(tile, topology).some(
+        (n) => tiles[hexToIndex(n, topology)]!.resource !== null,
+      );
+      if (hasAdjResource) continue;
+    }
+
+    // Filter out resource types that already appear too close by
+    const valid = candidates.filter((resId) => {
+      const prev = placedCoords.get(resId);
+      if (!prev) return true;
+      return prev.every((c) => hexDistance(c, tile, topology) >= minSameDist);
+    });
+    if (valid.length === 0) continue;
+
+    const chosen = rng.pick(valid);
+    tile.resource = chosen;
+    const list = placedCoords.get(chosen) ?? [];
+    list.push({ col: tile.col, row: tile.row });
+    placedCoords.set(chosen, list);
+  }
+}
+
+export function scoreStartLocation(
+  coord: HexCoord,
+  tiles: readonly TileState[],
+  topology: MapTopology,
+): number {
+  const center = tiles[hexToIndex(coord, topology)]!;
+  const centerDef = TERRAINS[center.terrain];
+  if (
+    !centerDef.canFoundCity ||
+    center.terrain === "desert" ||
+    center.terrain === "tundra" ||
+    center.terrain === "swamp"
+  ) {
+    return -1000;
+  }
+
+  let score = 0;
+  let landCount = 0;
+  let hasFreshWater = center.extras.has("river");
+  const ring = hexSpiral(coord, 2, topology);
+  for (const hex of ring) {
+    const t = tiles[hexToIndex(hex, topology)]!;
+    const def = TERRAINS[t.terrain];
+    if (!def.isWater) landCount++;
+    if (t.terrain === "lake" || t.extras.has("river")) hasFreshWater = true;
+
+    const resBonus = t.resource ? RESOURCES[t.resource].bonus : { food: 0, shields: 0, trade: 0 };
+    const food = def.baseYield.food + resBonus.food;
+    const shields = def.baseYield.shields + resBonus.shields;
+    const trade = def.baseYield.trade + resBonus.trade + (t.extras.has("river") ? 1 : 0);
+    score += food * 3 + shields * 2.5 + trade;
+  }
+
+  if (landCount < 10) return -500;
+  if (hasFreshWater) score += 8;
+  return Math.round(score);
+}
+
+function selectAndBalanceStarts(
+  tiles: TileState[],
+  topology: MapTopology,
+  playerCount: number,
+  params: MapGenParams,
+  rng: SeededRng,
+): HexCoord[] {
+  if (playerCount <= 0) return [];
+
+  // Identify primary continent (important on Pangaea so players don't get stranded on 2-tile islets)
+  const continentCounts = new Map<number, number>();
+  for (const t of tiles) {
+    if (t.continentId > 0) {
+      continentCounts.set(t.continentId, (continentCounts.get(t.continentId) ?? 0) + 1);
+    }
+  }
+  let primaryContinent = 0;
+  let primarySize = 0;
+  for (const [cid, sz] of continentCounts) {
+    if (sz > primarySize) {
+      primarySize = sz;
+      primaryContinent = cid;
+    }
+  }
+
+  const candidates: Array<{ coord: HexCoord; score: number; primary: boolean }> = [];
+  for (let row = 2; row < topology.height - 2; row++) {
+    for (let col = 0; col < topology.width; col++) {
+      const coord = { col, row };
+      const tile = tiles[hexToIndex(coord, topology)]!;
+      const score = scoreStartLocation(coord, tiles, topology);
+      if (score > 0) {
+        candidates.push({
+          coord,
+          score,
+          primary: tile.continentId === primaryContinent,
+        });
+      }
+    }
+  }
+
+  // Prefer primary continent on Pangaea; on Lakes all large land regions qualify
+  const preferPrimary = params.script === "pangaea";
+  candidates.sort((a, b) => {
+    if (preferPrimary && a.primary !== b.primary) return a.primary ? -1 : 1;
+    return b.score - a.score;
+  });
+
+  // Restrict to top ~45% of candidates first for high-quality starts, then relax spacing if needed
+  const topPool = candidates.slice(0, Math.max(playerCount * 12, Math.floor(candidates.length * 0.45)));
+  const maxPossibleSpacing = Math.max(
+    4,
+    Math.floor(Math.sqrt((topology.width * topology.height) / Math.max(2, playerCount)) * 0.72),
+  );
+
+  const starts: HexCoord[] = [];
+  for (const pool of [topPool, candidates]) {
+    for (let spacing = maxPossibleSpacing; spacing >= 3 && starts.length < playerCount; spacing--) {
+      for (const c of pool) {
+        if (starts.length >= playerCount) break;
+        if (starts.every((s) => hexDistance(s, c.coord, topology) >= spacing)) {
+          starts.push(c.coord);
+        }
+      }
+    }
+  }
+
+  // Emergency fallback for tiny/extreme maps
+  while (starts.length < playerCount) {
+    const col = Math.floor(((starts.length + 0.5) * topology.width) / playerCount);
+    const row = Math.floor(topology.height / 2);
+    const coord = { col, row };
+    for (const h of hexSpiral(coord, 2, topology)) {
+      const t = tiles[hexToIndex(h, topology)]!;
+      t.terrain = "grassland";
+      t.resource = null;
+    }
+    starts.push(coord);
+  }
+
+  // Apply Start Balance normalization ("standard" leaves terrain untouched)
+  if (params.startBalance === "balanced" || params.startBalance === "legendary") {
+    normalizeStartRegions(starts, tiles, topology, params.startBalance, rng);
+  }
+
+  return starts;
+}
+
+function addBestTerrainResource(tile: TileState, rng: SeededRng): boolean {
+  if (tile.resource) return false;
+  const valid = (Object.keys(RESOURCES) as ResourceId[]).filter((id) =>
+    RESOURCES[id].terrains.includes(tile.terrain),
+  );
+  if (valid.length === 0) return false;
+  // Sort by total yield descending and pick from top candidates
+  valid.sort((a, b) => {
+    const ba = RESOURCES[a].bonus;
+    const bb = RESOURCES[b].bonus;
+    return bb.food * 3 + bb.shields * 2.5 + bb.trade - (ba.food * 3 + ba.shields * 2.5 + ba.trade);
+  });
+  tile.resource = valid.length > 1 && rng.chance(0.35) ? valid[1]! : valid[0]!;
+  return true;
+}
+
+function normalizeStartRegions(
+  starts: readonly HexCoord[],
+  tiles: TileState[],
+  topology: MapTopology,
+  mode: "balanced" | "legendary",
+  rng: SeededRng,
+): void {
+  // Pass 1: Ensure every start has a fertile center, baseline food & shields, and freshwater
+  for (const start of starts) {
+    const center = tiles[hexToIndex(start, topology)]!;
+    if (center.terrain !== "grassland" && center.terrain !== "plains") {
+      center.terrain = "grassland";
+      if (center.resource && !RESOURCES[center.resource].terrains.includes("grassland")) {
+        center.resource = null;
+      }
+    }
+
+    const ring = hexSpiral(start, 2, topology);
+    let foodTiles = 0;
+    let shieldTiles = 0;
+    let hasFreshWater = false;
+
+    for (const h of ring) {
+      const t = tiles[hexToIndex(h, topology)]!;
+      const def = TERRAINS[t.terrain];
+      if (def.baseYield.food >= 2) foodTiles++;
+      if (def.baseYield.shields >= 1 && !def.isWater && t.terrain !== "mountains") shieldTiles++;
+      if (t.extras.has("river") || t.terrain === "lake") hasFreshWater = true;
+    }
+
+    // Lightly improve inner ring if unusually barren
+    const innerRing = hexNeighbors(start, topology);
+    for (const h of innerRing) {
+      const t = tiles[hexToIndex(h, topology)]!;
+      if (foodTiles < 3 && (t.terrain === "desert" || t.terrain === "tundra" || t.terrain === "swamp")) {
+        t.terrain = "grassland";
+        t.resource = null;
+        foodTiles++;
+      }
+      if (shieldTiles < 3 && t.terrain === "grassland" && !t.resource) {
+        t.terrain = "hills";
+        shieldTiles++;
+      }
+    }
+
+    // Guarantee freshwater access on dry balanced starts
+    if (!hasFreshWater) {
+      center.extras.add("river");
+    }
+  }
+
+  // Pass 2: Equalize weak starts via bonus resources (and boost all starts on Legendary)
+  const scores = starts.map((s) => scoreStartLocation(s, tiles, topology));
+  const bestScore = Math.max(...scores);
+  const targetFloor = Math.round(bestScore * 0.88);
+  const minResources = mode === "legendary" ? 4 : 2;
+
+  for (let i = 0; i < starts.length; i++) {
+    const start = starts[i]!;
+    const ring = hexSpiral(start, 2, topology).filter(
+      (h) => !(h.col === start.col && h.row === start.row),
+    );
+    let resCount = ring.filter((h) => tiles[hexToIndex(h, topology)]!.resource !== null).length;
+
+    // Shuffle ring candidates deterministically
+    const candidates = [...ring].filter((h) => {
+      const t = tiles[hexToIndex(h, topology)]!;
+      return !t.resource && t.terrain !== "deep_ocean" && t.terrain !== "inaccessible";
+    });
+    for (let j = candidates.length - 1; j > 0; j--) {
+      const k = Math.floor(rng.next() * (j + 1));
+      const tmp = candidates[j]!;
+      candidates[j] = candidates[k]!;
+      candidates[k] = tmp;
+    }
+
+    let added = 0;
+    const maxAdd = mode === "legendary" ? 4 : 2;
+    for (const h of candidates) {
+      const curScore = scoreStartLocation(start, tiles, topology);
+      if (resCount >= minResources && curScore >= targetFloor) break;
+      if (added >= maxAdd) break;
+      if (addBestTerrainResource(tiles[hexToIndex(h, topology)]!, rng)) {
+        resCount++;
+        added++;
+      }
+    }
+  }
+}

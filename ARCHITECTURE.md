@@ -65,6 +65,7 @@ arete/
     ├── shared/src/
     │   ├── rng.ts                  # SeededRng (Mulberry32, serializable)
     │   ├── hex.ts                  # Flat-top odd-q hex math, X-wrap, 19-tile spiral
+    │   ├── mapgen-types.ts         # MapScriptId, MapGenParams, MAP_SIZE_PRESETS & preset metadata
     │   └── ruleset/
     │       ├── terrains.ts         # 13 terrains, 10 resources, tile extras
     │       ├── units.ts            # UnitTypeDef + SINGLE_MOVE = 3 fragments
@@ -75,7 +76,13 @@ arete/
     │       └── index.ts            # Re-exports + getTechUnlocks()
     ├── engine/src/
     │   ├── state.ts                # GameState, CityState, UnitState, PlayerView, hashGameState()
-    │   ├── mapgen.ts               # Seeded fractal-noise continent/biome/resource mapgen
+    │   ├── mapgen.ts               # createGameState() entrypoint delegating to 4-stage mapgen pipeline
+    │   ├── mapgen/
+    │   │   ├── noise.ts            # Deterministic cylindrical 3D gradient noise, fBm, domain-warp & ridged spines
+    │   │   ├── pipeline.ts         # 4-stage pipeline (elevation, wind/rain-shadow biomes, downhill rivers, balanced starts)
+    │   │   ├── inspect.ts          # analyzeMap(), ANSI ASCII renderer & P3 PPM image exporter
+    │   │   └── scripts/            # Pluggable MapScript registry (pangaea.ts, lakes.ts)
+    │   ├── mapgen-cli.ts           # `bun run mapgen` headless map preview, PPM export & multi-seed audit CLI
     │   ├── visibility.ts           # Per-player unknown/fogged/visible grid, buildPlayerView() & buildObserverView()
     │   ├── pathfinding.ts          # Wrap-aware hex A* (movement fragments, roads, rivers, fog)
     │   ├── combat.ts               # civ2civ3 combat (killstack=false), bombard, predictCombatOdds()
@@ -111,7 +118,7 @@ arete/
         ├── minimap.ts              # Docked fog-of-war minimap with X-wrap viewport box & click/drag pan
         ├── event-feed.ts           # Collapsible scrollable Turn Event & Notification Feed ([Q])
         ├── stack-panel.ts          # Bottom-left Unit Stack Selector panel for multi-unit hexes
-        ├── lobby-screen.ts         # Start / Lobby screen (New Local / Host Server / Join Server / Load & Replay)
+        ├── lobby-screen.ts         # Main Menu, New Game (mapgen & rules), Multiplayer Host/Join, Load & Replays screens
         ├── replay-viewer.ts        # Interactive SDL3 Replay Viewer (step/play/pause, POV switcher, HASH VERIFIED badge)
         ├── city-modal.ts           # Interactive 19-tile citizen selector & build queue modal
         ├── tech-layout.ts          # Pure top-to-bottom 87-tech layered DAG layout
@@ -120,7 +127,7 @@ arete/
         ├── diplo-modal.ts          # Diplomacy, Nations, Scores & Treaties modal ([P])
         ├── spy-modal.ts            # Diplomat / Spy action picker & City Investigation report
         ├── space-modal.ts          # Victory Status & Space Race assembly/launch modal ([H])
-        ├── options-modal.ts        # Options modal (Tile/National Borders, Minimap, Sound, Save Game [Ctrl+S])
+        ├── options-modal.ts        # Options modal (Tile/National Borders, Minimap, Sound, Save [Ctrl+S], Return to Main Menu)
         ├── renderer.ts             # 4-pass layered map renderer + HUD overlays + modals + lobby + replay mode
         ├── input.ts                # SDL3 event router (modal isolation, overlays, camera, hotkeys, Ctrl+S save)
         └── cli.ts                  # `bun run client` entrypoint (Lobby or direct --seed/--connect/--load/--replay/--quick)

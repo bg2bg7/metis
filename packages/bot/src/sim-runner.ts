@@ -7,6 +7,7 @@ import {
   type GameReplayLog,
   type GameState,
 } from "@arete/engine";
+import type { MapGenParams, MapScriptId } from "@arete/shared";
 import { createMemoryTransportPair } from "@arete/protocol";
 import { GameRoom } from "@arete/server";
 import { HeuristicBot } from "./bot-client";
@@ -17,6 +18,7 @@ export interface HeadlessSimOptions {
   readonly botCount: number;
   readonly width?: number;
   readonly height?: number;
+  readonly mapGen?: Partial<MapGenParams>;
 }
 
 export interface HeadlessSimResult {
@@ -38,6 +40,7 @@ export async function runHeadlessSimulationWithReplay(
         wrapY: false,
         turnMode: "wego",
         maxTurns: options.turns,
+        mapGen: options.mapGen,
       },
       onGameOver(finalState) {
         resolve({
@@ -70,6 +73,7 @@ if (import.meta.main) {
   const seed = Number(getArg("seed", "42"));
   const turns = Number(getArg("turns", "50"));
   const bots = Number(getArg("bots", "4"));
+  const script = getArg("script", "pangaea") as MapScriptId;
   const saveReplayPath = getArg("save-replay", "");
   const saveSnapshotPath = getArg("save-snapshot", "");
 
@@ -78,6 +82,7 @@ if (import.meta.main) {
     seed,
     turns,
     botCount: bots,
+    mapGen: { script: script === "lakes" ? "lakes" : "pangaea" },
   });
   const elapsedMs = (performance.now() - t0).toFixed(1);
 

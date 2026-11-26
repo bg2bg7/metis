@@ -8,7 +8,8 @@ export type OptionsModalHit =
   | { readonly kind: "toggle_national_borders" }
   | { readonly kind: "toggle_minimap" }
   | { readonly kind: "toggle_sound" }
-  | { readonly kind: "save_game" };
+  | { readonly kind: "save_game" }
+  | { readonly kind: "return_to_main_menu" };
 
 export interface OptionsModalHitBox {
   readonly x: number;
@@ -77,8 +78,9 @@ export class OptionsModalRenderer {
     sdl.fillRect(0, 0, viewportW, viewportH);
 
     const canSave = Boolean(controller.onSaveGame);
+    const canReturnMenu = Boolean(controller.onReturnToMainMenu);
     const modalW = 420;
-    const modalH = canSave ? 404 : 346;
+    const modalH = 346 + (canSave ? 54 : 0) + (canReturnMenu ? 54 : 0);
     const mx = Math.floor((viewportW - modalW) / 2);
     const my = Math.floor((viewportH - modalH) / 2);
 
@@ -147,14 +149,30 @@ export class OptionsModalRenderer {
       drawText,
     );
 
+    let actionY = my + 272;
     if (canSave) {
-      const sy = my + 272;
       sdl.setDrawColor(38, 92, 62, 255);
-      sdl.fillRect(mx + 18, sy, modalW - 36, 40);
+      sdl.fillRect(mx + 18, actionY, modalW - 36, 40);
       sdl.setDrawColor(115, 225, 150, 255);
-      sdl.drawRect(mx + 18, sy, modalW - 36, 40);
-      drawText("Save Game & Replay  [Ctrl+S]", mx + 92, sy + 11, 240, 255, 242);
-      this.hitBoxes.push({ x: mx + 18, y: sy, w: modalW - 36, h: 40, action: { kind: "save_game" } });
+      sdl.drawRect(mx + 18, actionY, modalW - 36, 40);
+      drawText("Save Game & Replay  [Ctrl+S]", mx + 92, actionY + 11, 240, 255, 242);
+      this.hitBoxes.push({ x: mx + 18, y: actionY, w: modalW - 36, h: 40, action: { kind: "save_game" } });
+      actionY += 52;
+    }
+
+    if (canReturnMenu) {
+      sdl.setDrawColor(96, 42, 48, 255);
+      sdl.fillRect(mx + 18, actionY, modalW - 36, 40);
+      sdl.setDrawColor(215, 118, 125, 255);
+      sdl.drawRect(mx + 18, actionY, modalW - 36, 40);
+      drawText("Return to Main Menu", mx + 124, actionY + 11, 255, 236, 238);
+      this.hitBoxes.push({
+        x: mx + 18,
+        y: actionY,
+        w: modalW - 36,
+        h: 40,
+        action: { kind: "return_to_main_menu" },
+      });
     }
 
     drawText("Press [O] or [Esc] to close Options", mx + 18, my + modalH - 30, 155, 175, 200);

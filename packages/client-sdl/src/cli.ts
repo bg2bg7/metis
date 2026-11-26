@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { basename, resolve } from "node:path";
+import { DEFAULT_MAPGEN_PARAMS, type MapScriptId } from "@arete/shared";
 import { HeuristicBot } from "@arete/bot";
 import { deserializeGameState, parseReplayLog } from "@arete/engine";
 import { createMemoryTransportPair, WebSocketClientTransport, type ClientTransport } from "@arete/protocol";
@@ -94,7 +95,10 @@ function launchSession(
         wrapX: true,
         wrapY: false,
         turnMode: "wego",
-        maxTurns: 250,
+        maxTurns: action.maxTurns,
+        barbarians: action.barbarians,
+        goodyHuts: action.goodyHuts,
+        mapGen: action.mapGen,
       },
     });
     localRoom = hostedServer.room;
@@ -122,7 +126,10 @@ function launchSession(
         wrapX: true,
         wrapY: false,
         turnMode: "wego",
-        maxTurns: 250,
+        maxTurns: action.maxTurns,
+        barbarians: action.barbarians,
+        goodyHuts: action.goodyHuts,
+        mapGen: action.mapGen,
       },
     });
 
@@ -187,6 +194,11 @@ async function main(): Promise<void> {
   const botCount = Number(getArg("bots", "3"));
   const width = Number(getArg("width", "32"));
   const height = Number(getArg("height", "22"));
+  const scriptArg = getArg("script", "pangaea") as MapScriptId;
+  const directMapGen = {
+    ...DEFAULT_MAPGEN_PARAMS,
+    script: scriptArg === "lakes" ? ("lakes" as const) : ("pangaea" as const),
+  };
 
   const assetsRoot = resolve(import.meta.dir, "../../../assets/hexemplio");
   const soundsRoot = resolve(import.meta.dir, "../../../assets/sounds");
@@ -200,16 +212,36 @@ async function main(): Promise<void> {
   let session: ActiveSession | null = null;
   let replayViewer: ReplayViewerController | null = null;
   let lobby: LobbyController | null = null;
+  let returnToMenuRequested = false;
+
+  const wireSessionCallbacks = (s: ActiveSession) => {
+    s.controller.onReturnToMainMenu = () => {
+      returnToMenuRequested = true;
+    };
+  };
 
   if (replayPath) {
     replayViewer = launchReplay(replayPath, camera);
   } else if (loadPath) {
     session = launchSession({ kind: "load_save", playerName, path: loadPath }, camera, audio);
+    wireSessionCallbacks(session);
   } else if (hasDirectLaunch) {
     const initialAction: Exclude<LobbyLaunchAction, { readonly kind: "open_replay" }> = connectUrl
       ? { kind: "join_server", playerName, url: connectUrl }
-      : { kind: "start_local", playerName, seed, width, height, bots: botCount };
+      : {
+          kind: "start_local",
+          playerName,
+          seed,
+          width,
+          height,
+          bots: botCount,
+          mapGen: directMapGen,
+          maxTurns: 250,
+          barbarians: true,
+          goodyHuts: true,
+        };
     session = launchSession(initialAction, camera, audio);
+    wireSessionCallbacks(session);
   } else {
     lobby = new LobbyController();
     lobby.playerName = playerName;
@@ -243,7 +275,7 @@ async function main(): Promise<void> {
         replayViewer = null;
         lobby = new LobbyController();
         lobby.playerName = playerName;
-        lobby.setTab("load");
+        lobby.navigate("replays");
         sdl.startTextInput();
       } else {
         renderer.renderReplay(replayViewer, camera);
@@ -269,6 +301,7 @@ async function main(): Promise<void> {
             replayViewer = launchReplay(res.launch.path, camera);
           } else {
             session = launchSession(res.launch, camera, audio);
+            wireSessionCallbacks(session);
           }
           sdl.stopTextInput();
           lobby = null;
@@ -305,7 +338,17 @@ async function main(): Promise<void> {
         cleanupAndExit();
         return;
       }
-      renderer.render(session.controller, camera);
+      if (returnToMenuRequested) {
+        returnToMenuRequested = false;
+        session.transport.close();
+        session.hostedServer?.stop();
+        session = null;
+        lobby = new LobbyController();
+        lobby.playerName = playerName;
+        sdl.startTextInput();
+      } else {
+        renderer.render(session.controller, camera);
+      }
     }
     setTimeout(loop, 16);
   };

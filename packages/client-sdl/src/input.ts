@@ -199,6 +199,9 @@ export class InputHandler {
           else if (hit?.kind === "save_game") {
             controller.requestSaveGame();
             controller.closeOptionsModal();
+          } else if (hit?.kind === "return_to_main_menu") {
+            controller.closeOptionsModal();
+            controller.onReturnToMainMenu?.();
           }
         }
         continue;

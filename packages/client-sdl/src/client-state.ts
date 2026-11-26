@@ -109,6 +109,7 @@ export class ClientController {
   onSoundEffect?: (sfx: SoundEffectId) => void;
   onSoundEnabledChange?: (enabled: boolean) => void;
   onSaveGame?: () => string | null;
+  onReturnToMainMenu?: () => void;
   hoveredHex: HexCoord | null = null;
   hoverPath: HexCoord[] = [];
   hoverOdds: HoverOddsPreview | null = null;

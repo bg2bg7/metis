@@ -4,6 +4,7 @@ import type {
   GoodyHutOutcome,
   GovernmentId,
   HexCoord,
+  MapGenParams,
   MapTopology,
   ResourceId,
   TechId,
@@ -12,7 +13,7 @@ import type {
   UnitTypeId,
   VictoryType,
 } from "@arete/shared";
-import { SeededRng } from "@arete/shared";
+import { resolveMapGenParams, SeededRng } from "@arete/shared";
 
 export interface SpaceshipState {
   structurals: number;
@@ -314,6 +315,8 @@ export interface GameConfig {
   readonly globalWarming?: boolean;
   /** Freeciv disaster frequency multiplier (default 10). */
   readonly disasterFrequency?: number;
+  /** Optional Milestone 9 map generation parameters (defaults to Pangaea + normal/balanced presets). */
+  readonly mapGen?: Partial<MapGenParams>;
 }
 
 export interface GameState {
@@ -620,8 +623,9 @@ export function hashGameState(state: GameState): string {
     }
   };
 
+  const mg = resolveMapGenParams(state.config.mapGen);
   mix(
-    `T:${state.turn}|R:${state.rng.getState()}|GO:${state.gameOver}|W:${state.winnerId}|WS:${state.winnerIds.join(",")}|VT:${state.victoryType ?? ""}|GW:${state.globalWarmingCounter}/${state.globalWarmingEvents}|NW:${state.nuclearWinterCounter}/${state.nuclearWinterEvents}`,
+    `T:${state.turn}|R:${state.rng.getState()}|MG:${mg.script}/${mg.worldAge}/${mg.temperature}/${mg.rainfall}/${mg.seaLevel}/${mg.resources}/${mg.startBalance}|GO:${state.gameOver}|W:${state.winnerId}|WS:${state.winnerIds.join(",")}|VT:${state.victoryType ?? ""}|GW:${state.globalWarmingCounter}/${state.globalWarmingEvents}|NW:${state.nuclearWinterCounter}/${state.nuclearWinterEvents}`,
   );
 
   for (const tile of state.tiles) {

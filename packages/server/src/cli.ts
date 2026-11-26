@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import type { MapScriptId } from "@arete/shared";
 import { deserializeGameState, hashGameState, type GameState } from "@arete/engine";
 import { startWebSocketServer } from "./ws-server";
 
@@ -13,6 +14,7 @@ const width = Number(getArg("width", "32"));
 const height = Number(getArg("height", "24"));
 const minPlayers = Number(getArg("players", "2"));
 const maxTurns = Number(getArg("max-turns", "200"));
+const scriptArg = getArg("script", "pangaea") as MapScriptId;
 const loadPath = getArg("load", "");
 const saveDir = getArg("save-dir", "saves");
 
@@ -37,6 +39,7 @@ const srv = startWebSocketServer(port, {
         wrapY: false,
         turnMode: "wego",
         maxTurns,
+        mapGen: { script: scriptArg === "lakes" ? "lakes" : "pangaea" },
       },
   initialState,
   saveDir,

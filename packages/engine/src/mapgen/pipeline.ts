@@ -115,11 +115,22 @@ function generateMapOnce(
     }
   }
 
-  // World Age shifts mountain & hill thresholds (hills tuned to ~14-18% of land across scripts)
-  const mountainThresh =
-    params.worldAge === "young" ? 0.67 : params.worldAge === "old" ? 0.80 : 0.74;
-  const hillThresh =
-    params.worldAge === "young" ? 0.45 : params.worldAge === "old" ? 0.59 : 0.52;
+  // World Age sets exact land-relief quantiles so hills (~13-16%) and mountains (~4-6%)
+  // stay balanced and consistent across every MapScript regardless of elevation curve.
+  const landReliefs: number[] = [];
+  for (let i = 0; i < count; i++) {
+    if (isLand[i]) landReliefs.push(relief[i]!);
+  }
+  landReliefs.sort((a, b) => a - b);
+  const quantile = (q: number): number => {
+    if (landReliefs.length === 0) return 0.75;
+    const idx = Math.max(0, Math.min(landReliefs.length - 1, Math.floor(landReliefs.length * q)));
+    return landReliefs[idx]!;
+  };
+  const mtnQuantile = params.worldAge === "young" ? 0.93 : params.worldAge === "old" ? 0.975 : 0.955;
+  const hillQuantile = params.worldAge === "young" ? 0.76 : params.worldAge === "old" ? 0.88 : 0.82;
+  const mountainThresh = quantile(mtnQuantile);
+  const hillThresh = quantile(hillQuantile);
 
   // =========================================================================
   // STAGE 2: Climate & Prevailing-Wind Rain-Shadow Biome Simulation
@@ -343,7 +354,7 @@ function sculptTerrainVariety(
 ): void {
   ensureMountainRanges(tiles, relief, topology, rng);
   breakLargeForestBlobs(tiles, topology, rng, 10);
-  breakLargeOpenSpaces(tiles, moisture, topology, rng, 16);
+  breakLargeOpenSpaces(tiles, moisture, topology, rng, 22);
 }
 
 function ensureMountainRanges(
@@ -468,9 +479,9 @@ function breakLargeForestBlobs(
         if (cutCount >= cuts) break;
         const tile = tiles[item.idx]!;
         if (!WOODED_TERRAINS.has(tile.terrain)) continue;
-        // Carve natural clearings: grassland/plains or occasional hill
+        // Carve natural clearings: mostly grassland/plains with occasional hill
         const isJungle = tile.terrain === "jungle";
-        tile.terrain = rng.chance(0.24)
+        tile.terrain = rng.chance(0.08)
           ? "hills"
           : isJungle || rng.chance(0.62)
             ? "grassland"
@@ -520,12 +531,12 @@ function breakLargeOpenSpaces(
         const touchesWood = hexNeighbors(center, topology).some((n) =>
           WOODED_TERRAINS.has(tiles[hexToIndex(n, topology)]!.terrain),
         );
-        const makeGrove = !touchesWood && center.terrain !== "desert" && moisture[item.idx]! > 0.30 && rng.chance(0.48);
+        const makeGrove = !touchesWood && center.terrain !== "desert" && moisture[item.idx]! > 0.28 && rng.chance(0.65);
         const featureTerrain: TerrainId = makeGrove ? "forest" : "hills";
         center.terrain = featureTerrain;
 
-        // Grow by 1-2 adjacent open tiles for a natural hill ridge or small 2-3 tile grove
-        const extraCount = rng.nextInt(1, 2);
+        // Grow by 1-2 adjacent open tiles for a small grove, or 0-1 for a compact hill knoll
+        const extraCount = featureTerrain === "forest" ? rng.nextInt(1, 2) : rng.nextInt(0, 1);
         const adjOpen = hexNeighbors(center, topology)
           .map((n) => hexToIndex(n, topology))
           .filter((ni) => {

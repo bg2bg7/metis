@@ -157,6 +157,7 @@ export class InputHandler {
         } else if (ev.type === "mouse_down" && ev.button === 1 && diploModal) {
           const hit = diploModal.hitTest(ev.x, ev.y);
           if (hit?.kind === "close") controller.closeDiploModal();
+          else if (hit?.kind === "select_player") controller.selectDiploPlayer(hit.playerId);
           else if (hit?.kind === "propose") controller.proposeTreaty(hit.toPlayerId, hit.clauses);
           else if (hit?.kind === "respond") controller.respondTreaty(hit.treatyId, hit.accept);
           else if (hit?.kind === "declare_war") controller.declareWar(hit.targetPlayerId);

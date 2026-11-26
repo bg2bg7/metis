@@ -53,6 +53,7 @@ import {
   executeTreaty,
   getDiplomaticRelation,
   installTradeRoute,
+  mutateDirectedDiploMemory,
   pruneInvalidTradeRoutesForCity,
   setDiplomaticRelation,
 } from "./diplomacy";
@@ -922,6 +923,11 @@ export function execRespondTreaty(
       return { ok: false, reason: "Not a party to this treaty" };
     }
     state.treaties.delete(proposal.id);
+    if (playerId === proposal.toPlayerId) {
+      mutateDirectedDiploMemory(state, proposal.fromPlayerId, proposal.toPlayerId, (m) => {
+        m.treatiesRejected += 1;
+      });
+    }
     events.push({
       type: "treaty_rejected",
       treatyId: proposal.id,
@@ -938,6 +944,12 @@ export function execRespondTreaty(
   if (!execRes.ok) return execRes;
 
   state.treaties.delete(proposal.id);
+  mutateDirectedDiploMemory(state, proposal.fromPlayerId, proposal.toPlayerId, (m) => {
+    m.treatiesAccepted += 1;
+  });
+  mutateDirectedDiploMemory(state, proposal.toPlayerId, proposal.fromPlayerId, (m) => {
+    m.treatiesAccepted += 1;
+  });
   events.push({
     type: "treaty_accepted",
     treatyId: proposal.id,
@@ -970,7 +982,16 @@ export function execDeclareWar(
 
   const a = Math.min(playerId, target.id);
   const b = Math.max(playerId, target.id);
+  const brokeTruce = rel === "cease_fire" || rel === "armistice";
   setDiplomaticRelation(state, a, b, "war", 0);
+  mutateDirectedDiploMemory(state, target.id, playerId, (m) => {
+    m.warDeclarations += 1;
+    if (brokeTruce) m.brokenCeaseFires += 1;
+    m.peaceTurns = 0;
+  });
+  mutateDirectedDiploMemory(state, playerId, target.id, (m) => {
+    m.peaceTurns = 0;
+  });
   player.sharedVisionTo.delete(target.id);
   target.sharedVisionTo.delete(playerId);
   cancelTradeRoutesBetween(state, a, b, events);

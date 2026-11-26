@@ -1,5 +1,5 @@
 import type { GameEvent, PlayerView } from "@arete/engine";
-import { BUILDINGS, GOVERNMENTS, TECHS, UNIT_TYPES, type HexCoord } from "@arete/shared";
+import { BUILDINGS, GOVERNMENTS, LEADERS, NATIONS, TECHS, UNIT_TYPES, type HexCoord } from "@arete/shared";
 import type { DrawTextFn } from "./city-modal";
 import type { Sdl3Context } from "./sdl3";
 
@@ -38,7 +38,14 @@ function findUnitCoord(view: PlayerView, unitId: number): HexCoord | undefined {
 }
 
 function playerName(view: PlayerView, playerId: number): string {
-  return view.players.find((p) => p.id === playerId)?.name ?? `Player ${playerId}`;
+  const p = view.players.find((pl) => pl.id === playerId);
+  if (!p) return `Player ${playerId}`;
+  if (p.nationId) {
+    const nName = NATIONS[p.nationId].name;
+    const lName = p.leaderId ? LEADERS[p.leaderId].name : null;
+    return lName ? `${nName} (${lName})` : nName;
+  }
+  return p.name;
 }
 
 /**

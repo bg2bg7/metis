@@ -1,4 +1,5 @@
 import type {
+  AttitudeBreakdown,
   BuildingId,
   CityDisasterKind,
   GoodyHutOutcome,
@@ -166,9 +167,22 @@ export interface TradeRoute {
 
 export type DiplomaticState = "no_contact" | "war" | "cease_fire" | "armistice" | "peace" | "alliance";
 
+export interface DirectedDiploMemory {
+  peaceTurns: number;
+  warDeclarations: number;
+  brokenCeaseFires: number;
+  spiesCaught: number;
+  treatiesAccepted: number;
+  treatiesRejected: number;
+}
+
 export interface DiplomaticRelation {
   state: DiplomaticState;
   turnsLeft: number;
+  /** Directed memory of how player A views player B (where a < b in diploKey). */
+  aToB?: DirectedDiploMemory;
+  /** Directed memory of how player B views player A (where a < b in diploKey). */
+  bToA?: DirectedDiploMemory;
 }
 
 export type TreatyClause =
@@ -464,6 +478,8 @@ export interface DiplomaticPlayerView {
   readonly theyHaveEmbassy: boolean;
   readonly weShareVision: boolean;
   readonly theyShareVision: boolean;
+  /** How `playerId` feels about the viewing player (Civ 4-style directed attitude). */
+  readonly attitude: AttitudeBreakdown;
   /** Only populated when `hasEmbassy === true`. */
   readonly embassyIntel?: {
     readonly government: GovernmentId;
@@ -674,10 +690,27 @@ export function hashGameState(state: GameState): string {
     );
   }
 
+  const fmtDiploMem = (m?: DirectedDiploMemory): string => {
+    if (!m) return "";
+    if (
+      m.peaceTurns === 0 &&
+      m.warDeclarations === 0 &&
+      m.brokenCeaseFires === 0 &&
+      m.spiesCaught === 0 &&
+      m.treatiesAccepted === 0 &&
+      m.treatiesRejected === 0
+    ) {
+      return "";
+    }
+    return `${m.peaceTurns}/${m.warDeclarations}/${m.brokenCeaseFires}/${m.spiesCaught}/${m.treatiesAccepted}/${m.treatiesRejected}`;
+  };
   const sortedDiploKeys = [...state.diplomacy.keys()].sort();
   for (const k of sortedDiploKeys) {
     const rel = state.diplomacy.get(k)!;
-    mix(`|d:${k}=${rel.state}:${rel.turnsLeft}`);
+    const mA = fmtDiploMem(rel.aToB);
+    const mB = fmtDiploMem(rel.bToA);
+    const memPart = mA || mB ? `:m=${mA}|${mB}` : "";
+    mix(`|d:${k}=${rel.state}:${rel.turnsLeft}${memPart}`);
   }
 
   const sortedTreaties = [...state.treaties.values()].sort((a, b) => a.id - b.id);

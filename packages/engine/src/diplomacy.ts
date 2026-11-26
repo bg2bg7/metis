@@ -1,20 +1,37 @@
 import {
   ARMISTICE_TURNS,
+  attitudeScoreToTier,
   CEASE_FIRE_TURNS,
   canResearchTech,
   hexDistance,
+  hexNeighbors,
   hexToIndex,
+  LEADERS,
   MAX_TRADE_ROUTES_PER_CITY,
+  type AttitudeBreakdown,
+  type AttitudeModifier,
   type TechId,
 } from "@arete/shared";
 import type {
   CityState,
   DiplomaticRelation,
   DiplomaticState,
+  DirectedDiploMemory,
   GameEvent,
   GameState,
   TreatyProposal,
 } from "./state";
+
+export function createEmptyDiploMemory(): DirectedDiploMemory {
+  return {
+    peaceTurns: 0,
+    warDeclarations: 0,
+    brokenCeaseFires: 0,
+    spiesCaught: 0,
+    treatiesAccepted: 0,
+    treatiesRejected: 0,
+  };
+}
 
 export function diploKey(a: number, b: number): string {
   return a < b ? `${a}:${b}` : `${b}:${a}`;
@@ -22,7 +39,8 @@ export function diploKey(a: number, b: number): string {
 
 export function getDiplomaticRelation(state: GameState, a: number, b: number): DiplomaticRelation {
   if (a === b) return { state: "alliance", turnsLeft: 0 };
-  return state.diplomacy.get(diploKey(a, b)) ?? { state: "no_contact", turnsLeft: 0 };
+  const rel = state.diplomacy.get(diploKey(a, b));
+  return rel ? { state: rel.state, turnsLeft: rel.turnsLeft } : { state: "no_contact", turnsLeft: 0 };
 }
 
 export function setDiplomaticRelation(
@@ -33,7 +51,192 @@ export function setDiplomaticRelation(
   turnsLeft = 0,
 ): void {
   if (a === b) return;
-  state.diplomacy.set(diploKey(a, b), { state: nextState, turnsLeft });
+  const key = diploKey(a, b);
+  const existing = state.diplomacy.get(key);
+  state.diplomacy.set(key, {
+    state: nextState,
+    turnsLeft,
+    ...(existing?.aToB ? { aToB: existing.aToB } : {}),
+    ...(existing?.bToA ? { bToA: existing.bToA } : {}),
+  });
+}
+
+/**
+ * Returns a read-only snapshot of directed diplomatic memory (`observerId` -> `subjectId`).
+ */
+export function getDirectedDiploMemory(
+  state: GameState,
+  observerId: number,
+  subjectId: number,
+): DirectedDiploMemory {
+  if (observerId === subjectId) return createEmptyDiploMemory();
+  const rel = state.diplomacy.get(diploKey(observerId, subjectId));
+  if (!rel) return createEmptyDiploMemory();
+  const mem = observerId < subjectId ? rel.aToB : rel.bToA;
+  return mem ? { ...mem } : createEmptyDiploMemory();
+}
+
+/**
+ * Mutates directed diplomatic memory (`observerId` -> `subjectId`) in place,
+ * initializing the relation/memory record if needed.
+ */
+export function mutateDirectedDiploMemory(
+  state: GameState,
+  observerId: number,
+  subjectId: number,
+  fn: (mem: DirectedDiploMemory) => void,
+): void {
+  if (observerId === subjectId) return;
+  const key = diploKey(observerId, subjectId);
+  let rel = state.diplomacy.get(key);
+  if (!rel) {
+    rel = { state: "no_contact", turnsLeft: 0 };
+    state.diplomacy.set(key, rel);
+  }
+  if (observerId < subjectId) {
+    if (!rel.aToB) rel.aToB = createEmptyDiploMemory();
+    fn(rel.aToB);
+  } else {
+    if (!rel.bToA) rel.bToA = createEmptyDiploMemory();
+    fn(rel.bToA);
+  }
+}
+
+/**
+ * Computes Civ 4-style directed diplomatic attitude (`observerId`'s opinion of `subjectId`)
+ * with transparent `+/-` modifiers and 5-tier classification (`furious`..`friendly`).
+ */
+export function computeDiplomaticAttitude(
+  state: GameState,
+  observerId: number,
+  subjectId: number,
+): AttitudeBreakdown {
+  if (observerId === subjectId) {
+    return { score: 10, tier: "friendly", modifiers: [] };
+  }
+
+  const observer = state.players.get(observerId);
+  const subject = state.players.get(subjectId);
+  const rel = getDiplomaticRelation(state, observerId, subjectId);
+  if (!observer || !subject || rel.state === "no_contact") {
+    return { score: 0, tier: "cautious", modifiers: [] };
+  }
+
+  const modifiers: AttitudeModifier[] = [];
+  const push = (code: string, delta: number, label: string) => {
+    if (delta !== 0) modifiers.push({ code, delta, label });
+  };
+
+  // 1. Base leader disposition from diplomacyTrust
+  if (observer.leaderId) {
+    const trust = LEADERS[observer.leaderId].personality.diplomacyTrust;
+    if (trust >= 70) {
+      push("leader_base", 2, "Warm first impression");
+    } else if (trust >= 55) {
+      push("leader_base", 1, "Favorable first impression");
+    } else if (trust <= 35) {
+      push("leader_base", -1, "Suspicious of outsiders");
+    }
+  }
+
+  // 2. Active diplomatic state
+  if (rel.state === "alliance") {
+    push("state_alliance", 4, "We are steadfast allies");
+  } else if (rel.state === "peace" || rel.state === "armistice") {
+    push("state_peace", 1, "We are at peace");
+  } else if (rel.state === "war") {
+    push("state_war", -4, "We are at war!");
+  }
+
+  // 3. Directed historical memory
+  const mem = getDirectedDiploMemory(state, observerId, subjectId);
+  const peaceBonus = Math.min(3, Math.floor(mem.peaceTurns / 10));
+  if (peaceBonus > 0 && (rel.state === "peace" || rel.state === "alliance")) {
+    push("years_of_peace", peaceBonus, "Years of peace have supplied us with goods");
+  }
+  if (mem.warDeclarations > 0) {
+    push("war_declared", -Math.min(6, mem.warDeclarations * 3), "You declared war on us!");
+  }
+  if (mem.brokenCeaseFires > 0) {
+    push("broken_truce", -Math.min(6, mem.brokenCeaseFires * 3), "You broke our cease-fire!");
+  }
+  if (mem.spiesCaught > 0) {
+    push("spies_caught", -Math.min(6, mem.spiesCaught * 2), "Your spies were caught in our territory!");
+  }
+  const fairDealsBonus = Math.min(2, Math.floor(mem.treatiesAccepted / 2));
+  if (fairDealsBonus > 0) {
+    push("fair_dealings", fairDealsBonus, "Our trade and diplomatic dealings have been fair");
+  }
+  const refusedPenalty = Math.min(2, Math.floor(mem.treatiesRejected / 2));
+  if (refusedPenalty > 0) {
+    push("refused_deals", -refusedPenalty, "You refused our diplomatic offers");
+  }
+
+  // 4. Shared war against a mutual enemy
+  let sharedWars = 0;
+  for (const pid of state.playerOrder) {
+    if (pid === observerId || pid === subjectId) continue;
+    const third = state.players.get(pid);
+    if (!third?.alive || third.isBarbarian) continue;
+    if (areAtWar(state, observerId, pid) && areAtWar(state, subjectId, pid)) {
+      sharedWars++;
+    }
+  }
+  if (sharedWars > 0) {
+    push("mutual_war", Math.min(4, sharedWars * 2), "Our mutual military struggle brings us closer");
+  }
+
+  // 5. Active trade routes between observer and subject cities
+  let tradeRoutes = 0;
+  for (const c of state.cities.values()) {
+    if (c.ownerId !== observerId) continue;
+    for (const r of c.tradeRoutes) {
+      const partner = state.cities.get(r.partnerCityId);
+      if (partner?.ownerId === subjectId) tradeRoutes++;
+    }
+  }
+  if (tradeRoutes > 0) {
+    push("trade_routes", Math.min(3, tradeRoutes), "Our open trade routes benefit us both");
+  }
+
+  // 6. Embassies & Shared Vision
+  const obsHasEmb = hasEmbassy(state, observerId, subjectId);
+  const subHasEmb = hasEmbassy(state, subjectId, observerId);
+  if (obsHasEmb && subHasEmb) {
+    push("embassy", 2, "Mutual embassies foster trust");
+  } else if (obsHasEmb || subHasEmb) {
+    push("embassy", 1, "Diplomatic embassy established");
+  }
+  if (rel.state !== "alliance" && hasSharedVision(state, subjectId, observerId)) {
+    push("shared_vision", 1, "You share your intelligence with us");
+  }
+
+  // 7. Close border tension (adjacent owned tiles between observer and subject)
+  let sharedBorderTiles = 0;
+  for (const tile of state.tiles) {
+    if (tile.ownerId !== observerId) continue;
+    for (const nb of hexNeighbors(tile, state.topology)) {
+      const nbTile = state.tiles[hexToIndex(nb, state.topology)];
+      if (nbTile?.ownerId === subjectId) {
+        sharedBorderTiles++;
+        break;
+      }
+    }
+  }
+  if (sharedBorderTiles >= 10) {
+    push("close_borders", -3, "Our close borders spark fierce tensions");
+  } else if (sharedBorderTiles >= 5) {
+    push("close_borders", -2, "Our close borders spark tensions");
+  } else if (sharedBorderTiles >= 2) {
+    push("close_borders", -1, "Our close borders cause minor friction");
+  }
+
+  const score = modifiers.reduce((sum, m) => sum + m.delta, 0);
+  return {
+    score,
+    tier: attitudeScoreToTier(score),
+    modifiers,
+  };
 }
 
 export function areAtWar(state: GameState, a: number, b: number): boolean {
@@ -244,20 +447,36 @@ export function installTradeRoute(
 }
 
 /**
- * Counts down Cease-Fire (16t -> war) and Armistice (5t -> peace) timers on full turn advance.
+ * Counts down Cease-Fire (16t -> war) and Armistice (5t -> peace) timers on full turn advance,
+ * and tracks consecutive peace/alliance turns for Civ 4-style diplomatic attitude.
  */
 export function advanceDiplomacyTurn(state: GameState, events: GameEvent[]): void {
   const keys = [...state.diplomacy.keys()].sort();
   for (const key of keys) {
     const rel = state.diplomacy.get(key)!;
+    const [aStr, bStr] = key.split(":");
+    const a = Number(aStr);
+    const b = Number(bStr);
+
+    if (rel.state === "peace" || rel.state === "alliance") {
+      mutateDirectedDiploMemory(state, a, b, (m) => {
+        m.peaceTurns += 1;
+      });
+      mutateDirectedDiploMemory(state, b, a, (m) => {
+        m.peaceTurns += 1;
+      });
+    } else if (rel.state === "war") {
+      if (rel.aToB) rel.aToB.peaceTurns = 0;
+      if (rel.bToA) rel.bToA.peaceTurns = 0;
+    }
+
     if (rel.turnsLeft <= 0) continue;
     rel.turnsLeft -= 1;
     if (rel.turnsLeft === 0) {
-      const [aStr, bStr] = key.split(":");
-      const a = Number(aStr);
-      const b = Number(bStr);
       if (rel.state === "cease_fire") {
         rel.state = "war";
+        if (rel.aToB) rel.aToB.peaceTurns = 0;
+        if (rel.bToA) rel.bToA.peaceTurns = 0;
         cancelTradeRoutesBetween(state, a, b, events);
         events.push({ type: "diplomacy_changed", playerA: a, playerB: b, state: "war" });
       } else if (rel.state === "armistice") {

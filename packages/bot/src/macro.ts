@@ -29,12 +29,14 @@ import {
   UNIT_TYPES,
   type BuildingId,
   type HexCoord,
+  type LeaderPersonality,
   type TechId,
 } from "@arete/shared";
 import { pickDeficitMilitaryRole, type MilitaryRoleDeficit } from "./unit-groups";
 import {
   getCitySizeCapFromBuildings,
   getCityWaterProfile,
+  personalityFactor,
   pickBestUnitForRole,
   scoreBuildingForCity,
   type CityRole,
@@ -107,13 +109,16 @@ export function classifyCityRoles(
   enemyUnits: readonly UnitView[],
   enemyCities: readonly CityView[],
   hasRemoteTargets: boolean,
+  personality?: LeaderPersonality | null,
 ): Map<number, CityRole> {
   const roles = new Map<number, CityRole>();
   if (ownCities.length === 0) return roles;
 
   const capital = ownCities.find((c) => c.ownDetails?.buildings.includes("palace")) ?? ownCities[0]!;
   let assignedNavalHubs = 0;
-  const maxNavalHubs = hasRemoteTargets ? Math.max(1, Math.min(2, Math.floor(ownCities.length / 2))) : 0;
+  const highNaval = (personality?.navalAffinity ?? 50) >= 75;
+  const wantsNavalHubs = hasRemoteTargets || (highNaval && ownCities.length >= 2);
+  const maxNavalHubs = wantsNavalHubs ? Math.max(1, Math.min(2, Math.floor(ownCities.length / 2))) : 0;
 
   for (const city of ownCities) {
     const details = city.ownDetails;
@@ -134,7 +139,7 @@ export function classifyCityRoles(
     }
 
     const wp = getCityWaterProfile(view, city);
-    if (hasRemoteTargets && wp.hasOcean && assignedNavalHubs < maxNavalHubs && (ownCities.length >= 2 || city.size >= 3)) {
+    if (wantsNavalHubs && wp.hasOcean && assignedNavalHubs < maxNavalHubs && (ownCities.length >= 2 || city.size >= 3)) {
       roles.set(city.id, "naval_hub");
       assignedNavalHubs++;
       continue;
@@ -163,6 +168,7 @@ export function computeEmpirePosture(
   warPlan: WarPlan | null,
   unknownFraction: number,
   openSitesAvailable: boolean,
+  personality?: LeaderPersonality | null,
 ): EmpirePosture {
   const activeWars = view.diplomacy.filter((d) => d.state === "war").length;
   if (activeWars > 0) return "war";
@@ -177,8 +183,9 @@ export function computeEmpirePosture(
     return "mobilize";
   }
 
-  // Expand while fertile room exists and empire hasn't saturated early growth
-  if (openSitesAvailable && (ownCities.length < 6 || unknownFraction > 0.45)) {
+  // Expand while fertile room exists and empire hasn't saturated early growth (scaled by expansion personality)
+  const expandCityCap = Math.max(4, Math.min(8, Math.round(6 + ((personality?.expansion ?? 50) - 50) / 25)));
+  if (openSitesAvailable && (ownCities.length < expandCityCap || unknownFraction > 0.45)) {
     return "expand";
   }
 
@@ -487,7 +494,11 @@ export function chooseCityProductionDynamic(
                 : 12;
       const turns =
         getEffectiveUnitBuildCost(uId, view.self.nationId) / Math.max(1, details.summary.shieldSurplus);
-      milScore = urgency / Math.pow(Math.max(1, turns), 0.35);
+      const isNavalRole = neededMilRole === "transport" || neededMilRole === "naval_escort";
+      const milPersonalityMult = isNavalRole
+        ? personalityFactor(ctx.personality?.navalAffinity, 0.28)
+        : personalityFactor(ctx.personality?.aggression, 0.25);
+      milScore = (urgency / Math.pow(Math.max(1, turns), 0.35)) * milPersonalityMult;
     }
   }
 
@@ -849,7 +860,8 @@ export function planCivilianAndAutomationUnits(
 }
 
 /**
- * Proactive diplomacy driven by neighbor power assessments, war plan readiness, and Senate rules.
+ * Proactive diplomacy driven by neighbor power assessments, Civ 4-style attitude tiers,
+ * LeaderPersonality (`aggression` / `diplomacyTrust`), war plan readiness, and Senate rules.
  */
 export function planSmartDiplomacy(
   draft: OrderDraft,
@@ -861,11 +873,14 @@ export function planSmartDiplomacy(
   neighbors: readonly NeighborAssessment[],
   warPlan: WarPlan | null,
   assaultReady: boolean,
+  personality?: LeaderPersonality | null,
 ): void {
   const selfScore = Math.max(1, view.self.score);
   const activeWarPartners = neighbors.filter((n) => n.relation === "war");
   const neighborById = new Map(neighbors.map((n) => [n.playerId, n]));
   const gov = GOVERNMENTS[view.self.government];
+  const agg = personality?.aggression ?? 50;
+  const trust = personality?.diplomacyTrust ?? 50;
 
   // 1. Evaluate incoming treaty proposals
   for (const treaty of view.treaties) {
@@ -873,19 +888,24 @@ export function planSmartDiplomacy(
     const nb = neighborById.get(treaty.fromPlayerId);
     const senderStronger = nb ? nb.powerRatio < 0.85 : false;
     const multiFrontWar = activeWarPartners.length >= 2;
+    const attTier = nb?.attitudeTier ?? "cautious";
 
     let goldDemanded = 0;
     let goldOffered = 0;
     let techDemanded = 0;
     let techOffered = 0;
     let proposesPeace = false;
+    let proposesAlliance = false;
     let hasPositive = false;
 
     for (const c of treaty.clauses) {
       if (c.kind === "cease_fire" || c.kind === "peace") {
         proposesPeace = true;
         hasPositive = true;
-      } else if (c.kind === "alliance" || c.kind === "embassy" || c.kind === "map" || c.kind === "shared_vision") {
+      } else if (c.kind === "alliance") {
+        proposesAlliance = true;
+        hasPositive = true;
+      } else if (c.kind === "embassy" || c.kind === "map" || c.kind === "shared_vision") {
         hasPositive = true;
       } else if (c.kind === "gold") {
         if (c.fromPlayerId === view.self.id) goldDemanded += c.amount;
@@ -894,6 +914,24 @@ export function planSmartDiplomacy(
         if (c.fromPlayerId === view.self.id) techDemanded++;
         else if (c.toPlayerId === view.self.id) techOffered++;
       }
+    }
+
+    // Civ 4 attitude gating: refuse Alliance unless Pleased/Friendly (or high-trust Cautious during shared war)
+    if (proposesAlliance) {
+      const canAlly =
+        attTier === "friendly" ||
+        attTier === "pleased" ||
+        (attTier === "cautious" && trust >= 75 && activeWarPartners.length > 0);
+      if (!canAlly) {
+        draft.addRespondTreaty(treaty.id, false);
+        continue;
+      }
+    }
+
+    // Refuse non-peace deals (maps/embassy) if Furious and not outmatched
+    if (!proposesPeace && attTier === "furious" && !senderStronger && trust < 75) {
+      draft.addRespondTreaty(treaty.id, false);
+      continue;
     }
 
     const besiegingSender =
@@ -906,11 +944,27 @@ export function planSmartDiplomacy(
           ownUnits.some((u) => UNIT_TYPES[u.type].attack > 0 && hexDistance(u, ec, view.topology) <= 2),
       );
 
-    const maxGold = Math.floor(view.self.gold * (senderStronger || multiFrontWar ? 0.38 : 0.18));
+    // Highly aggressive leaders who are actively winning a war reject bare cease-fires
+    const aggressiveWinningRefusal =
+      proposesPeace &&
+      agg >= 80 &&
+      nb !== undefined &&
+      nb.powerRatio >= 1.35 &&
+      !multiFrontWar &&
+      goldOffered === 0 &&
+      techOffered === 0;
+
+    const trustGoldFrac = (senderStronger || multiFrontWar ? 0.38 : 0.18) * personalityFactor(trust, 0.25);
+    const maxGold = Math.floor(view.self.gold * trustGoldFrac);
     const fairGold = goldDemanded <= maxGold + goldOffered + techOffered * 45;
     const fairTech = techDemanded <= techOffered + Math.floor(goldOffered / 50) + (senderStronger && proposesPeace ? 1 : 0);
 
-    const accept = !besiegingSender && fairGold && fairTech && (hasPositive || goldOffered > 0 || techOffered > 0);
+    const accept =
+      !besiegingSender &&
+      !aggressiveWinningRefusal &&
+      fairGold &&
+      fairTech &&
+      (hasPositive || goldOffered > 0 || techOffered > 0);
     draft.addRespondTreaty(treaty.id, accept);
   }
 
@@ -927,10 +981,11 @@ export function planSmartDiplomacy(
     const rel = view.diplomacy.find((d) => d.playerId === nb.playerId);
     if (!rel) continue;
 
-    // Mutual embassy with non-hostile neighbors
+    // Mutual embassy with non-hostile neighbors (gated on not Furious)
     if (
       (rel.state === "peace" || rel.state === "alliance" || rel.state === "cease_fire") &&
       !rel.hasEmbassy &&
+      nb.attitudeTier !== "furious" &&
       view.turn % 4 === view.self.id % 4
     ) {
       draft.addProposeTreaty(nb.playerId, [
@@ -940,20 +995,52 @@ export function planSmartDiplomacy(
       continue;
     }
 
-    // Seek cease-fire if outmatched or fighting multi-front wars while threatened
+    // Peaceful / trusting leaders proactively seek Cease-Fire/Peace after first contact
+    // when not actively targeting this neighbor with a war plan or besieging them
+    const isWarTarget = warPlan?.targetPlayerId === nb.playerId && warPlan.phase === "active";
+    const besiegingNb = enemyCities.some(
+      (ec) =>
+        ec.ownerId === nb.playerId &&
+        ownUnits.some((u) => UNIT_TYPES[u.type].attack > 0 && hexDistance(u, ec, view.topology) <= 2),
+    );
     if (
       rel.state === "war" &&
-      (nb.powerRatio < 0.72 || (activeWarPartners.length >= 2 && ownThreatened)) &&
+      !besiegingNb &&
+      (trust >= 60 || agg <= 45) &&
+      (!isWarTarget || nb.powerRatio < 1.1) &&
+      view.turn % 4 === (view.self.id + nb.playerId) % 4
+    ) {
+      draft.addProposeTreaty(nb.playerId, [{ kind: trust >= 75 ? "peace" : "cease_fire" }]);
+      continue;
+    }
+
+    // Seek cease-fire if outmatched or fighting multi-front wars while threatened
+    const retreatRatio = 0.72 + ((50 - agg) / 50) * 0.1;
+    if (
+      rel.state === "war" &&
+      (nb.powerRatio < retreatRatio || (activeWarPartners.length >= 2 && ownThreatened)) &&
       view.turn % 5 === 0
     ) {
       draft.addProposeTreaty(nb.playerId, [{ kind: "cease_fire" }]);
       continue;
     }
 
-    // Propose alliance with a peaceful peer when at war with someone else
+    // Upgrade Cease-Fire to full Peace for trusting/peaceful leaders
+    if (
+      rel.state === "cease_fire" &&
+      warPlan?.targetPlayerId !== nb.playerId &&
+      (trust >= 60 || nb.attitudeTier === "pleased" || nb.attitudeTier === "friendly") &&
+      view.turn % 5 === view.self.id % 5
+    ) {
+      draft.addProposeTreaty(nb.playerId, [{ kind: "peace" }]);
+      continue;
+    }
+
+    // Propose alliance with a Pleased/Friendly peaceful peer when at war with someone else (or Friendly + high trust)
     if (
       rel.state === "peace" &&
-      activeWarPartners.length >= 1 &&
+      (nb.attitudeTier === "pleased" || nb.attitudeTier === "friendly") &&
+      (activeWarPartners.length >= 1 || (nb.attitudeTier === "friendly" && trust >= 65)) &&
       nb.theirScore >= selfScore * 0.75 &&
       view.turn % 6 === 0
     ) {
@@ -962,12 +1049,14 @@ export function planSmartDiplomacy(
     }
 
     // Declare war ONLY when our WarPlan is mobilized and the Assault Group is rallied and ready!
+    const friendlyBlock = nb.attitudeTier === "friendly" && agg < 85;
     if (
       warPlan &&
       warPlan.phase === "mobilize" &&
       warPlan.targetPlayerId === nb.playerId &&
       assaultReady &&
       !gov.hasSenate &&
+      !friendlyBlock &&
       rel.state !== "war" &&
       rel.state !== "alliance" &&
       rel.turnsLeft === 0 &&

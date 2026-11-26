@@ -1,10 +1,21 @@
 import type { DiplomaticState, PlayerView, TreatyClause } from "@arete/engine";
-import { GOVERNMENTS, LEADERS, NATIONS, TRAITS } from "@arete/shared";
+import {
+  ATTITUDE_TIER_COLORS,
+  ATTITUDE_TIER_LABELS,
+  attitudeTierToGreetingTrigger,
+  getLeaderDialogue,
+  GOVERNMENTS,
+  LEADERS,
+  NATIONS,
+  TRAITS,
+  type DialogueTrigger,
+} from "@arete/shared";
 import type { DrawTextFn } from "./city-modal";
 import type { Sdl3Context } from "./sdl3";
 
 export type DiploModalHit =
   | { readonly kind: "close" }
+  | { readonly kind: "select_player"; readonly playerId: number }
   | { readonly kind: "propose"; readonly toPlayerId: number; readonly clauses: readonly TreatyClause[] }
   | { readonly kind: "respond"; readonly treatyId: number; readonly accept: boolean }
   | { readonly kind: "declare_war"; readonly targetPlayerId: number };
@@ -55,6 +66,28 @@ function describeClause(c: TreatyClause): string {
   }
 }
 
+function wrapText(text: string, maxChars: number): string[] {
+  const words = text.split(/\s+/);
+  const lines: string[] = [];
+  let cur = "";
+  for (const w of words) {
+    if (!cur) {
+      cur = w;
+    } else if (cur.length + 1 + w.length <= maxChars) {
+      cur += " " + w;
+    } else {
+      lines.push(cur);
+      cur = w;
+    }
+  }
+  if (cur) lines.push(cur);
+  return lines;
+}
+
+function formatSignedScore(score: number): string {
+  return score > 0 ? `+${score}` : `${score}`;
+}
+
 export class DiploModalRenderer {
   private readonly sdl: Sdl3Context;
   hitBoxes: DiploModalHitBox[] = [];
@@ -97,6 +130,8 @@ export class DiploModalRenderer {
     viewportW: number,
     viewportH: number,
     drawText: DrawTextFn,
+    selectedPlayerId: number | null = null,
+    lastDiploEvents?: ReadonlyMap<number, { readonly trigger: DialogueTrigger; readonly turn: number }>,
   ): void {
     this.hitBoxes = [];
     const sdl = this.sdl;
@@ -105,17 +140,17 @@ export class DiploModalRenderer {
     sdl.setDrawColor(6, 10, 16, 185);
     sdl.fillRect(0, 0, viewportW, viewportH);
 
-    const modalW = Math.min(920, viewportW - 40);
-    const modalH = Math.min(590, viewportH - 40);
+    const modalW = Math.min(980, viewportW - 36);
+    const modalH = Math.min(640, viewportH - 36);
     const mx = Math.floor((viewportW - modalW) / 2);
     const my = Math.floor((viewportH - modalH) / 2);
 
-    sdl.setDrawColor(22, 28, 40, 252);
+    sdl.setDrawColor(20, 26, 38, 252);
     sdl.fillRect(mx, my, modalW, modalH);
     sdl.setDrawColor(100, 130, 180, 255);
     sdl.drawRect(mx, my, modalW, modalH);
 
-    drawText("Diplomacy & Foreign Nations", mx + 18, my + 14, 250, 245, 210);
+    drawText("Diplomacy & Foreign Leaders", mx + 18, my + 14, 250, 245, 210);
 
     const closeW = 104;
     const closeX = mx + modalW - closeW - 14;
@@ -125,133 +160,285 @@ export class DiploModalRenderer {
     sdl.setDrawColor(65, 80, 108, 255);
     sdl.drawLine(mx + 14, my + 46, mx + modalW - 14, my + 46);
 
-    // Contacted Nations list
-    let y = my + 56;
-    drawText("CONTACTED CIVILIZATIONS", mx + 18, y, 255, 220, 120);
-    y += 24;
+    const treatyH = 148;
+    const bodyY = my + 54;
+    const bodyH = modalH - 54 - treatyH - 12;
 
     const contacted = view.diplomacy.filter((d) => d.state !== "no_contact");
     if (contacted.length === 0) {
-      drawText("No foreign civilizations met yet. Explore the map to make first contact.", mx + 18, y + 6, 165, 180, 200);
-      y += 40;
+      drawText(
+        "No foreign civilizations met yet. Explore the map to make first contact.",
+        mx + 22,
+        bodyY + 18,
+        165,
+        180,
+        200,
+      );
     } else {
+      // Master-detail split layout
+      const leftW = Math.min(320, Math.floor(modalW * 0.35));
+      const leftX = mx + 16;
+      const rightX = leftX + leftW + 14;
+      const rightW = modalW - leftW - 46;
+
+      // Resolve active selected foreign player
+      const activeDiplo =
+        contacted.find((d) => d.playerId === selectedPlayerId) ?? contacted[0]!;
+
+      // --- Left Panel: Contacted Nations List ---
+      drawText("CONTACTED NATIONS", leftX, bodyY, 255, 220, 120);
+      let rowY = bodyY + 24;
+      const rowH = 54;
+
       for (const d of contacted) {
-        if (y + 68 > my + modalH - 180) break;
+        if (rowY + rowH > bodyY + bodyH) break;
         const pInfo = view.players.find((p) => p.id === d.playerId);
         const nation = pInfo?.nationId ? NATIONS[pInfo.nationId] : null;
         const leader = pInfo?.leaderId ? LEADERS[pInfo.leaderId] : null;
-        const traitSummary = nation
-          ? `[${TRAITS[nation.traits[0]].shortLabel}/${TRAITS[nation.traits[1]].shortLabel}]`
-          : "";
-        const displayName = nation
-          ? `${nation.name}${leader ? ` (${leader.name})` : ""} ${traitSummary}`
+        const isSelected = d.playerId === activeDiplo.playerId;
+
+        sdl.setDrawColor(isSelected ? 38 : 26, isSelected ? 52 : 34, isSelected ? 76 : 48, 255);
+        sdl.fillRect(leftX, rowY, leftW, rowH - 4);
+        sdl.setDrawColor(isSelected ? 130 : 62, isSelected ? 185 : 78, isSelected ? 245 : 108, 255);
+        sdl.drawRect(leftX, rowY, leftW, rowH - 4);
+
+        // Nation color swatch
+        const sw = nation?.color ?? [140, 160, 185];
+        sdl.setDrawColor(sw[0], sw[1], sw[2], 255);
+        sdl.fillRect(leftX + 5, rowY + 6, 6, rowH - 16);
+
+        const titleName = nation
+          ? `${nation.name}${leader ? ` — ${leader.name}` : ""}`
           : pInfo?.name ?? `Player ${d.playerId}`;
+        drawText(
+          `${titleName}${pInfo && !pInfo.alive ? " (Elim)" : ""}`,
+          leftX + 16,
+          rowY + 5,
+          245,
+          245,
+          250,
+        );
+
         const st = stateLabel(d.state, d.turnsLeft);
+        drawText(st.text, leftX + 16, rowY + 27, st.color[0], st.color[1], st.color[2]);
 
-        sdl.setDrawColor(28, 36, 52, 255);
-        sdl.fillRect(mx + 18, y, modalW - 36, 62);
-        sdl.setDrawColor(65, 82, 115, 255);
-        sdl.drawRect(mx + 18, y, modalW - 36, 62);
+        const attColor = ATTITUDE_TIER_COLORS[d.attitude.tier];
+        const attLabel = `${ATTITUDE_TIER_LABELS[d.attitude.tier]} (${formatSignedScore(d.attitude.score)})`;
+        drawText(attLabel, leftX + leftW - 122, rowY + 27, attColor[0], attColor[1], attColor[2]);
 
-        const scoreTag = pInfo ? `Score:${pInfo.score} Cul:${pInfo.culture}` : "";
-        drawText(`${displayName}${pInfo && !pInfo.alive ? " (Eliminated)" : ""}`, mx + 28, y + 6, 245, 245, 250);
-        drawText(st.text, mx + 285, y + 6, st.color[0], st.color[1], st.color[2]);
+        this.hitBoxes.push({
+          x: leftX,
+          y: rowY,
+          w: leftW,
+          h: rowH - 4,
+          action: { kind: "select_player", playerId: d.playerId },
+        });
+        rowY += rowH;
+      }
 
-        const flags = [
-          scoreTag || null,
-          d.hasEmbassy ? "Embassy" : null,
-          d.weShareVision || d.theyShareVision ? "Vision" : null,
-        ].filter(Boolean).join(" | ");
-        if (flags) {
-          drawText(flags, mx + 410, y + 6, 150, 215, 245);
+      // --- Right Panel: Selected Leader Detail, Dialogue & Attitude Breakdown ---
+      const pInfo = view.players.find((p) => p.id === activeDiplo.playerId);
+      const nation = pInfo?.nationId ? NATIONS[pInfo.nationId] : null;
+      const leader = pInfo?.leaderId ? LEADERS[pInfo.leaderId] : null;
+
+      sdl.setDrawColor(24, 32, 46, 255);
+      sdl.fillRect(rightX, bodyY, rightW, bodyH);
+      sdl.setDrawColor(72, 92, 128, 255);
+      sdl.drawRect(rightX, bodyY, rightW, bodyH);
+
+      let dy = bodyY + 12;
+
+      // Leader & Nation Header
+      const sw = nation?.color ?? [140, 160, 185];
+      sdl.setDrawColor(sw[0], sw[1], sw[2], 255);
+      sdl.fillRect(rightX + 12, dy, 10, 38);
+
+      const headerTitle = leader
+        ? `${leader.title} ${leader.name} of ${nation?.name ?? pInfo?.name ?? "Unknown"}`
+        : nation
+          ? `${nation.name} (${pInfo?.name ?? `Player ${activeDiplo.playerId}`})`
+          : pInfo?.name ?? `Player ${activeDiplo.playerId}`;
+      drawText(headerTitle, rightX + 30, dy, 250, 245, 215);
+
+      const traitLine = [
+        nation ? `[${TRAITS[nation.traits[0]].name} / ${TRAITS[nation.traits[1]].name}]` : null,
+        leader ? leader.personality.archetype : null,
+        pInfo ? `Score: ${pInfo.score} | Culture: ${pInfo.culture}` : null,
+      ]
+        .filter(Boolean)
+        .join("  •  ");
+      drawText(traitLine, rightX + 30, dy + 20, 165, 200, 230);
+      dy += 48;
+
+      // Contextual Leader Dialogue Speech Box
+      const recentEv = lastDiploEvents?.get(activeDiplo.playerId);
+      const activeTrigger: DialogueTrigger =
+        recentEv && view.turn - recentEv.turn <= 2
+          ? recentEv.trigger
+          : attitudeTierToGreetingTrigger(activeDiplo.attitude.tier);
+      const quote = `"${getLeaderDialogue(pInfo?.leaderId, activeTrigger)}"`;
+      const maxChars = Math.max(36, Math.floor((rightW - 40) / 8));
+      const quoteLines = wrapText(quote, maxChars).slice(0, 3);
+      const boxH = Math.max(46, quoteLines.length * 18 + 16);
+
+      sdl.setDrawColor(32, 42, 60, 255);
+      sdl.fillRect(rightX + 12, dy, rightW - 24, boxH);
+      sdl.setDrawColor(95, 118, 155, 255);
+      sdl.drawRect(rightX + 12, dy, rightW - 24, boxH);
+
+      let qy = dy + 8;
+      for (const line of quoteLines) {
+        drawText(line, rightX + 20, qy, 242, 236, 205);
+        qy += 18;
+      }
+      dy += boxH + 12;
+
+      // Civ 4-Style Attitude Tier & Transparent +/- Modifier Breakdown
+      const attColor = ATTITUDE_TIER_COLORS[activeDiplo.attitude.tier];
+      const st = stateLabel(activeDiplo.state, activeDiplo.turnsLeft);
+      drawText(
+        `ATTITUDE: ${ATTITUDE_TIER_LABELS[activeDiplo.attitude.tier].toUpperCase()} (${formatSignedScore(activeDiplo.attitude.score)})`,
+        rightX + 14,
+        dy,
+        attColor[0],
+        attColor[1],
+        attColor[2],
+      );
+      drawText(`STATUS: ${st.text}`, rightX + rightW - 200, dy, st.color[0], st.color[1], st.color[2]);
+      dy += 22;
+
+      const maxModY = bodyY + bodyH - 96;
+      if (activeDiplo.attitude.modifiers.length === 0) {
+        drawText("No active diplomatic modifiers yet.", rightX + 18, dy, 150, 165, 185);
+        dy += 18;
+      } else {
+        for (const mod of activeDiplo.attitude.modifiers) {
+          if (dy + 18 > maxModY) break;
+          const isPos = mod.delta > 0;
+          const r = isPos ? 115 : 245;
+          const g = isPos ? 230 : 115;
+          const b = isPos ? 140 : 115;
+          drawText(`${formatSignedScore(mod.delta)}: ${mod.label}`, rightX + 18, dy, r, g, b);
+          dy += 18;
         }
+      }
 
-        if (d.embassyIntel) {
-          const intel = d.embassyIntel;
-          drawText(
-            `Intel: ${GOVERNMENTS[intel.government].name} | Gold: ${intel.gold} | Cities: ${intel.cityCount} | Culture: ${intel.culture} | Techs: ${intel.knownTechs.length}`,
-            mx + 28,
-            y + 34,
-            175,
-            210,
-            225,
-          );
-        } else {
-          drawText("No embassy — establish via treaty or Explorer [E] for intel & Tech Leakage", mx + 28, y + 34, 135, 150, 170);
-        }
+      // Embassy Intel strip near bottom of right panel
+      const intelY = bodyY + bodyH - 76;
+      sdl.setDrawColor(55, 70, 98, 255);
+      sdl.drawLine(rightX + 12, intelY - 6, rightX + rightW - 12, intelY - 6);
+      if (activeDiplo.embassyIntel) {
+        const intel = activeDiplo.embassyIntel;
+        drawText(
+          `Embassy Intel: ${GOVERNMENTS[intel.government].name} | Gold: ${intel.gold} | Cities: ${intel.cityCount} | Techs: ${intel.knownTechs.length}`,
+          rightX + 14,
+          intelY,
+          170,
+          215,
+          235,
+        );
+      } else {
+        drawText(
+          "No embassy — propose Mutual Embassy below or send an Explorer [E] for intel & Tech Leakage.",
+          rightX + 14,
+          intelY,
+          140,
+          155,
+          175,
+        );
+      }
 
-        // Quick-propose buttons on the right
-        if (pInfo?.alive) {
-          let bx = mx + modalW - 24;
-          const by = y + 6;
-          const addRightBtn = (label: string, w: number, bg: [number, number, number], border: [number, number, number], action: DiploModalHit) => {
-            bx -= w + 6;
-            this.drawBtn(bx, by, w, 22, label, bg, border, action, drawText);
-          };
+      // Quick-propose buttons along bottom of right panel
+      if (pInfo?.alive) {
+        let bx = rightX + 14;
+        const by = bodyY + bodyH - 40;
+        const addBtn = (
+          label: string,
+          w: number,
+          bg: [number, number, number],
+          border: [number, number, number],
+          action: DiploModalHit,
+        ) => {
+          if (bx + w > rightX + rightW - 10) return;
+          this.drawBtn(bx, by, w, 26, label, bg, border, action, drawText);
+          bx += w + 8;
+        };
 
-          if (d.state !== "war") {
-            addRightBtn("War", 44, [110, 38, 42], [225, 110, 110], { kind: "declare_war", targetPlayerId: d.playerId });
-          }
-          if (d.state === "peace") {
-            addRightBtn("Alliance", 70, [38, 66, 98], [110, 185, 245], {
-              kind: "propose",
-              toPlayerId: d.playerId,
-              clauses: [{ kind: "alliance" }],
-            });
-          }
-          if (d.state === "war" || d.state === "cease_fire") {
-            addRightBtn("Peace", 58, [36, 78, 56], [110, 220, 150], {
-              kind: "propose",
-              toPlayerId: d.playerId,
-              clauses: [{ kind: "peace" }],
-            });
-          }
-          if (d.state === "war") {
-            addRightBtn("Cease-Fire", 86, [78, 68, 36], [235, 200, 100], {
-              kind: "propose",
-              toPlayerId: d.playerId,
-              clauses: [{ kind: "cease_fire" }],
-            });
-          }
-          if (!d.hasEmbassy) {
-            addRightBtn("Embassy", 74, [52, 48, 82], [160, 145, 230], {
-              kind: "propose",
-              toPlayerId: d.playerId,
-              clauses: [
-                { kind: "embassy", fromPlayerId: d.playerId, toPlayerId: selfId },
-                { kind: "embassy", fromPlayerId: selfId, toPlayerId: d.playerId },
-              ],
-            });
-          }
-          addRightBtn("Maps", 50, [44, 58, 74], [130, 165, 205], {
+        if (activeDiplo.state === "war") {
+          addBtn("Cease-Fire", 88, [78, 68, 36], [235, 200, 100], {
             kind: "propose",
-            toPlayerId: d.playerId,
+            toPlayerId: activeDiplo.playerId,
+            clauses: [{ kind: "cease_fire" }],
+          });
+        }
+        if (activeDiplo.state === "war" || activeDiplo.state === "cease_fire") {
+          addBtn("Peace", 62, [36, 78, 56], [110, 220, 150], {
+            kind: "propose",
+            toPlayerId: activeDiplo.playerId,
+            clauses: [{ kind: "peace" }],
+          });
+        }
+        if (activeDiplo.state === "peace") {
+          addBtn("Alliance", 74, [38, 66, 98], [110, 185, 245], {
+            kind: "propose",
+            toPlayerId: activeDiplo.playerId,
+            clauses: [{ kind: "alliance" }],
+          });
+        }
+        if (!activeDiplo.hasEmbassy) {
+          addBtn("Embassy", 78, [52, 48, 82], [160, 145, 230], {
+            kind: "propose",
+            toPlayerId: activeDiplo.playerId,
             clauses: [
-              { kind: "map", fromPlayerId: selfId, toPlayerId: d.playerId },
-              { kind: "map", fromPlayerId: d.playerId, toPlayerId: selfId },
+              { kind: "embassy", fromPlayerId: activeDiplo.playerId, toPlayerId: selfId },
+              { kind: "embassy", fromPlayerId: selfId, toPlayerId: activeDiplo.playerId },
             ],
           });
         }
-
-        y += 68;
+        addBtn("Maps", 56, [44, 58, 74], [130, 165, 205], {
+          kind: "propose",
+          toPlayerId: activeDiplo.playerId,
+          clauses: [
+            { kind: "map", fromPlayerId: selfId, toPlayerId: activeDiplo.playerId },
+            { kind: "map", fromPlayerId: activeDiplo.playerId, toPlayerId: selfId },
+          ],
+        });
+        if (activeDiplo.state !== "war") {
+          addBtn("Declare War", 96, [110, 38, 42], [225, 110, 110], {
+            kind: "declare_war",
+            targetPlayerId: activeDiplo.playerId,
+          });
+        }
       }
     }
 
     // Pending Treaty Proposals panel at bottom
-    const treatyY = my + modalH - 168;
+    const treatyY = my + modalH - treatyH;
     sdl.setDrawColor(65, 80, 108, 255);
     sdl.drawLine(mx + 14, treatyY - 8, mx + modalW - 14, treatyY - 8);
     drawText(`PENDING TREATY PROPOSALS (${view.treaties.length})`, mx + 18, treatyY, 255, 220, 120);
 
     let ty = treatyY + 24;
     if (view.treaties.length === 0) {
-      drawText("No active proposals. Click a quick-offer button above to send a treaty proposal.", mx + 18, ty + 4, 155, 175, 195);
+      drawText(
+        "No active proposals. Select a foreign leader above to negotiate treaties.",
+        mx + 18,
+        ty + 4,
+        155,
+        175,
+        195,
+      );
     } else {
       for (const tr of view.treaties) {
-        if (ty + 30 > my + modalH - 10) break;
+        if (ty + 30 > my + modalH - 8) break;
         const isIncoming = tr.toPlayerId === selfId;
         const otherId = isIncoming ? tr.fromPlayerId : tr.toPlayerId;
-        const otherName = view.players.find((p) => p.id === otherId)?.name ?? `Player ${otherId}`;
+        const otherInfo = view.players.find((p) => p.id === otherId);
+        const otherNation = otherInfo?.nationId ? NATIONS[otherInfo.nationId].name : null;
+        const otherLeader = otherInfo?.leaderId ? LEADERS[otherInfo.leaderId].name : null;
+        const otherName = otherNation
+          ? `${otherNation}${otherLeader ? ` (${otherLeader})` : ""}`
+          : otherInfo?.name ?? `Player ${otherId}`;
         const clauseSummary = tr.clauses.map(describeClause).join(" + ");
 
         sdl.setDrawColor(isIncoming ? 36 : 28, isIncoming ? 48 : 34, isIncoming ? 66 : 48, 255);

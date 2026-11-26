@@ -73,10 +73,12 @@ arete/
     │       ├── techs.ts            # All 87 Freeciv 3.2 civ2civ3 techs + DAG/goal helpers
     │       ├── governments.ts      # GovernmentDef (penalty threshold, trade bonus, upkeep)
     │       ├── nations.ts          # 8 production-discount Traits, 12 Nations (unique 2-trait pairs, city names) & 24 Leaders
+    │       ├── dialogue.ts         # 5-tier Civ 4 attitude types & per-leader diplomatic dialogue (24 leaders + fallbacks)
     │       ├── world-rules.ts      # Space Race, Culture/Victory, Pollution, Barbarians & Disasters rules
     │       └── index.ts            # Re-exports + getTechUnlocks()
     ├── engine/src/
     │   ├── state.ts                # GameState, CityState, UnitState, PlayerView, hashGameState()
+    │   ├── diplomacy.ts            # Treaties, Embassies, Trade Routes & Civ 4-style directed diplomatic attitude
     │   ├── mapgen.ts               # createGameState() entrypoint delegating to 4-stage mapgen pipeline
     │   ├── mapgen/
     │   │   ├── noise.ts            # Deterministic cylindrical 3D gradient noise, fBm, domain-warp & ridged spines
@@ -130,7 +132,7 @@ arete/
         ├── tech-layout.ts          # Pure top-to-bottom 87-tech layered DAG layout
         ├── tech-modal.ts           # Scrollable DAG + right-hand hovered/active tech inspector
         ├── gov-modal.ts            # Government, Revolution preview & Tax/Lux/Sci Rate modal ([V])
-        ├── diplo-modal.ts          # Diplomacy, Nations/Leaders/Traits, Scores & Treaties modal ([P])
+        ├── diplo-modal.ts          # Master-detail Diplomacy Modal: Nations/Leaders, Dialogue, +/- Attitude & Treaties ([P])
         ├── spy-modal.ts            # Diplomat / Spy action picker & City Investigation report
         ├── space-modal.ts          # Victory Status & Space Race assembly/launch modal ([H])
         ├── options-modal.ts        # Options modal (Tile/National Borders, Minimap, Sound, Save [Ctrl+S], Return to Main Menu)

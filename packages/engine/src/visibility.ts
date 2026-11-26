@@ -1,7 +1,7 @@
 import { hexDistance, hexSpiral, hexToIndex, UNIT_TYPES } from "@arete/shared";
 import { getCultureExpandableTileIndices, getNextCultureTileThreshold } from "./borders";
 import { evaluateCity, getWorkableTileIndices } from "./city";
-import { areAllied, getDiplomaticRelation, hasEmbassy, hasSharedVision } from "./diplomacy";
+import { areAllied, computeDiplomaticAttitude, getDiplomaticRelation, hasEmbassy, hasSharedVision } from "./diplomacy";
 import {
   buildSpaceshipView,
   computePlayerScore,
@@ -331,6 +331,7 @@ export function buildPlayerView(state: GameState, playerId: number): PlayerView 
       theyHaveEmbassy: hasEmbassy(state, pid, playerId),
       weShareVision: hasSharedVision(state, playerId, pid),
       theyShareVision: hasSharedVision(state, pid, playerId),
+      attitude: computeDiplomaticAttitude(state, pid, playerId),
       embassyIntel,
     });
   }

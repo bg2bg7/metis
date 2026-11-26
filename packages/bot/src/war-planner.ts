@@ -6,7 +6,9 @@ import {
   isLandClass,
   TERRAINS,
   UNIT_TYPES,
+  type AttitudeTier,
   type HexCoord,
+  type LeaderPersonality,
 } from "@arete/shared";
 
 export interface WarObjective {
@@ -31,6 +33,8 @@ export interface NeighborAssessment {
   readonly playerId: number;
   readonly relation: string;
   readonly turnsLeft: number;
+  readonly attitudeScore: number;
+  readonly attitudeTier: AttitudeTier;
   readonly theirScore: number;
   readonly powerRatio: number; // ourPower / theirPower
   readonly nearestDist: number;
@@ -107,6 +111,8 @@ export function assessNeighbors(
       playerId: rel.playerId,
       relation: rel.state,
       turnsLeft: rel.turnsLeft,
+      attitudeScore: rel.attitude?.score ?? 0,
+      attitudeTier: rel.attitude?.tier ?? "cautious",
       theirScore: p.score,
       powerRatio,
       nearestDist,
@@ -220,7 +226,7 @@ export function pickWarObjective(
 
 /**
  * Updates or creates the empire's persistent `WarPlan` based on current diplomatic state,
- * neighbor assessments, and military readiness.
+ * neighbor assessments, attitude tiers, leader personality, and military readiness.
  */
 export function updateWarPlan(
   currentPlan: WarPlan | null,
@@ -229,9 +235,11 @@ export function updateWarPlan(
   ownCities: readonly CityView[],
   ownUnits: readonly UnitView[],
   neighbors: readonly NeighborAssessment[],
+  personality?: LeaderPersonality | null,
 ): WarPlan | null {
   if (ownCities.length === 0) return null;
 
+  const agg = personality?.aggression ?? 50;
   const activeWars = neighbors.filter((n) => n.relation === "war");
   const allEnemyCities = view.cities.filter((c) => c.ownerId !== view.self.id);
   const allEnemyUnits = view.units.filter((u) => u.ownerId !== view.self.id);
@@ -257,13 +265,21 @@ export function updateWarPlan(
     };
   }
 
+  // Personality-scaled war thresholds (balanced ±20-35% competitive range)
+  const keepRatio = Math.max(0.95, 1.05 - ((agg - 50) / 50) * 0.12);
+  const startRatio = Math.max(1.02, 1.25 - ((agg - 50) / 50) * 0.22);
+  const minTurn = Math.max(8, 15 - Math.round(((agg - 50) / 50) * 5));
+  const minCities = agg >= 80 ? 2 : 3;
+
   // 2. If currently mobilizing against a target, validate or cancel
   if (currentPlan && currentPlan.phase === "mobilize") {
     const target = neighbors.find((n) => n.playerId === currentPlan.targetPlayerId);
+    const blockedByFriendly = target?.attitudeTier === "friendly" && agg < 85;
     if (
       target &&
       target.relation !== "alliance" &&
-      target.powerRatio >= 1.05 &&
+      !blockedByFriendly &&
+      target.powerRatio >= keepRatio &&
       view.turn - currentPlan.startedTurn <= 20
     ) {
       const obj = pickWarObjective(view, landmasses, ownCities, target.playerId, allEnemyCities, allEnemyUnits);
@@ -279,21 +295,38 @@ export function updateWarPlan(
   }
 
   // 3. Consider starting a new mobilization plan if we have a solid core empire and a vulnerable neighbor
-  if (ownCities.length < 3 || view.turn < 15) return null;
+  if (ownCities.length < minCities || view.turn < minTurn) return null;
 
   const landMilitary = ownUnits.filter(
     (u) => isLandClass(UNIT_TYPES[u.type].unitClass) && UNIT_TYPES[u.type].attack > 0 && !UNIT_TYPES[u.type].canFoundCity,
   );
-  if (landMilitary.length < ownCities.length + 2) return null;
+  const minMil = Math.max(2, ownCities.length + (agg >= 75 ? 1 : 2));
+  if (landMilitary.length < minMil) return null;
 
-  const candidate = neighbors.find(
-    (n) =>
-      (n.relation === "cease_fire" || n.relation === "peace") &&
-      n.turnsLeft === 0 &&
-      n.powerRatio >= 1.25 &&
-      n.visibleCities.length > 0 &&
-      (n.sameLandmass || n.nearestDist <= 18),
-  );
+  const candidates = neighbors
+    .filter((n) => {
+      if (n.relation !== "cease_fire" && n.relation !== "peace") return false;
+      if (n.turnsLeft !== 0) return false;
+      if (n.visibleCities.length === 0) return false;
+      if (!n.sameLandmass && n.nearestDist > 18) return false;
+      // Respect Friendly attitude unless extremely aggressive with overwhelming advantage
+      if (n.attitudeTier === "friendly") {
+        if (agg < 85 || n.powerRatio < startRatio + 0.25) return false;
+      }
+      // Slight reluctance against Pleased neighbors; eagerness against Annoyed/Furious rivals
+      const attAdj =
+        n.attitudeTier === "furious"
+          ? -0.1
+          : n.attitudeTier === "annoyed"
+            ? -0.05
+            : n.attitudeTier === "pleased"
+              ? 0.1
+              : 0;
+      return n.powerRatio >= Math.max(1.0, startRatio + attAdj);
+    })
+    .sort((a, b) => a.attitudeScore - b.attitudeScore || a.nearestDist - b.nearestDist || a.playerId - b.playerId);
+
+  const candidate = candidates[0];
   if (!candidate) return null;
 
   const obj = pickWarObjective(view, landmasses, ownCities, candidate.playerId, allEnemyCities, allEnemyUnits);

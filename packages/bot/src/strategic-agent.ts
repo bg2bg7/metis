@@ -7,6 +7,7 @@ import {
 import { AgentClient, type ClientTransport, type PlayerAgent } from "@arete/protocol";
 import {
   isLandClass,
+  LEADERS,
   UNIT_TYPES,
   type BuildingId,
   type HexCoord,
@@ -79,6 +80,7 @@ export class StrategicAgent implements PlayerAgent {
       .sort((a, b) => a.id - b.id);
 
     // 1. Spatial & neighbor strategic analysis (strictly over PlayerView)
+    const personality = view.self.leaderId ? LEADERS[view.self.leaderId].personality : null;
     const landmasses = computeKnownLandmasses(view);
     const remoteTargets = hasRemoteOverseasTargets(view, landmasses, ownCities, enemyCities);
     const unknownFraction = computeUnknownFraction(view);
@@ -92,6 +94,7 @@ export class StrategicAgent implements PlayerAgent {
       ownCities,
       ownUnits,
       neighbors,
+      personality,
     );
     const warPlan = this.memory.warPlan;
     const activeWars = view.diplomacy.filter((d) => d.state === "war").length;
@@ -104,8 +107,8 @@ export class StrategicAgent implements PlayerAgent {
       ownCities.some((c) => findBestCitySiteDynamic(view, c, allCityCoords, enemyUnits, 7) !== null);
 
     // 4. Empire macro posture & City Roles (Core / Fringe / Frontier / Naval Hub)
-    const posture = computeEmpirePosture(view, ownCities, warPlan, unknownFraction, openSitesAvailable);
-    const cityRoles = classifyCityRoles(view, ownCities, enemyUnits, enemyCities, remoteTargets);
+    const posture = computeEmpirePosture(view, ownCities, warPlan, unknownFraction, openSitesAvailable, personality);
+    const cityRoles = classifyCityRoles(view, ownCities, enemyUnits, enemyCities, remoteTargets, personality);
     this.memory.cityRoles = cityRoles;
 
     const builtWondersGlobal = new Set<BuildingId>(view.builtWonders.map((w) => w.id));
@@ -120,6 +123,7 @@ export class StrategicAgent implements PlayerAgent {
       knownTechs: known,
       builtWondersGlobal,
       ownWonders,
+      personality,
     };
 
     // 5. Dynamic Tech Selection (zero hardcoded tech lists)
@@ -131,7 +135,7 @@ export class StrategicAgent implements PlayerAgent {
     }
 
     // 6. Dynamic Government Selection (empire simulation over GOVERNMENTS table)
-    const govSwitch = pickBestGovernmentSwitch(view, known, ownCities, ownUnits, warIntensity);
+    const govSwitch = pickBestGovernmentSwitch(view, known, ownCities, ownUnits, warIntensity, personality);
     if (govSwitch) {
       draft.patchEmpireOrder({ revolution: govSwitch });
     }
@@ -156,6 +160,7 @@ export class StrategicAgent implements PlayerAgent {
       neighbors,
       warPlan,
       assaultReady,
+      personality,
     );
 
     // 10. City Governor Focus & Dynamic Production across Core / Fringe / Frontier / Naval cities

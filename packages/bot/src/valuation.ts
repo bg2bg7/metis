@@ -22,6 +22,7 @@ import {
   type BuildingDef,
   type BuildingId,
   type GovernmentId,
+  type LeaderPersonality,
   type NationId,
   type TechId,
   type UnitTypeDef,
@@ -55,6 +56,17 @@ export interface ValuationContext {
   readonly knownTechs: ReadonlySet<TechId>;
   readonly builtWondersGlobal: ReadonlySet<BuildingId>;
   readonly ownWonders: ReadonlySet<BuildingId>;
+  /** Optional Leader AI personality scalar profile (Milestone 12). */
+  readonly personality?: LeaderPersonality | null;
+}
+
+/**
+ * Converts a 0..100 personality scalar into a bounded multiplier around 1.0.
+ * Example: `amplitude = 0.28` maps 0 -> 0.72, 50 -> 1.00, 100 -> 1.28.
+ */
+export function personalityFactor(stat: number | undefined, amplitude = 0.25): number {
+  const s = stat ?? 50;
+  return 1 + ((s - 50) / 50) * amplitude;
 }
 
 /**
@@ -397,26 +409,33 @@ export function scoreBuildingForCity(
       wonderValue += Math.min(70, def.buildCost * 0.22 + ownCities.length * 4);
     }
     if (isContinuing) wonderValue *= 1.35;
+    wonderValue *= personalityFactor(ctx.personality?.wonderAffinity, 0.35);
     return (wonderValue / Math.pow(Math.max(4, turnsToBuild), 0.55)) * (ctx.posture === "war" ? 0.6 : 1.0);
   }
 
   // Standard city improvements: compute direct economic/military value from BuildingDef fields
+  const p = ctx.personality;
+  const expFactor = personalityFactor(p?.expansion, 0.22);
+  const infraFactor = personalityFactor(p?.infrastructure, 0.22);
+  const sciFactor = personalityFactor(p?.science, 0.25);
+  const aggFactor = personalityFactor(p?.aggression, 0.25);
+  const navalFactor = personalityFactor(p?.navalAffinity, 0.30);
   let value = 0;
 
   // 1. Growth cap unlock (Aqueduct / Sewer)
   const curCap = getCitySizeCapFromBuildings(details.buildings);
   if (def.sizeCapUnlock && curCap <= def.sizeCapUnlock) {
     if (city.size >= curCap - 1 && sum.foodSurplus > 0) {
-      value += 75;
+      value += 75 * expFactor;
     } else if (city.size >= curCap - 2 && sum.foodSurplus > 0) {
-      value += 28;
+      value += 28 * expFactor;
     }
   }
 
   // 2. Food retention (Granary)
   if (def.growthFoodPct > 0 && city.size < curCap && sum.foodSurplus > 0) {
     const growthNeed = role === "fringe" || ctx.posture === "expand" ? 1.35 : 1.0;
-    value += (def.growthFoodPct / 50) * 34 * growthNeed;
+    value += (def.growthFoodPct / 50) * 34 * growthNeed * expFactor;
   }
 
   // 3. Shield multipliers & power plants
@@ -424,17 +443,17 @@ export function scoreBuildingForCity(
     const hasPowerPlant = details.buildings.some((b) => BUILDINGS[b].powerPlantTier !== undefined);
     if (def.powerPlantTier && hasPowerPlant) return 0;
     const netShieldGain = (sum.shieldOutput - sum.wasteShields) * (def.shieldBonusPct / 100);
-    value += netShieldGain * 9.5;
+    value += netShieldGain * 9.5 * infraFactor;
   }
 
   // 4. Science / Gold / Luxury multipliers (scaled by actual city net trade & rates!)
   if (def.scienceBonusPct > 0) {
     const gain = sum.scienceOutput * (def.scienceBonusPct / 100);
-    value += gain * (role === "core" ? 8.2 : 5.2);
+    value += gain * (role === "core" ? 8.2 : 5.2) * sciFactor;
   }
   if (def.goldBonusPct > 0) {
     const gain = sum.goldOutput * (def.goldBonusPct / 100);
-    value += gain * (view.self.netGoldPerTurn < 10 ? 8.5 : 6.0);
+    value += gain * (view.self.netGoldPerTurn < 10 ? 8.5 : 6.0) * infraFactor;
   }
   if (def.luxuryBonusPct > 0) {
     const gain = sum.luxuryOutput * (def.luxuryBonusPct / 100);
@@ -452,10 +471,10 @@ export function scoreBuildingForCity(
 
   // 6. Waste & Corruption reduction (Courthouse / Palace)
   if (def.wasteReductionPct > 0 && sum.wasteShields > 0) {
-    value += sum.wasteShields * (def.wasteReductionPct / 100) * 11;
+    value += sum.wasteShields * (def.wasteReductionPct / 100) * 11 * infraFactor;
   }
   if (def.corruptionReductionPct > 0 && sum.corruptionTrade > 0) {
-    value += sum.corruptionTrade * (def.corruptionReductionPct / 100) * 8;
+    value += sum.corruptionTrade * (def.corruptionReductionPct / 100) * 8 * infraFactor;
   }
 
   // 7. Military veteran training
@@ -463,22 +482,22 @@ export function scoreBuildingForCity(
     const hasVetLand = details.buildings.some((b) => BUILDINGS[b].producesVeteranLand);
     if (hasVetLand) return 0;
     const milWeight = role === "frontier" || ctx.posture === "war" || ctx.posture === "mobilize" ? 36 : role === "core" ? 26 : 10;
-    value += milWeight;
+    value += milWeight * aggFactor;
   }
   if (def.producesVeteranSea && role === "naval_hub") {
-    value += 22;
+    value += 22 * navalFactor;
   }
   if (def.producesVeteranAir && role === "core" && ctx.warIntensity > 0) {
-    value += 16;
+    value += 16 * aggFactor;
   }
 
   // 8. City Defense (City Walls, Coastal Defense, SAM, SDI)
   if (def.landDefenseBonusPct > 0) {
     const defWeight = role === "frontier" ? 34 : ctx.warIntensity > 0 ? 18 : 5;
-    value += (def.landDefenseBonusPct / 100) * defWeight;
+    value += (def.landDefenseBonusPct / 100) * defWeight * aggFactor;
   }
   if (def.seaDefenseBonusPct && def.seaDefenseBonusPct > 0 && role === "naval_hub" && ctx.warIntensity > 0) {
-    value += 14;
+    value += 14 * navalFactor;
   }
   if (def.sdiDefensePct && def.sdiDefensePct > 0 && view.manhattanProjectBuilt) {
     value += role === "core" ? 42 : 20;
@@ -486,10 +505,10 @@ export function scoreBuildingForCity(
 
   // 9. Special tile yield bonuses (Harbor, Offshore Platform, Supermarket, Super Highways)
   if (def.oceanFoodBonus && def.oceanFoodBonus > 0) {
-    value += 16;
+    value += 16 * navalFactor;
   }
   if (def.oceanShieldBonus && def.oceanShieldBonus > 0) {
-    value += 20;
+    value += 20 * navalFactor;
   }
   if (def.farmlandFoodPct && def.farmlandFoodPct > 0 && city.size >= 5) {
     value += 22;
@@ -539,6 +558,7 @@ export function scoreGovernmentForEmpire(
   ownCities: readonly CityView[],
   ownUnits: readonly UnitView[],
   warIntensity: number,
+  personality?: LeaderPersonality | null,
 ): number {
   const g = GOVERNMENTS[govId];
   const cityCount = Math.max(1, ownCities.length);
@@ -599,6 +619,24 @@ export function scoreGovernmentForEmpire(
   const happyBonus = (g.bonusContentCitizens * 3.2 + g.bonusLuxuryPerCity * 1.8) * cityCount;
   const vetBonus = (g.landVeteranBonusPct / 100) * (warIntensity > 0 ? 18 : 6);
 
+  // 7. Leader preferredGovStyle ruleset-derived bias (zero hardcoded gov IDs)
+  let styleBias = 0;
+  if (personality?.preferredGovStyle === "military") {
+    const milTraits =
+      g.martialLawMax * g.martialLawEach * 3.0 +
+      g.freeUnits * 2.5 +
+      (g.hasSenate ? -8 : 8) -
+      g.warUnhappyPerUnit * 5.0;
+    styleBias = milTraits * Math.max(1, cityCount * 0.35);
+  } else if (personality?.preferredGovStyle === "economic") {
+    const econTraits =
+      g.tileTradeBonus * 10 +
+      (g.celebrateTradeBonus ? 8 : 0) +
+      (g.scienceBonusPct / 100) * 14 +
+      (g.maxRatePct - 60) * 0.35;
+    styleBias = econTraits * Math.max(1, cityCount * 0.35);
+  }
+
   return (
     efficiencyGain +
     tradeBonusGain +
@@ -607,7 +645,8 @@ export function scoreGovernmentForEmpire(
     scienceMod +
     freeBldgUpkeep +
     happyBonus +
-    vetBonus -
+    vetBonus +
+    styleBias -
     outputPenaltyCost -
     upkeepCost -
     warWearinessCost -
@@ -632,7 +671,14 @@ export function scoreTech(
 ): number {
   const unlocks = getTechUnlocks(techId);
   const currentGov = view.self.government === "anarchy" ? "despotism" : view.self.government;
-  const currentGovScore = scoreGovernmentForEmpire(currentGov, view, ownCities, ownUnits, ctx.warIntensity);
+  const currentGovScore = scoreGovernmentForEmpire(currentGov, view, ownCities, ownUnits, ctx.warIntensity, ctx.personality);
+  const p = ctx.personality;
+  const aggFactor = personalityFactor(p?.aggression, 0.28);
+  const sciFactor = personalityFactor(p?.science, 0.25);
+  const wonderFactor = personalityFactor(p?.wonderAffinity, 0.32);
+  const navalFactor = personalityFactor(p?.navalAffinity, 0.30);
+  const infraFactor = personalityFactor(p?.infrastructure, 0.22);
+  const expFactor = personalityFactor(p?.expansion, 0.20);
 
   let value = 6; // small baseline for advancing the tree
 
@@ -654,21 +700,21 @@ export function scoreTech(
     const def = UNIT_TYPES[uId];
     if (def.unbuildable) continue;
     for (const role of rolesToCheck) {
-      const newScore = scoreUnitForRole(def, role);
+      const newScore = scoreUnitForRole(def, role, view.self.nationId);
       if (newScore <= 0) continue;
-      if ((role === "transport" || role === "naval_escort") && !ctx.hasRemoteOverseasTargets) continue;
-      const curBestId = pickBestUnitForRole(role, known, currentGov);
-      const curScore = curBestId ? scoreUnitForRole(UNIT_TYPES[curBestId], role) : 0;
+      if ((role === "transport" || role === "naval_escort") && !ctx.hasRemoteOverseasTargets && (p?.navalAffinity ?? 50) < 75) continue;
+      const curBestId = pickBestUnitForRole(role, known, currentGov, { nationId: view.self.nationId });
+      const curScore = curBestId ? scoreUnitForRole(UNIT_TYPES[curBestId], role, view.self.nationId) : 0;
       if (newScore > curScore * 1.08) {
-        const roleWeight =
+        const baseRoleWeight =
           role === "attacker" || role === "defender" || role === "siege"
-            ? ctx.warIntensity > 0
-              ? 3.2
-              : 1.9
-            : role === "worker" || role === "trade"
-              ? 2.2
-              : 1.4;
-        value += (newScore - curScore) * roleWeight;
+            ? (ctx.warIntensity > 0 ? 3.2 : 1.9) * aggFactor
+            : role === "transport" || role === "naval_escort"
+              ? 1.5 * navalFactor
+              : role === "worker" || role === "trade"
+                ? 2.2 * infraFactor
+                : 1.4;
+        value += (newScore - curScore) * baseRoleWeight;
       }
     }
   }
@@ -683,27 +729,27 @@ export function scoreTech(
     }
     if (bDef.isGreatWonder) {
       if (!ctx.builtWondersGlobal.has(bId)) {
-        value += 26 + bDef.culturePerTurn * 2;
+        value += (26 + bDef.culturePerTurn * 2) * wonderFactor;
       }
       continue;
     }
-    if (bDef.growthFoodPct > 0) value += 34;
-    if (bDef.sizeCapUnlock) value += ownCities.some((c) => c.size >= bDef.sizeCapUnlock! - 2) ? 40 : 18;
-    if (bDef.scienceBonusPct > 0) value += 28 + bDef.scienceBonusPct * 0.35;
-    if (bDef.goldBonusPct > 0) value += 20 + bDef.goldBonusPct * 0.25;
-    if (bDef.shieldBonusPct && bDef.shieldBonusPct > 0) value += 28 + bDef.shieldBonusPct * 0.4;
+    if (bDef.growthFoodPct > 0) value += 34 * expFactor;
+    if (bDef.sizeCapUnlock) value += (ownCities.some((c) => c.size >= bDef.sizeCapUnlock! - 2) ? 40 : 18) * expFactor;
+    if (bDef.scienceBonusPct > 0) value += (28 + bDef.scienceBonusPct * 0.35) * sciFactor;
+    if (bDef.goldBonusPct > 0) value += (20 + bDef.goldBonusPct * 0.25) * infraFactor;
+    if (bDef.shieldBonusPct && bDef.shieldBonusPct > 0) value += (28 + bDef.shieldBonusPct * 0.4) * infraFactor;
     if (bDef.contentCitizens > 0) value += 16 + bDef.contentCitizens * 8;
-    if (bDef.producesVeteranLand) value += ctx.warIntensity > 0 ? 28 : 16;
-    if (bDef.wasteReductionPct > 0 || bDef.corruptionReductionPct > 0) value += ownCities.length >= 4 ? 26 : 10;
-    if (bDef.landDefenseBonusPct > 0) value += ctx.warIntensity > 0 ? 22 : 8;
-    if (bDef.oceanFoodBonus || bDef.oceanShieldBonus) value += ctx.hasRemoteOverseasTargets ? 16 : 6;
-    if (bDef.farmlandFoodPct || bDef.roadTradeBonusPct) value += 24;
+    if (bDef.producesVeteranLand) value += (ctx.warIntensity > 0 ? 28 : 16) * aggFactor;
+    if (bDef.wasteReductionPct > 0 || bDef.corruptionReductionPct > 0) value += (ownCities.length >= 4 ? 26 : 10) * infraFactor;
+    if (bDef.landDefenseBonusPct > 0) value += (ctx.warIntensity > 0 ? 22 : 8) * aggFactor;
+    if (bDef.oceanFoodBonus || bDef.oceanShieldBonus) value += (ctx.hasRemoteOverseasTargets ? 16 : 6) * navalFactor;
+    if (bDef.farmlandFoodPct || bDef.roadTradeBonusPct) value += 24 * infraFactor;
   }
 
   // 3. Unlocked governments: value positive delta over current government
   for (const gId of unlocks.governments) {
     if (gId === "anarchy") continue;
-    const candScore = scoreGovernmentForEmpire(gId, view, ownCities, ownUnits, ctx.warIntensity);
+    const candScore = scoreGovernmentForEmpire(gId, view, ownCities, ownUnits, ctx.warIntensity, ctx.personality);
     if (candScore > currentGovScore + 10) {
       value += Math.min(90, (candScore - currentGovScore) * 0.9);
     }
@@ -771,10 +817,11 @@ export function pickBestGovernmentSwitch(
   ownCities: readonly CityView[],
   ownUnits: readonly UnitView[],
   warIntensity: number,
+  personality?: LeaderPersonality | null,
 ): Exclude<GovernmentId, "anarchy"> | null {
   if (view.self.government === "anarchy") return null;
   const curGov = view.self.government;
-  const curScore = scoreGovernmentForEmpire(curGov, view, ownCities, ownUnits, warIntensity);
+  const curScore = scoreGovernmentForEmpire(curGov, view, ownCities, ownUnits, warIntensity, personality);
   const hasStatueOfLiberty = view.builtWonders.some(
     (w) => w.id === "statue_of_liberty" && w.ownerId === view.self.id,
   );
@@ -788,7 +835,7 @@ export function pickBestGovernmentSwitch(
     if (gId === "anarchy" || gId === curGov) continue;
     const gDef = GOVERNMENTS[gId];
     if (gDef.techReq && !known.has(gDef.techReq)) continue;
-    const score = scoreGovernmentForEmpire(gId, view, ownCities, ownUnits, warIntensity);
+    const score = scoreGovernmentForEmpire(gId, view, ownCities, ownUnits, warIntensity, personality);
     if (score > bestScore) {
       bestScore = score;
       bestGov = gId;

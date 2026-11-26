@@ -255,7 +255,15 @@ export function serializeGameState(state: GameState, savedAt = new Date().toISOS
 
   const diplomacy: [string, DiplomaticRelation][] = [...state.diplomacy.entries()]
     .sort((a, b) => a[0].localeCompare(b[0]))
-    .map(([k, v]) => [k, { state: v.state, turnsLeft: v.turnsLeft }]);
+    .map(([k, v]) => [
+      k,
+      {
+        state: v.state,
+        turnsLeft: v.turnsLeft,
+        ...(v.aToB ? { aToB: { ...v.aToB } } : {}),
+        ...(v.bToA ? { bToA: { ...v.bToA } } : {}),
+      },
+    ]);
 
   const treaties: TreatyProposal[] = [...state.treaties.values()]
     .sort((a, b) => a.id - b.id)
@@ -430,7 +438,12 @@ export function deserializeGameState(raw: unknown): GameState {
 
   const diplomacy = new Map<string, DiplomaticRelation>();
   for (const [k, rel] of snap.diplomacy ?? []) {
-    diplomacy.set(k, { state: rel.state, turnsLeft: rel.turnsLeft });
+    diplomacy.set(k, {
+      state: rel.state,
+      turnsLeft: rel.turnsLeft,
+      ...(rel.aToB ? { aToB: { ...rel.aToB } } : {}),
+      ...(rel.bToA ? { bToA: { ...rel.bToA } } : {}),
+    });
   }
 
   const treaties = new Map<number, TreatyProposal>();

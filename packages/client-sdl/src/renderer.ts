@@ -239,7 +239,14 @@ export class ClientRenderer {
     } else if (controller.govModalOpen) {
       this.govModal.render(view, camera.viewportW, camera.viewportH, this.drawText);
     } else if (controller.diploModalOpen) {
-      this.diploModal.render(view, camera.viewportW, camera.viewportH, this.drawText);
+      this.diploModal.render(
+        view,
+        camera.viewportW,
+        camera.viewportH,
+        this.drawText,
+        controller.selectedDiploPlayerId,
+        controller.lastDiploEventByPlayer,
+      );
     } else if (controller.spaceModalOpen) {
       this.spaceModal.render(view, controller, camera.viewportW, camera.viewportH, this.drawText);
     } else if (controller.optionsModalOpen) {

@@ -22,7 +22,7 @@ import {
 } from "@arete/shared";
 import { recomputeBorders } from "./borders";
 import { assignCityWorkers, evaluateCity } from "./city";
-import { cancelTradeRoutesBetween, setDiplomaticRelation } from "./diplomacy";
+import { cancelTradeRoutesBetween, mutateDirectedDiploMemory, setDiplomaticRelation } from "./diplomacy";
 import type {
   CityState,
   DiplomatActionKind,
@@ -341,6 +341,9 @@ export function executeDiplomatAction(
 
   // Hostile espionage actions check diplomatic defense first
   if (!resolveDiplomaticDefense(state, unit, city.ownerId, cityCoord, city)) {
+    mutateDirectedDiploMemory(state, city.ownerId, unit.ownerId, (m) => {
+      m.spiesCaught += 1;
+    });
     events.push({
       type: "spy_action",
       actorPlayerId: unit.ownerId,
@@ -389,6 +392,9 @@ export function executeDiplomatAction(
       });
     } else {
       state.units.delete(unit.id);
+      mutateDirectedDiploMemory(state, city.ownerId, unit.ownerId, (m) => {
+        m.spiesCaught += 1;
+      });
       events.push({
         type: "spy_action",
         actorPlayerId: unit.ownerId,
@@ -448,6 +454,9 @@ export function executeDiplomatAction(
       });
     } else {
       state.units.delete(unit.id);
+      mutateDirectedDiploMemory(state, city.ownerId, unit.ownerId, (m) => {
+        m.spiesCaught += 1;
+      });
       events.push({
         type: "spy_action",
         actorPlayerId: unit.ownerId,

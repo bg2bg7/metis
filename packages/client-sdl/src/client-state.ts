@@ -36,6 +36,7 @@ import {
   TERRAINS,
   UNIT_TYPES,
   type BuildingId,
+  type DialogueTrigger,
   type GovernmentId,
   type HexCoord,
   type LeaderId,
@@ -95,6 +96,8 @@ export class ClientController {
   optionsModalOpen = false;
   govModalOpen = false;
   diploModalOpen = false;
+  selectedDiploPlayerId: number | null = null;
+  lastDiploEventByPlayer: Map<number, { readonly trigger: DialogueTrigger; readonly turn: number }> = new Map();
   spaceModalOpen = false;
   spyModal: SpyModalTarget | null = null;
   investigatedCity: InvestigatedCityReport | null = null;
@@ -266,10 +269,34 @@ export class ClientController {
             this.statusMessage = `Civil Disorder in city #${ev.cityId}!`;
           } else if (ev.type === "first_contact") {
             cueSfx("turn");
+            const otherId = ev.playerA === msg.view.self.id ? ev.playerB : ev.playerA;
+            this.lastDiploEventByPlayer.set(otherId, { trigger: "first_contact", turn: msg.view.turn });
+            if (this.selectedDiploPlayerId === null) this.selectedDiploPlayerId = otherId;
             this.statusMessage = `First contact established with a foreign nation! Press [P] for Diplomacy.`;
+          } else if (ev.type === "diplomacy_changed") {
+            const otherId = ev.playerA === msg.view.self.id ? ev.playerB : ev.playerA;
+            const trigger: DialogueTrigger | null =
+              ev.state === "war"
+                ? "war_declared"
+                : ev.state === "cease_fire"
+                  ? "cease_fire_agreed"
+                  : ev.state === "armistice" || ev.state === "peace"
+                    ? "peace_agreed"
+                    : ev.state === "alliance"
+                      ? "alliance_agreed"
+                      : null;
+            if (trigger) {
+              this.lastDiploEventByPlayer.set(otherId, { trigger, turn: msg.view.turn });
+            }
           } else if (ev.type === "treaty_proposed") {
             cueSfx("turn");
             this.statusMessage = `New treaty proposal received! Press [P] to review.`;
+          } else if (ev.type === "treaty_accepted") {
+            const otherId = ev.fromPlayerId === msg.view.self.id ? ev.toPlayerId : ev.fromPlayerId;
+            this.lastDiploEventByPlayer.set(otherId, { trigger: "treaty_accepted", turn: msg.view.turn });
+          } else if (ev.type === "treaty_rejected") {
+            const otherId = ev.fromPlayerId === msg.view.self.id ? ev.toPlayerId : ev.fromPlayerId;
+            this.lastDiploEventByPlayer.set(otherId, { trigger: "treaty_rejected", turn: msg.view.turn });
           } else if (ev.type === "trade_route_established") {
             cueSfx("complete");
             this.statusMessage = `Trade route established! +${ev.oneTimeGold}g bonus (+${ev.tradePerTurn} trade/turn)`;
@@ -351,6 +378,10 @@ export class ClientController {
 
   getPreviewView(): PlayerView | null {
     return this.preview?.view ?? this.view;
+  }
+
+  selectDiploPlayer(playerId: number): void {
+    this.selectedDiploPlayerId = playerId;
   }
 
   getUnitPlans(): ReadonlyMap<number, EffectiveUnitPlan> {

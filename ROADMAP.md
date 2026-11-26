@@ -72,17 +72,17 @@ Source of truth on disk: `/usr/share/freeciv/civ2civ3/*.ruleset` and `README.civ
 - [x] **Pollution, Global Warming & Nuclear Winter**: Exact `civ2civ3` industrial/population pollution formulas, Worker/Engineer & Transport ocean cleanup, and Global Warming / Nuclear Winter terrain degradation counters using `terrain.ruleset` `warmer_*`/`cooler_*` tables.
 - [x] **Minor World Systems**: Goody Huts (`tx.village` sprite, 14-slot `default.lua` outcomes + air frighten), engine-owned Barbarians (`playerId = 0`, deterministic Phase 6b AI, periodic uprisings, `100g` Barbarian Leader ransom), and configurable `civ2civ3` city disasters (Earthquake, Flood, Fire, Industrial Accident, Nuclear Accident) + Plague.
 
+### Milestone 6 — Client UX & Modernization (`@arete/client-sdl`) `[COMPLETED]`
+- [x] **Minimap**: Clickable/draggable bottom-right fog-of-war minimap with terrain/border/city/unit rendering, cylindrical X-wrap viewport box splitting, and Options/header toggle.
+- [x] **Government & Tax Rate Modal**: Switch governments (with Statue of Liberty / 1–3 turn Anarchy revolution preview), adjust Tax/Luxury/Science sliders, view empire-wide income/upkeep summary (`V`).
+- [x] **Diplomacy & Nations Modal**: View all known civilizations, scores, culture, embassy intel, treaties, and negotiate diplomatic offers (`P`).
+- [x] **Turn Event & Notification Feed**: Collapsible top-right scrollable turn log (`Q`) storing formatted events across turns with category color coding and click-to-center on event hexes.
+- [x] **Modern Ergonomics**: WeGo planning undo (`Ctrl+Z`), turn reset (`Ctrl+R`), persistent multi-turn Goto orders, engine-level deterministic unit automation (`Auto-Explore` & `Auto-Worker` via `[Z]` / HUD button), bottom-left Unit Stack Selector panel, and city citizen specialist clicking.
+- [x] **Audio & Lobby**: Optional `SDL3_mixer` sound effects using self-contained Freeciv `stdsounds` in `assets/sounds/` (with graceful headless fallback & Options mute toggle) and a Start/Lobby screen (`New Local Game` / `Host Server` / `Join Server`) shown when launched without CLI quick-play flags.
+
 ---
 
 ## Upcoming Milestones
-
-### Milestone 6 — Client UX & Modernization (`@arete/client-sdl`)
-- [ ] **Minimap**: Clickable/draggable fog-of-war minimap with camera viewport box and X-wrap support.
-- [ ] **Government & Tax Rate Modal**: Switch governments (with revolution preview), adjust Tax/Luxury/Science sliders, view empire-wide income/upkeep summary.
-- [ ] **Diplomacy & Nations Modal**: View all known civilizations, scores, treaties, and negotiate diplomatic offers.
-- [ ] **Turn Event & Notification Feed**: Scrollable turn log with click-to-center on event hexes (combat, city growth, wonder built, tech discovered).
-- [ ] **Modern Ergonomics**: Undo last move (when no new tiles/enemies were revealed), persistent multi-turn Goto orders, unit automation (`Auto-Explore`, `Auto-Worker`), unit stack selector panel, city citizen specialist clicking.
-- [ ] **Audio & Lobby**: Optional `SDL3_mixer` sound effects and a clean start/lobby screen (New Local Game / Host / Join Server).
 
 ### Milestone 7 — Smarter AI, Persistence & Replays
 - [ ] **Upgraded `HeuristicBot`**: Naval transport & island invasions, wonder prioritization, government switching & tax optimization, diplomatic evaluation, combined-arms siege (Catapult/Artillery bombard before assault).

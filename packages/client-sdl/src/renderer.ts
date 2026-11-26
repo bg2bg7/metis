@@ -11,6 +11,7 @@ import {
 import { CityModalRenderer } from "./city-modal";
 import type { ClientController } from "./client-state";
 import { DiploModalRenderer } from "./diplo-modal";
+import { EventFeedRenderer } from "./event-feed";
 import { GovModalRenderer } from "./gov-modal";
 import {
   Camera,
@@ -20,10 +21,13 @@ import {
   hexToWorldCenter,
   hexToWorldTopLeft,
 } from "./hex-projection";
+import { LobbyRenderer, type LobbyController } from "./lobby-screen";
+import { MinimapRenderer } from "./minimap";
 import { OptionsModalRenderer } from "./options-modal";
 import type { Sdl3Context } from "./sdl3";
 import { SpaceModalRenderer } from "./space-modal";
 import { SpyModalRenderer } from "./spy-modal";
+import { StackPanelRenderer } from "./stack-panel";
 import { TechModalRenderer } from "./tech-modal";
 
 export const TOP_BAR_H = 38;
@@ -39,6 +43,7 @@ export interface HudButtonRect {
     | "open_diplo"
     | "open_space"
     | "open_city"
+    | "toggle_auto"
     | "options";
   readonly x: number;
   readonly y: number;
@@ -86,6 +91,10 @@ export class ClientRenderer {
   readonly diploModal: DiploModalRenderer;
   readonly spaceModal: SpaceModalRenderer;
   readonly spyModal: SpyModalRenderer;
+  readonly minimap: MinimapRenderer;
+  readonly eventFeed: EventFeedRenderer;
+  readonly stackPanel: StackPanelRenderer;
+  readonly lobbyRenderer: LobbyRenderer;
   hudButtons: HudButtonRect[] = [];
 
   constructor(sdl: Sdl3Context, atlas: HexemplioAtlas) {
@@ -98,6 +107,14 @@ export class ClientRenderer {
     this.diploModal = new DiploModalRenderer(sdl);
     this.spaceModal = new SpaceModalRenderer(sdl);
     this.spyModal = new SpyModalRenderer(sdl);
+    this.minimap = new MinimapRenderer(sdl);
+    this.eventFeed = new EventFeedRenderer(sdl);
+    this.stackPanel = new StackPanelRenderer(sdl);
+    this.lobbyRenderer = new LobbyRenderer(sdl);
+  }
+
+  renderLobby(lobby: LobbyController, viewportW: number, viewportH: number): void {
+    this.lobbyRenderer.render(lobby, viewportW, viewportH, this.drawText);
   }
 
   private getTextEntry(text: string, r = 240, g = 240, b = 245): CachedText | null {
@@ -139,6 +156,29 @@ export class ClientRenderer {
 
     this.renderMap(view, controller, camera);
     this.renderHud(view, controller, camera);
+
+    if (controller.options.showMinimap) {
+      this.minimap.render(view, camera, BOTTOM_BAR_H, this.drawText);
+    } else {
+      this.minimap.lastRect = null;
+    }
+    this.eventFeed.render(
+      controller.eventLog,
+      controller.eventFeedExpanded,
+      controller.eventFeedScroll,
+      camera.viewportW,
+      TOP_BAR_H,
+      this.drawText,
+    );
+    this.stackPanel.render(
+      controller.getUnitsAtSelectedHex(),
+      controller.selectedUnitId,
+      view.self.id,
+      controller.getUnitPlans(),
+      camera.viewportH,
+      BOTTOM_BAR_H,
+      this.drawText,
+    );
 
     const modalCity = controller.getOpenModalCity();
     if (modalCity) {
@@ -369,7 +409,11 @@ export class ClientRenderer {
                                   ? "[TRD]"
                                   : plan.action.kind === "establish_embassy"
                                     ? "[EMB]"
-                                    : "[SKP]";
+                                    : plan.action.kind === "auto_explore"
+                                      ? "[A-E]"
+                                      : plan.action.kind === "auto_worker"
+                                        ? "[A-W]"
+                                        : "[SKP]";
         const bc = hexToWorldCenter(badgeCoord);
         for (const shift of wrapShifts) {
           const bx = Math.floor((bc.x + shift - camera.x) * z) - 18;
@@ -785,13 +829,29 @@ export class ClientRenderer {
         250,
       );
       this.drawText(
-        "Orders: [R-Click] Move/Attack  [B] Found  [F] Fortify  [I] Irrig  [M] Mine  [R] Road  [K] Fort  [E] Trade/Embassy  [Space] Skip",
+        "Orders: [R-Click] Move/Attack  [B] Found  [F] Fortify  [I] Irrig  [M] Mine  [R] Road  [K] Fort  [Z] Auto  [Space] Skip",
         14,
         by + 38,
         175,
         195,
         220,
       );
+      const selPlan = controller.getUnitPlans().get(selUnit.id);
+      const isWorkerUnit = selUnit.type === "settlers" || selUnit.type === "workers" || selUnit.type === "engineers";
+      const autoLabel = selPlan?.autoMode
+        ? `Stop Auto (${selPlan.autoMode === "worker" ? "AW" : "AE"}) [Z]`
+        : isWorkerUnit
+          ? "Auto-Worker [Z]"
+          : "Auto-Explore [Z]";
+      const autoBtnW = 160;
+      const autoBtnX = W - autoBtnW - 14;
+      const autoBtnY = by + 8;
+      this.sdl.setDrawColor(selPlan?.autoMode ? 96 : 38, selPlan?.autoMode ? 62 : 66, selPlan?.autoMode ? 32 : 84, 255);
+      this.sdl.fillRect(autoBtnX, autoBtnY, autoBtnW, 26);
+      this.sdl.setDrawColor(selPlan?.autoMode ? 245 : 120, selPlan?.autoMode ? 195 : 185, selPlan?.autoMode ? 95 : 225, 255);
+      this.sdl.drawRect(autoBtnX, autoBtnY, autoBtnW, 26);
+      this.drawText(autoLabel, autoBtnX + 8, autoBtnY + 4, 238, 245, 255);
+      this.hudButtons.push({ id: "toggle_auto", x: autoBtnX, y: autoBtnY, w: autoBtnW, h: 26 });
     } else if (selCity && selCity.ownDetails) {
       const prod = selCity.ownDetails.production;
       const prodName = prod.kind === "unit" ? UNIT_TYPES[prod.id].name : BUILDINGS[prod.id].name;

@@ -19,6 +19,7 @@ import type {
   PlayerView,
   ProductionTarget,
   TreatyClause,
+  UnitAutoMode,
   UnitOrderAction,
   UnitView,
 } from "./state";
@@ -88,6 +89,7 @@ export interface EffectiveUnitPlan {
   readonly unitId: number;
   readonly path: readonly HexCoord[];
   readonly action?: UnitOrderAction;
+  readonly autoMode?: UnitAutoMode;
   readonly isStanding: boolean;
 }
 
@@ -131,6 +133,8 @@ function isUnitOrderAction(v: unknown): v is UnitOrderAction {
       return isHexCoord(o.to);
     case "fortify":
     case "upgrade":
+    case "auto_explore":
+    case "auto_worker":
     case "skip":
       return true;
     case "found_city":
@@ -517,18 +521,29 @@ export function previewTurnOrders(view: PlayerView, orders: TurnOrders): Plannin
         }
       }
       if (!uo.clearStandingOrder && ((uo.path && uo.path.length > 0) || uo.action)) {
+        const autoMode: UnitAutoMode | undefined =
+          uo.action?.kind === "auto_explore"
+            ? "explore"
+            : uo.action?.kind === "auto_worker"
+              ? "worker"
+              : undefined;
         unitPlans.set(u.id, {
           unitId: u.id,
           path: uo.path ?? [],
           ...(uo.action ? { action: uo.action } : {}),
+          ...(autoMode ? { autoMode } : {}),
           isStanding: false,
         });
       }
-    } else if (u.standingOrder && (u.standingOrder.path.length > 0 || u.standingOrder.action)) {
+    } else if (
+      u.standingOrder &&
+      (u.standingOrder.path.length > 0 || u.standingOrder.action || u.standingOrder.autoMode)
+    ) {
       unitPlans.set(u.id, {
         unitId: u.id,
         path: u.standingOrder.path,
         ...(u.standingOrder.action ? { action: u.standingOrder.action } : {}),
+        ...(u.standingOrder.autoMode ? { autoMode: u.standingOrder.autoMode } : {}),
         isStanding: true,
       });
     }

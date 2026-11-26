@@ -1,0 +1,16 @@
+Sound Effects Credits
+=====================
+
+All `.ogg` sound effects in this directory are sourced from Freeciv 3.2's
+`stdsounds` package (`/usr/share/freeciv/stdsounds/`) and are licensed under
+the GNU General Public License v2 or later (GPLv2+).
+
+Included files:
+- foot3.ogg        (unit move / order feedback)
+- SmlExpl.ogg      (combat resolved)
+- LrgExpl.ogg      (nuclear detonation / major explosion)
+- complete.ogg     (production / city growth / improvement completed)
+- fanfare.ogg      (wonder built / victory)
+- fanfarehappy.ogg (tech researched / city founded)
+- wakeup.ogg       (new turn started / diplomacy alert)
+- illegal.ogg      (invalid / rejected order)

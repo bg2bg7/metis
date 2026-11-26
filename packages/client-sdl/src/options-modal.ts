@@ -5,7 +5,9 @@ import type { Sdl3Context } from "./sdl3";
 export type OptionsModalHit =
   | { readonly kind: "close" }
   | { readonly kind: "toggle_tile_borders" }
-  | { readonly kind: "toggle_national_borders" };
+  | { readonly kind: "toggle_national_borders" }
+  | { readonly kind: "toggle_minimap" }
+  | { readonly kind: "toggle_sound" };
 
 export interface OptionsModalHitBox {
   readonly x: number;
@@ -74,7 +76,7 @@ export class OptionsModalRenderer {
     sdl.fillRect(0, 0, viewportW, viewportH);
 
     const modalW = 420;
-    const modalH = 250;
+    const modalH = 346;
     const mx = Math.floor((viewportW - modalW) / 2);
     const my = Math.floor((viewportH - modalH) / 2);
 
@@ -118,6 +120,28 @@ export class OptionsModalRenderer {
       controller.options.showNationalBorders,
       "Show National Borders  [N]",
       { kind: "toggle_national_borders" },
+      drawText,
+    );
+
+    this.drawCheckboxRow(
+      mx + 18,
+      my + 166,
+      modalW - 36,
+      38,
+      controller.options.showMinimap,
+      "Show Minimap",
+      { kind: "toggle_minimap" },
+      drawText,
+    );
+
+    this.drawCheckboxRow(
+      mx + 18,
+      my + 214,
+      modalW - 36,
+      38,
+      controller.options.soundEnabled,
+      "Sound Effects (SDL3_mixer)",
+      { kind: "toggle_sound" },
       drawText,
     );
 

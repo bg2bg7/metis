@@ -158,10 +158,16 @@ export class GovModalRenderer {
     );
 
     // Bottom section: All 9 Governments table
+    const hasStatueOfLiberty = view.builtWonders.some(
+      (w) => w.id === "statue_of_liberty" && w.ownerId === self.id,
+    );
+    const revPreview = hasStatueOfLiberty
+      ? "Statue of Liberty: 0 turns of Anarchy (instant switch!)"
+      : "Revolution preview: 1-3 turns of Anarchy";
     const listY = my + 184;
     sdl.setDrawColor(65, 80, 108, 255);
     sdl.drawLine(mx + 14, listY - 8, mx + modalW - 14, listY - 8);
-    drawText("GOVERNMENTS (Click Revolution to switch; triggers 1-3 turns of Anarchy)", mx + 18, listY, 255, 220, 120);
+    drawText(`GOVERNMENTS (${revPreview})`, mx + 18, listY, 255, 220, 120);
 
     let rowY = listY + 26;
     const rowH = 36;

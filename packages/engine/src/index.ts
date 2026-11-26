@@ -10,5 +10,6 @@ export * from "./combat";
 export * from "./city";
 export * from "./orders";
 export * from "./actions";
+export * from "./automation";
 export * from "./resolution";
 export * from "./world-systems";

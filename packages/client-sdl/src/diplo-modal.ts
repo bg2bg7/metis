@@ -146,15 +146,17 @@ export class DiploModalRenderer {
         sdl.setDrawColor(65, 82, 115, 255);
         sdl.drawRect(mx + 18, y, modalW - 36, 62);
 
+        const scoreTag = pInfo ? `Score:${pInfo.score} Cul:${pInfo.culture}` : "";
         drawText(`${name}${pInfo && !pInfo.alive ? " (Eliminated)" : ""}`, mx + 28, y + 6, 245, 245, 250);
-        drawText(st.text, mx + 200, y + 6, st.color[0], st.color[1], st.color[2]);
+        drawText(st.text, mx + 180, y + 6, st.color[0], st.color[1], st.color[2]);
 
         const flags = [
+          scoreTag || null,
           d.hasEmbassy ? "Embassy" : null,
           d.weShareVision || d.theyShareVision ? "Vision" : null,
         ].filter(Boolean).join(" | ");
         if (flags) {
-          drawText(flags, mx + 365, y + 6, 150, 215, 245);
+          drawText(flags, mx + 335, y + 6, 150, 215, 245);
         }
 
         if (d.embassyIntel) {

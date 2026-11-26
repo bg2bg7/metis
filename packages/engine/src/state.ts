@@ -103,11 +103,16 @@ export type UnitOrderAction =
     }
   | { readonly kind: "establish_trade_route"; readonly targetCityId: number }
   | { readonly kind: "establish_embassy"; readonly targetCityId: number }
+  | { readonly kind: "auto_explore" }
+  | { readonly kind: "auto_worker" }
   | { readonly kind: "skip" };
+
+export type UnitAutoMode = "explore" | "worker";
 
 export interface UnitStandingOrder {
   readonly path: readonly HexCoord[];
   readonly action?: UnitOrderAction;
+  readonly autoMode?: UnitAutoMode;
 }
 
 export interface InvestigatedCityReport {
@@ -662,7 +667,7 @@ export function hashGameState(state: GameState): string {
   for (const u of sortedUnits) {
     const cargo = (u.cargoIds ?? []).join(",");
     const standing = u.standingOrder
-      ? `${u.standingOrder.path.map((h) => `${h.col},${h.row}`).join(";")}:${u.standingOrder.action?.kind ?? ""}`
+      ? `${u.standingOrder.path.map((h) => `${h.col},${h.row}`).join(";")}:${u.standingOrder.action?.kind ?? ""}:${u.standingOrder.autoMode ?? ""}`
       : "";
     mix(
       `|u:${u.id},${u.type},${u.ownerId},${u.col},${u.row},${u.hp},${u.movesLeft},${u.veteranLevel},${u.fortified},${u.fuelLeft ?? 0},${u.transportId ?? ""},[${cargo}],${u.paradroppedThisTurn ? 1 : 0},${u.workerTask?.kind ?? ""}:${u.workerTask?.turnsRemaining ?? 0},so=[${standing}]`,

@@ -41,6 +41,8 @@ import {
   type TechId,
   type UnitTypeId,
 } from "@arete/shared";
+import type { SoundEffectId } from "./audio";
+import { formatGameEvent, type EventLogEntry } from "./event-feed";
 
 export interface SpyModalTarget {
   readonly unitId: number;
@@ -60,6 +62,8 @@ export interface HoverOddsPreview {
 export interface ClientOptions {
   showTileBorders: boolean;
   showNationalBorders: boolean;
+  showMinimap: boolean;
+  soundEnabled: boolean;
 }
 
 /**
@@ -92,7 +96,18 @@ export class ClientController {
   spyModal: SpyModalTarget | null = null;
   investigatedCity: InvestigatedCityReport | null = null;
   paradropMode = false;
-  options: ClientOptions = { showTileBorders: false, showNationalBorders: true };
+  options: ClientOptions = {
+    showTileBorders: false,
+    showNationalBorders: true,
+    showMinimap: true,
+    soundEnabled: true,
+  };
+  eventLog: EventLogEntry[] = [];
+  private nextEventLogId = 1;
+  eventFeedExpanded = false;
+  eventFeedScroll = 0;
+  onSoundEffect?: (sfx: SoundEffectId) => void;
+  onSoundEnabledChange?: (enabled: boolean) => void;
   hoveredHex: HexCoord | null = null;
   hoverPath: HexCoord[] = [];
   hoverOdds: HoverOddsPreview | null = null;
@@ -181,34 +196,61 @@ export class ClientController {
         ) {
           this.openCityModalId = null;
         }
+        const playedSfx = new Set<SoundEffectId>();
+        const cueSfx = (sfx: SoundEffectId) => {
+          if (!playedSfx.has(sfx)) {
+            playedSfx.add(sfx);
+            this.onSoundEffect?.(sfx);
+          }
+        };
         for (const ev of msg.events) {
+          const logEntry = formatGameEvent(ev, msg.view, this.nextEventLogId++);
+          if (logEntry) {
+            this.eventLog.unshift(logEntry);
+            if (this.eventLog.length > 100) this.eventLog.pop();
+          }
           if (ev.type === "combat_resolved") {
+            cueSfx("combat");
             this.statusMessage = ev.attackerWon
               ? `Victory! Attacker survived (${ev.attackerHpLeft} HP)`
               : `Defeat! Defender survived (${ev.defenderHpLeft} HP)`;
           } else if (ev.type === "city_founded") {
+            cueSfx("tech");
             this.statusMessage = `Founded ${ev.name}!`;
           } else if (ev.type === "tech_researched") {
+            cueSfx("tech");
             this.statusMessage = `Discovered ${ev.techId}!`;
+          } else if (ev.type === "production_completed" || ev.type === "city_grew") {
+            cueSfx("complete");
           } else if (ev.type === "government_changed") {
+            cueSfx("fanfare");
             this.statusMessage = `Government changed to ${GOVERNMENTS[ev.government].name}!`;
           } else if (ev.type === "city_disorder") {
+            cueSfx("error");
             this.statusMessage = `Civil Disorder in city #${ev.cityId}!`;
           } else if (ev.type === "first_contact") {
+            cueSfx("turn");
             this.statusMessage = `First contact established with a foreign nation! Press [P] for Diplomacy.`;
           } else if (ev.type === "treaty_proposed") {
+            cueSfx("turn");
             this.statusMessage = `New treaty proposal received! Press [P] to review.`;
           } else if (ev.type === "trade_route_established") {
+            cueSfx("complete");
             this.statusMessage = `Trade route established! +${ev.oneTimeGold}g bonus (+${ev.tradePerTurn} trade/turn)`;
           } else if (ev.type === "embassy_established") {
+            cueSfx("complete");
             this.statusMessage = `Embassy established!`;
           } else if (ev.type === "unit_upgraded") {
+            cueSfx("complete");
             this.statusMessage = `Upgraded ${UNIT_TYPES[ev.fromType].name} -> ${UNIT_TYPES[ev.toType].name} (${ev.costGold}g)`;
           } else if (ev.type === "production_bought") {
+            cueSfx("complete");
             this.statusMessage = `Rush-bought production for ${ev.costGold}g!`;
           } else if (ev.type === "wonder_built") {
+            cueSfx("fanfare");
             this.statusMessage = `${BUILDINGS[ev.buildingId].name} has been completed!`;
           } else if (ev.type === "nuke_detonated") {
+            cueSfx("explosion");
             this.statusMessage = ev.interceptedBySdi
               ? `Nuclear missile intercepted by SDI Defense!`
               : `Nuclear strike detonated! (${ev.destroyedUnitIds.length} units destroyed)`;
@@ -217,22 +259,29 @@ export class ClientController {
           } else if (ev.type === "city_investigated" && ev.viewerId === msg.view.self.id) {
             this.investigatedCity = ev.report;
           } else if (ev.type === "unit_crashed_fuel") {
+            cueSfx("combat");
             this.statusMessage = `Air unit ran out of fuel and crashed!`;
           } else if (ev.type === "hut_entered" && ev.playerId === this.playerId) {
+            cueSfx("complete");
             this.statusMessage = `Village: ${ev.detail}`;
           } else if (ev.type === "spaceship_launched") {
+            cueSfx("fanfare");
             this.statusMessage = `Player ${ev.playerId} launched a spaceship (ETA Turn ${ev.arrivalTurn})!`;
           } else if (ev.type === "global_warming") {
             this.statusMessage = `Global Warming! ${ev.changedTiles} tiles degraded.`;
           } else if (ev.type === "nuclear_winter") {
             this.statusMessage = `Nuclear Winter! ${ev.changedTiles} tiles cooled.`;
           } else if (ev.type === "city_disaster" && ev.ownerId === this.playerId) {
+            cueSfx("error");
             this.statusMessage = ev.detail;
           } else if (ev.type === "barbarian_ransom" && ev.playerId === this.playerId) {
+            cueSfx("complete");
             this.statusMessage = `Captured Barbarian Leader for ${ev.gold}g ransom!`;
           } else if (ev.type === "turn_started") {
+            cueSfx("turn");
             this.statusMessage = `Turn ${ev.turn} — Plan orders & press [Enter] to commit.`;
           } else if (ev.type === "game_over") {
+            cueSfx("fanfare");
             const vLabel = ev.victoryType ? ev.victoryType.replace("_", " ").toUpperCase() : "OVER";
             this.statusMessage = `Game Over (${vLabel})! Winner(s): ${ev.winnerIds.length > 0 ? ev.winnerIds.map((id) => `Player ${id}`).join(", ") : "None"}`;
           }
@@ -253,6 +302,7 @@ export class ClientController {
         break;
       case "orders_rejected":
         this.committed = false;
+        this.onSoundEffect?.("error");
         this.statusMessage = `Orders rejected: ${msg.reason}`;
         break;
       case "error":
@@ -592,6 +642,78 @@ export class ClientController {
   toggleNationalBorders(): void {
     this.options.showNationalBorders = !this.options.showNationalBorders;
     this.statusMessage = `National borders: ${this.options.showNationalBorders ? "ON" : "OFF"}`;
+  }
+
+  toggleMinimap(): void {
+    this.options.showMinimap = !this.options.showMinimap;
+    this.statusMessage = `Minimap: ${this.options.showMinimap ? "ON" : "OFF"}`;
+  }
+
+  toggleSound(): void {
+    this.options.soundEnabled = !this.options.soundEnabled;
+    this.onSoundEnabledChange?.(this.options.soundEnabled);
+    this.statusMessage = `Sound effects: ${this.options.soundEnabled ? "ON" : "OFF"}`;
+  }
+
+  toggleEventFeed(): void {
+    this.eventFeedExpanded = !this.eventFeedExpanded;
+    if (this.eventFeedExpanded) {
+      this.eventFeedScroll = 0;
+    }
+  }
+
+  scrollEventFeed(deltaRows: number): void {
+    const maxScroll = Math.max(0, this.eventLog.length - 8);
+    this.eventFeedScroll = Math.max(0, Math.min(maxScroll, this.eventFeedScroll + deltaRows));
+  }
+
+  selectUnitById(unitId: number): void {
+    const v = this.getPreviewView();
+    if (!v) return;
+    const u = v.units.find((unit) => unit.id === unitId && unit.ownerId === v.self.id);
+    if (!u) return;
+    this.selectedUnitId = u.id;
+    this.selectedCityId = null;
+    this.paradropMode = false;
+    this.recomputeHover();
+  }
+
+  getUnitsAtSelectedHex(): UnitView[] {
+    const v = this.getPreviewView();
+    if (!v) return [];
+    const selUnit = this.getSelectedUnit();
+    const selCity = this.getSelectedCity();
+    const coord = selUnit
+      ? { col: selUnit.col, row: selUnit.row }
+      : selCity
+        ? { col: selCity.col, row: selCity.row }
+        : null;
+    if (!coord) return [];
+    return v.units
+      .filter((u) => u.col === coord.col && u.row === coord.row && u.transportId == null)
+      .sort((a, b) => (a.ownerId === v.self.id ? -1 : 1) - (b.ownerId === v.self.id ? -1 : 1) || a.id - b.id);
+  }
+
+  toggleUnitAutomation(): void {
+    if (!this.canEditOrders()) return;
+    const unit = this.getSelectedUnit();
+    if (!unit) return;
+    const currentPlan = this.getUnitPlans().get(unit.id);
+    if (currentPlan?.autoMode) {
+      this.draft.clearUnitOrder(unit.id, true);
+      this.onSoundEffect?.("order");
+      this.onDraftMutated(`Cleared automation for ${UNIT_TYPES[unit.type].name} #${unit.id}.`);
+      return;
+    }
+    const isWorker = unit.type === "settlers" || unit.type === "workers" || unit.type === "engineers";
+    const actionKind = isWorker ? "auto_worker" : "auto_explore";
+    this.draft.setUnitOrder({ unitId: unit.id, action: { kind: actionKind } });
+    this.onSoundEffect?.("order");
+    this.onDraftMutated(
+      isWorker
+        ? `Enabled Auto-Worker for ${UNIT_TYPES[unit.type].name} #${unit.id}.`
+        : `Enabled Auto-Explore for ${UNIT_TYPES[unit.type].name} #${unit.id}.`,
+    );
   }
 
   selectHex(coord: HexCoord): void {

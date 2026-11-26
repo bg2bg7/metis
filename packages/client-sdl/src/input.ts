@@ -2,12 +2,15 @@ import { canResearchTech } from "@arete/shared";
 import type { CityModalRenderer } from "./city-modal";
 import type { ClientController } from "./client-state";
 import type { DiploModalRenderer } from "./diplo-modal";
+import type { EventFeedRenderer } from "./event-feed";
 import type { GovModalRenderer } from "./gov-modal";
 import { worldToHex, type Camera } from "./hex-projection";
+import type { MinimapRenderer } from "./minimap";
 import type { OptionsModalRenderer } from "./options-modal";
 import { BOTTOM_BAR_H, TOP_BAR_H, type HudButtonRect } from "./renderer";
 import type { SpaceModalRenderer } from "./space-modal";
 import type { SpyModalRenderer } from "./spy-modal";
+import type { StackPanelRenderer } from "./stack-panel";
 import type { TechModalRenderer } from "./tech-modal";
 import {
   SDLK_A,
@@ -32,6 +35,7 @@ import {
   SDLK_N,
   SDLK_O,
   SDLK_P,
+  SDLK_Q,
   SDLK_R,
   SDLK_RCTRL,
   SDLK_RETURN,
@@ -58,6 +62,7 @@ export class InputHandler {
   private dragStartY = 0;
   private techDragging = false;
   private techDragMoved = false;
+  private minimapDragging = false;
 
   processEvents(
     events: readonly SdlEvent[],
@@ -71,6 +76,9 @@ export class InputHandler {
     diploModal?: DiploModalRenderer,
     spyModal?: SpyModalRenderer,
     spaceModal?: SpaceModalRenderer,
+    minimap?: MinimapRenderer,
+    eventFeed?: EventFeedRenderer,
+    stackPanel?: StackPanelRenderer,
   ): { quit: boolean } {
     const view = controller.view;
 
@@ -186,6 +194,8 @@ export class InputHandler {
           if (hit?.kind === "close") controller.closeOptionsModal();
           else if (hit?.kind === "toggle_tile_borders") controller.toggleTileBorders();
           else if (hit?.kind === "toggle_national_borders") controller.toggleNationalBorders();
+          else if (hit?.kind === "toggle_minimap") controller.toggleMinimap();
+          else if (hit?.kind === "toggle_sound") controller.toggleSound();
         }
         continue;
       }
@@ -262,6 +272,10 @@ export class InputHandler {
             const ctrlDown = this.pressedKeys.has(SDLK_LCTRL) || this.pressedKeys.has(SDLK_RCTRL);
             if (ctrlDown && ev.key === SDLK_Z) {
               controller.undoLastOrder();
+            } else if (!ctrlDown && ev.key === SDLK_Z) {
+              controller.toggleUnitAutomation();
+            } else if (ev.key === SDLK_Q) {
+              controller.toggleEventFeed();
             } else if (ctrlDown && ev.key === SDLK_R) {
               controller.resetTurn();
             } else if (ev.key === SDLK_BACKSPACE || ev.key === SDLK_DELETE) {
@@ -337,7 +351,9 @@ export class InputHandler {
           break;
 
         case "mouse_wheel":
-          if (view) {
+          if (eventFeed && controller.eventFeedExpanded && eventFeed.isInside(ev.mouseX, ev.mouseY)) {
+            controller.scrollEventFeed(ev.y > 0 ? -1 : 1);
+          } else if (view) {
             const factor = ev.y > 0 ? 1.15 : 1 / 1.15;
             camera.zoomAt(factor, ev.mouseX, ev.mouseY, view.topology);
           }
@@ -346,6 +362,41 @@ export class InputHandler {
         case "mouse_down":
           if (ev.button === 1 || ev.button === 2) {
             if (ev.button === 1) {
+              // Event Feed overlay
+              if (eventFeed) {
+                const feedHit = eventFeed.hitTest(ev.x, ev.y);
+                if (feedHit) {
+                  if (feedHit.kind === "toggle") controller.toggleEventFeed();
+                  else if (feedHit.kind === "center" && view) camera.centerOn(feedHit.coord, view.topology);
+                  break;
+                }
+              }
+
+              // Minimap overlay (click or drag to pan camera)
+              if (minimap && controller.options.showMinimap && view) {
+                const mmHit = minimap.hitTest(ev.x, ev.y, view.topology);
+                if (mmHit) {
+                  if (mmHit.kind === "hide") {
+                    controller.toggleMinimap();
+                  } else {
+                    camera.centerOn(mmHit.hex, view.topology);
+                    this.minimapDragging = true;
+                  }
+                  break;
+                }
+                if (minimap.isInside(ev.x, ev.y)) break;
+              }
+
+              // Unit Stack Selector panel
+              if (stackPanel) {
+                const stHit = stackPanel.hitTest(ev.x, ev.y);
+                if (stHit) {
+                  controller.selectUnitById(stHit.unitId);
+                  break;
+                }
+                if (stackPanel.isInside(ev.x, ev.y)) break;
+              }
+
               const hit = hudButtons.find(
                 (b) => ev.x >= b.x && ev.x <= b.x + b.w && ev.y >= b.y && ev.y <= b.y + b.h,
               );
@@ -358,6 +409,7 @@ export class InputHandler {
                 else if (hit.id === "open_diplo") controller.toggleDiploModal();
                 else if (hit.id === "open_space") controller.toggleSpaceModal();
                 else if (hit.id === "options") controller.toggleOptionsModal();
+                else if (hit.id === "toggle_auto") controller.toggleUnitAutomation();
                 else if (hit.id === "open_city" && controller.selectedCityId !== null) {
                   controller.openCityModal(controller.selectedCityId);
                 }
@@ -378,7 +430,12 @@ export class InputHandler {
           break;
 
         case "mouse_motion":
-          if (this.dragging && view) {
+          if (this.minimapDragging && minimap && view) {
+            const mmHit = minimap.hitTest(ev.x, ev.y, view.topology);
+            if (mmHit?.kind === "map") {
+              camera.centerOn(mmHit.hex, view.topology);
+            }
+          } else if (this.dragging && view) {
             const dist = Math.hypot(ev.x - this.dragStartX, ev.y - this.dragStartY);
             if (dist > 5) this.dragMoved = true;
             camera.pan(ev.dx, ev.dy, view.topology);
@@ -392,6 +449,10 @@ export class InputHandler {
 
         case "mouse_up":
           if (ev.button === 1) {
+            if (this.minimapDragging) {
+              this.minimapDragging = false;
+              break;
+            }
             if (this.dragging && !this.dragMoved && view && ev.y > TOP_BAR_H && ev.y < camera.viewportH - BOTTOM_BAR_H) {
               const wpt = camera.screenToWorld(ev.x, ev.y);
               const hex = worldToHex(wpt.x, wpt.y, view.topology);

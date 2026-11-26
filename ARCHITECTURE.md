@@ -56,10 +56,11 @@ arete/
 ├── package.json                    # Bun workspaces & scripts
 ├── tsconfig.json                   # Strict TS config + workspace path aliases
 ├── assets/
-│   └── hexemplio/                  # Self-contained Freeciv 3.2 GPLv2+ .spec & .png sheets
-│       ├── CREDITS.txt
-│       ├── hexemplio/              # terrain, water1, forests, hills, mountains, rivers, roads, cities, select, grid, embellishments
-│       └── amplio2/                # units.{spec,png}
+│   ├── hexemplio/                  # Self-contained Freeciv 3.2 GPLv2+ .spec & .png sheets
+│   │   ├── CREDITS.txt
+│   │   ├── hexemplio/              # terrain, water1, forests, hills, mountains, rivers, roads, cities, select, grid, embellishments
+│   │   └── amplio2/                # units.{spec,png}
+│   └── sounds/                     # Self-contained Freeciv 3.2 GPLv2+ stdsounds .ogg SFX + CREDITS.txt
 └── packages/
     ├── shared/src/
     │   ├── rng.ts                  # SeededRng (Mulberry32, serializable)
@@ -81,6 +82,7 @@ arete/
     │   ├── city.ts                 # Tile yields, 19-tile auto-governor, growth, buildQueue
     │   ├── orders.ts               # Serializable TurnOrders, OrderDraft builder & fog-safe previewTurnOrders()
     │   ├── actions.ts              # Reusable single-action executors (combat, city, worker, diplo, espionage)
+    │   ├── automation.ts           # Deterministic fog-safe Auto-Explore & Auto-Worker planners
     │   ├── world-systems.ts        # Space Race, All 5 Victory Modes, Pollution/Climate, Huts, Barbarians & Disasters
     │   └── resolution.ts           # Deterministic 7-phase WeGo resolveTurn() with interleaved movement + Phase 6b Barbarians
     ├── protocol/src/
@@ -95,19 +97,27 @@ arete/
     │   ├── bot-client.ts           # Fog-respecting HeuristicAgent (PlayerAgent) & HeuristicBot wrapper
     │   └── sim-runner.ts           # `bun run sim` headless multi-bot WeGo simulation CLI
     └── client-sdl/src/
-        ├── sdl3.ts                 # bun:ffi bindings (libSDL3, libSDL3_image, libSDL3_ttf)
+        ├── sdl3.ts                 # bun:ffi bindings (libSDL3, libSDL3_image, libSDL3_ttf, text input)
+        ├── audio.ts                # Optional libSDL3_mixer 3.x SFX manager (no-op in headless mode)
         ├── spec-parser.ts          # Pure Freeciv .spec sprite-sheet parser
         ├── atlas.ts                # Lazy GPU texture atlas + tag mappings (NEAREST scale mode)
         ├── hex-projection.ts       # Flat-top Hexemplio projection (63x64) & Camera
-        ├── client-state.ts         # Pure WeGo ClientController (OrderDraft, PlanningPreview, undo/reset/commit)
+        ├── client-state.ts         # Pure WeGo ClientController (OrderDraft, PlanningPreview, eventLog, automation)
+        ├── minimap.ts              # Docked fog-of-war minimap with X-wrap viewport box & click/drag pan
+        ├── event-feed.ts           # Collapsible scrollable Turn Event & Notification Feed ([Q])
+        ├── stack-panel.ts          # Bottom-left Unit Stack Selector panel for multi-unit hexes
+        ├── lobby-screen.ts         # Start / Lobby screen (New Local Game / Host Server / Join Server)
         ├── city-modal.ts           # Interactive 19-tile citizen selector & build queue modal
         ├── tech-layout.ts          # Pure top-to-bottom 87-tech layered DAG layout
         ├── tech-modal.ts           # Scrollable DAG + right-hand hovered/active tech inspector
+        ├── gov-modal.ts            # Government, Revolution preview & Tax/Lux/Sci Rate modal ([V])
+        ├── diplo-modal.ts          # Diplomacy, Nations, Scores & Treaties modal ([P])
+        ├── spy-modal.ts            # Diplomat / Spy action picker & City Investigation report
         ├── space-modal.ts          # Victory Status & Space Race assembly/launch modal ([H])
-        ├── options-modal.ts        # Options modal (Show Tile Borders toggle)
-        ├── renderer.ts             # 4-pass layered map renderer + top/bottom HUD + modals
-        ├── input.ts                # SDL3 event router (modal isolation, camera, hotkeys)
-        └── cli.ts                  # `bun run client` entrypoint (local quick-play or --connect)
+        ├── options-modal.ts        # Options modal (Tile Borders, National Borders, Minimap, Sound)
+        ├── renderer.ts             # 4-pass layered map renderer + HUD overlays + modals + lobby
+        ├── input.ts                # SDL3 event router (modal isolation, overlays, camera, hotkeys)
+        └── cli.ts                  # `bun run client` entrypoint (Lobby or direct --seed/--connect/--quick)
 ```
 
 ---

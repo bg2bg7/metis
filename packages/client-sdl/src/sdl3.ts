@@ -1,4 +1,4 @@
-import { dlopen, FFIType, ptr, type Pointer } from "bun:ffi";
+import { CString, dlopen, FFIType, ptr, type Pointer } from "bun:ffi";
 
 export const SDL_INIT_VIDEO = 0x00000020;
 export const SDL_WINDOW_RESIZABLE = 0x0000000000000020n;
@@ -10,6 +10,7 @@ export const SDL_EVENT_QUIT = 0x100;
 export const SDL_EVENT_WINDOW_RESIZED = 0x206;
 export const SDL_EVENT_KEY_DOWN = 0x300;
 export const SDL_EVENT_KEY_UP = 0x301;
+export const SDL_EVENT_TEXT_INPUT = 0x303;
 export const SDL_EVENT_MOUSE_MOTION = 0x400;
 export const SDL_EVENT_MOUSE_BUTTON_DOWN = 0x401;
 export const SDL_EVENT_MOUSE_BUTTON_UP = 0x402;
@@ -38,6 +39,7 @@ export const SDLK_M = 0x0000006d;
 export const SDLK_N = 0x0000006e;
 export const SDLK_O = 0x0000006f;
 export const SDLK_P = 0x00000070;
+export const SDLK_Q = 0x00000071;
 export const SDLK_R = 0x00000072;
 export const SDLK_S = 0x00000073;
 export const SDLK_T = 0x00000074;
@@ -59,6 +61,7 @@ export type SdlEvent =
   | { readonly type: "window_resized"; readonly width: number; readonly height: number }
   | { readonly type: "key_down"; readonly key: number; readonly repeat: boolean }
   | { readonly type: "key_up"; readonly key: number }
+  | { readonly type: "text_input"; readonly text: string }
   | { readonly type: "mouse_motion"; readonly x: number; readonly y: number; readonly dx: number; readonly dy: number; readonly buttons: number }
   | { readonly type: "mouse_down"; readonly button: number; readonly x: number; readonly y: number }
   | { readonly type: "mouse_up"; readonly button: number; readonly x: number; readonly y: number }
@@ -104,6 +107,8 @@ const sdlLib = dlopen("libSDL3.so.0", {
   SDL_DestroySurface: { args: [FFIType.ptr], returns: FFIType.void },
   SDL_PollEvent: { args: [FFIType.ptr], returns: FFIType.bool },
   SDL_GetWindowSize: { args: [FFIType.ptr, FFIType.ptr, FFIType.ptr], returns: FFIType.bool },
+  SDL_StartTextInput: { args: [FFIType.ptr], returns: FFIType.bool },
+  SDL_StopTextInput: { args: [FFIType.ptr], returns: FFIType.bool },
 });
 
 const imgLib = dlopen("libSDL3_image.so.0", {
@@ -316,6 +321,13 @@ export class Sdl3Context {
             key: eventView.getUint32(28, true),
           });
           break;
+        case SDL_EVENT_TEXT_INPUT: {
+          const textPtr = Number(eventView.getBigUint64(24, true)) as unknown as Pointer;
+          if (textPtr) {
+            out.push({ type: "text_input", text: new CString(textPtr).toString() });
+          }
+          break;
+        }
         case SDL_EVENT_MOUSE_MOTION:
           out.push({
             type: "mouse_motion",
@@ -353,6 +365,14 @@ export class Sdl3Context {
       }
     }
     return out;
+  }
+
+  startTextInput(): void {
+    sdlLib.symbols.SDL_StartTextInput(this.window);
+  }
+
+  stopTextInput(): void {
+    sdlLib.symbols.SDL_StopTextInput(this.window);
   }
 
   destroy(): void {

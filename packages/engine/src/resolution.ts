@@ -49,6 +49,7 @@ import {
   removeUnitAndCargo,
   type ActionExecResult,
 } from "./actions";
+import { isAutoWorkerCapable, planAutoExplore, planAutoWorker } from "./automation";
 import { recomputeBorders } from "./borders";
 import {
   assignCityWorkers,
@@ -65,7 +66,7 @@ import {
   getEmbassyTechLeakDiscount,
 } from "./diplomacy";
 import type { TurnOrders, UnitOrder } from "./orders";
-import type { GameEvent, GameState, UnitOrderAction } from "./state";
+import type { GameEvent, GameState, UnitAutoMode, UnitOrderAction } from "./state";
 import { recomputePlayerVision } from "./visibility";
 import { applyTurnStartWonderEffects, cityHasActiveBuilding, getEffectiveMoveRate } from "./wonders";
 import { execLaunchSpaceship, processBarbarianTurn, processClimateDegradation } from "./world-systems";
@@ -299,6 +300,7 @@ export function resolveTurn(
     readonly ownerId: number;
     path: HexCoord[];
     action?: UnitOrderAction;
+    autoMode?: UnitAutoMode;
     interrupted: boolean;
   }
 
@@ -315,8 +317,31 @@ export function resolveTurn(
         continue;
       }
       unit.standingOrder = null;
-      const path = sub.order.path ? [...sub.order.path] : [];
       const action = sub.order.action;
+      if (action?.kind === "auto_explore" || action?.kind === "auto_worker") {
+        const autoMode: UnitAutoMode = action.kind === "auto_explore" ? "explore" : "worker";
+        if (autoMode === "worker" && !isAutoWorkerCapable(unit)) {
+          recordReject(unit.ownerId, { ok: false, reason: "Unit cannot perform Auto-Worker tasks" });
+          continue;
+        }
+        if (autoMode === "worker" && unit.workerTask !== null) {
+          unit.standingOrder = { path: [], autoMode: "worker" };
+          continue;
+        }
+        const planned = autoMode === "explore" ? planAutoExplore(state, unit) : planAutoWorker(state, unit);
+        if (planned) {
+          activeQueues.set(unit.id, {
+            ownerId: unit.ownerId,
+            path: planned.path,
+            ...(planned.action ? { action: planned.action } : {}),
+            autoMode,
+            interrupted: false,
+          });
+        }
+        continue;
+      }
+
+      const path = sub.order.path ? [...sub.order.path] : [];
       // Skip already-executed Phase 2/3 actions
       const remainingAction =
         action?.kind === "upgrade" || (action?.kind === "load" && path.length === 0) ? undefined : action;
@@ -329,12 +354,32 @@ export function resolveTurn(
         });
       }
     } else if (unit.standingOrder) {
-      activeQueues.set(unit.id, {
-        ownerId: unit.ownerId,
-        path: [...unit.standingOrder.path],
-        ...(unit.standingOrder.action ? { action: unit.standingOrder.action } : {}),
-        interrupted: false,
-      });
+      if (unit.standingOrder.autoMode) {
+        const autoMode = unit.standingOrder.autoMode;
+        if (autoMode === "worker" && unit.workerTask !== null) {
+          // Keep worker automation armed while finishing current tile improvement
+          continue;
+        }
+        const planned = autoMode === "explore" ? planAutoExplore(state, unit) : planAutoWorker(state, unit);
+        if (planned) {
+          activeQueues.set(unit.id, {
+            ownerId: unit.ownerId,
+            path: planned.path,
+            ...(planned.action ? { action: planned.action } : {}),
+            autoMode,
+            interrupted: false,
+          });
+        } else {
+          unit.standingOrder = null;
+        }
+      } else {
+        activeQueues.set(unit.id, {
+          ownerId: unit.ownerId,
+          path: [...unit.standingOrder.path],
+          ...(unit.standingOrder.action ? { action: unit.standingOrder.action } : {}),
+          interrupted: false,
+        });
+      }
     }
   }
 
@@ -408,11 +453,17 @@ export function resolveTurn(
     if (!anyMovedOrFought) break;
   }
 
-  // Persist uncompleted multi-turn standing orders
+  // Persist uncompleted multi-turn standing orders and active automation modes
   for (const [unitId, q] of activeQueues.entries()) {
     const unit = state.units.get(unitId);
     if (!unit) continue;
-    if (!q.interrupted && q.path.length > 0) {
+    if (q.autoMode) {
+      if (!q.interrupted && !hasAdjacentEnemy(state, unit.ownerId, unit)) {
+        unit.standingOrder = { path: [], autoMode: q.autoMode };
+      } else {
+        unit.standingOrder = null;
+      }
+    } else if (!q.interrupted && q.path.length > 0) {
       unit.standingOrder = {
         path: [...q.path],
         ...(q.action ? { action: q.action } : {}),

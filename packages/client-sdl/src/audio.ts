@@ -1,0 +1,133 @@
+import { existsSync } from "node:fs";
+import { resolve } from "node:path";
+import { dlopen, FFIType, type Pointer } from "bun:ffi";
+
+export type SoundEffectId =
+  | "order"
+  | "combat"
+  | "explosion"
+  | "complete"
+  | "fanfare"
+  | "tech"
+  | "turn"
+  | "error";
+
+const SOUND_FILES: Record<SoundEffectId, string> = {
+  order: "foot3.ogg",
+  combat: "SmlExpl.ogg",
+  explosion: "LrgExpl.ogg",
+  complete: "complete.ogg",
+  fanfare: "fanfare.ogg",
+  tech: "fanfarehappy.ogg",
+  turn: "wakeup.ogg",
+  error: "illegal.ogg",
+};
+
+const SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK = 0xffffffff;
+
+interface MixSymbols {
+  MIX_Init: () => boolean;
+  MIX_Quit: () => void;
+  MIX_CreateMixerDevice: (devid: number, spec: Pointer | null) => Pointer | null;
+  MIX_DestroyMixer: (mixer: Pointer) => void;
+  MIX_LoadAudio: (mixer: Pointer, path: Uint8Array, predecode: boolean) => Pointer | null;
+  MIX_DestroyAudio: (audio: Pointer) => void;
+  MIX_PlayAudio: (mixer: Pointer, audio: Pointer) => boolean;
+}
+
+function cstr(s: string): Uint8Array {
+  return Buffer.from(`${s}\0`, "utf8");
+}
+
+/**
+ * Optional SDL3_mixer 3.x sound effects manager.
+ * Gracefully degrades to a silent no-op in headless/dummy environments or when
+ * `libSDL3_mixer.so.0` / audio hardware is unavailable.
+ */
+export class AudioManager {
+  private readonly symbols: MixSymbols | null;
+  private readonly mixer: Pointer | null;
+  private readonly sounds = new Map<SoundEffectId, Pointer>();
+  private enabled = true;
+  private destroyed = false;
+
+  private constructor(symbols: MixSymbols | null, mixer: Pointer | null) {
+    this.symbols = symbols;
+    this.mixer = mixer;
+  }
+
+  static createNoop(): AudioManager {
+    return new AudioManager(null, null);
+  }
+
+  static create(soundsDir: string): AudioManager {
+    // Skip opening audio hardware under headless test drivers
+    if (process.env.SDL_VIDEO_DRIVER === "dummy" || process.env.SDL_AUDIODRIVER === "dummy") {
+      return AudioManager.createNoop();
+    }
+    try {
+      const lib = dlopen("libSDL3_mixer.so.0", {
+        MIX_Init: { args: [], returns: FFIType.bool },
+        MIX_Quit: { args: [], returns: FFIType.void },
+        MIX_CreateMixerDevice: { args: [FFIType.u32, FFIType.ptr], returns: FFIType.ptr },
+        MIX_DestroyMixer: { args: [FFIType.ptr], returns: FFIType.void },
+        MIX_LoadAudio: { args: [FFIType.ptr, FFIType.cstring, FFIType.bool], returns: FFIType.ptr },
+        MIX_DestroyAudio: { args: [FFIType.ptr], returns: FFIType.void },
+        MIX_PlayAudio: { args: [FFIType.ptr, FFIType.ptr], returns: FFIType.bool },
+      });
+      const sym = lib.symbols as unknown as MixSymbols;
+      if (!sym.MIX_Init()) {
+        return AudioManager.createNoop();
+      }
+      const mixer = sym.MIX_CreateMixerDevice(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, null);
+      if (!mixer) {
+        sym.MIX_Quit();
+        return AudioManager.createNoop();
+      }
+      const mgr = new AudioManager(sym, mixer);
+      for (const [id, file] of Object.entries(SOUND_FILES) as Array<[SoundEffectId, string]>) {
+        const fullPath = resolve(soundsDir, file);
+        if (!existsSync(fullPath)) continue;
+        const audio = sym.MIX_LoadAudio(mixer, cstr(fullPath), true);
+        if (audio) {
+          mgr.sounds.set(id, audio);
+        }
+      }
+      return mgr;
+    } catch {
+      return AudioManager.createNoop();
+    }
+  }
+
+  isAvailable(): boolean {
+    return this.mixer !== null && !this.destroyed;
+  }
+
+  isEnabled(): boolean {
+    return this.enabled;
+  }
+
+  setEnabled(enabled: boolean): void {
+    this.enabled = enabled;
+  }
+
+  play(sfx: SoundEffectId): boolean {
+    if (!this.enabled || !this.symbols || !this.mixer || this.destroyed) return false;
+    const audio = this.sounds.get(sfx);
+    if (!audio) return false;
+    return this.symbols.MIX_PlayAudio(this.mixer, audio);
+  }
+
+  destroy(): void {
+    if (this.destroyed) return;
+    this.destroyed = true;
+    if (this.symbols && this.mixer) {
+      for (const audio of this.sounds.values()) {
+        this.symbols.MIX_DestroyAudio(audio);
+      }
+      this.sounds.clear();
+      this.symbols.MIX_DestroyMixer(this.mixer);
+      this.symbols.MIX_Quit();
+    }
+  }
+}

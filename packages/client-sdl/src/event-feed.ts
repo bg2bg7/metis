@@ -1,0 +1,459 @@
+import type { GameEvent, PlayerView } from "@arete/engine";
+import { BUILDINGS, GOVERNMENTS, TECHS, UNIT_TYPES, type HexCoord } from "@arete/shared";
+import type { DrawTextFn } from "./city-modal";
+import type { Sdl3Context } from "./sdl3";
+
+export type EventCategory = "combat" | "city" | "tech" | "diplo" | "world" | "info";
+
+export interface EventLogEntry {
+  readonly id: number;
+  readonly turn: number;
+  readonly category: EventCategory;
+  readonly text: string;
+  readonly coord?: HexCoord;
+}
+
+export type EventFeedHit =
+  | { readonly kind: "toggle" }
+  | { readonly kind: "center"; readonly coord: HexCoord }
+  | { readonly kind: "panel" };
+
+const CATEGORY_COLORS: Record<EventCategory, [number, number, number]> = {
+  combat: [245, 105, 105],
+  city: [245, 210, 100],
+  tech: [110, 200, 255],
+  diplo: [195, 145, 250],
+  world: [245, 155, 85],
+  info: [160, 185, 215],
+};
+
+function findCityCoord(view: PlayerView, cityId: number): HexCoord | undefined {
+  const c = view.cities.find((city) => city.id === cityId);
+  return c ? { col: c.col, row: c.row } : undefined;
+}
+
+function findUnitCoord(view: PlayerView, unitId: number): HexCoord | undefined {
+  const u = view.units.find((unit) => unit.id === unitId);
+  return u ? { col: u.col, row: u.row } : undefined;
+}
+
+function playerName(view: PlayerView, playerId: number): string {
+  return view.players.find((p) => p.id === playerId)?.name ?? `Player ${playerId}`;
+}
+
+/**
+ * Formats an authoritative `GameEvent` into a compact Event Feed entry with optional
+ * click-to-center hex coordinate. Returns `null` for low-signal events (e.g. `unit_moved`).
+ */
+export function formatGameEvent(ev: GameEvent, view: PlayerView, id: number): EventLogEntry | null {
+  const turn = view.turn;
+  switch (ev.type) {
+    case "combat_resolved":
+      return {
+        id,
+        turn,
+        category: "combat",
+        text: ev.attackerWon
+          ? `Combat victory (${ev.attackerHpLeft} HP left)`
+          : `Combat defeat (defender ${ev.defenderHpLeft} HP)`,
+        coord: ev.coord,
+      };
+    case "tile_bombarded":
+      return {
+        id,
+        turn,
+        category: "combat",
+        text: `Bombardment hit ${ev.damagedUnitIds.length} unit(s)`,
+        coord: ev.coord,
+      };
+    case "nuke_detonated":
+      return {
+        id,
+        turn,
+        category: "combat",
+        text: ev.interceptedBySdi
+          ? "Nuclear missile intercepted by SDI!"
+          : `Nuclear strike! ${ev.destroyedUnitIds.length} units destroyed`,
+        coord: ev.coord,
+      };
+    case "city_founded":
+      return {
+        id,
+        turn,
+        category: "city",
+        text: `${playerName(view, ev.ownerId)} founded ${ev.name}`,
+        coord: ev.coord,
+      };
+    case "city_captured": {
+      const city = view.cities.find((c) => c.id === ev.cityId);
+      return {
+        id,
+        turn,
+        category: "combat",
+        text: `${playerName(view, ev.newOwnerId)} captured ${city?.name ?? `City #${ev.cityId}`}`,
+        ...(city ? { coord: { col: city.col, row: city.row } } : {}),
+      };
+    }
+    case "city_grew": {
+      const city = view.cities.find((c) => c.id === ev.cityId);
+      return {
+        id,
+        turn,
+        category: "city",
+        text: `${city?.name ?? `City #${ev.cityId}`} grew to size ${ev.newSize}`,
+        ...(city ? { coord: { col: city.col, row: city.row } } : {}),
+      };
+    }
+    case "city_disorder": {
+      const city = view.cities.find((c) => c.id === ev.cityId);
+      return {
+        id,
+        turn,
+        category: "city",
+        text: `Civil Disorder in ${city?.name ?? `City #${ev.cityId}`}!`,
+        ...(city ? { coord: { col: city.col, row: city.row } } : {}),
+      };
+    }
+    case "city_celebrating": {
+      const city = view.cities.find((c) => c.id === ev.cityId);
+      return {
+        id,
+        turn,
+        category: "city",
+        text: `${city?.name ?? `City #${ev.cityId}`} is celebrating!`,
+        ...(city ? { coord: { col: city.col, row: city.row } } : {}),
+      };
+    }
+    case "production_completed": {
+      const city = view.cities.find((c) => c.id === ev.cityId);
+      const itemName =
+        ev.target.kind === "unit" ? UNIT_TYPES[ev.target.id].name : BUILDINGS[ev.target.id].name;
+      return {
+        id,
+        turn,
+        category: "city",
+        text: `${city?.name ?? `City #${ev.cityId}`} built ${itemName}`,
+        ...(city ? { coord: { col: city.col, row: city.row } } : {}),
+      };
+    }
+    case "wonder_built": {
+      const coord = findCityCoord(view, ev.cityId);
+      return {
+        id,
+        turn,
+        category: "city",
+        text: `${playerName(view, ev.ownerId)} completed ${BUILDINGS[ev.buildingId].name}!`,
+        ...(coord ? { coord } : {}),
+      };
+    }
+    case "tech_researched":
+      return {
+        id,
+        turn,
+        category: "tech",
+        text: `Discovered ${TECHS[ev.techId].name}!`,
+      };
+    case "government_changed":
+      return {
+        id,
+        turn,
+        category: "info",
+        text: `Government changed to ${GOVERNMENTS[ev.government].name}`,
+      };
+    case "first_contact": {
+      const otherId = ev.playerA === view.self.id ? ev.playerB : ev.playerA;
+      return {
+        id,
+        turn,
+        category: "diplo",
+        text: `First contact with ${playerName(view, otherId)}!`,
+      };
+    }
+    case "diplomacy_changed": {
+      const otherId = ev.playerA === view.self.id ? ev.playerB : ev.playerA;
+      return {
+        id,
+        turn,
+        category: "diplo",
+        text: `Diplomacy with ${playerName(view, otherId)}: ${ev.state.toUpperCase()}`,
+      };
+    }
+    case "treaty_proposed":
+      return {
+        id,
+        turn,
+        category: "diplo",
+        text: `Treaty proposal from ${playerName(view, ev.fromPlayerId)}`,
+      };
+    case "treaty_accepted":
+      return {
+        id,
+        turn,
+        category: "diplo",
+        text: `Treaty accepted with ${playerName(view, ev.toPlayerId === view.self.id ? ev.fromPlayerId : ev.toPlayerId)}`,
+      };
+    case "trade_route_established": {
+      const coord = findCityCoord(view, ev.cityAId) ?? findCityCoord(view, ev.cityBId);
+      return {
+        id,
+        turn,
+        category: "city",
+        text: `Trade route: +${ev.oneTimeGold}g (+${ev.tradePerTurn} trade/t)`,
+        ...(coord ? { coord } : {}),
+      };
+    }
+    case "unit_upgraded": {
+      const coord = findUnitCoord(view, ev.unitId);
+      return {
+        id,
+        turn,
+        category: "info",
+        text: `Upgraded ${UNIT_TYPES[ev.fromType].name} -> ${UNIT_TYPES[ev.toType].name}`,
+        ...(coord ? { coord } : {}),
+      };
+    }
+    case "spy_action":
+      return {
+        id,
+        turn,
+        category: "diplo",
+        text: ev.detail,
+        coord: ev.coord,
+      };
+    case "hut_entered":
+      return {
+        id,
+        turn,
+        category: "world",
+        text: `Village: ${ev.detail}`,
+        coord: ev.coord,
+      };
+    case "barbarian_uprising":
+      return {
+        id,
+        turn,
+        category: "combat",
+        text: `Barbarian ${ev.isSea ? "sea " : ""}uprising (${ev.count} units)!`,
+        coord: ev.coord,
+      };
+    case "barbarian_ransom":
+      return {
+        id,
+        turn,
+        category: "world",
+        text: `Barbarian Leader ransom: +${ev.gold}g!`,
+        coord: ev.coord,
+      };
+    case "city_disaster":
+      return {
+        id,
+        turn,
+        category: "world",
+        text: ev.detail,
+        coord: ev.coord,
+      };
+    case "global_warming":
+      return {
+        id,
+        turn,
+        category: "world",
+        text: `Global Warming! ${ev.changedTiles} tiles degraded`,
+      };
+    case "nuclear_winter":
+      return {
+        id,
+        turn,
+        category: "world",
+        text: `Nuclear Winter! ${ev.changedTiles} tiles cooled`,
+      };
+    case "spaceship_launched":
+      return {
+        id,
+        turn,
+        category: "world",
+        text: `${playerName(view, ev.playerId)} launched spaceship (ETA T${ev.arrivalTurn})!`,
+      };
+    case "unit_crashed_fuel":
+      return {
+        id,
+        turn,
+        category: "combat",
+        text: "Air unit crashed (out of fuel)!",
+        coord: ev.coord,
+      };
+    case "player_eliminated":
+      return {
+        id,
+        turn,
+        category: "world",
+        text: `${playerName(view, ev.playerId)} has been eliminated!`,
+      };
+    case "game_over":
+      return {
+        id,
+        turn,
+        category: "world",
+        text: `Game Over (${ev.victoryType ?? "END"})!`,
+      };
+    default:
+      return null;
+  }
+}
+
+interface HitBox {
+  readonly x: number;
+  readonly y: number;
+  readonly w: number;
+  readonly h: number;
+  readonly hit: EventFeedHit;
+}
+
+const FEED_ROW_H = 26;
+const FEED_EXPANDED_W = 368;
+const FEED_EXPANDED_H = 256;
+const FEED_COLLAPSED_W = 330;
+const FEED_COLLAPSED_H = 30;
+
+export class EventFeedRenderer {
+  private readonly sdl: Sdl3Context;
+  private hitBoxes: HitBox[] = [];
+  private panelRect: { x: number; y: number; w: number; h: number } | null = null;
+
+  constructor(sdl: Sdl3Context) {
+    this.sdl = sdl;
+  }
+
+  isInside(x: number, y: number): boolean {
+    const r = this.panelRect;
+    if (!r) return false;
+    return x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
+  }
+
+  hitTest(x: number, y: number): EventFeedHit | null {
+    for (let i = this.hitBoxes.length - 1; i >= 0; i--) {
+      const b = this.hitBoxes[i]!;
+      if (x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) {
+        return b.hit;
+      }
+    }
+    if (this.isInside(x, y)) return { kind: "panel" };
+    return null;
+  }
+
+  render(
+    entries: readonly EventLogEntry[],
+    expanded: boolean,
+    scrollOffset: number,
+    viewportW: number,
+    topBarH: number,
+    drawText: DrawTextFn,
+  ): void {
+    this.hitBoxes = [];
+    const sdl = this.sdl;
+
+    if (!expanded) {
+      const w = Math.min(FEED_COLLAPSED_W, viewportW - 20);
+      const h = FEED_COLLAPSED_H;
+      const x = viewportW - w - 10;
+      const y = topBarH + 8;
+      this.panelRect = { x, y, w, h };
+
+      sdl.setDrawColor(18, 24, 36, 232);
+      sdl.fillRect(x, y, w, h);
+      sdl.setDrawColor(78, 98, 134, 255);
+      sdl.drawRect(x, y, w, h);
+
+      const latest = entries[0];
+      if (latest) {
+        const col = CATEGORY_COLORS[latest.category];
+        sdl.setDrawColor(col[0], col[1], col[2], 255);
+        sdl.fillRect(x + 2, y + 3, 4, h - 6);
+        const shortText = latest.text.length > 32 ? `${latest.text.slice(0, 31)}…` : latest.text;
+        drawText(`T${latest.turn}: ${shortText}`, x + 10, y + 6, 225, 232, 245);
+        if (latest.coord) {
+          this.hitBoxes.push({ x, y, w: w - 82, h, hit: { kind: "center", coord: latest.coord } });
+        }
+      } else {
+        drawText("No turn events yet", x + 10, y + 6, 145, 160, 185);
+      }
+
+      const btnW = 78;
+      const btnX = x + w - btnW - 3;
+      const btnY = y + 3;
+      sdl.setDrawColor(44, 58, 84, 255);
+      sdl.fillRect(btnX, btnY, btnW, h - 6);
+      sdl.setDrawColor(120, 150, 200, 255);
+      sdl.drawRect(btnX, btnY, btnW, h - 6);
+      drawText(`Log (${entries.length}) [Q]`, btnX + 5, btnY + 3, 230, 240, 255);
+      this.hitBoxes.push({ x: btnX, y: btnY, w: btnW, h: h - 6, hit: { kind: "toggle" } });
+      return;
+    }
+
+    const w = Math.min(FEED_EXPANDED_W, viewportW - 20);
+    const h = FEED_EXPANDED_H;
+    const x = viewportW - w - 10;
+    const y = topBarH + 8;
+    this.panelRect = { x, y, w, h };
+
+    sdl.setDrawColor(18, 24, 36, 242);
+    sdl.fillRect(x, y, w, h);
+    sdl.setDrawColor(92, 118, 162, 255);
+    sdl.drawRect(x, y, w, h);
+
+    // Header
+    drawText(`Turn Events (${entries.length})`, x + 10, y + 6, 250, 235, 175);
+    const hideW = 68;
+    const hideX = x + w - hideW - 6;
+    const hideY = y + 4;
+    sdl.setDrawColor(46, 58, 80, 255);
+    sdl.fillRect(hideX, hideY, hideW, 22);
+    sdl.setDrawColor(125, 150, 195, 255);
+    sdl.drawRect(hideX, hideY, hideW, 22);
+    drawText("Hide [Q]", hideX + 6, hideY + 3, 230, 240, 255);
+    this.hitBoxes.push({ x: hideX, y: hideY, w: hideW, h: 22, hit: { kind: "toggle" } });
+
+    sdl.setDrawColor(62, 78, 108, 255);
+    sdl.drawLine(x + 4, y + 30, x + w - 4, y + 30);
+
+    const listX = x + 4;
+    const listY = y + 34;
+    const listW = w - 8;
+    const listH = h - 38;
+    const visibleRows = Math.floor(listH / FEED_ROW_H);
+    const maxScroll = Math.max(0, entries.length - visibleRows);
+    const clampedScroll = Math.max(0, Math.min(scrollOffset, maxScroll));
+
+    sdl.setClipRect(listX, listY, listW, listH);
+    if (entries.length === 0) {
+      drawText("No events recorded yet.", listX + 8, listY + 8, 150, 168, 192);
+    } else {
+      for (let i = 0; i < visibleRows && clampedScroll + i < entries.length; i++) {
+        const entry = entries[clampedScroll + i]!;
+        const ry = listY + i * FEED_ROW_H;
+        const col = CATEGORY_COLORS[entry.category];
+
+        sdl.setDrawColor(i % 2 === 0 ? 24 : 28, i % 2 === 0 ? 31 : 36, i % 2 === 0 ? 46 : 52, 255);
+        sdl.fillRect(listX, ry, listW, FEED_ROW_H - 2);
+        sdl.setDrawColor(col[0], col[1], col[2], 255);
+        sdl.fillRect(listX, ry, 4, FEED_ROW_H - 2);
+
+        const prefix = entry.coord ? `T${entry.turn} [@] ` : `T${entry.turn} `;
+        const maxChars = 42;
+        const body = `${prefix}${entry.text}`;
+        const label = body.length > maxChars ? `${body.slice(0, maxChars - 1)}…` : body;
+        drawText(label, listX + 8, ry + 4, 228, 235, 248);
+
+        if (entry.coord) {
+          this.hitBoxes.push({
+            x: listX,
+            y: ry,
+            w: listW,
+            h: FEED_ROW_H - 2,
+            hit: { kind: "center", coord: entry.coord },
+          });
+        }
+      }
+    }
+    sdl.clearClipRect();
+  }
+}

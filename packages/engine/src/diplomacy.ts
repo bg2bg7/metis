@@ -1,0 +1,394 @@
+import {
+  ARMISTICE_TURNS,
+  CEASE_FIRE_TURNS,
+  canResearchTech,
+  hexDistance,
+  hexToIndex,
+  MAX_TRADE_ROUTES_PER_CITY,
+  type TechId,
+} from "@arete/shared";
+import type {
+  CityState,
+  DiplomaticRelation,
+  DiplomaticState,
+  GameEvent,
+  GameState,
+  TreatyProposal,
+} from "./state";
+
+export function diploKey(a: number, b: number): string {
+  return a < b ? `${a}:${b}` : `${b}:${a}`;
+}
+
+export function getDiplomaticRelation(state: GameState, a: number, b: number): DiplomaticRelation {
+  if (a === b) return { state: "alliance", turnsLeft: 0 };
+  return state.diplomacy.get(diploKey(a, b)) ?? { state: "no_contact", turnsLeft: 0 };
+}
+
+export function setDiplomaticRelation(
+  state: GameState,
+  a: number,
+  b: number,
+  nextState: DiplomaticState,
+  turnsLeft = 0,
+): void {
+  if (a === b) return;
+  state.diplomacy.set(diploKey(a, b), { state: nextState, turnsLeft });
+}
+
+export function areAtWar(state: GameState, a: number, b: number): boolean {
+  if (a === b) return false;
+  return getDiplomaticRelation(state, a, b).state === "war";
+}
+
+export function areAllied(state: GameState, a: number, b: number): boolean {
+  if (a === b) return true;
+  return getDiplomaticRelation(state, a, b).state === "alliance";
+}
+
+export function canAttackPlayer(state: GameState, a: number, b: number): boolean {
+  if (a === b) return false;
+  const rel = getDiplomaticRelation(state, a, b).state;
+  return rel === "war" || rel === "no_contact";
+}
+
+export function hasEmbassy(state: GameState, viewerId: number, targetId: number): boolean {
+  if (viewerId === targetId) return true;
+  const p = state.players.get(viewerId);
+  return p ? p.embassies.has(targetId) : false;
+}
+
+export function hasSharedVision(state: GameState, fromId: number, toId: number): boolean {
+  if (fromId === toId) return true;
+  if (areAllied(state, fromId, toId)) return true;
+  const from = state.players.get(fromId);
+  return from ? from.sharedVisionTo.has(toId) : false;
+}
+
+/**
+ * Computes Embassy Tech Leakage discount (15% per embassy partner who already knows `techId`,
+ * capped at 50%, matching Freeciv civ2civ3 `tech_leakage = "Embassies"`).
+ */
+export function getEmbassyTechLeakDiscount(state: GameState, playerId: number, techId: TechId): number {
+  const player = state.players.get(playerId);
+  if (!player) return 0;
+  let partnersKnowing = 0;
+  for (const targetId of player.embassies) {
+    const other = state.players.get(targetId);
+    if (other?.alive && other.knownTechs.has(techId)) {
+      partnersKnowing++;
+    }
+  }
+  return Math.min(50, partnersKnowing * 15);
+}
+
+/**
+ * Checks if any alive player currently sees a unit or city belonging to an uncontacted player.
+ * Transitions the pair from `no_contact` -> `war` (Freeciv default) and emits `first_contact`.
+ */
+export function checkFirstContacts(state: GameState, events: GameEvent[]): void {
+  const aliveIds = state.playerOrder.filter((id) => state.players.get(id)?.alive);
+  const VIS_VISIBLE = 2;
+
+  for (const viewerId of aliveIds) {
+    const viewer = state.players.get(viewerId)!;
+    const levels = viewer.vision.levels;
+
+    for (const unit of state.units.values()) {
+      if (unit.ownerId === viewerId) continue;
+      if (levels[hexToIndex(unit, state.topology)] !== VIS_VISIBLE) continue;
+      if (getDiplomaticRelation(state, viewerId, unit.ownerId).state === "no_contact") {
+        setDiplomaticRelation(state, viewerId, unit.ownerId, "war", 0);
+        events.push({ type: "first_contact", playerA: Math.min(viewerId, unit.ownerId), playerB: Math.max(viewerId, unit.ownerId) });
+      }
+    }
+
+    for (const city of state.cities.values()) {
+      if (city.ownerId === viewerId) continue;
+      if (levels[hexToIndex(city, state.topology)] !== VIS_VISIBLE) continue;
+      if (getDiplomaticRelation(state, viewerId, city.ownerId).state === "no_contact") {
+        setDiplomaticRelation(state, viewerId, city.ownerId, "war", 0);
+        events.push({ type: "first_contact", playerA: Math.min(viewerId, city.ownerId), playerB: Math.max(viewerId, city.ownerId) });
+      }
+    }
+  }
+}
+
+/**
+ * Cancels all active trade routes between cities owned by `p1` and `p2`.
+ */
+export function cancelTradeRoutesBetween(state: GameState, p1: number, p2: number, events: GameEvent[]): void {
+  const cities = [...state.cities.values()].sort((a, b) => a.id - b.id);
+  for (const city of cities) {
+    if (city.ownerId !== p1 && city.ownerId !== p2) continue;
+    const otherOwner = city.ownerId === p1 ? p2 : p1;
+    const before = city.tradeRoutes.length;
+    city.tradeRoutes = city.tradeRoutes.filter((r) => {
+      const partner = state.cities.get(r.partnerCityId);
+      if (!partner || partner.ownerId === otherOwner) {
+        if (city.id < r.partnerCityId) {
+          events.push({ type: "trade_route_canceled", cityAId: city.id, cityBId: r.partnerCityId });
+        }
+        return false;
+      }
+      return true;
+    });
+    if (before !== city.tradeRoutes.length) {
+      // already recorded
+    }
+  }
+}
+
+/**
+ * Removes any trade routes pointing to or owned by the same player as `city` after capture/destruction.
+ */
+export function pruneInvalidTradeRoutesForCity(state: GameState, city: CityState, events: GameEvent[]): void {
+  city.tradeRoutes = city.tradeRoutes.filter((r) => {
+    const partner = state.cities.get(r.partnerCityId);
+    if (!partner || partner.ownerId === city.ownerId || areAtWar(state, city.ownerId, partner.ownerId)) {
+      if (partner) {
+        partner.tradeRoutes = partner.tradeRoutes.filter((pr) => pr.partnerCityId !== city.id);
+      }
+      events.push({ type: "trade_route_canceled", cityAId: city.id, cityBId: r.partnerCityId });
+      return false;
+    }
+    return true;
+  });
+}
+
+/**
+ * Computes civ2civ3 trade route ongoing trade per turn and one-time Gold bonus on arrival.
+ * Intercontinental routes (different land continentId) double ongoing trade (2x).
+ */
+export function computeTradeRouteYield(
+  state: GameState,
+  cityA: CityState,
+  cityB: CityState,
+): { readonly tradePerTurn: number; readonly oneTimeGold: number; readonly intercontinental: boolean } {
+  const tileA = state.tiles[hexToIndex(cityA, state.topology)]!;
+  const tileB = state.tiles[hexToIndex(cityB, state.topology)]!;
+  const intercontinental = tileA.continentId > 0 && tileB.continentId > 0 && tileA.continentId !== tileB.continentId;
+  const dist = hexDistance(cityA, cityB, state.topology);
+
+  // Base ongoing trade scales with city sizes + distance, doubled for intercontinental routes
+  const baseTrade = Math.max(1, Math.floor((cityA.size + cityB.size + dist) / 4));
+  const tradePerTurn = intercontinental ? baseTrade * 2 : baseTrade;
+  // civ2civ3 one-time Gold bonus (no bulbs)
+  const oneTimeGold = Math.max(10, tradePerTurn * 6 + dist * 2);
+
+  return { tradePerTurn, oneTimeGold, intercontinental };
+}
+
+/**
+ * Attempts to register a bidirectional trade route between `homeCity` and `targetCity`.
+ * Respects MAX_TRADE_ROUTES_PER_CITY = 2; if a city is full, replaces the lowest-value
+ * existing route only if the new route yields strictly higher tradePerTurn.
+ */
+export function installTradeRoute(
+  state: GameState,
+  homeCity: CityState,
+  targetCity: CityState,
+  events: GameEvent[],
+): { ok: true; tradePerTurn: number; oneTimeGold: number; intercontinental: boolean } | { ok: false; reason: string } {
+  if (homeCity.id === targetCity.id) {
+    return { ok: false, reason: "Cannot establish a trade route with the same city" };
+  }
+  if (homeCity.ownerId === targetCity.ownerId) {
+    return { ok: false, reason: "civ2civ3 only allows trade routes to foreign cities" };
+  }
+  const rel = getDiplomaticRelation(state, homeCity.ownerId, targetCity.ownerId).state;
+  if (rel === "war" || rel === "no_contact") {
+    return { ok: false, reason: "Cannot establish a trade route with a nation at war" };
+  }
+  if (homeCity.tradeRoutes.some((r) => r.partnerCityId === targetCity.id)) {
+    return { ok: false, reason: "Trade route already exists between these cities" };
+  }
+
+  const { tradePerTurn, oneTimeGold, intercontinental } = computeTradeRouteYield(state, homeCity, targetCity);
+
+  const canFit = (c: CityState): boolean => {
+    if (c.tradeRoutes.length < MAX_TRADE_ROUTES_PER_CITY) return true;
+    const minExisting = Math.min(...c.tradeRoutes.map((r) => r.tradePerTurn));
+    return tradePerTurn > minExisting;
+  };
+
+  if (!canFit(homeCity) || !canFit(targetCity)) {
+    return { ok: false, reason: `City already has ${MAX_TRADE_ROUTES_PER_CITY} stronger trade routes` };
+  }
+
+  const evictWeakestIfFull = (c: CityState) => {
+    if (c.tradeRoutes.length < MAX_TRADE_ROUTES_PER_CITY) return;
+    let worstIdx = 0;
+    for (let i = 1; i < c.tradeRoutes.length; i++) {
+      if (c.tradeRoutes[i]!.tradePerTurn < c.tradeRoutes[worstIdx]!.tradePerTurn) {
+        worstIdx = i;
+      }
+    }
+    const [removed] = c.tradeRoutes.splice(worstIdx, 1);
+    if (removed) {
+      const oldPartner = state.cities.get(removed.partnerCityId);
+      if (oldPartner) {
+        oldPartner.tradeRoutes = oldPartner.tradeRoutes.filter((r) => r.partnerCityId !== c.id);
+      }
+      events.push({ type: "trade_route_canceled", cityAId: c.id, cityBId: removed.partnerCityId });
+    }
+  };
+
+  evictWeakestIfFull(homeCity);
+  evictWeakestIfFull(targetCity);
+
+  homeCity.tradeRoutes.push({ partnerCityId: targetCity.id, tradePerTurn, intercontinental });
+  targetCity.tradeRoutes.push({ partnerCityId: homeCity.id, tradePerTurn, intercontinental });
+
+  return { ok: true, tradePerTurn, oneTimeGold, intercontinental };
+}
+
+/**
+ * Counts down Cease-Fire (16t -> war) and Armistice (5t -> peace) timers on full turn advance.
+ */
+export function advanceDiplomacyTurn(state: GameState, events: GameEvent[]): void {
+  const keys = [...state.diplomacy.keys()].sort();
+  for (const key of keys) {
+    const rel = state.diplomacy.get(key)!;
+    if (rel.turnsLeft <= 0) continue;
+    rel.turnsLeft -= 1;
+    if (rel.turnsLeft === 0) {
+      const [aStr, bStr] = key.split(":");
+      const a = Number(aStr);
+      const b = Number(bStr);
+      if (rel.state === "cease_fire") {
+        rel.state = "war";
+        cancelTradeRoutesBetween(state, a, b, events);
+        events.push({ type: "diplomacy_changed", playerA: a, playerB: b, state: "war" });
+      } else if (rel.state === "armistice") {
+        rel.state = "peace";
+        events.push({ type: "diplomacy_changed", playerA: a, playerB: b, state: "peace" });
+      }
+    }
+  }
+}
+
+/**
+ * Shares explored map memory from `fromPlayerId` to `toPlayerId`.
+ */
+function shareMapMemory(state: GameState, fromPlayerId: number, toPlayerId: number): void {
+  const from = state.players.get(fromPlayerId);
+  const to = state.players.get(toPlayerId);
+  if (!from || !to) return;
+  const VIS_UNKNOWN = 0;
+  const VIS_FOGGED = 1;
+  for (let idx = 0; idx < state.tiles.length; idx++) {
+    if (from.vision.levels[idx]! > VIS_UNKNOWN && to.vision.levels[idx] === VIS_UNKNOWN) {
+      to.vision.levels[idx] = VIS_FOGGED;
+      const snap = from.vision.memory.get(idx);
+      if (snap) {
+        to.vision.memory.set(idx, { ...snap, extras: [...snap.extras] });
+      }
+    }
+  }
+}
+
+/**
+ * Validates and atomically executes all clauses in an accepted `TreatyProposal`.
+ */
+export function executeTreaty(
+  state: GameState,
+  proposal: TreatyProposal,
+  events: GameEvent[],
+): { ok: true } | { ok: false; reason: string } {
+  const pA = state.players.get(proposal.fromPlayerId);
+  const pB = state.players.get(proposal.toPlayerId);
+  if (!pA || !pB || !pA.alive || !pB.alive) {
+    return { ok: false, reason: "Invalid treaty participants" };
+  }
+
+  // Validate gold & tech clauses first before mutating anything
+  const goldOut = new Map<number, number>();
+  for (const clause of proposal.clauses) {
+    if (clause.kind === "gold") {
+      if (clause.amount <= 0) return { ok: false, reason: "Gold amount must be positive" };
+      const giver = state.players.get(clause.fromPlayerId);
+      const total = (goldOut.get(clause.fromPlayerId) ?? 0) + clause.amount;
+      if (!giver || giver.gold < total) {
+        return { ok: false, reason: "Insufficient gold to fulfill treaty" };
+      }
+      goldOut.set(clause.fromPlayerId, total);
+    } else if (clause.kind === "tech") {
+      const giver = state.players.get(clause.fromPlayerId);
+      const receiver = state.players.get(clause.toPlayerId);
+      if (!giver || !receiver || !giver.knownTechs.has(clause.techId)) {
+        return { ok: false, reason: "Giver does not know proposed technology" };
+      }
+      if (!receiver.knownTechs.has(clause.techId) && !canResearchTech(clause.techId, receiver.knownTechs)) {
+        return { ok: false, reason: "Recipient lacks prerequisites for proposed technology" };
+      }
+    }
+  }
+
+  const a = Math.min(pA.id, pB.id);
+  const b = Math.max(pA.id, pB.id);
+  const curRel = getDiplomaticRelation(state, a, b).state;
+
+  for (const clause of proposal.clauses) {
+    switch (clause.kind) {
+      case "cease_fire":
+        setDiplomaticRelation(state, a, b, "cease_fire", CEASE_FIRE_TURNS);
+        events.push({ type: "diplomacy_changed", playerA: a, playerB: b, state: "cease_fire" });
+        break;
+      case "peace":
+        if (curRel === "war") {
+          setDiplomaticRelation(state, a, b, "armistice", ARMISTICE_TURNS);
+          events.push({ type: "diplomacy_changed", playerA: a, playerB: b, state: "armistice" });
+        } else {
+          setDiplomaticRelation(state, a, b, "peace", 0);
+          events.push({ type: "diplomacy_changed", playerA: a, playerB: b, state: "peace" });
+        }
+        break;
+      case "alliance":
+        setDiplomaticRelation(state, a, b, "alliance", 0);
+        pA.sharedVisionTo.add(pB.id);
+        pB.sharedVisionTo.add(pA.id);
+        events.push({ type: "diplomacy_changed", playerA: a, playerB: b, state: "alliance" });
+        break;
+      case "embassy": {
+        const receiver = state.players.get(clause.toPlayerId);
+        if (receiver) {
+          receiver.embassies.add(clause.fromPlayerId);
+          events.push({ type: "embassy_established", viewerId: clause.toPlayerId, targetId: clause.fromPlayerId });
+        }
+        break;
+      }
+      case "shared_vision": {
+        const giver = state.players.get(clause.fromPlayerId);
+        if (giver) giver.sharedVisionTo.add(clause.toPlayerId);
+        break;
+      }
+      case "map":
+        shareMapMemory(state, clause.fromPlayerId, clause.toPlayerId);
+        break;
+      case "gold": {
+        const giver = state.players.get(clause.fromPlayerId)!;
+        const receiver = state.players.get(clause.toPlayerId)!;
+        giver.gold -= clause.amount;
+        receiver.gold += clause.amount;
+        break;
+      }
+      case "tech": {
+        const receiver = state.players.get(clause.toPlayerId)!;
+        if (!receiver.knownTechs.has(clause.techId)) {
+          receiver.knownTechs.add(clause.techId);
+          events.push({ type: "tech_researched", playerId: receiver.id, techId: clause.techId });
+          if (receiver.currentResearch === clause.techId) {
+            receiver.currentResearch = null;
+          }
+          if (receiver.researchGoal === clause.techId) {
+            receiver.researchGoal = null;
+          }
+        }
+        break;
+      }
+    }
+  }
+
+  return { ok: true };
+}

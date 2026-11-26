@@ -176,10 +176,32 @@ export class GameRoom {
       case "player_eliminated":
         return true;
       case "tech_researched":
+      case "government_changed":
         return ev.playerId === playerId;
+      case "first_contact":
+      case "diplomacy_changed":
+        return ev.playerA === playerId || ev.playerB === playerId;
+      case "embassy_established":
+        return ev.viewerId === playerId || ev.targetId === playerId;
+      case "treaty_proposed":
+      case "treaty_accepted":
+      case "treaty_rejected":
+        return ev.fromPlayerId === playerId || ev.toPlayerId === playerId;
+      case "trade_route_established":
+        return ev.ownerAId === playerId || ev.ownerBId === playerId;
+      case "trade_route_canceled": {
+        const cA = this.state.cities.get(ev.cityAId);
+        const cB = this.state.cities.get(ev.cityBId);
+        return cA?.ownerId === playerId || cB?.ownerId === playerId;
+      }
+      case "building_sold":
+      case "unit_disbanded_upkeep":
+        return ev.ownerId === playerId;
       case "city_founded":
       case "city_captured":
       case "city_grew":
+      case "city_disorder":
+      case "city_celebrating":
       case "production_completed": {
         const city = this.state.cities.get(ev.cityId);
         if (!city) return true;

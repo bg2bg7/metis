@@ -1,12 +1,15 @@
 import { hexSpiral, hexToIndex, UNIT_TYPES } from "@arete/shared";
 import { evaluateCity, getWorkableTileIndices } from "./city";
+import { getDiplomaticRelation, hasEmbassy, hasSharedVision } from "./diplomacy";
 import type {
   CityView,
+  DiplomaticPlayerView,
   GameState,
   PlayerPublicInfo,
   PlayerView,
   PlayerVisionState,
   TileView,
+  TradeRouteView,
   UnitView,
   VisibilityLevel,
 } from "./state";
@@ -58,20 +61,28 @@ export function recomputePlayerVision(state: GameState, playerId: number): void 
         terrain: tile.terrain,
         resource: tile.resource,
         extras: [...tile.extras],
+        ownerId: tile.ownerId,
         citySummary: cityByTileIdx.get(idx) ?? null,
       });
     }
   };
 
+  const visionProviders = new Set<number>([playerId]);
+  for (const pid of state.playerOrder) {
+    if (pid !== playerId && hasSharedVision(state, pid, playerId)) {
+      visionProviders.add(pid);
+    }
+  }
+
   for (const unit of state.units.values()) {
-    if (unit.ownerId === playerId) {
+    if (visionProviders.has(unit.ownerId)) {
       const def = UNIT_TYPES[unit.type];
       reveal(unit.col, unit.row, def.visionRadius);
     }
   }
 
   for (const city of state.cities.values()) {
-    if (city.ownerId === playerId) {
+    if (visionProviders.has(city.ownerId)) {
       // City sees its full 2-ring city radius (19 hexes)
       reveal(city.col, city.row, 2);
     }
@@ -116,6 +127,7 @@ export function buildPlayerView(state: GameState, playerId: number): PlayerView 
         terrain: tile.terrain,
         resource: tile.resource,
         extras: [...tile.extras],
+        ownerId: tile.ownerId,
       };
     } else {
       const snap = memory.get(idx);
@@ -126,6 +138,7 @@ export function buildPlayerView(state: GameState, playerId: number): PlayerView 
         terrain: snap?.terrain ?? tile.terrain,
         resource: snap?.resource ?? null,
         extras: snap?.extras ?? [],
+        ownerId: snap?.ownerId ?? null,
       };
       if (snap?.citySummary && !seenCityIds.has(snap.citySummary.id)) {
         seenCityIds.add(snap.citySummary.id);
@@ -167,7 +180,22 @@ export function buildPlayerView(state: GameState, playerId: number): PlayerView 
             buildings: [...city.buildings],
             workedTileIndices: [...city.workedTileIndices],
             workableTileIndices: getWorkableTileIndices(state, city),
+            specialists: { ...city.specialists },
             manualWorkers: city.manualWorkers,
+            culture: city.culture,
+            celebrating: city.celebrating,
+            inDisorder: city.inDisorder,
+            disorderTurns: city.disorderTurns,
+            tradeRoutes: city.tradeRoutes.map((r): TradeRouteView => {
+              const partner = state.cities.get(r.partnerCityId);
+              return {
+                partnerCityId: r.partnerCityId,
+                partnerCityName: partner?.name ?? `City #${r.partnerCityId}`,
+                partnerOwnerId: partner?.ownerId ?? 0,
+                tradePerTurn: r.tradePerTurn,
+                intercontinental: r.intercontinental,
+              };
+            }),
             summary: evaluateCity(state, city),
           }
         : undefined,
@@ -206,13 +234,59 @@ export function buildPlayerView(state: GameState, playerId: number): PlayerView 
   });
 
   let sciencePerTurn = 0;
-  if (player.government !== "anarchy") {
-    for (const city of state.cities.values()) {
-      if (city.ownerId === playerId) {
-        sciencePerTurn += evaluateCity(state, city).scienceOutput;
+  let grossGoldPerTurn = 0;
+  let totalBuildingUpkeep = 0;
+  let totalUnitGoldUpkeep = 0;
+  for (const city of state.cities.values()) {
+    if (city.ownerId === playerId) {
+      const s = evaluateCity(state, city);
+      if (player.government !== "anarchy" && !s.inDisorder) {
+        sciencePerTurn += s.scienceOutput;
       }
+      if (!s.inDisorder) {
+        grossGoldPerTurn += s.goldOutput;
+      }
+      totalBuildingUpkeep += s.buildingUpkeep;
+      totalUnitGoldUpkeep += s.unitGoldUpkeep;
     }
   }
+  const netGoldPerTurn = grossGoldPerTurn - totalBuildingUpkeep - totalUnitGoldUpkeep;
+
+  const diplomacy: DiplomaticPlayerView[] = [];
+  for (const pid of state.playerOrder) {
+    if (pid === playerId) continue;
+    const other = state.players.get(pid)!;
+    const rel = getDiplomaticRelation(state, playerId, pid);
+    const emb = hasEmbassy(state, playerId, pid);
+    let embassyIntel: DiplomaticPlayerView["embassyIntel"];
+    if (emb) {
+      let cityCount = 0;
+      for (const c of state.cities.values()) {
+        if (c.ownerId === pid) cityCount++;
+      }
+      embassyIntel = {
+        government: other.government,
+        gold: other.gold,
+        culture: other.culture,
+        cityCount,
+        knownTechs: [...other.knownTechs],
+      };
+    }
+    diplomacy.push({
+      playerId: pid,
+      state: rel.state,
+      turnsLeft: rel.turnsLeft,
+      hasEmbassy: emb,
+      theyHaveEmbassy: hasEmbassy(state, pid, playerId),
+      weShareVision: hasSharedVision(state, playerId, pid),
+      theyShareVision: hasSharedVision(state, pid, playerId),
+      embassyIntel,
+    });
+  }
+
+  const treaties = [...state.treaties.values()]
+    .filter((t) => t.fromPlayerId === playerId || t.toPlayerId === playerId)
+    .sort((a, b) => a.id - b.id);
 
   return {
     turn: state.turn,
@@ -227,7 +301,9 @@ export function buildPlayerView(state: GameState, playerId: number): PlayerView 
       alive: player.alive,
       turnEnded: player.turnEnded,
       gold: player.gold,
+      culture: player.culture,
       government: player.government,
+      targetGovernment: player.targetGovernment,
       anarchyTurnsLeft: player.anarchyTurnsLeft,
       taxRate: player.taxRate,
       luxuryRate: player.luxuryRate,
@@ -237,8 +313,14 @@ export function buildPlayerView(state: GameState, playerId: number): PlayerView 
       researchGoal: player.researchGoal,
       researchBulbs: player.researchBulbs,
       sciencePerTurn,
+      grossGoldPerTurn,
+      totalBuildingUpkeep,
+      totalUnitGoldUpkeep,
+      netGoldPerTurn,
     },
     players,
+    diplomacy,
+    treaties,
     tiles,
     units,
     cities,

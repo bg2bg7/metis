@@ -1,4 +1,6 @@
 export * from "./state";
+export * from "./borders";
+export * from "./diplomacy";
 export * from "./mapgen";
 export * from "./visibility";
 export * from "./pathfinding";

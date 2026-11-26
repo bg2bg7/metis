@@ -29,7 +29,51 @@ export type ResourceId =
   | "oasis"
   | "gems";
 
-export type TileExtraId = "road" | "irrigation" | "mine" | "river";
+export type TileExtraId = "road" | "irrigation" | "mine" | "river" | "fortress";
+
+export const FORTRESS_TECH_REQ = "construction" as const;
+export const FORTRESS_BUILD_TURNS = 3;
+export const FORTRESS_DEFENSE_BONUS_PCT = 50;
+export const FORTRESS_HEAL_PCT = 25;
+export const FORTRESS_BORDER_RADIUS = 1;
+
+export type SpecialistId = "entertainer" | "taxman" | "scientist";
+
+export interface SpecialistDef {
+  readonly id: SpecialistId;
+  readonly name: string;
+  readonly shortName: string;
+  readonly luxuryBonus: number;
+  readonly goldBonus: number;
+  readonly scienceBonus: number;
+}
+
+export const SPECIALISTS: Record<SpecialistId, SpecialistDef> = {
+  entertainer: {
+    id: "entertainer",
+    name: "Entertainer",
+    shortName: "E",
+    luxuryBonus: 2,
+    goldBonus: 0,
+    scienceBonus: 0,
+  },
+  taxman: {
+    id: "taxman",
+    name: "Taxman",
+    shortName: "T",
+    luxuryBonus: 0,
+    goldBonus: 2,
+    scienceBonus: 0,
+  },
+  scientist: {
+    id: "scientist",
+    name: "Scientist",
+    shortName: "S",
+    luxuryBonus: 0,
+    goldBonus: 0,
+    scienceBonus: 2,
+  },
+};
 
 export interface YieldTriplet {
   readonly food: number;

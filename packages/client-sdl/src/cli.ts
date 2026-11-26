@@ -97,6 +97,8 @@ async function main(): Promise<void> {
       renderer.cityModal,
       renderer.techModal,
       renderer.optionsModal,
+      renderer.govModal,
+      renderer.diploModal,
     );
     if (res.quit) {
       running = false;

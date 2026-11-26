@@ -5,6 +5,7 @@ import {
   type PlayerView,
   type ProductionTarget,
   type TileView,
+  type TreatyClause,
   type UnitView,
 } from "@arete/engine";
 import {
@@ -15,13 +16,16 @@ import {
 import {
   BUILDINGS,
   getAvailableTechs,
+  GOVERNMENTS,
   hexDistance,
   hexToIndex,
   SINGLE_MOVE,
   TERRAINS,
   UNIT_TYPES,
   type BuildingId,
+  type GovernmentId,
   type HexCoord,
+  type SpecialistId,
   type TechId,
   type UnitTypeId,
 } from "@arete/shared";
@@ -37,6 +41,7 @@ export interface HoverOddsPreview {
 
 export interface ClientOptions {
   showTileBorders: boolean;
+  showNationalBorders: boolean;
 }
 
 /**
@@ -55,7 +60,9 @@ export class ClientController {
   openCityModalId: number | null = null;
   techModalOpen = false;
   optionsModalOpen = false;
-  options: ClientOptions = { showTileBorders: false };
+  govModalOpen = false;
+  diploModalOpen = false;
+  options: ClientOptions = { showTileBorders: false, showNationalBorders: true };
   hoveredHex: HexCoord | null = null;
   hoverPath: HexCoord[] = [];
   hoverOdds: HoverOddsPreview | null = null;
@@ -117,6 +124,18 @@ export class ClientController {
             this.statusMessage = `Founded ${ev.name}!`;
           } else if (ev.type === "tech_researched") {
             this.statusMessage = `Discovered ${ev.techId}!`;
+          } else if (ev.type === "government_changed") {
+            this.statusMessage = `Government changed to ${GOVERNMENTS[ev.government].name}!`;
+          } else if (ev.type === "city_disorder") {
+            this.statusMessage = `Civil Disorder in city #${ev.cityId}!`;
+          } else if (ev.type === "first_contact") {
+            this.statusMessage = `First contact established with a foreign nation! Press [P] for Diplomacy.`;
+          } else if (ev.type === "treaty_proposed") {
+            this.statusMessage = `New treaty proposal received! Press [P] to review.`;
+          } else if (ev.type === "trade_route_established") {
+            this.statusMessage = `Trade route established! +${ev.oneTimeGold}g bonus (+${ev.tradePerTurn} trade/turn)`;
+          } else if (ev.type === "embassy_established") {
+            this.statusMessage = `Embassy established!`;
           } else if (ev.type === "turn_started") {
             this.statusMessage = `Turn ${ev.turn}`;
           } else if (ev.type === "game_over") {
@@ -173,6 +192,10 @@ export class ClientController {
     this.selectedCityId = city.id;
     this.selectedUnitId = null;
     this.openCityModalId = city.id;
+    this.techModalOpen = false;
+    this.optionsModalOpen = false;
+    this.govModalOpen = false;
+    this.diploModalOpen = false;
     this.hoverPath = [];
     this.hoverOdds = null;
   }
@@ -184,6 +207,7 @@ export class ClientController {
   openOptionsModal(): void {
     this.optionsModalOpen = true;
     this.techModalOpen = false;
+    this.govModalOpen = false;
     this.openCityModalId = null;
     this.hoverPath = [];
     this.hoverOdds = null;
@@ -201,6 +225,7 @@ export class ClientController {
   openTechModal(): void {
     this.techModalOpen = true;
     this.optionsModalOpen = false;
+    this.govModalOpen = false;
     this.openCityModalId = null;
     this.hoverPath = [];
     this.hoverOdds = null;
@@ -213,6 +238,135 @@ export class ClientController {
   toggleTechModal(): void {
     if (this.techModalOpen) this.closeTechModal();
     else this.openTechModal();
+  }
+
+  openGovModal(): void {
+    this.govModalOpen = true;
+    this.techModalOpen = false;
+    this.optionsModalOpen = false;
+    this.openCityModalId = null;
+    this.hoverPath = [];
+    this.hoverOdds = null;
+  }
+
+  closeGovModal(): void {
+    this.govModalOpen = false;
+  }
+
+  toggleGovModal(): void {
+    if (this.govModalOpen) this.closeGovModal();
+    else this.openGovModal();
+  }
+
+  openDiploModal(): void {
+    this.diploModalOpen = true;
+    this.techModalOpen = false;
+    this.optionsModalOpen = false;
+    this.govModalOpen = false;
+    this.openCityModalId = null;
+    this.hoverPath = [];
+    this.hoverOdds = null;
+  }
+
+  closeDiploModal(): void {
+    this.diploModalOpen = false;
+  }
+
+  toggleDiploModal(): void {
+    if (this.diploModalOpen) this.closeDiploModal();
+    else this.openDiploModal();
+  }
+
+  proposeTreaty(toPlayerId: number, clauses: readonly TreatyClause[]): void {
+    if (!this.view || !this.isMyTurn()) return;
+    this.sendCommand({ type: "propose_treaty", toPlayerId, clauses });
+    this.statusMessage = `Treaty proposal sent.`;
+  }
+
+  respondTreaty(treatyId: number, accept: boolean): void {
+    if (!this.view || !this.isMyTurn()) return;
+    this.sendCommand({ type: "respond_treaty", treatyId, accept });
+  }
+
+  declareWar(targetPlayerId: number): void {
+    if (!this.view || !this.isMyTurn()) return;
+    this.sendCommand({ type: "declare_war", targetPlayerId });
+  }
+
+  establishAdjacentAction(): void {
+    if (!this.view || !this.isMyTurn()) return;
+    const unit = this.getSelectedUnit();
+    if (!unit) return;
+    const uDef = UNIT_TYPES[unit.type];
+    const foreignCity = this.view.cities.find(
+      (c) => c.ownerId !== this.view!.self.id && hexDistance(unit, c, this.view!.topology) <= 1,
+    );
+    if (!foreignCity) {
+      this.statusMessage = "Move adjacent to a foreign city first.";
+      return;
+    }
+    if (uDef.canEstablishTradeRoute) {
+      this.sendCommand({ type: "establish_trade_route", unitId: unit.id, targetCityId: foreignCity.id });
+    } else if (uDef.canEstablishEmbassy) {
+      this.sendCommand({ type: "establish_embassy", unitId: unit.id, targetCityId: foreignCity.id });
+    }
+  }
+
+  adjustTaxRate(rate: "tax" | "luxury" | "science", delta: number): void {
+    if (!this.view || !this.isMyTurn()) return;
+    const self = this.view.self;
+    if (self.government === "anarchy") return;
+    const maxRate = GOVERNMENTS[self.government].maxRatePct;
+
+    let tax = self.taxRate;
+    let lux = self.luxuryRate;
+    let sci = self.scienceRate;
+
+    const cur = rate === "tax" ? tax : rate === "luxury" ? lux : sci;
+    const next = Math.max(0, Math.min(maxRate, cur + delta));
+    const actualDelta = next - cur;
+    if (actualDelta === 0) return;
+
+    if (rate === "tax") tax = next;
+    else if (rate === "luxury") lux = next;
+    else sci = next;
+
+    // Balance the opposite delta across the other two rates deterministically
+    let rem = -actualDelta;
+    const others: Array<"tax" | "luxury" | "science"> =
+      rate === "tax" ? ["science", "luxury"] : rate === "luxury" ? ["science", "tax"] : ["tax", "luxury"];
+    for (const o of others) {
+      if (rem === 0) break;
+      const val = o === "tax" ? tax : o === "luxury" ? lux : sci;
+      const clamped = Math.max(0, Math.min(maxRate, val + rem));
+      const diff = clamped - val;
+      if (o === "tax") tax = clamped;
+      else if (o === "luxury") lux = clamped;
+      else sci = clamped;
+      rem -= diff;
+    }
+
+    if (tax + lux + sci === 100) {
+      this.sendCommand({ type: "set_tax_rates", tax, luxury: lux, science: sci });
+    }
+  }
+
+  startRevolution(targetGovernment: Exclude<GovernmentId, "anarchy">): void {
+    if (!this.view || !this.isMyTurn()) return;
+    this.sendCommand({ type: "start_revolution", targetGovernment });
+  }
+
+  adjustCitySpecialist(cityId: number, kind: SpecialistId, delta: number): void {
+    if (!this.view || !this.isMyTurn()) return;
+    const city = this.view.cities.find((c) => c.id === cityId && c.ownerId === this.view!.self.id);
+    if (!city?.ownDetails) return;
+    const sp = { ...city.ownDetails.specialists };
+    const nextVal = sp[kind] + delta;
+    if (nextVal < 0) return;
+    const nextTotal = sp.entertainer + sp.taxman + sp.scientist + delta;
+    if (nextTotal > city.size) return;
+    sp[kind] = nextVal;
+    this.sendCommand({ type: "set_city_specialists", cityId, specialists: sp });
   }
 
   setResearch(techId: TechId): void {
@@ -228,6 +382,11 @@ export class ClientController {
   toggleTileBorders(): void {
     this.options.showTileBorders = !this.options.showTileBorders;
     this.statusMessage = `Tile borders: ${this.options.showTileBorders ? "ON" : "OFF"}`;
+  }
+
+  toggleNationalBorders(): void {
+    this.options.showNationalBorders = !this.options.showNationalBorders;
+    this.statusMessage = `National borders: ${this.options.showNationalBorders ? "ON" : "OFF"}`;
   }
 
   selectHex(coord: HexCoord): void {
@@ -379,7 +538,7 @@ export class ClientController {
     }
   }
 
-  issueUnitOrder(kind: "found_city" | "fortify" | "irrigate" | "mine" | "road" | "skip"): void {
+  issueUnitOrder(kind: "found_city" | "fortify" | "irrigate" | "mine" | "road" | "fortress" | "skip"): void {
     const unit = this.getSelectedUnit();
     if (!unit || !this.isMyTurn()) return;
     switch (kind) {
@@ -397,6 +556,9 @@ export class ClientController {
         break;
       case "road":
         this.sendCommand({ type: "work_tile", unitId: unit.id, task: "road" });
+        break;
+      case "fortress":
+        this.sendCommand({ type: "work_tile", unitId: unit.id, task: "fortress" });
         break;
       case "skip":
         this.sendCommand({ type: "skip_unit", unitId: unit.id });

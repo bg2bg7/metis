@@ -13,6 +13,7 @@ import {
   type ResourceId,
   type TerrainId,
 } from "@arete/shared";
+import { checkFirstContacts } from "./diplomacy";
 import type { GameConfig, GameState, PlayerState, TileState, UnitState } from "./state";
 import { createEmptyVision, recomputePlayerVision } from "./visibility";
 
@@ -146,6 +147,9 @@ export function createGameState(config: GameConfig, playerSetups: readonly Playe
         terrain,
         resource,
         extras: new Set(),
+        ownerId: null,
+        fortressOwnerId: null,
+        continentId: 0,
       };
     }
   }
@@ -205,6 +209,28 @@ export function createGameState(config: GameConfig, playerSetups: readonly Playe
     startPositions.push(coord);
   }
 
+  // Assign deterministic connected landmass continentIds (1..N for land, 0 for water)
+  let nextContinent = 1;
+  for (let idx = 0; idx < tiles.length; idx++) {
+    const startTile = tiles[idx]!;
+    if (TERRAINS[startTile.terrain].isWater || startTile.continentId !== 0) continue;
+    const cid = nextContinent++;
+    const queue: number[] = [idx];
+    startTile.continentId = cid;
+    while (queue.length > 0) {
+      const curIdx = queue.shift()!;
+      const cur = tiles[curIdx]!;
+      for (const n of hexNeighbors(cur, topology)) {
+        const nIdx = hexToIndex(n, topology);
+        const nt = tiles[nIdx]!;
+        if (!TERRAINS[nt.terrain].isWater && nt.continentId === 0) {
+          nt.continentId = cid;
+          queue.push(nIdx);
+        }
+      }
+    }
+  }
+
   const players = new Map<number, PlayerState>();
   const playerOrder: number[] = [];
   const units = new Map<number, UnitState>();
@@ -240,6 +266,7 @@ export function createGameState(config: GameConfig, playerSetups: readonly Playe
       alive: true,
       isBot: setup.isBot,
       gold: 50,
+      culture: 0,
       government: "despotism",
       anarchyTurnsLeft: 0,
       targetGovernment: null,
@@ -252,6 +279,8 @@ export function createGameState(config: GameConfig, playerSetups: readonly Playe
       researchBulbs: 0,
       turnEnded: false,
       cityNameCounter: 0,
+      embassies: new Set(),
+      sharedVisionTo: new Set(),
       vision: createEmptyVision(tiles.length),
     };
     players.set(player.id, player);
@@ -272,10 +301,13 @@ export function createGameState(config: GameConfig, playerSetups: readonly Playe
     playerOrder,
     units,
     cities,
+    diplomacy: new Map(),
+    treaties: new Map(),
     turn: 1,
     activePlayerId: config.turnMode === "alternating" ? (playerOrder[0] ?? null) : null,
     nextUnitId,
     nextCityId: 1,
+    nextTreatyId: 1,
     winnerId: null,
     gameOver: false,
     rng,
@@ -284,6 +316,7 @@ export function createGameState(config: GameConfig, playerSetups: readonly Playe
   for (const playerId of playerOrder) {
     recomputePlayerVision(state, playerId);
   }
+  checkFirstContacts(state, []);
 
   return state;
 }

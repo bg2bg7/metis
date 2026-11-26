@@ -6,35 +6,52 @@ import {
   hexToIndex,
   RESOURCES,
   SINGLE_MOVE,
+  SPECIALISTS,
   TERRAINS,
   UNIT_TYPES,
+  type BuildingId,
   type GovernmentId,
   type HexCoord,
   type YieldTriplet,
 } from "@arete/shared";
-import type { CityState, GameEvent, GameState, PlayerState, TileState } from "./state";
+import { recomputeBorders } from "./borders";
+import type { CityEconomySummary, CityState, GameEvent, GameState, PlayerState, TileState } from "./state";
 
 export const CITY_RADIUS = 2; // 19-tile 2-ring hex cluster
 export const MIN_CITY_DISTANCE = 2;
 
+/**
+ * Classic Freeciv foodbox: (size + 1) * 10.
+ * (Note: civ2civ3 granary_food_ini uses 20..40; keeping (size+1)*10 preserves existing
+ * milestone tests while maintaining smooth early growth.)
+ */
 export function getFoodBoxSize(citySize: number): number {
-  // Classic Freeciv foodbox: (size + 1) * 10
   return (citySize + 1) * 10;
+}
+
+export interface TileYieldOptions {
+  readonly celebrating?: boolean;
+  readonly hasRailroad?: boolean;
 }
 
 /**
  * Computes exact civ2civ3 tile yields under a given government.
  * Includes base terrain, resource, irrigation/mine/road/river,
- * Despotism/Anarchy -1 penalty on outputs >= 3, Republic +1 trade bonus,
- * and city center minimums (at least 1 food, 1 shield).
+ * city center minimums (at least 1 food, 1 shield),
+ * Republic/Democracy +1 trade on land tiles with >= 1 trade,
+ * Celebration +1 trade on worked tiles with >= 1 trade (Monarchy/Federation/Republic/Democracy),
+ * and Despotism/Anarchy/Tribal -1 penalty on outputs > 2 (cancelled by celebration or Railroad).
  */
 export function computeTileYield(
   tile: TileState,
   governmentId: GovernmentId,
   isCityCenter: boolean,
+  options?: TileYieldOptions,
 ): YieldTriplet {
   const tDef = TERRAINS[tile.terrain];
   const gov = GOVERNMENTS[governmentId];
+  const celebrating = options?.celebrating ?? false;
+  const hasRailroad = options?.hasRailroad ?? false;
 
   let food = tDef.baseYield.food;
   let shields = tDef.baseYield.shields;
@@ -66,13 +83,18 @@ export function computeTileYield(
     shields = Math.max(1, shields);
   }
 
-  // Republic +1 trade on any tile already producing >= 1 trade
-  if (gov.tileTradeBonus > 0 && trade >= 1) {
+  // Republic / Democracy: +1 trade on worked land tiles already producing >= 1 trade
+  if (gov.tileTradeBonus > 0 && !tDef.isWater && trade >= 1) {
     trade += gov.tileTradeBonus;
   }
 
-  // Despotism / Anarchy -1 penalty on any output strictly above threshold (i.e. >= 3)
-  if (gov.outputPenaltyThreshold !== null) {
+  // Celebrating cities in Monarchy / Federation / Republic / Democracy: +1 trade on any tile >= 1 trade
+  if (celebrating && gov.celebrateTradeBonus && trade >= 1) {
+    trade += 1;
+  }
+
+  // Anarchy / Tribal / Despotism: -1 penalty on any output > 2 unless celebrating or Railroad known
+  if (gov.outputPenaltyThreshold !== null && !celebrating && !hasRailroad) {
     if (food > gov.outputPenaltyThreshold) food -= 1;
     if (shields > gov.outputPenaltyThreshold) shields -= 1;
     if (trade > gov.outputPenaltyThreshold) trade -= 1;
@@ -132,17 +154,55 @@ export function getWorkableTileIndices(state: GameState, city: CityState): numbe
   return result;
 }
 
+export function getSpecialistCount(city: CityState): number {
+  return city.specialists.entertainer + city.specialists.taxman + city.specialists.scientist;
+}
+
+/**
+ * Ensures `workedTileIndices.length + totalSpecialists <= city.size` and non-negative counts.
+ * Excess unassigned citizens (e.g., if no tiles workable) become entertainers.
+ */
+export function reconcileCityCitizens(state: GameState, city: CityState): void {
+  const workable = new Set(getWorkableTileIndices(state, city));
+  city.workedTileIndices = city.workedTileIndices.filter((idx) => workable.has(idx));
+
+  city.specialists.entertainer = Math.max(0, Math.floor(city.specialists.entertainer));
+  city.specialists.taxman = Math.max(0, Math.floor(city.specialists.taxman));
+  city.specialists.scientist = Math.max(0, Math.floor(city.specialists.scientist));
+
+  // If total > city.size, trim specialists first, then worked tiles
+  let total = city.workedTileIndices.length + getSpecialistCount(city);
+  while (total > city.size) {
+    if (city.specialists.scientist > 0) {
+      city.specialists.scientist--;
+    } else if (city.specialists.taxman > 0) {
+      city.specialists.taxman--;
+    } else if (city.specialists.entertainer > 0) {
+      city.specialists.entertainer--;
+    } else if (city.workedTileIndices.length > 0) {
+      city.workedTileIndices.pop();
+    } else {
+      break;
+    }
+    total--;
+  }
+}
+
 /**
  * Auto-governor: assigns up to `city.size` citizens to the highest-value workable hexes,
- * prioritizing avoiding starvation first, then balanced food/shields/trade.
+ * and converts lowest-yield workers to Entertainers if needed to prevent Civil Disorder.
  */
 export function assignCityWorkers(state: GameState, city: CityState): void {
   const owner = state.players.get(city.ownerId)!;
   const workable = getWorkableTileIndices(state, city);
+  const yieldOpts: TileYieldOptions = {
+    celebrating: city.celebrating,
+    hasRailroad: owner.knownTechs.has("railroad"),
+  };
 
   const scored = workable.map((idx) => {
     const tile = state.tiles[idx]!;
-    const y = computeTileYield(tile, owner.government, false);
+    const y = computeTileYield(tile, owner.government, false, yieldOpts);
     return {
       idx,
       yield: y,
@@ -153,27 +213,96 @@ export function assignCityWorkers(state: GameState, city: CityState): void {
   // Sort deterministically by score desc, then index asc
   scored.sort((a, b) => b.score - a.score || a.idx - b.idx);
   city.workedTileIndices = scored.slice(0, city.size).map((s) => s.idx);
+  city.specialists = {
+    entertainer: Math.max(0, city.size - city.workedTileIndices.length),
+    taxman: 0,
+    scientist: 0,
+  };
+
+  // Prevent Civil Disorder automatically by converting lowest-yield workers into Entertainers
+  let guard = 0;
+  while (guard++ < city.size && city.workedTileIndices.length > 0) {
+    const summary = evaluateCity(state, city);
+    if (!summary.inDisorder) break;
+    city.workedTileIndices.pop();
+    city.specialists.entertainer += 1;
+  }
 }
 
-export interface CitySummary {
-  readonly foodOutput: number;
-  readonly foodSurplus: number;
-  readonly shieldOutput: number;
-  readonly shieldSurplus: number;
-  readonly tradeOutput: number;
-  readonly goldOutput: number;
-  readonly luxuryOutput: number;
-  readonly scienceOutput: number;
-  readonly buildingUpkeep: number;
-  readonly unhappyCitizens: number;
+export type CitySummary = CityEconomySummary;
+
+function findCapitalDistance(state: GameState, city: CityState): number {
+  let capital: CityState | null = null;
+  for (const c of state.cities.values()) {
+    if (c.ownerId === city.ownerId && c.buildings.has("palace")) {
+      capital = c;
+      break;
+    }
+  }
+  if (!capital) return 16; // No capital: high distance penalty
+  if (capital.id === city.id) return 0;
+  return hexDistance(city, capital, state.topology);
+}
+
+/**
+ * Clamps a player's tax/luxury/science rates to the current government's `maxRatePct`
+ * while keeping their sum equal to 100 (multiples of 10).
+ */
+export function clampRatesForGovernment(player: PlayerState): void {
+  const gov = GOVERNMENTS[player.government];
+  const max = gov.maxRatePct;
+  if (player.government === "anarchy") return;
+
+  let tax = Math.min(max, Math.max(0, player.taxRate));
+  let lux = Math.min(max, Math.max(0, player.luxuryRate));
+  let sci = Math.min(max, Math.max(0, player.scienceRate));
+
+  let rem = 100 - (tax + lux + sci);
+  // Distribute remainder into science -> tax -> luxury up to max
+  while (rem > 0) {
+    if (sci + 10 <= max) {
+      sci += 10;
+      rem -= 10;
+    } else if (tax + 10 <= max) {
+      tax += 10;
+      rem -= 10;
+    } else if (lux + 10 <= max) {
+      lux += 10;
+      rem -= 10;
+    } else {
+      break;
+    }
+  }
+  while (rem < 0) {
+    if (lux >= 10) {
+      lux -= 10;
+      rem += 10;
+    } else if (sci >= 10) {
+      sci -= 10;
+      rem += 10;
+    } else if (tax >= 10) {
+      tax -= 10;
+      rem += 10;
+    } else {
+      break;
+    }
+  }
+
+  player.taxRate = tax;
+  player.luxuryRate = lux;
+  player.scienceRate = sci;
 }
 
 export function evaluateCity(state: GameState, city: CityState): CitySummary {
   const owner = state.players.get(city.ownerId)!;
   const gov = GOVERNMENTS[owner.government];
+  const yieldOpts: TileYieldOptions = {
+    celebrating: city.celebrating,
+    hasRailroad: owner.knownTechs.has("railroad"),
+  };
 
   const centerTile = state.tiles[hexToIndex(city, state.topology)]!;
-  const centerYield = computeTileYield(centerTile, owner.government, true);
+  const centerYield = computeTileYield(centerTile, owner.government, true, yieldOpts);
 
   let food = centerYield.food;
   let shields = centerYield.shields;
@@ -182,76 +311,247 @@ export function evaluateCity(state: GameState, city: CityState): CitySummary {
   for (const idx of city.workedTileIndices) {
     const tile = state.tiles[idx];
     if (!tile) continue;
-    const y = computeTileYield(tile, owner.government, false);
+    const y = computeTileYield(tile, owner.government, false, yieldOpts);
     food += y.food;
     shields += y.shields;
     trade += y.trade;
   }
 
-  // Unit upkeep for units homed in this city
+  // Ongoing trade from active inter-city trade routes
+  let tradeRouteBonus = 0;
+  for (const route of city.tradeRoutes) {
+    tradeRouteBonus += route.tradePerTurn;
+  }
+  trade += tradeRouteBonus;
+
+  // Distance to capital for Corruption & Waste
+  const distToCap = findCapitalDistance(state, city);
+  const hasCorp = owner.knownTechs.has("the_corporation");
+  const hasTrade = owner.knownTechs.has("trade");
+
+  let corruptionPct =
+    gov.baseCorruptionPct +
+    distToCap * (hasCorp ? gov.corruptionDistPctAfterCorp : gov.corruptionDistPctBeforeCorp);
+  let wastePct =
+    gov.baseWastePct +
+    distToCap * (hasTrade ? gov.wasteDistPctAfterTrade : gov.wasteDistPctBeforeTrade);
+
+  // Palace & Courthouse halve waste/corruption
+  let wasteRedPct = 0;
+  let corruptRedPct = 0;
+  for (const bId of city.buildings) {
+    const bDef = BUILDINGS[bId];
+    if (bDef.wasteReductionPct > 0) wasteRedPct = Math.min(100, wasteRedPct + bDef.wasteReductionPct);
+    if (bDef.corruptionReductionPct > 0) corruptRedPct = Math.min(100, corruptRedPct + bDef.corruptionReductionPct);
+  }
+  if (wasteRedPct > 0) wastePct = Math.floor((wastePct * (100 - wasteRedPct)) / 100);
+  if (corruptRedPct > 0) corruptionPct = Math.floor((corruptionPct * (100 - corruptRedPct)) / 100);
+
+  corruptionPct = Math.max(0, Math.min(95, corruptionPct));
+  wastePct = Math.max(0, Math.min(95, wastePct));
+
+  const corruptionTrade = Math.floor((trade * corruptionPct) / 100);
+  const netTrade = Math.max(0, trade - corruptionTrade);
+
+  const wasteShields = Math.floor((shields * wastePct) / 100);
+  const netShields = Math.max(0, shields - wasteShields);
+
+  // Unit upkeep & military presence
   let rawShieldUpkeep = 0;
+  let rawGoldUpkeep = 0;
   let rawFoodUpkeep = 0;
   let garrisonMilitary = 0;
+  let aggressiveUnits = 0;
 
   for (const unit of state.units.values()) {
     if (unit.ownerId !== city.ownerId) continue;
     const uDef = UNIT_TYPES[unit.type];
     if (unit.homeCityId === city.id) {
-      rawShieldUpkeep += uDef.shieldUpkeep;
+      if (gov.unitUpkeepType === "shield") {
+        rawShieldUpkeep += uDef.shieldUpkeep * gov.unitUpkeepFactor;
+      } else {
+        rawGoldUpkeep += uDef.shieldUpkeep * gov.unitUpkeepFactor;
+      }
       rawFoodUpkeep += uDef.foodUpkeep;
+
+      // Aggressive military unit check for war weariness:
+      // Military unit (attack > 0) outside national borders and not inside a friendly city/fortress
+      if (uDef.attack > 0) {
+        const uTile = state.tiles[hexToIndex(unit, state.topology)]!;
+        const inOwnBorders = uTile.ownerId === city.ownerId;
+        const inOwnFortress = uTile.extras.has("fortress") && uTile.fortressOwnerId === city.ownerId;
+        let inOwnCity = false;
+        for (const c of state.cities.values()) {
+          if (c.ownerId === city.ownerId && c.col === unit.col && c.row === unit.row) {
+            inOwnCity = true;
+            break;
+          }
+        }
+        if (!inOwnBorders && !inOwnCity && !inOwnFortress) {
+          aggressiveUnits++;
+        }
+      }
     }
     if (unit.col === city.col && unit.row === city.row && uDef.attack > 0) {
       garrisonMilitary++;
     }
   }
 
-  const paidShieldUpkeep = Math.max(0, rawShieldUpkeep - gov.freeShieldUpkeep);
-  const paidFoodUpkeep = Math.max(0, rawFoodUpkeep - gov.freeFoodUpkeep);
+  const freeFood = gov.freeFoodUpkeep + Math.max(0, city.size - 4);
+  const unitShieldUpkeep = Math.max(0, rawShieldUpkeep - gov.freeShieldUpkeep);
+  const unitGoldUpkeep = Math.max(0, rawGoldUpkeep - gov.freeGoldUpkeep);
+  const unitFoodUpkeep = Math.max(0, rawFoodUpkeep - freeFood);
 
-  const foodSurplus = food - city.size * 2 - paidFoodUpkeep;
-  const shieldSurplus = shields - paidShieldUpkeep;
+  const foodSurplus = food - city.size * 2 - unitFoodUpkeep;
+  const shieldSurplus = netShields - unitShieldUpkeep;
 
   // Trade split into gold / luxury / science
-  const rawGold = Math.round((trade * owner.taxRate) / 100);
-  const rawLuxury = Math.round((trade * owner.luxuryRate) / 100);
-  const rawScience = Math.max(0, trade - rawGold - rawLuxury);
+  let rawGold = 0;
+  let rawLuxury = 0;
+  let rawScience = 0;
+  if (owner.government === "anarchy") {
+    // Anarchy: all trade goes to luxuries, half wasted
+    rawLuxury = Math.floor(netTrade / 2);
+  } else {
+    rawGold = Math.round((netTrade * owner.taxRate) / 100);
+    rawLuxury = Math.round((netTrade * owner.luxuryRate) / 100);
+    rawScience = Math.max(0, netTrade - rawGold - rawLuxury);
+  }
+
+  // Specialists add directly after trade split (before building multipliers)
+  rawLuxury += city.specialists.entertainer * SPECIALISTS.entertainer.luxuryBonus + gov.bonusLuxuryPerCity;
+  rawGold += city.specialists.taxman * SPECIALISTS.taxman.goldBonus;
+  rawScience += city.specialists.scientist * SPECIALISTS.scientist.scienceBonus;
 
   let goldMult = 100;
   let luxMult = 100;
-  let sciMult = 100;
+  let sciMult = 100 + gov.scienceBonusPct; // Fundamentalism = -50
   let buildingUpkeep = 0;
-  let templeContent = 0;
+  let buildingContent = 0;
+  let tithesGold = 0;
+  let culturePerTurn = 0;
+
+  const hasMysticism = owner.knownTechs.has("mysticism");
 
   for (const bId of city.buildings) {
     const bDef = BUILDINGS[bId];
     goldMult += bDef.goldBonusPct;
     luxMult += bDef.luxuryBonusPct;
     sciMult += bDef.scienceBonusPct;
-    buildingUpkeep += bDef.upkeep;
-    templeContent += bDef.contentCitizens;
+    culturePerTurn += bDef.culturePerTurn;
+
+    if (bId === "palace" && gov.palaceGoldBonusPct > 0) {
+      goldMult += gov.palaceGoldBonusPct;
+    }
+
+    let contentFromBuilding = bDef.contentCitizens;
+    if (bId === "temple" && hasMysticism && !gov.cancelsMysticism) {
+      contentFromBuilding += 1;
+    }
+
+    if (gov.happinessToGold && contentFromBuilding > 0) {
+      // Fundamentalism Tithes: happiness buildings cost 0 upkeep and generate gold = contentCitizens
+      tithesGold += contentFromBuilding;
+    } else {
+      buildingContent += contentFromBuilding;
+      if (bDef.upkeep > gov.buildingUpkeepFreeUpTo) {
+        buildingUpkeep += bDef.upkeep;
+      }
+    }
   }
 
-  const goldOutput = Math.floor((rawGold * goldMult) / 100);
-  const luxuryOutput = Math.floor((rawLuxury * luxMult) / 100);
-  const scienceOutput = Math.floor((rawScience * sciMult) / 100);
+  const goldOutput = Math.floor((rawGold * Math.max(0, goldMult)) / 100) + tithesGold;
+  const luxuryOutput = Math.floor((rawLuxury * Math.max(0, luxMult)) / 100);
+  const scienceOutput =
+    owner.government === "anarchy" ? 0 : Math.floor((rawScience * Math.max(0, sciMult)) / 100);
 
-  // Basic civ2civ3 happiness: first 4 citizens content, additional unhappy unless pacified
-  const baseUnhappy = Math.max(0, city.size - 4);
-  const martialPacified = Math.min(garrisonMilitary, gov.martialLawMax);
-  const luxPacified = Math.floor(luxuryOutput / 2);
-  const unhappyCitizens = Math.max(0, baseUnhappy - templeContent - martialPacified - luxPacified);
+  // Full civ2civ3 Happiness pipeline:
+  // 1. Base: first 4 citizens content (City_Unhappy_Size = 4), rest start unhappy
+  const specialistCount = getSpecialistCount(city);
+  const workingCitizens = Math.max(0, city.size - specialistCount);
+
+  let ownerCityCount = 0;
+  for (const c of state.cities.values()) {
+    if (c.ownerId === city.ownerId) ownerCityCount++;
+  }
+  let empireSizeUnhappy = 0;
+  if (gov.empireSizeBase > 0 && ownerCityCount > gov.empireSizeBase) {
+    empireSizeUnhappy = 1 + Math.floor((ownerCityCount - gov.empireSizeBase - 1) / Math.max(1, gov.empireSizeStep));
+  }
+
+  const baseContentCap = Math.max(0, 4 - empireSizeUnhappy);
+  let content = Math.min(workingCitizens, baseContentCap);
+  let unhappy = Math.max(0, workingCitizens - content);
+  let happy = 0;
+
+  // 2. Luxury points (2 lux = 1 step: unhappy -> content, or content -> happy)
+  let luxSteps = Math.floor(luxuryOutput / 2);
+  const luxFromUnhappy = Math.min(unhappy, luxSteps);
+  unhappy -= luxFromUnhappy;
+  content += luxFromUnhappy;
+  luxSteps -= luxFromUnhappy;
+
+  const luxToHappy = Math.min(content, luxSteps);
+  content -= luxToHappy;
+  happy += luxToHappy;
+
+  // 3. Buildings & government content bonuses (Temple, Courthouse, Tribal +1)
+  const totalMakeContent = buildingContent + gov.bonusContentCitizens;
+  const pacifiedByBldgs = Math.min(unhappy, totalMakeContent);
+  unhappy -= pacifiedByBldgs;
+  content += pacifiedByBldgs;
+
+  // 4. Martial law
+  const martialUnits = Math.min(garrisonMilitary, gov.martialLawMax);
+  const martialLawPacified = Math.min(unhappy, martialUnits * gov.martialLawEach);
+  unhappy -= martialLawPacified;
+  content += martialLawPacified;
+
+  // 5. War weariness (aggressive military units outside national borders/cities)
+  const excessAggr = Math.max(0, aggressiveUnits - gov.freeAggressiveUnits);
+  const warWearinessUnhappy = excessAggr * gov.warUnhappyPerUnit;
+  if (warWearinessUnhappy > 0) {
+    let toMakeUnhappy = warWearinessUnhappy;
+    const fromContent = Math.min(content, toMakeUnhappy);
+    content -= fromContent;
+    unhappy += fromContent;
+    toMakeUnhappy -= fromContent;
+
+    const fromHappy = Math.min(happy, toMakeUnhappy);
+    happy -= fromHappy;
+    unhappy += fromHappy;
+  }
+
+  const inDisorder = unhappy > happy;
+  const celebrating = !inDisorder && city.size >= 3 && unhappy === 0 && happy >= Math.ceil(city.size / 2);
 
   return {
     foodOutput: food,
     foodSurplus,
     shieldOutput: shields,
+    wasteShields,
     shieldSurplus,
     tradeOutput: trade,
+    tradeRouteBonus,
+    corruptionTrade,
+    netTrade,
     goldOutput,
     luxuryOutput,
     scienceOutput,
+    tithesGold,
     buildingUpkeep,
-    unhappyCitizens,
+    unitGoldUpkeep,
+    unitShieldUpkeep,
+    unitFoodUpkeep,
+    culturePerTurn,
+    happyCitizens: happy,
+    contentCitizens: content,
+    unhappyCitizens: unhappy,
+    empireSizeUnhappy,
+    warWearinessUnhappy,
+    martialLawPacified,
+    celebrating,
+    inDisorder,
   };
 }
 
@@ -281,13 +581,67 @@ export function processCityTurn(state: GameState, city: CityState, owner: Player
 
   if (!city.manualWorkers) {
     assignCityWorkers(state, city);
+  } else {
+    reconcileCityCitizens(state, city);
   }
 
   const summary = evaluateCity(state, city);
+  city.celebrating = summary.celebrating;
+  city.inDisorder = summary.inDisorder;
+
+  // Culture accumulation (History)
+  if (summary.culturePerTurn > 0) {
+    city.culture += summary.culturePerTurn;
+    owner.culture += summary.culturePerTurn;
+  }
+
+  if (summary.celebrating) {
+    events.push({ type: "city_celebrating", cityId: city.id, ownerId: owner.id });
+  }
+
+  // Civil Disorder: halts production, gold, science, and growth
+  if (summary.inDisorder) {
+    city.disorderTurns += 1;
+    events.push({ type: "city_disorder", cityId: city.id, ownerId: owner.id });
+
+    // Still must pay building upkeep (Mixed gold upkeep style)
+    owner.gold -= summary.buildingUpkeep;
+    if (owner.gold < 0) {
+      sellBuildingsForBankruptcy(city, owner, events);
+    }
+
+    // Still handle starvation if foodSurplus < 0
+    if (summary.foodSurplus < 0) {
+      city.foodStock += summary.foodSurplus;
+      if (city.foodStock < 0) {
+        city.foodStock = 0;
+        if (city.size > 1) {
+          city.size -= 1;
+          if (!city.manualWorkers) assignCityWorkers(state, city);
+          else reconcileCityCitizens(state, city);
+        }
+      }
+    }
+
+    // Republic / Democracy fall into Anarchy after 2 consecutive turns of Civil Disorder
+    const gov = GOVERNMENTS[owner.government];
+    if (gov.revolutionUnhappyTurns > 0 && city.disorderTurns >= gov.revolutionUnhappyTurns) {
+      owner.government = "anarchy";
+      owner.targetGovernment = null;
+      owner.anarchyTurnsLeft = state.rng.nextInt(1, 3);
+      events.push({ type: "government_changed", playerId: owner.id, government: "anarchy" });
+    }
+
+    return events;
+  }
+
+  city.disorderTurns = 0;
 
   // Treasury & science
   owner.gold += summary.goldOutput - summary.buildingUpkeep;
-  if (owner.gold < 0) owner.gold = 0;
+  if (owner.gold < 0) {
+    sellBuildingsForBankruptcy(city, owner, events);
+  }
   if (owner.government !== "anarchy") {
     owner.researchBulbs += summary.scienceOutput;
   }
@@ -301,16 +655,35 @@ export function processCityTurn(state: GameState, city: CityState, owner: Player
     city.foodStock = retention;
     events.push({ type: "city_grew", cityId: city.id, newSize: city.size });
     if (!city.manualWorkers) assignCityWorkers(state, city);
+    else reconcileCityCitizens(state, city);
+    recomputeBorders(state);
   } else if (city.foodStock < 0) {
     city.foodStock = 0;
     if (city.size > 1) {
       city.size -= 1;
       if (!city.manualWorkers) assignCityWorkers(state, city);
+      else reconcileCityCitizens(state, city);
+      recomputeBorders(state);
+    }
+  }
+
+  // Unpaid shield upkeep: disband lowest-id shield-upkeep unit homed here until solvent
+  let effectiveShieldSurplus = summary.shieldSurplus;
+  if (effectiveShieldSurplus < 0) {
+    const homedUnits = [...state.units.values()]
+      .filter((u) => u.homeCityId === city.id && u.ownerId === owner.id && UNIT_TYPES[u.type].shieldUpkeep > 0)
+      .sort((a, b) => a.id - b.id);
+    for (const u of homedUnits) {
+      if (effectiveShieldSurplus >= 0) break;
+      const gov = GOVERNMENTS[owner.government];
+      state.units.delete(u.id);
+      effectiveShieldSurplus += UNIT_TYPES[u.type].shieldUpkeep * gov.unitUpkeepFactor;
+      events.push({ type: "unit_disbanded_upkeep", unitId: u.id, ownerId: owner.id, reason: "shield" });
     }
   }
 
   // Production
-  city.shieldStock = Math.max(0, city.shieldStock + Math.max(0, summary.shieldSurplus));
+  city.shieldStock = Math.max(0, city.shieldStock + Math.max(0, effectiveShieldSurplus));
 
   if (city.production.kind === "unit") {
     const uDef = UNIT_TYPES[city.production.id];
@@ -320,6 +693,7 @@ export function processCityTurn(state: GameState, city: CityState, owner: Player
       if (uDef.popCost > 0) {
         city.size = Math.max(1, city.size - uDef.popCost);
         if (!city.manualWorkers) assignCityWorkers(state, city);
+        else reconcileCityCitizens(state, city);
       }
 
       const vet = uDef.unitClass === "land" && city.buildings.has("barracks") ? 1 : 0;
@@ -349,6 +723,68 @@ export function processCityTurn(state: GameState, city: CityState, owner: Player
       events.push({ type: "production_completed", cityId: city.id, target: city.production });
       advanceCityQueue(city, owner, true);
     }
+  }
+
+  return events;
+}
+
+/**
+ * `civ2civ3` Mixed gold upkeep step 1: when a player's treasury goes negative after
+ * paying a city's building upkeep, sell sellable buildings (non-Palace) deterministically
+ * until treasury >= 0, refunding `buildCost` gold per building.
+ */
+function sellBuildingsForBankruptcy(city: CityState, owner: PlayerState, events: GameEvent[]): void {
+  const sellable = ([...city.buildings] as BuildingId[])
+    .filter((id) => !BUILDINGS[id].isSmallWonder)
+    .sort();
+  for (const bId of sellable) {
+    if (owner.gold >= 0) break;
+    city.buildings.delete(bId);
+    const refund = BUILDINGS[bId].buildCost;
+    owner.gold += refund;
+    events.push({
+      type: "building_sold",
+      cityId: city.id,
+      ownerId: owner.id,
+      buildingId: bId,
+      refundGold: refund,
+    });
+  }
+  if (owner.gold < 0) owner.gold = 0;
+}
+
+/**
+ * `civ2civ3` Mixed gold upkeep step 2: pay lump-sum unit gold upkeep across all of
+ * `owner`'s cities. If treasury goes negative, disband gold-upkeep units deterministically
+ * (lowest unit ID first) until solvent.
+ */
+export function processEmpireUnitGoldUpkeep(state: GameState, owner: PlayerState): GameEvent[] {
+  const events: GameEvent[] = [];
+  const gov = GOVERNMENTS[owner.government];
+  if (gov.unitUpkeepType !== "gold") return events;
+
+  let totalUnitGoldUpkeep = 0;
+  for (const city of state.cities.values()) {
+    if (city.ownerId === owner.id) {
+      totalUnitGoldUpkeep += evaluateCity(state, city).unitGoldUpkeep;
+    }
+  }
+
+  if (totalUnitGoldUpkeep <= 0) return events;
+
+  owner.gold -= totalUnitGoldUpkeep;
+  if (owner.gold < 0) {
+    const candidates = [...state.units.values()]
+      .filter((u) => u.ownerId === owner.id && u.homeCityId !== null && UNIT_TYPES[u.type].shieldUpkeep > 0)
+      .sort((a, b) => a.id - b.id);
+
+    for (const u of candidates) {
+      if (owner.gold >= 0) break;
+      state.units.delete(u.id);
+      owner.gold += UNIT_TYPES[u.type].shieldUpkeep * gov.unitUpkeepFactor;
+      events.push({ type: "unit_disbanded_upkeep", unitId: u.id, ownerId: owner.id, reason: "gold" });
+    }
+    if (owner.gold < 0) owner.gold = 0;
   }
 
   return events;

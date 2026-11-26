@@ -1,6 +1,8 @@
 import { canResearchTech } from "@arete/shared";
 import type { CityModalRenderer } from "./city-modal";
 import type { ClientController } from "./client-state";
+import type { DiploModalRenderer } from "./diplo-modal";
+import type { GovModalRenderer } from "./gov-modal";
 import { worldToHex, type Camera } from "./hex-projection";
 import type { OptionsModalRenderer } from "./options-modal";
 import { BOTTOM_BAR_H, TOP_BAR_H, type HudButtonRect } from "./renderer";
@@ -11,13 +13,17 @@ import {
   SDLK_C,
   SDLK_D,
   SDLK_DOWN,
+  SDLK_E,
   SDLK_ESCAPE,
   SDLK_F,
   SDLK_G,
   SDLK_I,
+  SDLK_K,
   SDLK_LEFT,
   SDLK_M,
+  SDLK_N,
   SDLK_O,
+  SDLK_P,
   SDLK_R,
   SDLK_RETURN,
   SDLK_RIGHT,
@@ -26,6 +32,7 @@ import {
   SDLK_T,
   SDLK_TAB,
   SDLK_UP,
+  SDLK_V,
   SDLK_W,
   type SdlEvent,
 } from "./sdl3";
@@ -47,6 +54,8 @@ export class InputHandler {
     cityModal: CityModalRenderer,
     techModal: TechModalRenderer,
     optionsModal: OptionsModalRenderer,
+    govModal?: GovModalRenderer,
+    diploModal?: DiploModalRenderer,
   ): { quit: boolean } {
     const view = controller.view;
 
@@ -102,6 +111,37 @@ export class InputHandler {
         continue;
       }
 
+      // Diplomacy modal intercepts input while open
+      if (controller.diploModalOpen) {
+        if (ev.type === "key_down" && !ev.repeat) {
+          if (ev.key === SDLK_ESCAPE || ev.key === SDLK_P) {
+            controller.closeDiploModal();
+          }
+        } else if (ev.type === "mouse_down" && ev.button === 1 && diploModal) {
+          const hit = diploModal.hitTest(ev.x, ev.y);
+          if (hit?.kind === "close") controller.closeDiploModal();
+          else if (hit?.kind === "propose") controller.proposeTreaty(hit.toPlayerId, hit.clauses);
+          else if (hit?.kind === "respond") controller.respondTreaty(hit.treatyId, hit.accept);
+          else if (hit?.kind === "declare_war") controller.declareWar(hit.targetPlayerId);
+        }
+        continue;
+      }
+
+      // Government & Tax Rate modal intercepts input while open
+      if (controller.govModalOpen) {
+        if (ev.type === "key_down" && !ev.repeat) {
+          if (ev.key === SDLK_ESCAPE || ev.key === SDLK_V) {
+            controller.closeGovModal();
+          }
+        } else if (ev.type === "mouse_down" && ev.button === 1 && govModal) {
+          const hit = govModal.hitTest(ev.x, ev.y);
+          if (hit?.kind === "close") controller.closeGovModal();
+          else if (hit?.kind === "rate_delta") controller.adjustTaxRate(hit.rate, hit.delta);
+          else if (hit?.kind === "revolution") controller.startRevolution(hit.government);
+        }
+        continue;
+      }
+
       // Options modal intercepts input while open
       if (controller.optionsModalOpen) {
         if (ev.type === "key_down" && !ev.repeat) {
@@ -109,11 +149,14 @@ export class InputHandler {
             controller.closeOptionsModal();
           } else if (ev.key === SDLK_G) {
             controller.toggleTileBorders();
+          } else if (ev.key === SDLK_N) {
+            controller.toggleNationalBorders();
           }
         } else if (ev.type === "mouse_down" && ev.button === 1) {
           const hit = optionsModal.hitTest(ev.x, ev.y);
           if (hit?.kind === "close") controller.closeOptionsModal();
           else if (hit?.kind === "toggle_tile_borders") controller.toggleTileBorders();
+          else if (hit?.kind === "toggle_national_borders") controller.toggleNationalBorders();
         }
         continue;
       }
@@ -135,6 +178,9 @@ export class InputHandler {
                 break;
               case "tile":
                 controller.toggleCityWorkerTile(cid, hit.tileIdx);
+                break;
+              case "specialist":
+                controller.adjustCitySpecialist(cid, hit.specialist, hit.delta);
                 break;
               case "queue_up":
                 controller.moveQueueItemUp(cid, hit.queueIndex);
@@ -180,16 +226,26 @@ export class InputHandler {
               controller.issueUnitOrder("fortify");
             } else if (ev.key === SDLK_G) {
               controller.toggleTileBorders();
+            } else if (ev.key === SDLK_N) {
+              controller.toggleNationalBorders();
             } else if (ev.key === SDLK_O) {
               controller.toggleOptionsModal();
             } else if (ev.key === SDLK_T) {
               controller.toggleTechModal();
+            } else if (ev.key === SDLK_V) {
+              controller.toggleGovModal();
+            } else if (ev.key === SDLK_P) {
+              controller.toggleDiploModal();
+            } else if (ev.key === SDLK_E) {
+              controller.establishAdjacentAction();
             } else if (ev.key === SDLK_I) {
               controller.issueUnitOrder("irrigate");
             } else if (ev.key === SDLK_M) {
               controller.issueUnitOrder("mine");
             } else if (ev.key === SDLK_R) {
               controller.issueUnitOrder("road");
+            } else if (ev.key === SDLK_K) {
+              controller.issueUnitOrder("fortress");
             } else if (ev.key === SDLK_SPACE) {
               controller.issueUnitOrder("skip");
             } else if (ev.key === SDLK_TAB) {
@@ -221,6 +277,8 @@ export class InputHandler {
               if (hit) {
                 if (hit.id === "end_turn") controller.endTurn();
                 else if (hit.id === "open_tech") controller.toggleTechModal();
+                else if (hit.id === "open_gov") controller.toggleGovModal();
+                else if (hit.id === "open_diplo") controller.toggleDiploModal();
                 else if (hit.id === "options") controller.toggleOptionsModal();
                 else if (hit.id === "open_city" && controller.selectedCityId !== null) {
                   controller.openCityModal(controller.selectedCityId);
@@ -269,7 +327,7 @@ export class InputHandler {
       }
     }
 
-    if (view && controller.openCityModalId === null && !controller.techModalOpen && !controller.optionsModalOpen) {
+    if (view && controller.openCityModalId === null && !controller.techModalOpen && !controller.optionsModalOpen && !controller.govModalOpen && !controller.diploModalOpen) {
       const panSpeed = 14;
       let dx = 0;
       let dy = 0;

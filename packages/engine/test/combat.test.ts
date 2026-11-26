@@ -83,7 +83,13 @@ describe("civ2civ3 combat", () => {
       buildQueue: [],
       buildings: new Set(["city_walls" as const]), // +100% (2x)
       workedTileIndices: [],
+      specialists: { entertainer: 0, taxman: 0, scientist: 0 },
       manualWorkers: false,
+      culture: 0,
+      celebrating: false,
+      inDisorder: false,
+      disorderTurns: 0,
+      tradeRoutes: [],
     };
     state.cities.set(city.id, city);
 

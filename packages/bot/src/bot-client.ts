@@ -14,6 +14,7 @@ import {
 } from "@arete/protocol";
 import {
   getAvailableTechs,
+  GOVERNMENTS,
   hexDistance,
   hexNeighbors,
   hexSpiral,
@@ -21,6 +22,7 @@ import {
   RESOURCES,
   TERRAINS,
   UNIT_TYPES,
+  type GovernmentId,
   type HexCoord,
   type TechId,
 } from "@arete/shared";
@@ -128,22 +130,100 @@ export class HeuristicBot {
       }
     }
 
-    // 2. Government upgrade (Despotism -> Monarchy or Republic)
-    if (view.self.government === "despotism") {
-      if (known.has("the_republic")) {
-        this.sendCommand({ type: "start_revolution", targetGovernment: "republic" });
-      } else if (known.has("monarchy")) {
-        this.sendCommand({ type: "start_revolution", targetGovernment: "monarchy" });
+    // 2. Government upgrade (prefer Democracy > Republic > Communism > Monarchy > Despotism)
+    if (view.self.government !== "anarchy") {
+      const govPriority: Array<Exclude<GovernmentId, "anarchy">> = [
+        "democracy",
+        "federation",
+        "republic",
+        "communism",
+        "monarchy",
+      ];
+      const curRank = govPriority.indexOf(view.self.government);
+      for (let i = 0; i < govPriority.length; i++) {
+        const candidate = govPriority[i]!;
+        if (curRank !== -1 && i >= curRank) break;
+        const gDef = GOVERNMENTS[candidate];
+        if (!gDef.techReq || known.has(gDef.techReq)) {
+          this.sendCommand({ type: "start_revolution", targetGovernment: candidate });
+          break;
+        }
       }
     }
 
-    // 3. City production management
+    // 2b. Evaluate incoming treaty proposals
+    for (const treaty of view.treaties) {
+      if (treaty.toPlayerId !== view.self.id) continue;
+      let goldDemanded = 0;
+      let goldOffered = 0;
+      let techDemanded = 0;
+      let techOffered = 0;
+      let hasPeacefulClause = false;
+
+      for (const c of treaty.clauses) {
+        if (c.kind === "cease_fire" || c.kind === "peace" || c.kind === "alliance" || c.kind === "embassy" || c.kind === "map" || c.kind === "shared_vision") {
+          hasPeacefulClause = true;
+        } else if (c.kind === "gold") {
+          if (c.fromPlayerId === view.self.id) goldDemanded += c.amount;
+          else if (c.toPlayerId === view.self.id) goldOffered += c.amount;
+        } else if (c.kind === "tech") {
+          if (c.fromPlayerId === view.self.id) techDemanded++;
+          else if (c.toPlayerId === view.self.id) techOffered++;
+        }
+      }
+
+      const fairGold = goldDemanded <= Math.floor(view.self.gold * 0.25) + goldOffered + techOffered * 40;
+      const fairTech = techDemanded <= techOffered + Math.floor(goldOffered / 50);
+      const accept = fairGold && fairTech && (hasPeacefulClause || goldOffered > 0 || techOffered > 0);
+      this.sendCommand({ type: "respond_treaty", treatyId: treaty.id, accept });
+    }
+
+    // 3. City production, tax rates & disorder management
     const ownCities = view.cities.filter((c) => c.ownerId === view.self.id);
     const ownUnits = view.units.filter((u) => u.ownerId === view.self.id);
-    const enemyUnits = view.units.filter((u) => u.ownerId !== view.self.id);
-    const enemyCities = view.cities.filter((c) => c.ownerId !== view.self.id);
+    const warPlayers = new Set(
+      view.diplomacy.filter((d) => d.state === "war" || d.state === "no_contact").map((d) => d.playerId),
+    );
+    const enemyUnits = view.units.filter((u) => u.ownerId !== view.self.id && warPlayers.has(u.ownerId));
+    const enemyCities = view.cities.filter((c) => c.ownerId !== view.self.id && warPlayers.has(c.ownerId));
+
+    // Adjust tax/luxury/science rates to stay solvent & avoid widespread disorder
+    if (view.self.government !== "anarchy") {
+      const maxRate = GOVERNMENTS[view.self.government].maxRatePct;
+      const disorderedCities = ownCities.filter((c) => c.ownDetails?.summary.inDisorder).length;
+      let targetLux = disorderedCities >= 2 ? Math.min(maxRate, 30) : disorderedCities === 1 ? Math.min(maxRate, 20) : 0;
+      let targetTax = view.self.netGoldPerTurn < 0 && view.self.gold < 40 ? Math.min(maxRate, 60) : Math.min(maxRate, 40);
+      let targetSci = Math.max(0, 100 - targetTax - targetLux);
+      if (targetSci > maxRate) {
+        const excess = targetSci - maxRate;
+        targetSci = maxRate;
+        targetTax = Math.min(maxRate, targetTax + excess);
+        if (targetTax + targetLux + targetSci !== 100) {
+          targetLux = Math.max(0, 100 - targetTax - targetSci);
+        }
+      }
+      if (
+        targetTax + targetLux + targetSci === 100 &&
+        (targetTax !== view.self.taxRate || targetLux !== view.self.luxuryRate || targetSci !== view.self.scienceRate)
+      ) {
+        this.sendCommand({ type: "set_tax_rates", tax: targetTax, luxury: targetLux, science: targetSci });
+      }
+    }
 
     for (const city of ownCities) {
+      // If a city is in disorder, reset to auto-governor (which assigns Entertainers)
+      if (city.ownDetails?.summary.inDisorder && city.ownDetails.manualWorkers) {
+        this.sendCommand({ type: "set_city_workers", cityId: city.id, tileIndices: null });
+      } else if (city.ownDetails?.summary.inDisorder && city.size >= 2) {
+        const sp = city.ownDetails.specialists;
+        if (sp.entertainer + sp.taxman + sp.scientist < city.size) {
+          this.sendCommand({
+            type: "set_city_specialists",
+            cityId: city.id,
+            specialists: { entertainer: sp.entertainer + 1, taxman: sp.taxman, scientist: sp.scientist },
+          });
+        }
+      }
       const desired = this.chooseCityProduction(view, city, ownUnits, ownCities, known);
       if (
         city.ownDetails &&

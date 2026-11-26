@@ -6,6 +6,9 @@
 import type { TechId } from "./techs";
 
 export const SINGLE_MOVE = 3;
+export const MAX_TRADE_ROUTES_PER_CITY = 2;
+export const CEASE_FIRE_TURNS = 16;
+export const ARMISTICE_TURNS = 5;
 
 export type UnitTypeId =
   | "settlers"
@@ -17,7 +20,9 @@ export type UnitTypeId =
   | "horsemen"
   | "chariot"
   | "catapult"
-  | "trireme";
+  | "trireme"
+  | "caravan"
+  | "freight";
 
 export type UnitClass = "land" | "sea";
 
@@ -49,6 +54,10 @@ export interface UnitTypeDef {
   readonly shieldUpkeep: number;
   /** Upkeep in food (Settlers = 1 in civ2civ3). */
   readonly foodUpkeep: number;
+  /** Caravan / Freight can establish inter-city trade routes. */
+  readonly canEstablishTradeRoute?: boolean;
+  /** Explorer (and later Diplomat/Spy) can establish embassies at foreign cities. */
+  readonly canEstablishEmbassy?: boolean;
 }
 
 export const UNIT_TYPES: Record<UnitTypeId, UnitTypeDef> = {
@@ -120,6 +129,7 @@ export const UNIT_TYPES: Record<UnitTypeId, UnitTypeDef> = {
     noCityCapture: true,
     shieldUpkeep: 0,
     foodUpkeep: 0,
+    canEstablishEmbassy: true,
   },
   warriors: {
     id: "warriors",
@@ -281,5 +291,53 @@ export const UNIT_TYPES: Record<UnitTypeId, UnitTypeDef> = {
     noCityCapture: true,
     shieldUpkeep: 1,
     foodUpkeep: 0,
+  },
+  caravan: {
+    id: "caravan",
+    name: "Caravan",
+    unitClass: "land",
+    techReq: "trade",
+    obsoleteBy: "freight",
+    buildCost: 50,
+    popCost: 0,
+    attack: 0,
+    defense: 1,
+    hitpoints: 10,
+    firepower: 1,
+    moveRate: 1,
+    visionRadius: 2,
+    cargoCapacity: 0,
+    canFoundCity: false,
+    canWorkTiles: false,
+    bombardRate: 0,
+    igTer: false,
+    noCityCapture: true,
+    shieldUpkeep: 1,
+    foodUpkeep: 0,
+    canEstablishTradeRoute: true,
+  },
+  freight: {
+    id: "freight",
+    name: "Freight",
+    unitClass: "land",
+    techReq: "the_corporation",
+    obsoleteBy: null,
+    buildCost: 50,
+    popCost: 0,
+    attack: 0,
+    defense: 1,
+    hitpoints: 10,
+    firepower: 1,
+    moveRate: 2,
+    visionRadius: 2,
+    cargoCapacity: 0,
+    canFoundCity: false,
+    canWorkTiles: false,
+    bombardRate: 0,
+    igTer: false,
+    noCityCapture: true,
+    shieldUpkeep: 1,
+    foodUpkeep: 0,
+    canEstablishTradeRoute: true,
   },
 };

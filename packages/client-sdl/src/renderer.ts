@@ -1,5 +1,5 @@
 import type { CityView, PlayerView, TileView, UnitView } from "@arete/engine";
-import { BUILDINGS, hexToIndex, SINGLE_MOVE, TECHS, TERRAINS, UNIT_TYPES } from "@arete/shared";
+import { BUILDINGS, GOVERNMENTS, hexToIndex, SINGLE_MOVE, TECHS, TERRAINS, UNIT_TYPES, wrapCoord } from "@arete/shared";
 import type { Pointer } from "bun:ffi";
 import {
   HexemplioAtlas,
@@ -10,6 +10,8 @@ import {
 } from "./atlas";
 import { CityModalRenderer } from "./city-modal";
 import type { ClientController } from "./client-state";
+import { DiploModalRenderer } from "./diplo-modal";
+import { GovModalRenderer } from "./gov-modal";
 import {
   Camera,
   HEX_COL_STEP,
@@ -26,7 +28,7 @@ export const TOP_BAR_H = 38;
 export const BOTTOM_BAR_H = 96;
 
 export interface HudButtonRect {
-  readonly id: "end_turn" | "open_tech" | "open_city" | "options";
+  readonly id: "end_turn" | "open_tech" | "open_gov" | "open_diplo" | "open_city" | "options";
   readonly x: number;
   readonly y: number;
   readonly w: number;
@@ -69,6 +71,8 @@ export class ClientRenderer {
   readonly cityModal: CityModalRenderer;
   readonly techModal: TechModalRenderer;
   readonly optionsModal: OptionsModalRenderer;
+  readonly govModal: GovModalRenderer;
+  readonly diploModal: DiploModalRenderer;
   hudButtons: HudButtonRect[] = [];
 
   constructor(sdl: Sdl3Context, atlas: HexemplioAtlas) {
@@ -77,6 +81,8 @@ export class ClientRenderer {
     this.cityModal = new CityModalRenderer(sdl, atlas);
     this.techModal = new TechModalRenderer(sdl);
     this.optionsModal = new OptionsModalRenderer(sdl);
+    this.govModal = new GovModalRenderer(sdl);
+    this.diploModal = new DiploModalRenderer(sdl);
   }
 
   private getTextEntry(text: string, r = 240, g = 240, b = 245): CachedText | null {
@@ -124,6 +130,10 @@ export class ClientRenderer {
       this.cityModal.render(view, modalCity, controller, camera.viewportW, camera.viewportH, this.drawText);
     } else if (controller.techModalOpen) {
       this.techModal.render(view, controller, camera.viewportW, camera.viewportH, this.drawText);
+    } else if (controller.govModalOpen) {
+      this.govModal.render(view, camera.viewportW, camera.viewportH, this.drawText);
+    } else if (controller.diploModalOpen) {
+      this.diploModal.render(view, camera.viewportW, camera.viewportH, this.drawText);
     } else if (controller.optionsModalOpen) {
       this.optionsModal.render(controller, camera.viewportW, camera.viewportH, this.drawText);
     }
@@ -210,7 +220,52 @@ export class ClientRenderer {
       }
     }
 
-    // Pass 2: City & Unit sprites (above all terrain and grid borders)
+    // Pass 1b: Crisp nation-colored national borders along outer polygon edges
+    if (controller.options.showNationalBorders) {
+      for (const d of visibleDraws) {
+        const ownerId = d.tile.ownerId;
+        if (ownerId == null) continue;
+        const [r, g, b] = playerColor(ownerId);
+        const alpha = d.tile.visibility === "fogged" ? 150 : 235;
+        const col = d.tile.col;
+        const row = d.tile.row;
+        const odd = col & 1;
+        // Exact odd-q flat-top neighbor coords matching HEX_VERTS edges 0..5 (N, NE, SE, S, SW, NW)
+        const neighborOffsets: readonly [number, number][] = [
+          [col, row - 1],           // 0: N
+          [col + 1, row - 1 + odd], // 1: NE
+          [col + 1, row + odd],     // 2: SE
+          [col, row + 1],           // 3: S
+          [col - 1, row + odd],     // 4: SW
+          [col - 1, row - 1 + odd], // 5: NW
+        ];
+        this.sdl.setDrawColor(r, g, b, alpha);
+        for (let e = 0; e < 6; e++) {
+          const [nc, nr] = neighborOffsets[e]!;
+          const wrapped = wrapCoord({ col: nc, row: nr }, topology);
+          const nOwner = wrapped ? (view.tiles[hexToIndex(wrapped, topology)]?.ownerId ?? null) : null;
+          if (nOwner === ownerId) continue;
+
+          const [x1, y1] = HEX_VERTS[e]!;
+          const [x2, y2] = HEX_VERTS[(e + 1) % 6]!;
+          const px1 = d.sx + x1 * z;
+          const py1 = d.sy + y1 * z;
+          const px2 = d.sx + x2 * z;
+          const py2 = d.sy + y2 * z;
+          // Draw 2px crisp border line (slightly inset toward tile center on second pass)
+          this.sdl.drawLine(px1, py1, px2, py2);
+          const cx = d.sx + HEX_TILE_W * 0.5 * z;
+          const cy = d.sy + HEX_TILE_H * 0.5 * z;
+          const ix1 = px1 + (cx - px1) * 0.05;
+          const iy1 = py1 + (cy - py1) * 0.05;
+          const ix2 = px2 + (cx - px2) * 0.05;
+          const iy2 = py2 + (cy - py2) * 0.05;
+          this.sdl.drawLine(ix1, iy1, ix2, iy2);
+        }
+      }
+    }
+
+    // Pass 2: City & Unit sprites (above all terrain and borders)
     for (const d of visibleDraws) {
       if (d.city) {
         this.drawCitySprite(d.city, d.sx, d.sy, tileW, tileH);
@@ -222,7 +277,7 @@ export class ClientRenderer {
     }
 
     // Pass 3: Hover hex outline & selected-unit A* pathing (when no modal is open)
-    if (controller.openCityModalId === null && !controller.techModalOpen && !controller.optionsModalOpen) {
+    if (controller.openCityModalId === null && !controller.techModalOpen && !controller.optionsModalOpen && !controller.govModalOpen && !controller.diploModalOpen) {
       if (controller.hoveredHex) {
         const tl = hexToWorldTopLeft(controller.hoveredHex);
         for (const shift of wrapShifts) {
@@ -282,6 +337,8 @@ export class ClientRenderer {
       controller.openCityModalId === null &&
       !controller.techModalOpen &&
       !controller.optionsModalOpen &&
+      !controller.govModalOpen &&
+      !controller.diploModalOpen &&
       controller.selectedUnitId !== null &&
       controller.hoverOdds &&
       controller.hoveredHex
@@ -362,6 +419,17 @@ export class ClientRenderer {
     }
     if (extras.includes("road")) {
       this.drawSpriteAt("road.road_isolated", sx, sy, w, h, tint);
+    }
+    if (extras.includes("fortress")) {
+      // Draw a crisp stone bastion outline at the hex center
+      const fx = Math.floor(sx + w * 0.36);
+      const fy = Math.floor(sy + h * 0.30);
+      const fw = Math.max(12, Math.floor(w * 0.28));
+      const fh = Math.max(10, Math.floor(h * 0.36));
+      this.sdl.setDrawColor(90, 96, 108, 220);
+      this.sdl.fillRect(fx, fy, fw, fh);
+      this.sdl.setDrawColor(215, 220, 232, 240);
+      this.sdl.drawRect(fx, fy, fw, fh);
     }
 
     if (tile.resource) {
@@ -470,15 +538,37 @@ export class ClientRenderer {
 
     const turnTag = controller.isMyTurn() ? "YOUR TURN" : "WAITING...";
     const researchName = view.self.currentResearch ? TECHS[view.self.currentResearch].name : "None";
-    const topLeftText = `Turn ${view.turn} | ${turnTag} | Gold: ${view.self.gold} | Gov: ${view.self.government}`;
+    const netSign = view.self.netGoldPerTurn >= 0 ? "+" : "";
+    const topLeftText = `Turn ${view.turn} | ${turnTag} | Gold: ${view.self.gold} (${netSign}${view.self.netGoldPerTurn}/t) | Cul: ${view.self.culture}`;
     this.drawText(topLeftText, 12, 10, 235, 240, 250);
 
+    const incomingTreaties = view.treaties.filter((t) => t.toPlayerId === view.self.id).length;
+    const diploLabel = incomingTreaties > 0 ? `Diplo [P] (${incomingTreaties}!)` : "Diplo [P]";
+    const diploW = incomingTreaties > 0 ? 116 : 84;
+    const govLabel = `Gov [V]: ${GOVERNMENTS[view.self.government].name}`;
+    const govW = Math.max(142, govLabel.length * 8.0 + 16);
     const resLabel = `Tech [T]: ${researchName} (${view.self.researchBulbs}b)`;
-    const resW = Math.max(210, resLabel.length * 8.5 + 16);
-    const optW = 88;
-    const endX = W - 132;
-    const optX = endX - optW - 8;
-    const resX = optX - resW - 8;
+    const resW = Math.max(195, resLabel.length * 8.0 + 16);
+    const optW = 86;
+    const endX = W - 130;
+    const optX = endX - optW - 6;
+    const resX = optX - resW - 6;
+    const govX = resX - govW - 6;
+    const diploX = govX - diploW - 6;
+
+    this.sdl.setDrawColor(incomingTreaties > 0 ? 96 : 44, incomingTreaties > 0 ? 74 : 58, incomingTreaties > 0 ? 32 : 76, 255);
+    this.sdl.fillRect(diploX, 5, diploW, 28);
+    this.sdl.setDrawColor(incomingTreaties > 0 ? 245 : 130, incomingTreaties > 0 ? 210 : 175, incomingTreaties > 0 ? 90 : 215, 255);
+    this.sdl.drawRect(diploX, 5, diploW, 28);
+    this.drawText(diploLabel, diploX + 8, 10, 240, 240, 250);
+    this.hudButtons.push({ id: "open_diplo", x: diploX, y: 5, w: diploW, h: 28 });
+
+    this.sdl.setDrawColor(54, 46, 78, 255);
+    this.sdl.fillRect(govX, 5, govW, 28);
+    this.sdl.setDrawColor(160, 130, 220, 255);
+    this.sdl.drawRect(govX, 5, govW, 28);
+    this.drawText(govLabel, govX + 8, 10, 235, 215, 255);
+    this.hudButtons.push({ id: "open_gov", x: govX, y: 5, w: govW, h: 28 });
 
     this.sdl.setDrawColor(38, 52, 78, 255);
     this.sdl.fillRect(resX, 5, resW, 28);
@@ -522,7 +612,7 @@ export class ClientRenderer {
         250,
       );
       this.drawText(
-        "Orders: [Right-Click] Move/Attack  [B] Found City  [F] Fortify  [I] Irrigate  [M] Mine  [R] Road  [Space] Skip  [Esc] Deselect",
+        "Orders: [R-Click] Move/Attack  [B] Found  [F] Fortify  [I] Irrig  [M] Mine  [R] Road  [K] Fort  [E] Trade/Embassy  [Space] Skip",
         14,
         by + 38,
         175,

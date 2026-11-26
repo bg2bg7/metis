@@ -53,6 +53,8 @@ export const UNIT_TAG: Record<UnitTypeId, string> = {
   chariot: "u.chariot_Idle",
   catapult: "u.catapult_Idle",
   trireme: "u.trireme_Idle",
+  caravan: "u.caravan_Idle",
+  freight: "u.freight_Idle",
 };
 
 export interface ResolvedSprite {

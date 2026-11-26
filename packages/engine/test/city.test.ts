@@ -17,6 +17,9 @@ describe("civ2civ3 city & yield rules", () => {
       terrain: "grassland",
       resource: null,
       extras: new Set(["irrigation", "road"]),
+      ownerId: null,
+      fortressOwnerId: null,
+      continentId: 1,
     };
     // Base grassland 2F + irrigation 1F = 3F; road +1T = 1T
     expect(computeTileYield(irrigatedGrass, "despotism", false)).toEqual({

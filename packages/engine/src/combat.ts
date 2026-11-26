@@ -1,5 +1,7 @@
 import {
   BUILDINGS,
+  FORTRESS_DEFENSE_BONUS_PCT,
+  GOVERNMENTS,
   hexToIndex,
   SINGLE_MOVE,
   TERRAINS,
@@ -49,6 +51,11 @@ export function getDefensePower(
   // Fortified or inside a city (+50% for land units)
   if (uDef.unitClass === "land" && (defender.fortified || cityOnTile !== null)) {
     power *= 1.5;
+  }
+
+  // Fortress defense bonus (+50% in civ2civ3)
+  if (tile.extras.has("fortress")) {
+    power *= 1 + FORTRESS_DEFENSE_BONUS_PCT / 100;
   }
 
   // City Walls (+100% land defense in civ2civ3)
@@ -198,10 +205,21 @@ export function resolveCombat(
 
   const attackerWon = attacker.hp > 0;
 
-  // Veteran promotion chance (50% on victory if below max level)
-  if (attackerWon && attacker.veteranLevel < 3 && state.rng.chance(0.5)) {
+  // Veteran promotion chance (50% base, +50% relative = 75% for land military under Tribal)
+  const vetChanceFor = (u: UnitState): number => {
+    const def = UNIT_TYPES[u.type];
+    const owner = state.players.get(u.ownerId);
+    const gov = owner ? GOVERNMENTS[owner.government] : null;
+    let base = 0.5;
+    if (gov && gov.landVeteranBonusPct > 0 && def.unitClass === "land" && def.attack > 0) {
+      base *= 1 + gov.landVeteranBonusPct / 100;
+    }
+    return Math.min(1, base);
+  };
+
+  if (attackerWon && attacker.veteranLevel < 3 && state.rng.chance(vetChanceFor(attacker))) {
     attacker.veteranLevel++;
-  } else if (!attackerWon && defender.veteranLevel < 3 && state.rng.chance(0.5)) {
+  } else if (!attackerWon && defender.veteranLevel < 3 && state.rng.chance(vetChanceFor(defender))) {
     defender.veteranLevel++;
   }
 

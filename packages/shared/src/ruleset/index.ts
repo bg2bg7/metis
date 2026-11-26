@@ -7,18 +7,21 @@ export * from "./governments";
 import { BUILDINGS, type BuildingId } from "./buildings";
 import { GOVERNMENTS, type GovernmentId } from "./governments";
 import type { TechId } from "./techs";
+import { FORTRESS_TECH_REQ, type TileExtraId } from "./terrains";
 import { UNIT_TYPES, type UnitTypeId } from "./units";
 
 export interface TechUnlocks {
   readonly units: readonly UnitTypeId[];
   readonly buildings: readonly BuildingId[];
   readonly governments: readonly GovernmentId[];
+  readonly extras: readonly TileExtraId[];
 }
 
-/** Returns all units, buildings, and governments unlocked directly by `techId`. */
+/** Returns all units, buildings, governments, and tile extras unlocked directly by `techId`. */
 export function getTechUnlocks(techId: TechId): TechUnlocks {
   const units = (Object.keys(UNIT_TYPES) as UnitTypeId[]).filter((id) => UNIT_TYPES[id].techReq === techId);
   const buildings = (Object.keys(BUILDINGS) as BuildingId[]).filter((id) => BUILDINGS[id].techReq === techId);
   const governments = (Object.keys(GOVERNMENTS) as GovernmentId[]).filter((id) => GOVERNMENTS[id].techReq === techId);
-  return { units, buildings, governments };
+  const extras: TileExtraId[] = techId === FORTRESS_TECH_REQ ? ["fortress"] : [];
+  return { units, buildings, governments, extras };
 }

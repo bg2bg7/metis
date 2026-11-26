@@ -19,9 +19,46 @@ export type ProductionTarget =
   | { readonly kind: "building"; readonly id: BuildingId };
 
 export type WorkerTask = {
-  readonly kind: "road" | "irrigation" | "mine";
+  readonly kind: "road" | "irrigation" | "mine" | "fortress";
   readonly turnsRemaining: number;
 };
+
+export interface CitySpecialists {
+  entertainer: number;
+  taxman: number;
+  scientist: number;
+}
+
+export interface TradeRoute {
+  readonly partnerCityId: number;
+  readonly tradePerTurn: number;
+  readonly intercontinental: boolean;
+}
+
+export type DiplomaticState = "no_contact" | "war" | "cease_fire" | "armistice" | "peace" | "alliance";
+
+export interface DiplomaticRelation {
+  state: DiplomaticState;
+  turnsLeft: number;
+}
+
+export type TreatyClause =
+  | { readonly kind: "cease_fire" }
+  | { readonly kind: "peace" }
+  | { readonly kind: "alliance" }
+  | { readonly kind: "embassy"; readonly fromPlayerId: number; readonly toPlayerId: number }
+  | { readonly kind: "shared_vision"; readonly fromPlayerId: number; readonly toPlayerId: number }
+  | { readonly kind: "map"; readonly fromPlayerId: number; readonly toPlayerId: number }
+  | { readonly kind: "gold"; readonly fromPlayerId: number; readonly toPlayerId: number; readonly amount: number }
+  | { readonly kind: "tech"; readonly fromPlayerId: number; readonly toPlayerId: number; readonly techId: TechId };
+
+export interface TreatyProposal {
+  readonly id: number;
+  readonly fromPlayerId: number;
+  readonly toPlayerId: number;
+  readonly clauses: readonly TreatyClause[];
+  readonly createdTurn: number;
+}
 
 export interface TileState {
   readonly col: number;
@@ -29,6 +66,12 @@ export interface TileState {
   terrain: TerrainId;
   resource: ResourceId | null;
   extras: Set<TileExtraId>;
+  /** National border owner (playerId), or null if unowned. */
+  ownerId: number | null;
+  /** Player who built/controls the fortress on this tile, if any. */
+  fortressOwnerId: number | null;
+  /** Connected landmass ID (0 for water, 1..N for land continents). */
+  continentId: number;
 }
 
 export interface UnitState {
@@ -60,14 +103,27 @@ export interface CityState {
   buildings: Set<BuildingId>;
   /** Tile indices (in map.tiles) worked by citizens (excluding city center). */
   workedTileIndices: number[];
-  /** If true, governor will not override workedTileIndices automatically. */
+  /** Non-working specialist citizens assigned in this city. */
+  specialists: CitySpecialists;
+  /** If true, governor will not override workedTileIndices/specialists automatically. */
   manualWorkers: boolean;
+  /** Accumulated culture (History) for this city. */
+  culture: number;
+  /** Whether the city is currently celebrating (size >= 3, unhappy === 0, happy >= ceil(size/2)). */
+  celebrating: boolean;
+  /** Whether the city is currently in Civil Disorder (unhappy > happy). */
+  inDisorder: boolean;
+  /** Consecutive turns spent in Civil Disorder (triggers revolution in Republic/Democracy at 2). */
+  disorderTurns: number;
+  /** Active inter-city trade routes (max 2 per city in civ2civ3). */
+  tradeRoutes: TradeRoute[];
 }
 
 export interface FoggedTileSnapshot {
   readonly terrain: TerrainId;
   readonly resource: ResourceId | null;
   readonly extras: readonly TileExtraId[];
+  readonly ownerId: number | null;
   readonly citySummary: {
     readonly id: number;
     readonly name: string;
@@ -89,6 +145,7 @@ export interface PlayerState {
   alive: boolean;
   isBot: boolean;
   gold: number;
+  culture: number;
   government: GovernmentId;
   anarchyTurnsLeft: number;
   targetGovernment: GovernmentId | null;
@@ -101,6 +158,10 @@ export interface PlayerState {
   researchBulbs: number;
   turnEnded: boolean;
   cityNameCounter: number;
+  /** Set of player IDs with whom this player has an established Embassy. */
+  embassies: Set<number>;
+  /** Set of player IDs who receive this player's live vision. */
+  sharedVisionTo: Set<number>;
   vision: PlayerVisionState;
 }
 
@@ -122,11 +183,16 @@ export interface GameState {
   readonly playerOrder: number[];
   readonly units: Map<number, UnitState>;
   readonly cities: Map<number, CityState>;
+  /** Pairwise diplomatic relations keyed by `${minId}:${maxId}`. */
+  readonly diplomacy: Map<string, DiplomaticRelation>;
+  /** Active pending treaty proposals keyed by proposal id. */
+  readonly treaties: Map<number, TreatyProposal>;
   turn: number;
   /** In alternating mode, the playerId whose phase is currently active. Null in simultaneous mode. */
   activePlayerId: number | null;
   nextUnitId: number;
   nextCityId: number;
+  nextTreatyId: number;
   winnerId: number | null;
   gameOver: boolean;
   readonly rng: SeededRng;
@@ -143,6 +209,7 @@ export interface TileView {
   readonly terrain?: TerrainId;
   readonly resource?: ResourceId | null;
   readonly extras?: readonly TileExtraId[];
+  readonly ownerId?: number | null;
 }
 
 export interface UnitView {
@@ -164,13 +231,55 @@ export interface CityEconomySummary {
   readonly foodOutput: number;
   readonly foodSurplus: number;
   readonly shieldOutput: number;
+  readonly wasteShields: number;
   readonly shieldSurplus: number;
   readonly tradeOutput: number;
+  readonly tradeRouteBonus: number;
+  readonly corruptionTrade: number;
+  readonly netTrade: number;
   readonly goldOutput: number;
   readonly luxuryOutput: number;
   readonly scienceOutput: number;
+  readonly tithesGold: number;
   readonly buildingUpkeep: number;
+  readonly unitGoldUpkeep: number;
+  readonly unitShieldUpkeep: number;
+  readonly unitFoodUpkeep: number;
+  readonly culturePerTurn: number;
+  readonly happyCitizens: number;
+  readonly contentCitizens: number;
   readonly unhappyCitizens: number;
+  readonly empireSizeUnhappy: number;
+  readonly warWearinessUnhappy: number;
+  readonly martialLawPacified: number;
+  readonly celebrating: boolean;
+  readonly inDisorder: boolean;
+}
+
+export interface TradeRouteView {
+  readonly partnerCityId: number;
+  readonly partnerCityName: string;
+  readonly partnerOwnerId: number;
+  readonly tradePerTurn: number;
+  readonly intercontinental: boolean;
+}
+
+export interface DiplomaticPlayerView {
+  readonly playerId: number;
+  readonly state: DiplomaticState;
+  readonly turnsLeft: number;
+  readonly hasEmbassy: boolean;
+  readonly theyHaveEmbassy: boolean;
+  readonly weShareVision: boolean;
+  readonly theyShareVision: boolean;
+  /** Only populated when `hasEmbassy === true`. */
+  readonly embassyIntel?: {
+    readonly government: GovernmentId;
+    readonly gold: number;
+    readonly culture: number;
+    readonly cityCount: number;
+    readonly knownTechs: readonly TechId[];
+  };
 }
 
 export interface CityView {
@@ -189,7 +298,13 @@ export interface CityView {
     readonly buildings: readonly BuildingId[];
     readonly workedTileIndices: readonly number[];
     readonly workableTileIndices: readonly number[];
+    readonly specialists: Readonly<CitySpecialists>;
     readonly manualWorkers: boolean;
+    readonly culture: number;
+    readonly celebrating: boolean;
+    readonly inDisorder: boolean;
+    readonly disorderTurns: number;
+    readonly tradeRoutes: readonly TradeRouteView[];
     readonly summary: CityEconomySummary;
   };
 }
@@ -203,7 +318,9 @@ export interface PlayerPublicInfo {
 
 export interface PlayerSelfInfo extends PlayerPublicInfo {
   readonly gold: number;
+  readonly culture: number;
   readonly government: GovernmentId;
+  readonly targetGovernment: GovernmentId | null;
   readonly anarchyTurnsLeft: number;
   readonly taxRate: number;
   readonly luxuryRate: number;
@@ -213,6 +330,10 @@ export interface PlayerSelfInfo extends PlayerPublicInfo {
   readonly researchGoal: TechId | null;
   readonly researchBulbs: number;
   readonly sciencePerTurn: number;
+  readonly grossGoldPerTurn: number;
+  readonly totalBuildingUpkeep: number;
+  readonly totalUnitGoldUpkeep: number;
+  readonly netGoldPerTurn: number;
 }
 
 export interface PlayerView {
@@ -224,6 +345,8 @@ export interface PlayerView {
   readonly winnerId: number | null;
   readonly self: PlayerSelfInfo;
   readonly players: readonly PlayerPublicInfo[];
+  readonly diplomacy: readonly DiplomaticPlayerView[];
+  readonly treaties: readonly TreatyProposal[];
   readonly tiles: readonly TileView[];
   readonly units: readonly UnitView[];
   readonly cities: readonly CityView[];
@@ -249,7 +372,28 @@ export type GameEvent =
   | { readonly type: "city_founded"; readonly cityId: number; readonly ownerId: number; readonly name: string; readonly coord: HexCoord }
   | { readonly type: "city_captured"; readonly cityId: number; readonly oldOwnerId: number; readonly newOwnerId: number }
   | { readonly type: "city_grew"; readonly cityId: number; readonly newSize: number }
+  | { readonly type: "city_disorder"; readonly cityId: number; readonly ownerId: number }
+  | { readonly type: "city_celebrating"; readonly cityId: number; readonly ownerId: number }
   | { readonly type: "production_completed"; readonly cityId: number; readonly target: ProductionTarget }
+  | { readonly type: "building_sold"; readonly cityId: number; readonly ownerId: number; readonly buildingId: BuildingId; readonly refundGold: number }
+  | { readonly type: "unit_disbanded_upkeep"; readonly unitId: number; readonly ownerId: number; readonly reason: "gold" | "shield" }
+  | { readonly type: "government_changed"; readonly playerId: number; readonly government: GovernmentId }
+  | { readonly type: "first_contact"; readonly playerA: number; readonly playerB: number }
+  | { readonly type: "diplomacy_changed"; readonly playerA: number; readonly playerB: number; readonly state: DiplomaticState }
+  | { readonly type: "embassy_established"; readonly viewerId: number; readonly targetId: number }
+  | { readonly type: "treaty_proposed"; readonly treatyId: number; readonly fromPlayerId: number; readonly toPlayerId: number }
+  | { readonly type: "treaty_accepted"; readonly treatyId: number; readonly fromPlayerId: number; readonly toPlayerId: number }
+  | { readonly type: "treaty_rejected"; readonly treatyId: number; readonly fromPlayerId: number; readonly toPlayerId: number }
+  | {
+      readonly type: "trade_route_established";
+      readonly cityAId: number;
+      readonly cityBId: number;
+      readonly ownerAId: number;
+      readonly ownerBId: number;
+      readonly tradePerTurn: number;
+      readonly oneTimeGold: number;
+    }
+  | { readonly type: "trade_route_canceled"; readonly cityAId: number; readonly cityBId: number }
   | { readonly type: "tech_researched"; readonly playerId: number; readonly techId: TechId }
   | { readonly type: "tile_improved"; readonly coord: HexCoord; readonly extra: TileExtraId }
   | { readonly type: "player_eliminated"; readonly playerId: number }
@@ -273,23 +417,39 @@ export function hashGameState(state: GameState): string {
 
   for (const tile of state.tiles) {
     const extras = [...tile.extras].sort().join(",");
-    mix(`|t:${tile.col},${tile.row},${tile.terrain},${tile.resource ?? ""},${extras}`);
+    mix(`|t:${tile.col},${tile.row},${tile.terrain},${tile.resource ?? ""},${extras},${tile.ownerId ?? ""},${tile.fortressOwnerId ?? ""},${tile.continentId}`);
   }
 
   const sortedPlayers = [...state.players.values()].sort((a, b) => a.id - b.id);
   for (const p of sortedPlayers) {
     const techs = [...p.knownTechs].sort().join(",");
+    const embs = [...p.embassies].sort((a, b) => a - b).join(",");
+    const sv = [...p.sharedVisionTo].sort((a, b) => a - b).join(",");
     mix(
-      `|p:${p.id},${p.alive},${p.gold},${p.government},${p.anarchyTurnsLeft},${p.currentResearch ?? ""},${p.researchGoal ?? ""},${p.researchBulbs},${techs}`,
+      `|p:${p.id},${p.alive},${p.gold},${p.culture},${p.government},${p.targetGovernment ?? ""},${p.anarchyTurnsLeft},${p.taxRate}/${p.luxuryRate}/${p.scienceRate},${p.currentResearch ?? ""},${p.researchGoal ?? ""},${p.researchBulbs},${techs},e=[${embs}],sv=[${sv}]`,
     );
+  }
+
+  const sortedDiploKeys = [...state.diplomacy.keys()].sort();
+  for (const k of sortedDiploKeys) {
+    const rel = state.diplomacy.get(k)!;
+    mix(`|d:${k}=${rel.state}:${rel.turnsLeft}`);
+  }
+
+  const sortedTreaties = [...state.treaties.values()].sort((a, b) => a.id - b.id);
+  for (const tr of sortedTreaties) {
+    const cl = tr.clauses.map((c) => JSON.stringify(c)).join(";");
+    mix(`|tr:${tr.id},${tr.fromPlayerId}->${tr.toPlayerId}@${tr.createdTurn}[${cl}]`);
   }
 
   const sortedCities = [...state.cities.values()].sort((a, b) => a.id - b.id);
   for (const c of sortedCities) {
     const bldgs = [...c.buildings].sort().join(",");
     const q = c.buildQueue.map((t) => `${t.kind}:${t.id}`).join(",");
+    const sp = `${c.specialists.entertainer}/${c.specialists.taxman}/${c.specialists.scientist}`;
+    const routes = c.tradeRoutes.map((r) => `${r.partnerCityId}:${r.tradePerTurn}:${r.intercontinental ? 1 : 0}`).join(",");
     mix(
-      `|c:${c.id},${c.ownerId},${c.col},${c.row},${c.size},${c.foodStock},${c.shieldStock},${c.production.kind}:${c.production.id},q=[${q}],${bldgs}`,
+      `|c:${c.id},${c.ownerId},${c.col},${c.row},${c.size},${c.foodStock},${c.shieldStock},${c.culture},${c.celebrating ? 1 : 0},${c.inDisorder ? 1 : 0},${c.disorderTurns},${sp},tr=[${routes}],${c.production.kind}:${c.production.id},q=[${q}],${bldgs}`,
     );
   }
 

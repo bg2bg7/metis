@@ -1,5 +1,6 @@
 /**
- * Hardcoded Freeciv 3.1/3.2 `civ2civ3` Ancient Era city improvements.
+ * Hardcoded Freeciv 3.2 `civ2civ3` city improvements (Ancient Era + Courthouse for Milestone 3A).
+ * Exact values verified against `/usr/share/freeciv/civ2civ3/buildings.ruleset` & `effects.ruleset`.
  */
 
 import type { TechId } from "./techs";
@@ -11,7 +12,8 @@ export type BuildingId =
   | "city_walls"
   | "library"
   | "marketplace"
-  | "temple";
+  | "temple"
+  | "courthouse";
 
 export interface BuildingDef {
   readonly id: BuildingId;
@@ -29,6 +31,12 @@ export interface BuildingDef {
   readonly luxuryBonusPct: number;
   readonly contentCitizens: number;
   readonly producesVeteranLand: boolean;
+  /** Shield waste reduction percentage (Palace = 50, Courthouse = 50). */
+  readonly wasteReductionPct: number;
+  /** Trade corruption reduction percentage (Palace = 50, Courthouse = 50). */
+  readonly corruptionReductionPct: number;
+  /** Culture (History) accumulated per turn (Palace = 1, Temple = 1, Library = 1). */
+  readonly culturePerTurn: number;
 }
 
 export const BUILDINGS: Record<BuildingId, BuildingDef> = {
@@ -46,6 +54,9 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
     luxuryBonusPct: 0,
     contentCitizens: 0,
     producesVeteranLand: false,
+    wasteReductionPct: 50,
+    corruptionReductionPct: 50,
+    culturePerTurn: 1,
   },
   granary: {
     id: "granary",
@@ -61,6 +72,9 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
     luxuryBonusPct: 0,
     contentCitizens: 0,
     producesVeteranLand: false,
+    wasteReductionPct: 0,
+    corruptionReductionPct: 0,
+    culturePerTurn: 0,
   },
   barracks: {
     id: "barracks",
@@ -76,6 +90,9 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
     luxuryBonusPct: 0,
     contentCitizens: 0,
     producesVeteranLand: true,
+    wasteReductionPct: 0,
+    corruptionReductionPct: 0,
+    culturePerTurn: 0,
   },
   city_walls: {
     id: "city_walls",
@@ -91,6 +108,9 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
     luxuryBonusPct: 0,
     contentCitizens: 0,
     producesVeteranLand: false,
+    wasteReductionPct: 0,
+    corruptionReductionPct: 0,
+    culturePerTurn: 0,
   },
   library: {
     id: "library",
@@ -106,6 +126,9 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
     luxuryBonusPct: 0,
     contentCitizens: 0,
     producesVeteranLand: false,
+    wasteReductionPct: 0,
+    corruptionReductionPct: 0,
+    culturePerTurn: 1,
   },
   marketplace: {
     id: "marketplace",
@@ -121,6 +144,9 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
     luxuryBonusPct: 50,
     contentCitizens: 0,
     producesVeteranLand: false,
+    wasteReductionPct: 0,
+    corruptionReductionPct: 0,
+    culturePerTurn: 0,
   },
   temple: {
     id: "temple",
@@ -136,5 +162,26 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
     luxuryBonusPct: 0,
     contentCitizens: 1,
     producesVeteranLand: false,
+    wasteReductionPct: 0,
+    corruptionReductionPct: 0,
+    culturePerTurn: 1,
+  },
+  courthouse: {
+    id: "courthouse",
+    name: "Courthouse",
+    techReq: "code_of_laws",
+    buildCost: 60,
+    upkeep: 1,
+    isSmallWonder: false,
+    growthFoodPct: 0,
+    landDefenseBonusPct: 0,
+    scienceBonusPct: 0,
+    goldBonusPct: 0,
+    luxuryBonusPct: 0,
+    contentCitizens: 1,
+    producesVeteranLand: false,
+    wasteReductionPct: 50,
+    corruptionReductionPct: 50,
+    culturePerTurn: 0,
   },
 };

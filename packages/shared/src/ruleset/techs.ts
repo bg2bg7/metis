@@ -236,11 +236,18 @@ export function getTechDepth(techId: TechId): number {
 }
 
 /**
- * Freeciv civ2civ3-style research cost in bulbs (base_tech_cost = 20).
+ * Freeciv civ2civ3-style research cost in bulbs (base_tech_cost = 20),
+ * with optional Embassy Tech Leakage discount (0..50%).
  */
-export function getTechBulbCost(techId: TechId, techsKnownCount: number): number {
+export function getTechBulbCost(
+  techId: TechId,
+  techsKnownCount: number,
+  embassyLeakDiscountPct = 0,
+): number {
   const prereqs = getTechPrereqCount(techId);
-  return Math.max(20, Math.floor(20 * (1 + prereqs * 0.5) * (1 + techsKnownCount * 0.15)));
+  const raw = Math.floor(20 * (1 + prereqs * 0.5) * (1 + techsKnownCount * 0.15));
+  const clampedDisc = Math.max(0, Math.min(50, embassyLeakDiscountPct));
+  return Math.max(10, Math.floor((raw * (100 - clampedDisc)) / 100));
 }
 
 export function canResearchTech(techId: TechId, known: ReadonlySet<TechId>): boolean {

@@ -12,6 +12,7 @@ import {
   hexToIndex,
   UNIT_TYPES,
   type HexCoord,
+  type SpecialistId,
 } from "@arete/shared";
 import {
   HexemplioAtlas,
@@ -33,6 +34,7 @@ export type CityModalHit =
   | { readonly kind: "close" }
   | { readonly kind: "auto_governor" }
   | { readonly kind: "tile"; readonly tileIdx: number }
+  | { readonly kind: "specialist"; readonly specialist: SpecialistId; readonly delta: number }
   | { readonly kind: "queue_up"; readonly queueIndex: number }
   | { readonly kind: "queue_remove"; readonly queueIndex: number }
   | { readonly kind: "catalog_item"; readonly target: ProductionTarget };
@@ -118,16 +120,32 @@ export class CityModalRenderer {
     const growthTurns = turnsText(foodBox - details.foodStock, sum.foodSurplus);
     const prodTurns = turnsText(activeProd.cost - details.shieldStock, sum.shieldSurplus);
 
-    drawText(`${city.name}  (Size ${city.size})`, mx + 18, my + 14, 250, 245, 210);
+    drawText(`${city.name}  (Size ${city.size})   Culture: ${details.culture} (+${sum.culturePerTurn}/t)`, mx + 18, my + 12, 250, 245, 210);
+    if (sum.inDisorder) {
+      drawText("CIVIL DISORDER!", mx + 410, my + 12, 255, 95, 95);
+    } else if (sum.celebrating) {
+      drawText("CELEBRATING", mx + 410, my + 12, 255, 225, 95);
+    }
     drawText(
       `Food: ${details.foodStock}/${foodBox} (${sum.foodSurplus >= 0 ? "+" : ""}${sum.foodSurplus}/t, ${growthTurns})   ` +
-        `Shields: ${details.shieldStock}/${activeProd.cost} (+${sum.shieldSurplus}/t, ${prodTurns})   ` +
-        `Trade: ${sum.tradeOutput} (Gold ${sum.goldOutput} / Lux ${sum.luxuryOutput} / Sci ${sum.scienceOutput})`,
+        `Shields: ${details.shieldStock}/${activeProd.cost} (${sum.shieldSurplus >= 0 ? "+" : ""}${sum.shieldSurplus}/t, W:-${sum.wasteShields}, ${prodTurns})   ` +
+        `Trade: ${sum.netTrade} (C:-${sum.corruptionTrade})  G:${sum.goldOutput} L:${sum.luxuryOutput} S:${sum.scienceOutput}`,
       mx + 18,
-      my + 38,
+      my + 34,
       195,
       215,
       240,
+    );
+    drawText(
+      `Citizens: Happy ${sum.happyCitizens} | Content ${sum.contentCitizens} | Unhappy ${sum.unhappyCitizens}` +
+        `${sum.warWearinessUnhappy > 0 ? ` (War -${sum.warWearinessUnhappy})` : ""}` +
+        `${sum.empireSizeUnhappy > 0 ? ` (Emp -${sum.empireSizeUnhappy})` : ""}` +
+        `   Upkeep: Bldg ${sum.buildingUpkeep}g | Unit ${sum.unitGoldUpkeep}g/${sum.unitShieldUpkeep}s`,
+      mx + 18,
+      my + 52,
+      175,
+      205,
+      225,
     );
 
     // Close button
@@ -141,8 +159,8 @@ export class CityModalRenderer {
     drawText("Close [Esc]", closeX + 10, closeY + 5, 255, 235, 235);
     this.hitBoxes.push({ x: closeX, y: closeY, w: closeW, h: 28, action: { kind: "close" } });
 
-    const contentY = my + 70;
-    const contentH = modalH - 84;
+    const contentY = my + 78;
+    const contentH = modalH - 92;
     sdl.setDrawColor(65, 80, 108, 255);
     sdl.drawLine(mx + 12, contentY - 6, mx + modalW - 12, contentY - 6);
 
@@ -266,9 +284,13 @@ export class CityModalRenderer {
             terrain: tile.terrain,
             resource: tile.resource ?? null,
             extras: new Set(tile.extras ?? []),
+            ownerId: tile.ownerId ?? null,
+            fortressOwnerId: null,
+            continentId: 0,
           },
           view.self.government,
           isCenter,
+          { celebrating: details.celebrating, hasRailroad: view.self.knownTechs.includes("railroad") },
         );
 
         const cx = item.sx + tileW * 0.5;
@@ -296,7 +318,42 @@ export class CityModalRenderer {
       }
     }
 
-    drawText("Click any surrounding hex to assign/unassign a citizen (F/S/T)", px + 10, py + ph - 22, 155, 175, 200);
+    // Interactive Specialists bar at bottom of left pane
+    const specBarY = py + ph - 52;
+    sdl.setDrawColor(22, 28, 42, 255);
+    sdl.fillRect(px + 6, specBarY, pw - 12, 28);
+    sdl.setDrawColor(65, 82, 112, 255);
+    sdl.drawRect(px + 6, specBarY, pw - 12, 28);
+
+    const specDefs: Array<{ id: SpecialistId; label: string; count: number; color: [number, number, number] }> = [
+      { id: "entertainer", label: "Ent", count: details.specialists.entertainer, color: [235, 145, 205] },
+      { id: "taxman", label: "Tax", count: details.specialists.taxman, color: [245, 210, 95] },
+      { id: "scientist", label: "Sci", count: details.specialists.scientist, color: [120, 200, 255] },
+    ];
+    const slotW = Math.floor((pw - 20) / 3);
+    for (let i = 0; i < specDefs.length; i++) {
+      const s = specDefs[i]!;
+      const sx = px + 10 + i * slotW;
+      drawText(`${s.label}:${s.count}`, sx + 4, specBarY + 5, s.color[0], s.color[1], s.color[2]);
+
+      const mX = sx + slotW - 50;
+      sdl.setDrawColor(46, 54, 72, 255);
+      sdl.fillRect(mX, specBarY + 4, 20, 20);
+      sdl.setDrawColor(120, 140, 175, 255);
+      sdl.drawRect(mX, specBarY + 4, 20, 20);
+      drawText("-", mX + 6, specBarY + 3, 240, 245, 255);
+      this.hitBoxes.push({ x: mX, y: specBarY + 4, w: 20, h: 20, action: { kind: "specialist", specialist: s.id, delta: -1 } });
+
+      const pX = sx + slotW - 26;
+      sdl.setDrawColor(46, 54, 72, 255);
+      sdl.fillRect(pX, specBarY + 4, 20, 20);
+      sdl.setDrawColor(120, 140, 175, 255);
+      sdl.drawRect(pX, specBarY + 4, 20, 20);
+      drawText("+", pX + 5, specBarY + 3, 240, 245, 255);
+      this.hitBoxes.push({ x: pX, y: specBarY + 4, w: 20, h: 20, action: { kind: "specialist", specialist: s.id, delta: 1 } });
+    }
+
+    drawText("Click hexes to toggle workers, or +/- to assign Specialists", px + 10, py + ph - 20, 155, 175, 200);
   }
 
   private renderBuildPanel(
@@ -387,8 +444,13 @@ export class CityModalRenderer {
       this.hitBoxes.push({ x: bx, y: by, w: colW, h: 22, action: { kind: "catalog_item", target: opt } });
     }
 
-    // Buildings already built
+    // Buildings already built & active trade routes
     const builtNames = details.buildings.map((b) => BUILDINGS[b].name).join(", ") || "None";
-    drawText(`Built: ${builtNames}`, px + 10, py + ph - 26, 175, 195, 175);
+    const routeText =
+      details.tradeRoutes.length > 0
+        ? details.tradeRoutes.map((r) => `${r.partnerCityName}(+${r.tradePerTurn}t${r.intercontinental ? ",IC" : ""})`).join(", ")
+        : "None";
+    drawText(`Routes: ${routeText}`, px + 10, py + ph - 44, 150, 215, 240);
+    drawText(`Built: ${builtNames}`, px + 10, py + ph - 24, 175, 195, 175);
   }
 }

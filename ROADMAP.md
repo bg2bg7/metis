@@ -13,9 +13,9 @@ Source of truth on disk: `/usr/share/freeciv/civ2civ3/*.ruleset` and `README.civ
 |---|---|---|
 | Technologies | 87 | **87 / 87** (100%) |
 | Terrains | 14 | **13 / 14** (Inaccessible remaining) |
-| Governments | 9 | **4 / 9** (Anarchy, Despotism, Monarchy, Republic) |
-| Units | 57 | **10 / 57** (Ancient Era) |
-| Buildings & Wonders | 73 | **7 / 73** (Ancient Era) |
+| Governments | 9 | **9 / 9** (100%) |
+| Units | 57 | **12 / 57** (Ancient Era + Caravan, Freight) |
+| Buildings & Wonders | 73 | **8 / 73** (Ancient Era + Courthouse) |
 
 ---
 
@@ -44,16 +44,16 @@ Source of truth on disk: `/usr/share/freeciv/civ2civ3/*.ruleset` and `README.civ
 - [x] Options menu modal with **Show Tile Borders** toggle (`O` / `G`)
 - [x] Complete 87-tech Freeciv 3.2 `civ2civ3` graph, engine-backed `researchGoal`, and top-to-bottom scrollable Tech Tree modal with right-hand hovered/active tech inspector (`T`)
 
+### Milestone 3 — Core Economy, Borders, All 9 Governments & Diplomacy `[COMPLETED]`
+- [x] **National Borders & Culture**: Tile ownership expanding from cities and buildable fortresses (`Construction`); culture accumulation per city/empire; crisp nation-colored outer-edge border rendering on the SDL3 map with Options toggle (`N`).
+- [x] **All 9 `civ2civ3` Governments**: Added **Tribal**, **Fundamentalism**, **Federation**, **Communism**, and **Democracy** with exact `civ2civ3` effects (shield vs. gold `1×`/`2×` unit upkeep, free upkeep, martial law, war weariness, senate/revolution rules, empire size unhappiness, Mixed gold upkeep bankruptcy).
+- [x] **Full City Economy & Happiness**: Waste (shield loss) and Corruption (trade loss) by distance to capital + `Courthouse`; Specialists (Entertainers, Taxmen, Scientists); Celebration bonuses; Civil Disorder (halts production + 2-turn revolt in Republic/Democracy); Tax/Luxury/Science sliders respecting government max rates + live SDL3 Government & Tax Rate modal (`V`).
+- [x] **Trade Routes & Caravans**: `Caravan` and `Freight` units establishing foreign non-war inter-city trade routes (one-time Gold bonus + ongoing trade, `2×` intercontinental, capped at 2 per city, auto-cancel on war).
+- [x] **Diplomacy & Treaties**: First-contact discovery, diplomatic states (`No Contact`, `War`, `Cease-Fire`, `Armistice`, `Peace`, `Alliance`), Embassies (with Tech Leakage & Explorer establish-embassy), Shared Vision, deterministic treaty proposals (gold, tech, maps, cease-fire/peace/alliance) over `@arete/protocol`, bot treaty evaluation, and live SDL3 Diplomacy & Nations modal (`P`).
+
 ---
 
 ## Upcoming Milestones
-
-### Milestone 3 — Core Economy, Borders, All 9 Governments & Diplomacy
-- [ ] **National Borders & Culture**: Tile ownership expanding from cities and forts; culture accumulation per city/empire; border rendering on the SDL3 map.
-- [ ] **All 9 `civ2civ3` Governments**: Add **Tribal**, **Fundamentalism**, **Federation**, **Communism**, and **Democracy** with exact `civ2civ3` effects (unit upkeep in gold/shields/food, free upkeep, martial law, war weariness, senate/revolution rules, empire size unhappiness).
-- [ ] **Full City Economy & Happiness**: Waste (shield loss) and Corruption (trade loss) by distance to capital/courthouse; Specialists (Entertainers, Taxmen, Scientists); Celebrate / Rapture growth; Civil Disorder (unhappy > happy halts production); Tax/Luxury/Science sliders respecting government max rates.
-- [ ] **Trade Routes & Caravans**: Caravan/Freight units establishing inter-city trade routes (one-time gold/bulb bonus + ongoing trade), capped per city per `civ2civ3` rules.
-- [ ] **Diplomacy & Treaties**: First-contact discovery, diplomatic states (`No Contact`, `War`, `Cease-Fire`, `Armistice`, `Peace`, `Alliance`), Embassies, Shared Vision, and treaty proposals (gold, tech exchange, maps, cease-fire/peace/alliance) over `@arete/protocol`.
 
 ### Milestone 4 — Complete `civ2civ3` Content (57 Units & 73 Buildings/Wonders)
 - [ ] **Full 57 Units**: Import all Classical, Medieval, Renaissance, Industrial, Modern, and Future units from `units.ruleset` (including Pikemen, Legion, Knights, Musketeers, Riflemen, Alpine Troops, Marines, Paratroopers, Armor, Mech. Inf., Artillery, Howitzer, Galleon, Frigate, Ironclad, Destroyer, Cruiser, Battleship, Submarine, Carrier, Fighter, Bomber, Helicopter, Cruise Missile, Nuclear, Diplomat, Spy, Caravan, Freight, Engineers).

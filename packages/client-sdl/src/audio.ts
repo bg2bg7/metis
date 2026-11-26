@@ -10,7 +10,13 @@ export type SoundEffectId =
   | "fanfare"
   | "tech"
   | "turn"
-  | "error";
+  | "error"
+  | "diplomacy"
+  | "war"
+  | "wonder"
+  | "city_founded"
+  | "city_captured"
+  | "promotion";
 
 const SOUND_FILES: Record<SoundEffectId, string> = {
   order: "foot3.ogg",
@@ -21,6 +27,12 @@ const SOUND_FILES: Record<SoundEffectId, string> = {
   tech: "fanfarehappy.ogg",
   turn: "wakeup.ogg",
   error: "illegal.ogg",
+  diplomacy: "wakeup.ogg",
+  war: "LrgExpl.ogg",
+  wonder: "fanfare.ogg",
+  city_founded: "fanfarehappy.ogg",
+  city_captured: "LrgExpl.ogg",
+  promotion: "complete.ogg",
 };
 
 const SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK = 0xffffffff;

@@ -35,6 +35,7 @@ import {
 } from "@arete/shared";
 import type { DrawTextFn } from "./city-modal";
 import { SDLK_BACKSPACE, SDLK_ESCAPE, SDLK_F1, SDLK_RETURN, type SdlEvent, type Sdl3Context } from "./sdl3";
+import { UI_THEME } from "./ui-theme";
 
 export type MenuScreen =
   | "main_menu"
@@ -864,16 +865,24 @@ export class LobbyRenderer {
     const cx = Math.floor((viewportW - cardW) / 2);
     const cy = Math.floor((viewportH - cardH) / 2);
 
-    sdl.setDrawColor(20, 26, 40, 255);
+    // Subtle drop shadow + Imperial Slate & Gold Main Menu card
+    sdl.setDrawColor(2, 4, 8, 180);
+    sdl.fillRect(cx + 5, cy + 6, cardW, cardH);
+
+    sdl.setDrawColor(UI_THEME.panelBg[0], UI_THEME.panelBg[1], UI_THEME.panelBg[2], 255);
     sdl.fillRect(cx, cy, cardW, cardH);
-    sdl.setDrawColor(102, 138, 192, 255);
+    sdl.setDrawColor(UI_THEME.headerBg[0], UI_THEME.headerBg[1], UI_THEME.headerBg[2], 255);
+    sdl.fillRect(cx + 1, cy + 1, cardW - 2, 88);
+    sdl.setDrawColor(UI_THEME.borderGold[0], UI_THEME.borderGold[1], UI_THEME.borderGold[2], 240);
+    sdl.fillRect(cx + 1, cy + 1, cardW - 2, 3);
+    sdl.setDrawColor(UI_THEME.borderOuter[0], UI_THEME.borderOuter[1], UI_THEME.borderOuter[2], 255);
     sdl.drawRect(cx, cy, cardW, cardH);
 
-    drawText("A R E T E", cx + 32, cy + 28, 252, 232, 152);
-    drawText("WeGo Grand Strategy — Native SDL3 Client", cx + 32, cy + 56, 155, 182, 215);
+    drawText("A R E T E", cx + 32, cy + 20, UI_THEME.titleGold[0], UI_THEME.titleGold[1], UI_THEME.titleGold[2], "title");
+    drawText("WeGo Grand Strategy — Native SDL3 Client", cx + 32, cy + 58, UI_THEME.textSecondary[0], UI_THEME.textSecondary[1], UI_THEME.textSecondary[2], "small");
 
-    sdl.setDrawColor(62, 82, 114, 255);
-    sdl.drawLine(cx + 24, cy + 88, cx + cardW - 24, cy + 88);
+    sdl.setDrawColor(UI_THEME.divider[0], UI_THEME.divider[1], UI_THEME.divider[2], 255);
+    sdl.drawLine(cx + 1, cy + 89, cx + cardW - 1, cy + 89);
 
     const items: Array<{ label: string; hit: LobbyHit; primary?: boolean; danger?: boolean }> = [
       { label: "New Game", hit: { kind: "nav", screen: "new_game" }, primary: true },

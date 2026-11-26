@@ -32,11 +32,13 @@ import {
   ReplayHudRenderer,
   type ReplayViewerController,
 } from "./replay-viewer";
-import type { Sdl3Context } from "./sdl3";
+import type { FontVariant, Sdl3Context } from "./sdl3";
+import { computeSettlerSitePreview } from "./settler-preview";
 import { SpaceModalRenderer } from "./space-modal";
 import { SpyModalRenderer } from "./spy-modal";
 import { StackPanelRenderer } from "./stack-panel";
 import { TechModalRenderer } from "./tech-modal";
+import { drawPillBadge, drawTooltipBox, UI_THEME } from "./ui-theme";
 
 export const TOP_BAR_H = 38;
 export const BOTTOM_BAR_H = 96;
@@ -173,6 +175,7 @@ export class ClientRenderer {
       spaceModalOpen: false,
       spyModal: null,
       investigatedCity: null,
+      recentMapMarkers: [],
       hoveredHex: null,
       hoverPath: [],
       hoverOdds: null,
@@ -196,18 +199,24 @@ export class ClientRenderer {
     sdl.present();
   }
 
-  private getTextEntry(text: string, r = 240, g = 240, b = 245): CachedText | null {
+  private getTextEntry(
+    text: string,
+    r = 240,
+    g = 240,
+    b = 245,
+    variant: FontVariant = "body",
+  ): CachedText | null {
     if (!text) return null;
-    const key = `${r},${g},${b}:${text}`;
+    const key = `${variant}:${r},${g},${b}:${text}`;
     let entry = this.textCache.get(key);
     if (!entry) {
-      if (this.textCache.size > 500) {
+      if (this.textCache.size > 700) {
         for (const old of this.textCache.values()) {
           this.sdl.destroyTexture(old.tex);
         }
         this.textCache.clear();
       }
-      const created = this.sdl.createTextTexture(text, r, g, b, 255);
+      const created = this.sdl.createTextTexture(text, r, g, b, 255, variant);
       if (!created) return null;
       entry = created;
       this.textCache.set(key, entry);
@@ -215,8 +224,16 @@ export class ClientRenderer {
     return entry;
   }
 
-  private drawText = (text: string, x: number, y: number, r = 240, g = 240, b = 245): void => {
-    const entry = this.getTextEntry(text, r, g, b);
+  private drawText = (
+    text: string,
+    x: number,
+    y: number,
+    r = 240,
+    g = 240,
+    b = 245,
+    variant: FontVariant = "body",
+  ): void => {
+    const entry = this.getTextEntry(text, r, g, b, variant);
     if (!entry) return;
     this.sdl.drawFullTexture(entry.tex, x, y, entry.w, entry.h);
   };
@@ -529,7 +546,49 @@ export class ClientRenderer {
       }
     }
 
-    if (controller.openCityModalId === null && !controller.techModalOpen && !controller.optionsModalOpen && !controller.govModalOpen && !controller.diploModalOpen) {
+    const anyModalOpen =
+      controller.openCityModalId !== null ||
+      controller.techModalOpen ||
+      controller.optionsModalOpen ||
+      controller.govModalOpen ||
+      controller.diploModalOpen ||
+      controller.spaceModalOpen ||
+      Boolean(controller.empireModal?.open) ||
+      Boolean(controller.civilopedia?.open);
+
+    // Settler 19-tile city-radius yield preview (Pass 3)
+    const selectedUnit = controller.getSelectedUnit();
+    const settlerPreview =
+      !anyModalOpen && selectedUnit && UNIT_TYPES[selectedUnit.type].canFoundCity
+        ? computeSettlerSitePreview(view, controller.hoveredHex ?? { col: selectedUnit.col, row: selectedUnit.row })
+        : null;
+
+    if (settlerPreview) {
+      const [or, og, ob] = settlerPreview.valid ? [118, 232, 165] : [245, 110, 118];
+      for (const pt of settlerPreview.tiles) {
+        const tl = hexToWorldTopLeft(pt.coord);
+        for (const shift of wrapShifts) {
+          const sx = Math.floor((tl.x + shift - camera.x) * z);
+          const sy = Math.floor((tl.y - camera.y) * z);
+          if (sx + tileW < 0 || sx > camera.viewportW) continue;
+          this.drawHexOutline(sx, sy, z, or, og, ob, pt.isCenter ? 235 : 145);
+          if (pt.known && z >= 0.65) {
+            const yStr = `${pt.food}/${pt.shields}/${pt.trade}`;
+            this.drawText(
+              yStr,
+              Math.floor(sx + tileW * 0.34),
+              Math.floor(sy + tileH * 0.42),
+              250,
+              242,
+              185,
+              "small",
+            );
+          }
+        }
+      }
+    }
+
+    if (!anyModalOpen) {
       if (controller.hoveredHex) {
         const tl = hexToWorldTopLeft(controller.hoveredHex);
         for (const shift of wrapShifts) {
@@ -585,12 +644,60 @@ export class ClientRenderer {
       }
     }
 
+    // Pass 4b: Last-turn combat / bombard / capture / founding / wonder map markers
+    if (controller.recentMapMarkers && controller.recentMapMarkers.length > 0) {
+      for (const marker of controller.recentMapMarkers) {
+        const mc = hexToWorldCenter(marker.coord);
+        const [bg, border, txt]: [readonly [number, number, number], readonly [number, number, number], readonly [number, number, number]] =
+          marker.kind === "combat_win"
+            ? [[32, 76, 48], [125, 232, 155], [225, 255, 235]]
+            : marker.kind === "combat_loss" || marker.kind === "capture" || marker.kind === "nuke"
+              ? [[98, 28, 34], [245, 115, 120], [255, 230, 230]]
+              : marker.kind === "bombard"
+                ? [[92, 58, 24], [245, 195, 95], [255, 240, 195]]
+                : [[38, 60, 96], [235, 205, 120], [255, 242, 185]];
+        for (const shift of wrapShifts) {
+          const mx = Math.floor((mc.x + shift - camera.x) * z) - 28;
+          const my = Math.floor((mc.y - camera.y) * z) - 34;
+          if (mx < -60 || mx > camera.viewportW + 60 || my < TOP_BAR_H || my > camera.viewportH - BOTTOM_BAR_H) continue;
+          drawPillBadge(this.sdl, mx, my, marker.label, bg, border, txt, this.drawText);
+        }
+      }
+    }
+
+    // Pass 4c: Settler 19-tile site summary tooltip
+    if (settlerPreview) {
+      const sc = hexToWorldCenter(settlerPreview.center);
+      const tx = (sc.x - camera.x) * z + 34;
+      const ty = (sc.y - camera.y) * z - 44;
+      const tags: string[] = [];
+      if (settlerPreview.hasFreshwater) tags.push("Freshwater");
+      if (settlerPreview.isCoastal) tags.push("Coastal");
+      const lines = [
+        {
+          text: settlerPreview.valid ? "Valid City Site (19-Tile Radius)" : `Blocked: ${settlerPreview.invalidReason ?? "Invalid"}`,
+          color: settlerPreview.valid ? UI_THEME.positiveGreen : UI_THEME.dangerRed,
+        },
+        {
+          text: `Total (${settlerPreview.knownTileCount}/19): ${settlerPreview.totalFood}F / ${settlerPreview.totalShields}S / ${settlerPreview.totalTrade}T`,
+          color: UI_THEME.titleGold,
+        },
+        ...(tags.length > 0 ? [{ text: `Site Traits: ${tags.join(" | ")}`, color: UI_THEME.accentCyan }] : []),
+      ];
+      drawTooltipBox(
+        this.sdl,
+        tx,
+        ty,
+        lines,
+        this.drawText,
+        settlerPreview.valid ? UI_THEME.positiveGreen : UI_THEME.dangerRed,
+        camera.viewportW,
+        camera.viewportH,
+      );
+    }
+
     if (
-      controller.openCityModalId === null &&
-      !controller.techModalOpen &&
-      !controller.optionsModalOpen &&
-      !controller.govModalOpen &&
-      !controller.diploModalOpen &&
+      !anyModalOpen &&
       controller.selectedUnitId !== null &&
       controller.hoverOdds &&
       controller.hoveredHex
@@ -811,10 +918,42 @@ export class ClientRenderer {
     }
 
     if (stackCount > 1) {
-      this.drawText(`+${stackCount - 1}`, barX + barW + 3, barY - 4, 255, 240, 140);
+      drawPillBadge(
+        this.sdl,
+        barX + barW + 3,
+        barY - 3,
+        `x${stackCount}`,
+        [24, 34, 52],
+        [240, 210, 120],
+        [255, 240, 165],
+        this.drawText,
+      );
     }
-    if (unit.fortified) {
-      this.drawText("F", barX - 12, barY - 4, 170, 220, 255);
+    if (unit.veteranLevel > 0) {
+      const stars = "*".repeat(Math.min(3, unit.veteranLevel));
+      this.drawText(stars, barX + 2, barY - 14, 255, 224, 110, "small");
+    }
+    const orderTag =
+      unit.standingOrder?.autoMode === "explore"
+        ? "A-E"
+        : unit.standingOrder?.autoMode === "worker"
+          ? "A-W"
+          : unit.standingOrder && unit.standingOrder.path.length > 0
+            ? "GOTO"
+            : unit.fortified
+              ? "FRT"
+              : null;
+    if (orderTag) {
+      drawPillBadge(
+        this.sdl,
+        barX - (orderTag.length * 7 + 12),
+        barY - 3,
+        orderTag,
+        [22, 34, 54],
+        [135, 195, 248],
+        [195, 232, 255],
+        this.drawText,
+      );
     }
   }
 
@@ -823,10 +962,10 @@ export class ClientRenderer {
     const H = camera.viewportH;
     this.hudButtons = [];
 
-    this.sdl.setDrawColor(20, 25, 36, 238);
+    this.sdl.setDrawColor(UI_THEME.hudBarBg[0], UI_THEME.hudBarBg[1], UI_THEME.hudBarBg[2], UI_THEME.hudBarBg[3]);
     this.sdl.fillRect(0, 0, W, TOP_BAR_H);
-    this.sdl.setDrawColor(60, 72, 95, 255);
-    this.sdl.drawLine(0, TOP_BAR_H, W, TOP_BAR_H);
+    this.sdl.setDrawColor(UI_THEME.borderGold[0], UI_THEME.borderGold[1], UI_THEME.borderGold[2], 185);
+    this.sdl.drawLine(0, TOP_BAR_H - 1, W, TOP_BAR_H - 1);
 
     const aliveCount = view.players.filter((p) => p.alive).length;
     const readyCount = controller.readyPlayerIds.length;

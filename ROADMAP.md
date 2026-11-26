@@ -129,10 +129,6 @@ Source of truth on disk: `/usr/share/freeciv/civ2civ3/*.ruleset` and `README.civ
 - [x] **Empire Advisor & City/Unit List (`@arete/client-sdl`)**: Added the unified 4-tab Empire & Analytics modal (`empire-modal.ts`, `[F2]` / `[F9]` / HUD `Empire [F2]`) with a sortable Cities table (click-to-open City Modal, inline `CityGovernorFocus` cycling, Disorder/Celebrating badges) and dynamic role-grouped Military overview (click-to-center on unit).
 - [x] **Demographics & Score/Power Graphs (`@arete/client-sdl`)**: Added a 7-row Civ 4-style Demographics table (rank `1..N` vs. anonymous best/average/worst) and multi-series Nation-colored line graphs (`Score`, `Power`, `Science`, `Culture`, `Population`) usable both mid-game (fog-respecting) and in the Replay Viewer (`Graphs [F9]`).
 
----
-
-## Upcoming Milestones
-
-### Milestone 16 — Final UI Rework & Visual Polish (Pre-1.0)
-- [ ] **Cohesive Visual Redesign (`@arete/client-sdl`)**: Unify typography, spacing, panels, buttons, tooltips, color hierarchy, and responsive layout across the Main Menu, HUD, City Modal, Tech Tree, Diplomacy/Dialogue, Civilopedia, Advisors/Graphs, and Replay Viewer once all game screens are feature-complete.
-- [ ] **Map Readability & UX Polish**: Settler 19-tile city-radius yield preview on hover, crisp combat/capture map markers, polished unit stack & standing-order indicators, and expanded SFX cues across diplomacy, wonders, and tech unlocks.
+### Milestone 16 — Final UI Rework & Visual Polish (Pre-1.0) `[COMPLETED]`
+- [x] **Cohesive Visual Redesign (`@arete/client-sdl`)**: Added a 4-tier TTF typography scale (`small` / `body` / `heading` / `title` in `sdl3.ts`) and shared **Imperial Slate & Gold** design system (`ui-theme.ts`: unified modal frames, drop shadows, gold top accent bars, buttons, pill badges, and tooltips) applied across Main Menu, HUD, City, Tech Tree, Diplomacy, Government, Civilopedia, and Empire/Graphs screens.
+- [x] **Map Readability & UX Polish**: Added fog-safe Settler 19-tile city-radius yield preview on hover (`settler-preview.ts` + Pass 3/4 overlays with per-tile `F/S/T`, validity checks, and `Freshwater`/`Coastal` tooltip), last-turn combat/bombard/capture/founding/wonder Pass 4 map markers, polished unit stack (`xN`), veteran star, and standing-order (`A-E`/`A-W`/`GOTO`/`FRT`) badges, and expanded semantic SFX cues (`diplomacy`, `war`, `wonder`, `city_founded`, `city_captured`, `promotion`).

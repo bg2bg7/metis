@@ -13,6 +13,7 @@ import {
 import { HexemplioAtlas, UNIT_TAG } from "./atlas";
 import type { DrawTextFn } from "./city-modal";
 import type { Sdl3Context } from "./sdl3";
+import { drawModalFrame } from "./ui-theme";
 
 export type EmpireModalTab = "cities" | "military" | "demographics" | "graphs";
 export type CitySortCol =
@@ -267,24 +268,10 @@ export class EmpireModalRenderer {
       state.tab = "graphs";
     }
 
-    sdl.setDrawColor(6, 10, 16, 195);
-    sdl.fillRect(0, 0, viewportW, viewportH);
-
-    const modalW = Math.min(1100, viewportW - 36);
-    const modalH = Math.min(680, viewportH - 36);
-    const mx = Math.floor((viewportW - modalW) / 2);
-    const my = Math.floor((viewportH - modalH) / 2);
-
-    sdl.setDrawColor(20, 26, 38, 252);
-    sdl.fillRect(mx, my, modalW, modalH);
-    sdl.setDrawColor(105, 140, 195, 255);
-    sdl.drawRect(mx, my, modalW, modalH);
-
-    // Header
     const title = observerMode
       ? `World Analytics & History  (Turn ${view.turn} — Observer)`
       : `Empire Advisors & Analytics  (Turn ${view.turn})`;
-    drawText(title, mx + 16, my + 14, 252, 236, 168);
+    const { mx, my, modalW, modalH } = drawModalFrame(sdl, viewportW, viewportH, 1100, 680, title, drawText);
 
     // Close button
     const closeW = 104;

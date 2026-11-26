@@ -67,6 +67,13 @@ export interface HoverOddsPreview {
   readonly isBombard: boolean;
 }
 
+export interface MapEventMarker {
+  readonly coord: HexCoord;
+  readonly kind: "combat_win" | "combat_loss" | "bombard" | "capture" | "founded" | "nuke" | "wonder";
+  readonly label: string;
+  readonly turn: number;
+}
+
 export interface ClientOptions {
   showTileBorders: boolean;
   showNationalBorders: boolean;
@@ -116,6 +123,7 @@ export class ClientController {
     soundEnabled: true,
   };
   eventLog: EventLogEntry[] = [];
+  recentMapMarkers: MapEventMarker[] = [];
   private nextEventLogId = 1;
   eventFeedExpanded = false;
   eventFeedScroll = 0;
@@ -291,6 +299,7 @@ export class ClientController {
         ) {
           this.openCityModalId = null;
         }
+        this.recentMapMarkers = [];
         const playedSfx = new Set<SoundEffectId>();
         const cueSfx = (sfx: SoundEffectId) => {
           if (!playedSfx.has(sfx)) {
@@ -306,11 +315,42 @@ export class ClientController {
           }
           if (ev.type === "combat_resolved") {
             cueSfx("combat");
+            this.recentMapMarkers.push({
+              coord: ev.coord,
+              kind: ev.attackerWon ? "combat_win" : "combat_loss",
+              label: ev.attackerWon ? "ATK WIN" : "DEF HELD",
+              turn: msg.view.turn,
+            });
             this.statusMessage = ev.attackerWon
               ? `Victory! Attacker survived (${ev.attackerHpLeft} HP)`
               : `Defeat! Defender survived (${ev.defenderHpLeft} HP)`;
+          } else if (ev.type === "tile_bombarded") {
+            cueSfx("combat");
+            this.recentMapMarkers.push({
+              coord: ev.coord,
+              kind: "bombard",
+              label: "BOMBARD",
+              turn: msg.view.turn,
+            });
+          } else if (ev.type === "city_captured") {
+            cueSfx("city_captured");
+            const capCity = msg.view.cities.find((c) => c.id === ev.cityId);
+            if (capCity) {
+              this.recentMapMarkers.push({
+                coord: { col: capCity.col, row: capCity.row },
+                kind: "capture",
+                label: "CAPTURED",
+                turn: msg.view.turn,
+              });
+            }
           } else if (ev.type === "city_founded") {
-            cueSfx("tech");
+            cueSfx("city_founded");
+            this.recentMapMarkers.push({
+              coord: ev.coord,
+              kind: "founded",
+              label: "FOUNDED",
+              turn: msg.view.turn,
+            });
             this.statusMessage = `Founded ${ev.name}!`;
           } else if (ev.type === "tech_researched") {
             cueSfx("tech");
@@ -324,12 +364,14 @@ export class ClientController {
             cueSfx("error");
             this.statusMessage = `Civil Disorder in city #${ev.cityId}!`;
           } else if (ev.type === "first_contact") {
-            cueSfx("turn");
+            cueSfx("diplomacy");
             const otherId = ev.playerA === msg.view.self.id ? ev.playerB : ev.playerA;
             this.lastDiploEventByPlayer.set(otherId, { trigger: "first_contact", turn: msg.view.turn });
             if (this.selectedDiploPlayerId === null) this.selectedDiploPlayerId = otherId;
             this.statusMessage = `First contact established with a foreign nation! Press [P] for Diplomacy.`;
           } else if (ev.type === "diplomacy_changed") {
+            if (ev.state === "war") cueSfx("war");
+            else cueSfx("diplomacy");
             const otherId = ev.playerA === msg.view.self.id ? ev.playerB : ev.playerA;
             const trigger: DialogueTrigger | null =
               ev.state === "war"
@@ -345,9 +387,10 @@ export class ClientController {
               this.lastDiploEventByPlayer.set(otherId, { trigger, turn: msg.view.turn });
             }
           } else if (ev.type === "treaty_proposed") {
-            cueSfx("turn");
+            cueSfx("diplomacy");
             this.statusMessage = `New treaty proposal received! Press [P] to review.`;
           } else if (ev.type === "treaty_accepted") {
+            cueSfx("diplomacy");
             const otherId = ev.fromPlayerId === msg.view.self.id ? ev.toPlayerId : ev.fromPlayerId;
             this.lastDiploEventByPlayer.set(otherId, { trigger: "treaty_accepted", turn: msg.view.turn });
           } else if (ev.type === "treaty_rejected") {
@@ -357,19 +400,34 @@ export class ClientController {
             cueSfx("complete");
             this.statusMessage = `Trade route established! +${ev.oneTimeGold}g bonus (+${ev.tradePerTurn} trade/turn)`;
           } else if (ev.type === "embassy_established") {
-            cueSfx("complete");
+            cueSfx("diplomacy");
             this.statusMessage = `Embassy established!`;
           } else if (ev.type === "unit_upgraded") {
-            cueSfx("complete");
+            cueSfx("promotion");
             this.statusMessage = `Upgraded ${UNIT_TYPES[ev.fromType].name} -> ${UNIT_TYPES[ev.toType].name} (${ev.costGold}g)`;
           } else if (ev.type === "production_bought") {
             cueSfx("complete");
             this.statusMessage = `Rush-bought production for ${ev.costGold}g!`;
           } else if (ev.type === "wonder_built") {
-            cueSfx("fanfare");
+            cueSfx("wonder");
+            const wCity = msg.view.cities.find((c) => c.id === ev.cityId);
+            if (wCity) {
+              this.recentMapMarkers.push({
+                coord: { col: wCity.col, row: wCity.row },
+                kind: "wonder",
+                label: "WONDER",
+                turn: msg.view.turn,
+              });
+            }
             this.statusMessage = `${BUILDINGS[ev.buildingId].name} has been completed!`;
           } else if (ev.type === "nuke_detonated") {
             cueSfx("explosion");
+            this.recentMapMarkers.push({
+              coord: ev.coord,
+              kind: "nuke",
+              label: ev.interceptedBySdi ? "SDI BLOCK" : "NUKE!",
+              turn: msg.view.turn,
+            });
             this.statusMessage = ev.interceptedBySdi
               ? `Nuclear missile intercepted by SDI Defense!`
               : `Nuclear strike detonated! (${ev.destroyedUnitIds.length} units destroyed)`;

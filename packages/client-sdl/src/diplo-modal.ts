@@ -13,6 +13,7 @@ import {
 } from "@arete/shared";
 import type { DrawTextFn } from "./city-modal";
 import type { Sdl3Context } from "./sdl3";
+import { drawModalFrame } from "./ui-theme";
 
 export type DiploModalHit =
   | { readonly kind: "close" }
@@ -139,28 +140,20 @@ export class DiploModalRenderer {
     const sdl = this.sdl;
     const selfId = view.self.id;
 
-    sdl.setDrawColor(6, 10, 16, 185);
-    sdl.fillRect(0, 0, viewportW, viewportH);
-
-    const modalW = Math.min(980, viewportW - 36);
-    const modalH = Math.min(640, viewportH - 36);
-    const mx = Math.floor((viewportW - modalW) / 2);
-    const my = Math.floor((viewportH - modalH) / 2);
-
-    sdl.setDrawColor(20, 26, 38, 252);
-    sdl.fillRect(mx, my, modalW, modalH);
-    sdl.setDrawColor(100, 130, 180, 255);
-    sdl.drawRect(mx, my, modalW, modalH);
-
-    drawText("Diplomacy & Foreign Leaders", mx + 18, my + 14, 250, 245, 210);
+    const { mx, my, modalW, modalH } = drawModalFrame(
+      sdl,
+      viewportW,
+      viewportH,
+      980,
+      640,
+      "Diplomacy & Foreign Leaders",
+      drawText,
+    );
 
     const closeW = 104;
     const closeX = mx + modalW - closeW - 14;
     const closeY = my + 10;
     this.drawBtn(closeX, closeY, closeW, 28, "Close [Esc]", [110, 42, 46], [220, 120, 125], { kind: "close" }, drawText);
-
-    sdl.setDrawColor(65, 80, 108, 255);
-    sdl.drawLine(mx + 14, my + 46, mx + modalW - 14, my + 46);
 
     const treatyH = 148;
     const bodyY = my + 54;

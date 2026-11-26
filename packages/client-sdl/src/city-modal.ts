@@ -36,7 +36,7 @@ import {
   HEX_TILE_W,
   hexToWorldTopLeft,
 } from "./hex-projection";
-import type { Sdl3Context } from "./sdl3";
+import type { FontVariant, Sdl3Context } from "./sdl3";
 
 export type CityModalHit =
   | { readonly kind: "close" }
@@ -86,7 +86,15 @@ function turnsText(remaining: number, rate: number): string {
   return `${Math.ceil(remaining / rate)}t`;
 }
 
-export type DrawTextFn = (text: string, x: number, y: number, r?: number, g?: number, b?: number) => void;
+export type DrawTextFn = (
+  text: string,
+  x: number,
+  y: number,
+  r?: number,
+  g?: number,
+  b?: number,
+  variant?: FontVariant,
+) => void;
 
 export class CityModalRenderer {
   private readonly sdl: Sdl3Context;

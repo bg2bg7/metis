@@ -54,6 +54,7 @@ import {
   type SdlEvent,
   type Sdl3Context,
 } from "./sdl3";
+import { drawModalFrame } from "./ui-theme";
 
 export type CivilopediaHit =
   | { readonly kind: "close" }
@@ -379,22 +380,7 @@ export class CivilopediaModalRenderer {
     this.hitBoxes = [];
     const sdl = this.sdl;
 
-    // Dim backdrop (overlays any active modal or Main Menu cleanly)
-    sdl.setDrawColor(4, 8, 14, 210);
-    sdl.fillRect(0, 0, viewportW, viewportH);
-
-    const modalW = Math.min(1120, viewportW - 36);
-    const modalH = Math.min(700, viewportH - 36);
-    const mx = Math.floor((viewportW - modalW) / 2);
-    const my = Math.floor((viewportH - modalH) / 2);
-
-    sdl.setDrawColor(18, 24, 36, 254);
-    sdl.fillRect(mx, my, modalW, modalH);
-    sdl.setDrawColor(115, 150, 205, 255);
-    sdl.drawRect(mx, my, modalW, modalH);
-
-    // --- Header Bar ---
-    drawText("CIVILOPEDIA", mx + 16, my + 14, 252, 232, 155);
+    const { mx, my, modalW, modalH } = drawModalFrame(sdl, viewportW, viewportH, 1120, 700, "CIVILOPEDIA", drawText);
 
     const canBack = state.canGoBack();
     const canFwd = state.canGoForward();

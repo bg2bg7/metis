@@ -2,6 +2,7 @@ import type { PlayerView } from "@arete/engine";
 import { GOVERNMENT_ORDER, GOVERNMENTS, TECHS, type CivilopediaRef, type GovernmentId } from "@arete/shared";
 import type { DrawTextFn } from "./city-modal";
 import type { Sdl3Context } from "./sdl3";
+import { drawModalFrame } from "./ui-theme";
 
 export type GovModalHit =
   | { readonly kind: "close" }
@@ -58,26 +59,11 @@ export class GovModalRenderer {
     const curGov = GOVERNMENTS[self.government];
     const known = new Set(self.knownTechs);
 
-    // Dim backdrop
-    sdl.setDrawColor(6, 10, 16, 185);
-    sdl.fillRect(0, 0, viewportW, viewportH);
-
-    const modalW = Math.min(860, viewportW - 40);
-    const modalH = Math.min(580, viewportH - 40);
-    const mx = Math.floor((viewportW - modalW) / 2);
-    const my = Math.floor((viewportH - modalH) / 2);
-
-    sdl.setDrawColor(22, 28, 40, 252);
-    sdl.fillRect(mx, my, modalW, modalH);
-    sdl.setDrawColor(100, 130, 180, 255);
-    sdl.drawRect(mx, my, modalW, modalH);
-
-    // Header
     const govTitle =
       self.government === "anarchy"
         ? `Government: Anarchy (${self.anarchyTurnsLeft}t -> ${self.targetGovernment ? GOVERNMENTS[self.targetGovernment].name : "Choose"})`
         : `Government: ${curGov.name}  (Max Rate: ${curGov.maxRatePct}%)`;
-    drawText(govTitle, mx + 18, my + 14, 250, 245, 210);
+    const { mx, my, modalW, modalH } = drawModalFrame(sdl, viewportW, viewportH, 860, 580, govTitle, drawText, 40);
 
     // Close button
     const closeW = 104;
@@ -89,9 +75,6 @@ export class GovModalRenderer {
     sdl.drawRect(closeX, closeY, closeW, 28);
     drawText("Close [Esc]", closeX + 10, closeY + 5, 255, 235, 235);
     this.hitBoxes.push({ x: closeX, y: closeY, w: closeW, h: 28, action: { kind: "close" } });
-
-    sdl.setDrawColor(65, 80, 108, 255);
-    sdl.drawLine(mx + 14, my + 46, mx + modalW - 14, my + 46);
 
     // Top-left: Tax / Luxury / Science rates
     const leftX = mx + 18;

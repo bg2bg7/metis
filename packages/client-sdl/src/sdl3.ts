@@ -150,15 +150,31 @@ export function packColor(r: number, g: number, b: number, a = 255): number {
   return ((r & 0xff) | ((g & 0xff) << 8) | ((b & 0xff) << 16) | ((a & 0xff) << 24)) >>> 0;
 }
 
+export type FontVariant = "small" | "body" | "heading" | "title";
+
+const FONT_SIZES: Record<FontVariant, number> = {
+  small: 13,
+  body: 15,
+  heading: 18,
+  title: 24,
+};
+
 export class Sdl3Context {
   readonly window: Pointer;
   readonly renderer: Pointer;
   readonly font: Pointer | null;
+  private readonly fonts: Partial<Record<FontVariant, Pointer>>;
 
-  private constructor(window: Pointer, renderer: Pointer, font: Pointer | null) {
+  private constructor(
+    window: Pointer,
+    renderer: Pointer,
+    font: Pointer | null,
+    fonts: Partial<Record<FontVariant, Pointer>>,
+  ) {
     this.window = window;
     this.renderer = renderer;
     this.font = font;
+    this.fonts = fonts;
   }
 
   static create(title: string, width: number, height: number, fontPath: string | null): Sdl3Context {
@@ -185,12 +201,16 @@ export class Sdl3Context {
     const renderer = Number(renOut[0]) as unknown as Pointer;
     sdlLib.symbols.SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
 
-    let font: Pointer | null = null;
+    const fonts: Partial<Record<FontVariant, Pointer>> = {};
     if (fontPath) {
-      font = (ttfLib.symbols.TTF_OpenFont(cstr(fontPath), 15) as Pointer | null) ?? null;
+      for (const [variant, size] of Object.entries(FONT_SIZES) as Array<[FontVariant, number]>) {
+        const opened = (ttfLib.symbols.TTF_OpenFont(cstr(fontPath), size) as Pointer | null) ?? null;
+        if (opened) fonts[variant] = opened;
+      }
     }
+    const font = fonts.body ?? null;
 
-    return new Sdl3Context(window, renderer, font);
+    return new Sdl3Context(window, renderer, font, fonts);
   }
 
   setDrawColor(r: number, g: number, b: number, a = 255): void {
@@ -289,9 +309,17 @@ export class Sdl3Context {
     sdlLib.symbols.SDL_RenderTexture(this.renderer, tex, null, ptr(dstRectBuf));
   }
 
-  createTextTexture(text: string, r: number, g: number, b: number, a = 255): { tex: Pointer; w: number; h: number } | null {
-    if (!this.font || !text) return null;
-    const surf = ttfLib.symbols.TTF_RenderText_Blended(this.font, cstr(text), 0n, packColor(r, g, b, a));
+  createTextTexture(
+    text: string,
+    r: number,
+    g: number,
+    b: number,
+    a = 255,
+    variant: FontVariant = "body",
+  ): { tex: Pointer; w: number; h: number } | null {
+    const activeFont = this.fonts[variant] ?? this.font;
+    if (!activeFont || !text) return null;
+    const surf = ttfLib.symbols.TTF_RenderText_Blended(activeFont, cstr(text), 0n, packColor(r, g, b, a));
     if (!surf) return null;
     const tex = sdlLib.symbols.SDL_CreateTextureFromSurface(this.renderer, surf) as Pointer | null;
     sdlLib.symbols.SDL_DestroySurface(surf);
@@ -383,7 +411,16 @@ export class Sdl3Context {
   }
 
   destroy(): void {
-    if (this.font) ttfLib.symbols.TTF_CloseFont(this.font);
+    const closed = new Set<Pointer>();
+    for (const f of Object.values(this.fonts)) {
+      if (f && !closed.has(f)) {
+        closed.add(f);
+        ttfLib.symbols.TTF_CloseFont(f);
+      }
+    }
+    if (this.font && !closed.has(this.font)) {
+      ttfLib.symbols.TTF_CloseFont(this.font);
+    }
     sdlLib.symbols.SDL_DestroyRenderer(this.renderer);
     sdlLib.symbols.SDL_DestroyWindow(this.window);
     ttfLib.symbols.TTF_Quit();

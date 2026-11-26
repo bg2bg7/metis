@@ -17,6 +17,7 @@ import type { DrawTextFn } from "./city-modal";
 import type { ClientController } from "./client-state";
 import type { Sdl3Context } from "./sdl3";
 import { buildTechTreeLayout, type TechTreeLayout } from "./tech-layout";
+import { drawModalFrame } from "./ui-theme";
 
 export type TechModalHit =
   | { readonly kind: "close" }
@@ -92,34 +93,20 @@ export class TechModalRenderer {
     this.hitBoxes = [];
     const sdl = this.sdl;
 
-    // Dim backdrop
-    sdl.setDrawColor(6, 10, 16, 195);
-    sdl.fillRect(0, 0, viewportW, viewportH);
-
-    const modalW = Math.min(1180, viewportW - 36);
-    const modalH = Math.min(720, viewportH - 36);
-    const mx = Math.floor((viewportW - modalW) / 2);
-    const my = Math.floor((viewportH - modalH) / 2);
-
-    // Outer frame
-    sdl.setDrawColor(20, 26, 38, 252);
-    sdl.fillRect(mx, my, modalW, modalH);
-    sdl.setDrawColor(100, 130, 180, 255);
-    sdl.drawRect(mx, my, modalW, modalH);
-
     // Header
     const known = new Set<TechId>(view.self.knownTechs);
     const curTech = view.self.currentResearch;
     const goalTech = view.self.researchGoal;
     const goalChain = goalTech ? new Set<TechId>(getMissingPrereqChain(goalTech, known)) : new Set<TechId>();
 
-    drawText(
+    const { mx, my, modalW, modalH } = drawModalFrame(
+      sdl,
+      viewportW,
+      viewportH,
+      1180,
+      720,
       `Technology Tree  (${known.size}/${this.layout.nodes.length} known  |  Science: +${view.self.sciencePerTurn}/turn)`,
-      mx + 16,
-      my + 14,
-      245,
-      245,
-      215,
+      drawText,
     );
 
     // Close button

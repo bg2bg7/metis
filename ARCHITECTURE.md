@@ -120,8 +120,10 @@ arete/
     │   ├── bot-client.ts           # Legacy HeuristicAgent & HeuristicBot (retained for A/B benchmarks)
     │   └── sim-runner.ts           # `bun run sim` headless multi-bot WeGo sim & `--benchmark` A/B runner CLI
     └── client-sdl/src/
-        ├── sdl3.ts                 # bun:ffi bindings (libSDL3, libSDL3_image, libSDL3_ttf, text input)
-        ├── audio.ts                # Optional libSDL3_mixer 3.x SFX manager (no-op in headless mode)
+        ├── sdl3.ts                 # bun:ffi bindings (libSDL3, libSDL3_image, libSDL3_ttf 4-tier typography, text input)
+        ├── ui-theme.ts             # Shared Imperial Slate & Gold palette, modal frames, buttons, badges & tooltips
+        ├── settler-preview.ts      # Fog-safe Settler 19-tile city-radius yield preview & site validity calculator
+        ├── audio.ts                # Optional libSDL3_mixer 3.x SFX manager with semantic cues (no-op in headless mode)
         ├── spec-parser.ts          # Pure Freeciv .spec sprite-sheet parser
         ├── atlas.ts                # Lazy GPU texture atlas + tag mappings (NEAREST scale mode)
         ├── hex-projection.ts       # Flat-top Hexemplio projection (63x64) & Camera

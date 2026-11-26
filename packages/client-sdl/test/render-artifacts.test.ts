@@ -1,7 +1,10 @@
 import { describe, expect, it } from "bun:test";
 import { resolve } from "node:path";
 import { dlopen, FFIType, ptr } from "bun:ffi";
-import { HexemplioAtlas, HEX_TILE_H, HEX_TILE_W, hexToWorldTopLeft } from "@arete/client-sdl";
+import { createMemoryTransportPair } from "@arete/protocol";
+import { GameRoom } from "@arete/server";
+import { Camera, ClientController, HexemplioAtlas, HEX_TILE_H, HEX_TILE_W, hexToWorldTopLeft } from "@arete/client-sdl";
+import { ClientRenderer } from "../src/renderer";
 import { Sdl3Context } from "../src/sdl3";
 
 describe("SDL3 Hexemplio rendering artifact regression", () => {
@@ -67,5 +70,68 @@ describe("SDL3 Hexemplio rendering artifact regression", () => {
 
     atlas.destroy();
     sdl.destroy();
+  });
+
+  it("renders city labels on top of southern hex terrain and tile borders without clipping", async () => {
+    const lib = dlopen("libSDL3.so.0", {
+      SDL_SetHint: { args: [FFIType.cstring, FFIType.cstring], returns: FFIType.bool },
+      SDL_RenderReadPixels: { args: [FFIType.ptr, FFIType.ptr], returns: FFIType.ptr },
+      SDL_ReadSurfacePixel: {
+        args: [FFIType.ptr, FFIType.i32, FFIType.i32, FFIType.ptr, FFIType.ptr, FFIType.ptr, FFIType.ptr],
+        returns: FFIType.bool,
+      },
+      SDL_DestroySurface: { args: [FFIType.ptr], returns: FFIType.void },
+    });
+    lib.symbols.SDL_SetHint(Buffer.from("SDL_VIDEO_DRIVER\0"), Buffer.from("dummy\0"));
+    lib.symbols.SDL_SetHint(Buffer.from("SDL_RENDER_DRIVER\0"), Buffer.from("software\0"));
+
+    const sdl = Sdl3Context.create("CityLabelZ", 800, 600, null);
+    const atlas = new HexemplioAtlas(sdl, resolve(import.meta.dir, "../../../assets/hexemplio"));
+    const renderer = new ClientRenderer(sdl, atlas);
+    const camera = new Camera(800, 600);
+
+    const room = new GameRoom({
+      minPlayers: 1,
+      config: { seed: 42, width: 16, height: 12, wrapX: true, wrapY: false, turnMode: "alternating", maxTurns: 20 },
+    });
+    const pair = createMemoryTransportPair("p1");
+    room.attachConnection(pair.server);
+    const ctrl = new ClientController("Human", pair.client);
+    ctrl.connect();
+    await new Promise((r) => setTimeout(r, 10));
+
+    const settler = ctrl.view!.units.find((u) => u.type === "settlers")!;
+    ctrl.selectedUnitId = settler.id;
+    ctrl.issueUnitOrder("found_city");
+    await new Promise((r) => setTimeout(r, 10));
+
+    const city = ctrl.view!.cities[0]!;
+    ctrl.options.showTileBorders = true;
+    camera.centerOn(city, ctrl.view!.topology);
+    renderer.render(ctrl, camera);
+
+    // Sample the bottom half of the city label banner (which overlaps the southern hex!)
+    const tl = hexToWorldTopLeft(city);
+    const sx = Math.floor(tl.x - camera.x);
+    const sy = Math.floor(tl.y - camera.y);
+    const labelCenterX = Math.floor(sx + HEX_TILE_W * 0.5);
+    const labelBottomY = Math.floor(sy + HEX_TILE_H * 0.72 + 16);
+
+    const surf = lib.symbols.SDL_RenderReadPixels(sdl.renderer, null);
+    const r = new Uint8Array(1);
+    const g = new Uint8Array(1);
+    const b = new Uint8Array(1);
+    const a = new Uint8Array(1);
+    lib.symbols.SDL_ReadSurfacePixel(surf, labelCenterX, labelBottomY, ptr(r), ptr(g), ptr(b), ptr(a));
+
+    lib.symbols.SDL_DestroySurface(surf);
+    renderer.destroy();
+    atlas.destroy();
+    sdl.destroy();
+
+    // Dark banner background (approx 16..35, 20..40, 28..50) must be on top — NOT bright green grassland!
+    expect(r[0]!).toBeLessThan(60);
+    expect(g[0]!).toBeLessThan(60);
+    expect(b[0]!).toBeLessThan(70);
   });
 });

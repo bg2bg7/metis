@@ -76,8 +76,8 @@ export class ClientRenderer {
     this.optionsModal = new OptionsModalRenderer(sdl);
   }
 
-  private drawText = (text: string, x: number, y: number, r = 240, g = 240, b = 245): void => {
-    if (!text) return;
+  private getTextEntry(text: string, r = 240, g = 240, b = 245): CachedText | null {
+    if (!text) return null;
     const key = `${r},${g},${b}:${text}`;
     let entry = this.textCache.get(key);
     if (!entry) {
@@ -88,10 +88,16 @@ export class ClientRenderer {
         this.textCache.clear();
       }
       const created = this.sdl.createTextTexture(text, r, g, b, 255);
-      if (!created) return;
+      if (!created) return null;
       entry = created;
       this.textCache.set(key, entry);
     }
+    return entry;
+  }
+
+  private drawText = (text: string, x: number, y: number, r = 240, g = 240, b = 245): void => {
+    const entry = this.getTextEntry(text, r, g, b);
+    if (!entry) return;
     this.sdl.drawFullTexture(entry.tex, x, y, entry.w, entry.h);
   };
 
@@ -158,7 +164,16 @@ export class ClientRenderer {
 
     const wrapShifts = topology.wrapX ? [-mapPixelW, 0, mapPixelW] : [0];
 
-    // Painter's order: draw row by row, even columns (higher Y) then odd columns (+0.5 row)
+    // Collect culled visible tiles once in north-to-south painter's order
+    const visibleDraws: Array<{
+      readonly tile: TileView;
+      readonly idx: number;
+      readonly sx: number;
+      readonly sy: number;
+      readonly city: CityView | undefined;
+      readonly unitsHere: UnitView[] | undefined;
+    }> = [];
+
     for (let row = 0; row < topology.height; row++) {
       for (let parity = 0; parity <= 1; parity++) {
         for (let col = parity; col < topology.width; col += 2) {
@@ -167,90 +182,104 @@ export class ClientRenderer {
           if (tile.visibility === "unknown") continue;
 
           const tl = hexToWorldTopLeft({ col, row });
+          const city = cityByIdx.get(idx);
+          const unitsHere = unitsByIdx.get(idx);
+
           for (const shift of wrapShifts) {
             const sx = Math.floor((tl.x + shift - camera.x) * z);
             const sy = Math.floor((tl.y - camera.y) * z);
             if (sx + tileW < 0 || sx > camera.viewportW || sy + tileH < TOP_BAR_H || sy > camera.viewportH - BOTTOM_BAR_H) {
               continue;
             }
+            visibleDraws.push({ tile, idx, sx, sy, city, unitsHere });
+          }
+        }
+      }
+    }
 
-            this.drawTile(tile, sx, sy, tileW, tileH);
+    // Pass 1: Terrain tiles & optional hex tile borders
+    for (const d of visibleDraws) {
+      this.drawTile(d.tile, d.sx, d.sy, tileW, tileH);
+      if (controller.options.showTileBorders) {
+        this.drawHexOutline(d.sx, d.sy, z, 220, 230, 245, 70);
+      }
+    }
 
-            if (controller.options.showTileBorders) {
-              this.drawHexOutline(sx, sy, z, 220, 230, 245, 70);
-            }
+    // Pass 2: City & Unit sprites (above all terrain and grid borders)
+    for (const d of visibleDraws) {
+      if (d.city) {
+        this.drawCitySprite(d.city, d.sx, d.sy, tileW, tileH);
+      }
+      if (d.unitsHere && d.unitsHere.length > 0) {
+        const topUnit = d.unitsHere.find((u) => u.id === controller.selectedUnitId) ?? d.unitsHere[0]!;
+        this.drawUnitSprite(topUnit, d.sx, d.sy, tileW, tileH, topUnit.id === controller.selectedUnitId);
+      }
+    }
 
-            const city = cityByIdx.get(idx);
-            if (city) {
-              this.drawCity(city, sx, sy, tileW, tileH, controller.selectedCityId === city.id);
-            }
+    // Pass 3: Hover hex outline & selected-unit A* pathing (when no modal is open)
+    if (controller.openCityModalId === null && !controller.optionsModalOpen) {
+      if (controller.hoveredHex) {
+        const tl = hexToWorldTopLeft(controller.hoveredHex);
+        for (const shift of wrapShifts) {
+          const sx = Math.floor((tl.x + shift - camera.x) * z);
+          const sy = Math.floor((tl.y - camera.y) * z);
+          if (sx + tileW < 0 || sx > camera.viewportW) continue;
+          this.drawHexOutline(sx, sy, z, 255, 245, 140, 200);
+        }
+      }
 
-            const unitsHere = unitsByIdx.get(idx);
-            if (unitsHere && unitsHere.length > 0) {
-              const topUnit =
-                unitsHere.find((u) => u.id === controller.selectedUnitId) ?? unitsHere[0]!;
-              this.drawUnit(
-                topUnit,
-                unitsHere.length,
+      if (controller.selectedUnitId !== null && controller.hoverPath.length > 0) {
+        const stepSprite = this.atlas.getSprite("path.step");
+        for (const step of controller.hoverPath) {
+          const tl = hexToWorldTopLeft(step);
+          const center = hexToWorldCenter(step);
+          for (const shift of wrapShifts) {
+            const cx = (center.x + shift - camera.x) * z;
+            const cy = (center.y - camera.y) * z;
+            if (cx < 0 || cx > camera.viewportW) continue;
+            if (stepSprite) {
+              const sx = Math.floor((tl.x + shift - camera.x) * z);
+              const sy = Math.floor((tl.y - camera.y) * z);
+              this.sdl.setTextureColorMod(stepSprite.tex, 255, 255, 255);
+              this.sdl.drawTexture(
+                stepSprite.tex,
+                stepSprite.rect.x,
+                stepSprite.rect.y,
+                stepSprite.rect.w,
+                stepSprite.rect.h,
                 sx,
                 sy,
                 tileW,
                 tileH,
-                topUnit.id === controller.selectedUnitId,
               );
+            } else {
+              this.sdl.setDrawColor(255, 230, 80, 220);
+              this.sdl.fillRect(cx - 4, cy - 4, 8, 8);
             }
           }
         }
       }
     }
 
-    // Only draw hover overlays and pathing when no modal is open
-    if (controller.openCityModalId !== null || controller.optionsModalOpen) return;
-
-    if (controller.hoveredHex) {
-      const tl = hexToWorldTopLeft(controller.hoveredHex);
-      for (const shift of wrapShifts) {
-        const sx = Math.floor((tl.x + shift - camera.x) * z);
-        const sy = Math.floor((tl.y - camera.y) * z);
-        if (sx + tileW < 0 || sx > camera.viewportW) continue;
-        this.drawHexOutline(sx, sy, z, 255, 245, 140, 200);
+    // Pass 4: World-space UI labels (city banners, unit HP/stack badges, combat odds)
+    // Rendered strictly above all terrain, tile borders, and sprites so nothing gets clipped.
+    for (const d of visibleDraws) {
+      if (d.unitsHere && d.unitsHere.length > 0) {
+        const topUnit = d.unitsHere.find((u) => u.id === controller.selectedUnitId) ?? d.unitsHere[0]!;
+        this.drawUnitBadge(topUnit, d.unitsHere.length, d.sx, d.sy, tileW, tileH);
+      }
+      if (d.city) {
+        this.drawCityLabel(d.city, d.sx, d.sy, tileW, tileH, controller.selectedCityId === d.city.id);
       }
     }
 
-    // Pathing dots ONLY when a unit is explicitly selected
-    if (controller.selectedUnitId !== null && controller.hoverPath.length > 0) {
-      const stepSprite = this.atlas.getSprite("path.step");
-      for (const step of controller.hoverPath) {
-        const tl = hexToWorldTopLeft(step);
-        const center = hexToWorldCenter(step);
-        for (const shift of wrapShifts) {
-          const cx = (center.x + shift - camera.x) * z;
-          const cy = (center.y - camera.y) * z;
-          if (cx < 0 || cx > camera.viewportW) continue;
-          if (stepSprite) {
-            const sx = (tl.x + shift - camera.x) * z;
-            const sy = (tl.y - camera.y) * z;
-            this.sdl.setTextureColorMod(stepSprite.tex, 255, 255, 255);
-            this.sdl.drawTexture(
-              stepSprite.tex,
-              stepSprite.rect.x,
-              stepSprite.rect.y,
-              stepSprite.rect.w,
-              stepSprite.rect.h,
-              sx,
-              sy,
-              tileW,
-              tileH,
-            );
-          } else {
-            this.sdl.setDrawColor(255, 230, 80, 220);
-            this.sdl.fillRect(cx - 4, cy - 4, 8, 8);
-          }
-        }
-      }
-    }
-
-    if (controller.selectedUnitId !== null && controller.hoverOdds && controller.hoveredHex) {
+    if (
+      controller.openCityModalId === null &&
+      !controller.optionsModalOpen &&
+      controller.selectedUnitId !== null &&
+      controller.hoverOdds &&
+      controller.hoveredHex
+    ) {
       const center = hexToWorldCenter(controller.hoveredHex);
       const sx = (center.x - camera.x) * z;
       const sy = (center.y - camera.y) * z - 36;
@@ -334,7 +363,12 @@ export class ClientRenderer {
     }
   }
 
-  private drawCity(
+  private drawCitySprite(city: CityView, sx: number, sy: number, w: number, h: number): void {
+    const sizeIdx = Math.min(4, Math.floor((city.size - 1) / 2));
+    this.drawSpriteAt(`city.celtic_city_${sizeIdx}`, sx, sy - h * 0.15, w, h * 1.15, 255);
+  }
+
+  private drawCityLabel(
     city: CityView,
     sx: number,
     sy: number,
@@ -342,29 +376,28 @@ export class ClientRenderer {
     h: number,
     selected: boolean,
   ): void {
-    const sizeIdx = Math.min(4, Math.floor((city.size - 1) / 2));
-    this.drawSpriteAt(`city.celtic_city_${sizeIdx}`, sx, sy - h * 0.15, w, h * 1.15, 255);
-
     const [r, g, b] = playerColor(city.ownerId);
     const label = `${city.name} [${city.size}]`;
-    const bx = sx + w * 0.15;
-    const by = sy + h * 0.72;
-    const bw = Math.max(w * 0.7, label.length * 8 + 12);
+    const entry = this.getTextEntry(label, 245, 245, 250);
+    const textW = entry ? entry.w : label.length * 8;
+    const bw = Math.max(76, textW + 16);
+    const bh = 22;
+    const bx = Math.floor(sx + (w - bw) * 0.5);
+    const by = Math.floor(sy + h * 0.72);
 
-    this.sdl.setDrawColor(18, 22, 30, 215);
-    this.sdl.fillRect(bx, by, bw, 20);
+    this.sdl.setDrawColor(16, 20, 28, 232);
+    this.sdl.fillRect(bx, by, bw, bh);
     this.sdl.setDrawColor(r, g, b, 255);
-    this.sdl.fillRect(bx, by, 5, 20);
-    if (selected) {
-      this.sdl.setDrawColor(255, 240, 120, 255);
-      this.sdl.drawRect(bx - 1, by - 1, bw + 2, 22);
+    this.sdl.fillRect(bx, by, 5, bh);
+    this.sdl.setDrawColor(selected ? 255 : 95, selected ? 240 : 115, selected ? 120 : 145, 255);
+    this.sdl.drawRect(bx, by, bw, bh);
+    if (entry) {
+      this.sdl.drawFullTexture(entry.tex, bx + 9, by + Math.floor((bh - entry.h) * 0.5), entry.w, entry.h);
     }
-    this.drawText(label, bx + 8, by + 2, 245, 245, 250);
   }
 
-  private drawUnit(
+  private drawUnitSprite(
     unit: UnitView,
-    stackCount: number,
     sx: number,
     sy: number,
     w: number,
@@ -386,15 +419,25 @@ export class ClientRenderer {
       this.sdl.setTextureColorMod(sp.tex, 255, 255, 255);
       this.sdl.drawTexture(sp.tex, sp.rect.x, sp.rect.y, sp.rect.w, sp.rect.h, ux, uy, uW, uH);
     }
+  }
 
+  private drawUnitBadge(
+    unit: UnitView,
+    stackCount: number,
+    sx: number,
+    sy: number,
+    w: number,
+    h: number,
+  ): void {
+    const uy = sy - h * 0.12;
     const [r, g, b] = playerColor(unit.ownerId);
     const barW = Math.max(24, w * 0.36);
-    const barX = sx + (w - barW) * 0.5;
-    const barY = uy + 2;
+    const barX = Math.floor(sx + (w - barW) * 0.5);
+    const barY = Math.floor(uy + 2);
     const maxHp = UNIT_TYPES[unit.type].hitpoints;
     const hpFrac = Math.max(0, Math.min(1, unit.hp / maxHp));
 
-    this.sdl.setDrawColor(20, 20, 20, 220);
+    this.sdl.setDrawColor(20, 20, 20, 225);
     this.sdl.fillRect(barX - 1, barY - 1, barW + 2, 10);
     this.sdl.setDrawColor(r, g, b, 255);
     this.sdl.fillRect(barX, barY, barW, 4);

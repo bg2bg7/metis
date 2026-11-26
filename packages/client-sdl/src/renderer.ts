@@ -38,7 +38,15 @@ import { SpaceModalRenderer } from "./space-modal";
 import { SpyModalRenderer } from "./spy-modal";
 import { StackPanelRenderer } from "./stack-panel";
 import { TechModalRenderer } from "./tech-modal";
-import { drawPillBadge, drawTooltipBox, UI_THEME } from "./ui-theme";
+import {
+  drawPillBadge,
+  drawTooltipBox,
+  fitTextToWidth,
+  measureText,
+  UI_THEME,
+  type DrawTextFn,
+  type DrawTextOptions,
+} from "./ui-theme";
 
 export const TOP_BAR_H = 38;
 export const BOTTOM_BAR_H = 96;
@@ -99,10 +107,21 @@ interface CachedText {
   h: number;
 }
 
+export interface RenderedTextSpan {
+  readonly text: string;
+  readonly x: number;
+  readonly y: number;
+  readonly w: number;
+  readonly h: number;
+  readonly variant: FontVariant;
+}
+
 export class ClientRenderer {
   private readonly sdl: Sdl3Context;
   private readonly atlas: HexemplioAtlas;
   private readonly textCache = new Map<string, CachedText>();
+  /** Optional diagnostic hook used by headless UI bounds tests. */
+  onTextDraw: ((span: RenderedTextSpan) => void) | null = null;
   readonly cityModal: CityModalRenderer;
   readonly techModal: TechModalRenderer;
   readonly optionsModal: OptionsModalRenderer;
@@ -224,19 +243,78 @@ export class ClientRenderer {
     return entry;
   }
 
-  private drawText = (
-    text: string,
-    x: number,
-    y: number,
-    r = 240,
-    g = 240,
-    b = 245,
-    variant: FontVariant = "body",
-  ): void => {
-    const entry = this.getTextEntry(text, r, g, b, variant);
-    if (!entry) return;
-    this.sdl.drawFullTexture(entry.tex, x, y, entry.w, entry.h);
-  };
+  private readonly drawText: DrawTextFn = Object.assign(
+    (
+      text: string,
+      x: number,
+      y: number,
+      r = 240,
+      g = 240,
+      b = 245,
+      variant: FontVariant = "body",
+      opts?: DrawTextOptions,
+    ): void => {
+      if (!text) return;
+      let activeVariant: FontVariant = variant;
+      let finalText = text;
+      const maxWidth = opts?.maxWidth;
+
+      if (maxWidth !== undefined) {
+        if (maxWidth <= 0) return;
+        let measured = this.sdl.measureText(finalText, activeVariant);
+        if (measured.w > maxWidth && opts?.shrinkToFit) {
+          if (activeVariant === "title") {
+            activeVariant = "heading";
+            measured = this.sdl.measureText(finalText, activeVariant);
+          }
+          if (measured.w > maxWidth && activeVariant === "heading") {
+            activeVariant = "body";
+            measured = this.sdl.measureText(finalText, activeVariant);
+          }
+          if (measured.w > maxWidth && activeVariant === "body") {
+            activeVariant = "small";
+            measured = this.sdl.measureText(finalText, activeVariant);
+          }
+        }
+        if (measured.w > maxWidth) {
+          finalText = fitTextToWidth(this.drawText, finalText, maxWidth, activeVariant);
+          if (!finalText) return;
+        }
+      }
+
+      const entry = this.getTextEntry(finalText, r, g, b, activeVariant);
+      if (!entry) return;
+
+      let drawX = x;
+      if (maxWidth !== undefined) {
+        if (opts?.align === "center") {
+          drawX = Math.floor(x + Math.max(0, (maxWidth - entry.w) / 2));
+        } else if (opts?.align === "right") {
+          drawX = Math.floor(x + Math.max(0, maxWidth - entry.w));
+        }
+      }
+
+      const drawY =
+        opts?.centerHeight !== undefined
+          ? Math.floor(y + (opts.centerHeight - entry.h) / 2)
+          : y;
+
+      this.sdl.drawFullTexture(entry.tex, drawX, drawY, entry.w, entry.h);
+      if (this.onTextDraw) {
+        this.onTextDraw({
+          text: finalText,
+          x: drawX,
+          y: drawY,
+          w: entry.w,
+          h: entry.h,
+          variant: activeVariant,
+        });
+      }
+    },
+    {
+      measure: (text: string, variant: FontVariant = "body") => this.sdl.measureText(text, variant),
+    },
+  );
 
   render(controller: ClientController, camera: Camera): void {
     const sdl = this.sdl;
@@ -708,11 +786,19 @@ export class ClientRenderer {
       const label = controller.hoverOdds.isBombard
         ? `Bombard ${controller.hoverOdds.defenderName}`
         : `Win ${controller.hoverOdds.winPct}% (${controller.hoverOdds.attackerName} vs ${controller.hoverOdds.defenderName})`;
-      this.sdl.setDrawColor(20, 20, 28, 220);
-      this.sdl.fillRect(sx - 10, sy - 4, label.length * 8.5 + 20, 24);
+      const lm = measureText(this.drawText, label, "small");
+      const boxW = Math.ceil(lm.w) + 20;
+      const boxH = Math.max(22, Math.ceil(lm.h) + 8);
+      const bx = Math.max(8, Math.min(camera.viewportW - boxW - 8, Math.floor(sx - 10)));
+      const by = Math.max(TOP_BAR_H + 4, Math.min(camera.viewportH - BOTTOM_BAR_H - boxH - 4, Math.floor(sy - 4)));
+      this.sdl.setDrawColor(20, 20, 28, 228);
+      this.sdl.fillRect(bx, by, boxW, boxH);
       this.sdl.setDrawColor(255, 190, 80, 255);
-      this.sdl.drawRect(sx - 10, sy - 4, label.length * 8.5 + 20, 24);
-      this.drawText(label, sx, sy, 255, 220, 120);
+      this.sdl.drawRect(bx, by, boxW, boxH);
+      this.drawText(label, bx + 10, by, 255, 220, 120, "small", {
+        maxWidth: boxW - 20,
+        centerHeight: boxH,
+      });
     }
   }
 
@@ -944,9 +1030,10 @@ export class ClientRenderer {
               ? "FRT"
               : null;
     if (orderTag) {
+      const tagW = Math.max(24, Math.ceil(measureText(this.drawText, orderTag, "small").w) + 12);
       drawPillBadge(
         this.sdl,
-        barX - (orderTag.length * 7 + 12),
+        barX - tagW - 3,
         barY - 3,
         orderTag,
         [22, 34, 54],
@@ -979,94 +1066,90 @@ export class ClientRenderer {
         ? ` | GW:${view.globalWarmingRiskPct}%`
         : "";
     const topLeftText = `Turn ${view.turn} | ${turnTag} | Gold: ${view.self.gold} (${netSign}${view.self.netGoldPerTurn}/t) | Cul: ${view.self.culture}${climateTag}`;
-    this.drawText(topLeftText, 12, 10, 235, 240, 250);
-
     const incomingTreaties = view.treaties.filter((t) => t.toPlayerId === view.self.id).length;
     const spaceLabel = view.self.spaceship.launched ? `Space [H] (T${view.self.spaceship.arrivalTurn})` : "Victory [H]";
-    const spaceW = view.self.spaceship.launched ? 124 : 88;
     const diploLabel = incomingTreaties > 0 ? `Diplo [P] (${incomingTreaties}!)` : "Diplo [P]";
-    const diploW = incomingTreaties > 0 ? 116 : 84;
     const govLabel = `Gov [V]: ${GOVERNMENTS[view.self.government].name}`;
-    const govW = Math.max(132, govLabel.length * 7.6 + 14);
     const resLabel = `Tech [T]: ${researchName}`;
-    const resW = Math.max(150, resLabel.length * 7.6 + 14);
-    const optW = 82;
-    const resetW = 88;
-    const endW = 136;
-    const endX = W - endW - 10;
-    const resetX = endX - resetW - 6;
-    const optX = resetX - optW - 6;
-    const resX = optX - resW - 6;
-    const govX = resX - govW - 6;
-    const diploX = govX - diploW - 6;
-    const spaceX = diploX - spaceW - 6;
-    const pediaW = 34;
-    const pediaX = spaceX - pediaW - 6;
-    const empW = 90;
-    const empX = pediaX - empW - 6;
+    const endLabel = controller.committed ? "Uncommit [Enter]" : "Commit [Enter]";
 
-    this.sdl.setDrawColor(46, 54, 78, 255);
-    this.sdl.fillRect(empX, 5, empW, 28);
-    this.sdl.setDrawColor(145, 175, 228, 255);
-    this.sdl.drawRect(empX, 5, empW, 28);
-    this.drawText("Empire [F2]", empX + 6, 10, 232, 238, 252);
-    this.hudButtons.push({ id: "open_empire", x: empX, y: 5, w: empW, h: 28 });
+    const hudBtnWidth = (lbl: string, minW: number, maxW = 220): number =>
+      Math.max(minW, Math.min(maxW, Math.ceil(measureText(this.drawText, lbl, "small").w) + 16));
 
-    this.sdl.setDrawColor(42, 56, 86, 255);
-    this.sdl.fillRect(pediaX, 5, pediaW, 28);
-    this.sdl.setDrawColor(125, 175, 235, 255);
-    this.sdl.drawRect(pediaX, 5, pediaW, 28);
-    this.drawText("?", pediaX + 12, 10, 235, 245, 255);
-    this.hudButtons.push({ id: "open_civilopedia", x: pediaX, y: 5, w: pediaW, h: 28 });
+    const endW = hudBtnWidth(endLabel, 118, 160);
+    const resetW = hudBtnWidth("Reset Turn", 78, 110);
+    const optW = hudBtnWidth("Options [O]", 78, 110);
+    const resW = hudBtnWidth(resLabel, 118, W >= 1280 ? 178 : 132);
+    const govW = hudBtnWidth(govLabel, 108, W >= 1280 ? 154 : 118);
+    const diploW = hudBtnWidth(diploLabel, 72, 128);
+    const spaceW = hudBtnWidth(spaceLabel, 76, 134);
+    const pediaW = 30;
+    const empW = hudBtnWidth("Empire [F2]", 82, 112);
 
-    this.sdl.setDrawColor(36, 62, 68, 255);
-    this.sdl.fillRect(spaceX, 5, spaceW, 28);
-    this.sdl.setDrawColor(115, 200, 215, 255);
-    this.sdl.drawRect(spaceX, 5, spaceW, 28);
-    this.drawText(spaceLabel, spaceX + 8, 10, 220, 245, 255);
-    this.hudButtons.push({ id: "open_space", x: spaceX, y: 5, w: spaceW, h: 28 });
+    const gap = 5;
+    const endX = W - endW - 8;
+    const resetX = endX - resetW - gap;
+    const optX = resetX - optW - gap;
+    const resX = optX - resW - gap;
+    const govX = resX - govW - gap;
+    const diploX = govX - diploW - gap;
+    const spaceX = diploX - spaceW - gap;
+    const pediaX = spaceX - pediaW - gap;
+    const empX = pediaX - empW - gap;
 
-    this.sdl.setDrawColor(incomingTreaties > 0 ? 96 : 44, incomingTreaties > 0 ? 74 : 58, incomingTreaties > 0 ? 32 : 76, 255);
-    this.sdl.fillRect(diploX, 5, diploW, 28);
-    this.sdl.setDrawColor(incomingTreaties > 0 ? 245 : 130, incomingTreaties > 0 ? 210 : 175, incomingTreaties > 0 ? 90 : 215, 255);
-    this.sdl.drawRect(diploX, 5, diploW, 28);
-    this.drawText(diploLabel, diploX + 8, 10, 240, 240, 250);
-    this.hudButtons.push({ id: "open_diplo", x: diploX, y: 5, w: diploW, h: 28 });
+    const drawTopBtn = (
+      id: (typeof this.hudButtons)[number]["id"],
+      x: number,
+      w: number,
+      label: string,
+      bg: readonly [number, number, number],
+      border: readonly [number, number, number],
+      txt: readonly [number, number, number],
+    ) => {
+      this.sdl.setDrawColor(bg[0], bg[1], bg[2], 255);
+      this.sdl.fillRect(x, 5, w, 28);
+      this.sdl.setDrawColor(border[0], border[1], border[2], 255);
+      this.sdl.drawRect(x, 5, w, 28);
+      this.drawText(label, x + 5, 5, txt[0], txt[1], txt[2], "small", {
+        maxWidth: Math.max(8, w - 10),
+        align: "center",
+        centerHeight: 28,
+      });
+      this.hudButtons.push({ id, x, y: 5, w, h: 28 });
+    };
 
-    this.sdl.setDrawColor(54, 46, 78, 255);
-    this.sdl.fillRect(govX, 5, govW, 28);
-    this.sdl.setDrawColor(160, 130, 220, 255);
-    this.sdl.drawRect(govX, 5, govW, 28);
-    this.drawText(govLabel, govX + 8, 10, 235, 215, 255);
-    this.hudButtons.push({ id: "open_gov", x: govX, y: 5, w: govW, h: 28 });
+    const topLeftMaxW = Math.max(80, empX - 20);
+    this.drawText(topLeftText, 10, 0, 235, 240, 250, "body", {
+      maxWidth: topLeftMaxW,
+      centerHeight: TOP_BAR_H,
+      shrinkToFit: true,
+    });
 
-    this.sdl.setDrawColor(38, 52, 78, 255);
-    this.sdl.fillRect(resX, 5, resW, 28);
-    this.sdl.setDrawColor(100, 140, 210, 255);
-    this.sdl.drawRect(resX, 5, resW, 28);
-    this.drawText(resLabel, resX + 8, 10, 180, 220, 255);
-    this.hudButtons.push({ id: "open_tech", x: resX, y: 5, w: resW, h: 28 });
-
-    this.sdl.setDrawColor(46, 52, 68, 255);
-    this.sdl.fillRect(optX, 5, optW, 28);
-    this.sdl.setDrawColor(135, 150, 185, 255);
-    this.sdl.drawRect(optX, 5, optW, 28);
-    this.drawText("Options [O]", optX + 6, 10, 225, 232, 245);
-    this.hudButtons.push({ id: "options", x: optX, y: 5, w: optW, h: 28 });
-
-    this.sdl.setDrawColor(78, 42, 42, 255);
-    this.sdl.fillRect(resetX, 5, resetW, 28);
-    this.sdl.setDrawColor(210, 120, 120, 255);
-    this.sdl.drawRect(resetX, 5, resetW, 28);
-    this.drawText("Reset Turn", resetX + 8, 10, 250, 220, 220);
-    this.hudButtons.push({ id: "reset_turn", x: resetX, y: 5, w: resetW, h: 28 });
-
-    this.sdl.setDrawColor(controller.committed ? 130 : 45, controller.committed ? 98 : 120, controller.committed ? 35 : 65, 255);
-    this.sdl.fillRect(endX, 5, endW, 28);
-    this.sdl.setDrawColor(controller.committed ? 245 : 120, controller.committed ? 205 : 220, controller.committed ? 90 : 150, 255);
-    this.sdl.drawRect(endX, 5, endW, 28);
-    this.drawText(controller.committed ? "Uncommit [Enter]" : "Commit [Enter]", endX + 8, 10, 245, 255, 245);
-    this.hudButtons.push({ id: "end_turn", x: endX, y: 5, w: endW, h: 28 });
+    drawTopBtn("open_empire", empX, empW, "Empire [F2]", [46, 54, 78], [145, 175, 228], [232, 238, 252]);
+    drawTopBtn("open_civilopedia", pediaX, pediaW, "?", [42, 56, 86], [125, 175, 235], [235, 245, 255]);
+    drawTopBtn("open_space", spaceX, spaceW, spaceLabel, [36, 62, 68], [115, 200, 215], [220, 245, 255]);
+    drawTopBtn(
+      "open_diplo",
+      diploX,
+      diploW,
+      diploLabel,
+      incomingTreaties > 0 ? [96, 74, 32] : [44, 58, 76],
+      incomingTreaties > 0 ? [245, 210, 90] : [130, 175, 215],
+      [240, 240, 250],
+    );
+    drawTopBtn("open_gov", govX, govW, govLabel, [54, 46, 78], [160, 130, 220], [235, 215, 255]);
+    drawTopBtn("open_tech", resX, resW, resLabel, [38, 52, 78], [100, 140, 210], [180, 220, 255]);
+    drawTopBtn("options", optX, optW, "Options [O]", [46, 52, 68], [135, 150, 185], [225, 232, 245]);
+    drawTopBtn("reset_turn", resetX, resetW, "Reset Turn", [78, 42, 42], [210, 120, 120], [250, 220, 220]);
+    drawTopBtn(
+      "end_turn",
+      endX,
+      endW,
+      endLabel,
+      controller.committed ? [130, 98, 35] : [45, 120, 65],
+      controller.committed ? [245, 205, 90] : [120, 220, 150],
+      [245, 255, 245],
+    );
 
     const by = H - BOTTOM_BAR_H;
     this.sdl.setDrawColor(20, 25, 36, 238);
@@ -1080,6 +1163,17 @@ export class ClientRenderer {
     if (selUnit) {
       const def = UNIT_TYPES[selUnit.type];
       const movesStr = `${(selUnit.movesLeft / SINGLE_MOVE).toFixed(1)}/${def.moveRate}`;
+      const selPlan = controller.getUnitPlans().get(selUnit.id);
+      const isWorkerUnit = selUnit.type === "settlers" || selUnit.type === "workers" || selUnit.type === "engineers";
+      const autoLabel = selPlan?.autoMode
+        ? `Stop Auto (${selPlan.autoMode === "worker" ? "AW" : "AE"}) [Z]`
+        : isWorkerUnit
+          ? "Auto-Worker [Z]"
+          : "Auto-Explore [Z]";
+      const autoBtnW = Math.max(136, Math.ceil(measureText(this.drawText, autoLabel, "small").w) + 20);
+      const autoBtnX = W - autoBtnW - 14;
+      const autoBtnY = by + 8;
+
       this.drawText(
         `${def.name} (#${selUnit.id}) | HP ${selUnit.hp}/${def.hitpoints} | A:${def.attack} D:${def.defense} | Moves: ${movesStr}${selUnit.fortified ? " | Fortified" : ""}${selUnit.workerTask ? ` | Task: ${selUnit.workerTask.kind} (${selUnit.workerTask.turnsRemaining}t)` : ""}`,
         14,
@@ -1087,6 +1181,8 @@ export class ClientRenderer {
         245,
         245,
         250,
+        "body",
+        { maxWidth: Math.max(120, autoBtnX - 24), shrinkToFit: true },
       );
       this.drawText(
         "Orders: [R-Click] Move/Attack  [B] Found  [F] Fortify  [I] Irrig  [M] Mine  [R] Road  [K] Fort  [Z] Auto  [Space] Skip",
@@ -1095,22 +1191,18 @@ export class ClientRenderer {
         175,
         195,
         220,
+        "body",
+        { maxWidth: Math.max(120, W - 28), shrinkToFit: true },
       );
-      const selPlan = controller.getUnitPlans().get(selUnit.id);
-      const isWorkerUnit = selUnit.type === "settlers" || selUnit.type === "workers" || selUnit.type === "engineers";
-      const autoLabel = selPlan?.autoMode
-        ? `Stop Auto (${selPlan.autoMode === "worker" ? "AW" : "AE"}) [Z]`
-        : isWorkerUnit
-          ? "Auto-Worker [Z]"
-          : "Auto-Explore [Z]";
-      const autoBtnW = 160;
-      const autoBtnX = W - autoBtnW - 14;
-      const autoBtnY = by + 8;
       this.sdl.setDrawColor(selPlan?.autoMode ? 96 : 38, selPlan?.autoMode ? 62 : 66, selPlan?.autoMode ? 32 : 84, 255);
       this.sdl.fillRect(autoBtnX, autoBtnY, autoBtnW, 26);
       this.sdl.setDrawColor(selPlan?.autoMode ? 245 : 120, selPlan?.autoMode ? 195 : 185, selPlan?.autoMode ? 95 : 225, 255);
       this.sdl.drawRect(autoBtnX, autoBtnY, autoBtnW, 26);
-      this.drawText(autoLabel, autoBtnX + 8, autoBtnY + 4, 238, 245, 255);
+      this.drawText(autoLabel, autoBtnX + 6, autoBtnY, 238, 245, 255, "small", {
+        maxWidth: autoBtnW - 12,
+        align: "center",
+        centerHeight: 26,
+      });
       this.hudButtons.push({ id: "toggle_auto", x: autoBtnX, y: autoBtnY, w: autoBtnW, h: 26 });
     } else if (selCity && selCity.ownDetails) {
       const prod = selCity.ownDetails.production;
@@ -1123,15 +1215,23 @@ export class ClientRenderer {
         245,
         245,
         250,
+        "body",
+        { maxWidth: Math.max(120, W - 28), shrinkToFit: true },
       );
       const btnX = 14;
       const btnY = by + 36;
-      const btnW = 190;
+      const btnLabel = "Open City UI [C]";
+      const btnW = Math.max(150, Math.ceil(measureText(this.drawText, btnLabel, "body").w) + 28);
       this.sdl.setDrawColor(48, 66, 98, 255);
       this.sdl.fillRect(btnX, btnY, btnW, 28);
       this.sdl.setDrawColor(130, 170, 230, 255);
       this.sdl.drawRect(btnX, btnY, btnW, 28);
-      this.drawText("Open City UI [C]", btnX + 18, btnY + 5, 235, 245, 255);
+      this.drawText(btnLabel, btnX + 6, btnY, 235, 245, 255, "body", {
+        maxWidth: btnW - 12,
+        align: "center",
+        centerHeight: 28,
+        shrinkToFit: true,
+      });
       this.hudButtons.push({ id: "open_city", x: btnX, y: btnY, w: btnW, h: 28 });
     } else if (controller.hoveredHex) {
       const t = view.tiles[hexToIndex(controller.hoveredHex, view.topology)]!;
@@ -1143,6 +1243,8 @@ export class ClientRenderer {
         215,
         225,
         235,
+        "body",
+        { maxWidth: Math.max(120, W - 28), shrinkToFit: true },
       );
       this.drawText(
         "Controls: Left-Click Select Unit/City | WASD/Arrows/Drag Pan | Wheel Zoom | [Tab] Next Unit | [Enter] End Turn",
@@ -1151,15 +1253,20 @@ export class ClientRenderer {
         165,
         180,
         200,
+        "body",
+        { maxWidth: Math.max(120, W - 28), shrinkToFit: true },
       );
     }
 
-    this.drawText(controller.statusMessage, 14, by + 70, 255, 215, 130);
+    this.drawText(controller.statusMessage, 14, by + 70, 255, 215, 130, "body", {
+      maxWidth: Math.max(120, W - 28),
+      shrinkToFit: true,
+    });
   }
 
   private renderGameOverBanner(view: PlayerView, viewportW: number, viewportH: number): void {
     const sdl = this.sdl;
-    const w = 480;
+    const w = Math.min(480, viewportW - 32);
     const h = 230;
     const x = Math.floor((viewportW - w) / 2);
     const y = Math.floor((viewportH - h) / 2);
@@ -1170,12 +1277,15 @@ export class ClientRenderer {
     sdl.drawRect(x, y, w, h);
 
     const vTitle = view.victoryType ? `${view.victoryType.replace("_", " ").toUpperCase()} VICTORY` : "GAME OVER";
-    this.drawText(vTitle, x + 20, y + 18, 255, 225, 120);
+    this.drawText(vTitle, x + 20, y + 18, 255, 225, 120, "heading", { maxWidth: w - 40, shrinkToFit: true });
 
     const winnerNames = view.winnerIds
       .map((id) => view.players.find((p) => p.id === id)?.name ?? `Player ${id}`)
       .join(" & ");
-    this.drawText(`Winner: ${winnerNames || "None"}`, x + 20, y + 50, 240, 245, 255);
+    this.drawText(`Winner: ${winnerNames || "None"}`, x + 20, y + 50, 240, 245, 255, "body", {
+      maxWidth: w - 40,
+      shrinkToFit: true,
+    });
 
     let sy = y + 84;
     const sorted = [...view.players]
@@ -1189,11 +1299,15 @@ export class ClientRenderer {
         view.winnerIds.includes(p.id) ? 255 : 205,
         view.winnerIds.includes(p.id) ? 235 : 215,
         view.winnerIds.includes(p.id) ? 140 : 230,
+        "body",
+        { maxWidth: w - 48, shrinkToFit: true },
       );
       sy += 22;
     }
 
-    this.drawText("Press [H] for full Victory & Space Race summary", x + 20, y + h - 28, 165, 185, 215);
+    this.drawText("Press [H] for full Victory & Space Race summary", x + 20, y + h - 28, 165, 185, 215, "small", {
+      maxWidth: w - 40,
+    });
   }
 
   destroy(): void {

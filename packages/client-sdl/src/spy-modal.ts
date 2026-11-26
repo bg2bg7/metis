@@ -122,10 +122,13 @@ export class SpyModalRenderer {
     sdl.setDrawColor(120, 180, 225, 255);
     sdl.drawRect(x, y, w, h);
 
-    drawText(`INTEL REPORT: ${report.name} (Size ${report.size})`, x + 16, y + 14, 145, 225, 255);
+    drawText(`INTEL REPORT: ${report.name} (Size ${report.size})`, x + 16, y + 12, 145, 225, 255, "body", {
+      maxWidth: w - 60,
+      shrinkToFit: true,
+    });
     sdl.setDrawColor(115, 42, 46, 255);
     sdl.fillRect(x + w - 34, y + 10, 24, 22);
-    drawText("X", x + w - 27, y + 12, 255, 235, 235);
+    drawText("X", x + w - 34, y + 10, 255, 235, 235, "small", { maxWidth: 24, align: "center", centerHeight: 22 });
     this.hitBoxes.push({ x: x + w - 34, y: y + 10, w: 24, h: 22, hit: { kind: "close" } });
 
     const prodName =
@@ -134,13 +137,13 @@ export class SpyModalRenderer {
         : BUILDINGS[report.production.id].name;
     const s = report.summary;
 
-    drawText(`Food: ${s.foodOutput} (${s.foodSurplus >= 0 ? "+" : ""}${s.foodSurplus})  Stock: ${report.foodStock}`, x + 18, y + 54, 170, 235, 165);
-    drawText(`Shields: ${s.shieldOutput} (${s.shieldSurplus >= 0 ? "+" : ""}${s.shieldSurplus})  Stock: ${report.shieldStock}`, x + 18, y + 80, 215, 220, 240);
-    drawText(`Trade: ${s.tradeOutput}  Gold: ${s.goldOutput}  Sci: ${s.scienceOutput}  Lux: ${s.luxuryOutput}`, x + 18, y + 106, 245, 220, 130);
-    drawText(`Producing: ${prodName}`, x + 18, y + 136, 255, 235, 175);
-    drawText(`Garrison: ${report.garrisonCount} unit(s)`, x + 18, y + 162, 230, 195, 195);
+    drawText(`Food: ${s.foodOutput} (${s.foodSurplus >= 0 ? "+" : ""}${s.foodSurplus})  Stock: ${report.foodStock}`, x + 18, y + 54, 170, 235, 165, "small", { maxWidth: w - 36 });
+    drawText(`Shields: ${s.shieldOutput} (${s.shieldSurplus >= 0 ? "+" : ""}${s.shieldSurplus})  Stock: ${report.shieldStock}`, x + 18, y + 80, 215, 220, 240, "small", { maxWidth: w - 36 });
+    drawText(`Trade: ${s.tradeOutput}  Gold: ${s.goldOutput}  Sci: ${s.scienceOutput}  Lux: ${s.luxuryOutput}`, x + 18, y + 106, 245, 220, 130, "small", { maxWidth: w - 36 });
+    drawText(`Producing: ${prodName}`, x + 18, y + 136, 255, 235, 175, "small", { maxWidth: w - 36 });
+    drawText(`Garrison: ${report.garrisonCount} unit(s)`, x + 18, y + 162, 230, 195, 195, "small", { maxWidth: w - 36 });
     const bldgs = report.buildings.map((b) => BUILDINGS[b].name).join(", ") || "None";
-    drawText(`Buildings: ${bldgs.slice(0, 56)}`, x + 18, y + 192, 185, 210, 230);
-    drawText("Press [Esc] or click [X] to close.", x + 18, y + h - 32, 150, 165, 190);
+    drawText(`Buildings: ${bldgs}`, x + 18, y + 192, 185, 210, 230, "small", { maxWidth: w - 36 });
+    drawText("Press [Esc] or click [X] to close.", x + 18, y + h - 32, 150, 165, 190, "small", { maxWidth: w - 36 });
   }
 }

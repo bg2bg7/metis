@@ -1,8 +1,132 @@
-import type { DrawTextFn } from "./city-modal";
-import type { Sdl3Context } from "./sdl3";
+import type { FontVariant, Sdl3Context } from "./sdl3";
 
 export type Rgb = readonly [number, number, number];
 export type Rgba = readonly [number, number, number, number];
+
+export interface DrawTextOptions {
+  /** Maximum pixel width. Text exceeding this is shrunk (if `shrinkToFit`) and/or ellipsized (`…`). */
+  readonly maxWidth?: number;
+  /** Horizontal alignment inside `[x, x + maxWidth]`. Defaults to `"left"`. */
+  readonly align?: "left" | "center" | "right";
+  /** Container height for exact vertical centering (`y + Math.floor((centerHeight - textH) / 2)`). */
+  readonly centerHeight?: number;
+  /** When true and text exceeds `maxWidth`, step down font tier (`heading -> body -> small`) before ellipsizing. */
+  readonly shrinkToFit?: boolean;
+}
+
+export type DrawTextFn = {
+  (
+    text: string,
+    x: number,
+    y: number,
+    r?: number,
+    g?: number,
+    b?: number,
+    variant?: FontVariant,
+    opts?: DrawTextOptions,
+  ): void;
+  measure?: (text: string, variant?: FontVariant) => { readonly w: number; readonly h: number };
+};
+
+const FALLBACK_CHAR_W: Record<FontVariant, number> = {
+  small: 7.4,
+  body: 8.6,
+  heading: 10.4,
+  title: 13.5,
+};
+
+const FALLBACK_LINE_H: Record<FontVariant, number> = {
+  small: 15,
+  body: 17,
+  heading: 21,
+  title: 27,
+};
+
+/**
+ * Returns exact pixel `{ w, h }` for `text` using `drawText.measure` (SDL3_ttf `TTF_GetStringSize`),
+ * with a conservative fallback when a headless test passes a plain mock `DrawTextFn`.
+ */
+export function measureText(
+  drawText: DrawTextFn,
+  text: string,
+  variant: FontVariant = "body",
+): { readonly w: number; readonly h: number } {
+  if (drawText.measure) {
+    return drawText.measure(text, variant);
+  }
+  return {
+    w: text ? Math.ceil(text.length * FALLBACK_CHAR_W[variant]) : 0,
+    h: FALLBACK_LINE_H[variant],
+  };
+}
+
+/**
+ * Truncates `text` with `"…"` so its measured pixel width is `<= maxWidth`.
+ */
+export function fitTextToWidth(
+  drawText: DrawTextFn,
+  text: string,
+  maxWidth: number,
+  variant: FontVariant = "body",
+): string {
+  if (!text || maxWidth <= 0) return "";
+  if (measureText(drawText, text, variant).w <= maxWidth) return text;
+  const ellipsis = "…";
+  if (measureText(drawText, ellipsis, variant).w > maxWidth) return "";
+
+  let lo = 0;
+  let hi = text.length;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    const cand = `${text.slice(0, mid).trimEnd()}${ellipsis}`;
+    if (measureText(drawText, cand, variant).w <= maxWidth) {
+      lo = mid;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  return lo > 0 ? `${text.slice(0, lo).trimEnd()}${ellipsis}` : ellipsis;
+}
+
+/**
+ * Word-wraps `text` into lines whose measured pixel width is `<= maxWidth`.
+ */
+export function wrapTextToWidth(
+  drawText: DrawTextFn,
+  text: string,
+  maxWidth: number,
+  variant: FontVariant = "body",
+): string[] {
+  if (!text.trim() || maxWidth <= 0) return [];
+  const words = text.split(/\s+/);
+  const lines: string[] = [];
+  let cur = "";
+
+  for (const w of words) {
+    if (!cur) {
+      if (measureText(drawText, w, variant).w <= maxWidth) {
+        cur = w;
+      } else {
+        lines.push(fitTextToWidth(drawText, w, maxWidth, variant));
+      }
+    } else {
+      const next = `${cur} ${w}`;
+      if (measureText(drawText, next, variant).w <= maxWidth) {
+        cur = next;
+      } else {
+        lines.push(cur);
+        if (measureText(drawText, w, variant).w <= maxWidth) {
+          cur = w;
+        } else {
+          lines.push(fitTextToWidth(drawText, w, maxWidth, variant));
+          cur = "";
+        }
+      }
+    }
+  }
+  if (cur) lines.push(cur);
+  return lines;
+}
 
 export interface ButtonStyle {
   readonly bg: Rgb;
@@ -106,7 +230,11 @@ export function drawModalFrame(
   sdl.drawLine(mx + 1, my + headerH, mx + modalW - 1, my + headerH);
 
   const [tr, tg, tb] = UI_THEME.titleGold;
-  drawText(title, mx + 18, my + 13, tr, tg, tb, "heading");
+  drawText(title, mx + 18, my + 2, tr, tg, tb, "heading", {
+    maxWidth: Math.max(120, modalW - 160),
+    centerHeight: headerH - 2,
+    shrinkToFit: true,
+  });
 
   return { mx, my, modalW, modalH, headerBottomY: my + headerH };
 }
@@ -120,13 +248,30 @@ export function drawStyledButton(
   label: string,
   style: ButtonStyle,
   drawText: DrawTextFn,
-  textOffsetX = 10,
+  textOffsetX?: number,
+  variant: FontVariant = "body",
 ): void {
   sdl.setDrawColor(style.bg[0], style.bg[1], style.bg[2], 255);
   sdl.fillRect(x, y, w, h);
   sdl.setDrawColor(style.border[0], style.border[1], style.border[2], 255);
   sdl.drawRect(x, y, w, h);
-  drawText(label, x + textOffsetX, y + Math.floor((h - 16) / 2), style.text[0], style.text[1], style.text[2]);
+
+  const effectiveVariant: FontVariant = h <= 22 && variant === "body" ? "small" : variant;
+  if (textOffsetX !== undefined) {
+    const padX = Math.max(4, Math.min(textOffsetX, Math.floor(w / 4)));
+    drawText(label, x + padX, y, style.text[0], style.text[1], style.text[2], effectiveVariant, {
+      maxWidth: Math.max(8, w - padX - 4),
+      centerHeight: h,
+      shrinkToFit: true,
+    });
+  } else {
+    drawText(label, x + 6, y, style.text[0], style.text[1], style.text[2], effectiveVariant, {
+      maxWidth: Math.max(8, w - 12),
+      align: "center",
+      centerHeight: h,
+      shrinkToFit: true,
+    });
+  }
 }
 
 export function drawTooltipBox(
@@ -140,9 +285,17 @@ export function drawTooltipBox(
   viewportH = 800,
 ): void {
   if (lines.length === 0) return;
-  const maxLen = Math.max(...lines.map((l) => l.text.length));
-  const w = Math.max(120, Math.round(maxLen * 7.8) + 20);
-  const h = lines.length * 18 + 14;
+  let maxTextW = 0;
+  let lineH = 16;
+  for (const l of lines) {
+    const m = measureText(drawText, l.text, "small");
+    if (m.w > maxTextW) maxTextW = m.w;
+    if (m.h > lineH) lineH = m.h;
+  }
+  const rowStep = lineH + 3;
+  const maxBoxW = Math.max(160, viewportW - 24);
+  const w = Math.min(maxBoxW, Math.max(120, Math.ceil(maxTextW) + 20));
+  const h = lines.length * rowStep + 12;
   const clampedX = Math.max(8, Math.min(viewportW - w - 8, Math.floor(x)));
   const clampedY = Math.max(44, Math.min(viewportH - h - 8, Math.floor(y)));
 
@@ -151,11 +304,13 @@ export function drawTooltipBox(
   sdl.setDrawColor(borderRgb[0], borderRgb[1], borderRgb[2], 255);
   sdl.drawRect(clampedX, clampedY, w, h);
 
-  let ly = clampedY + 7;
+  let ly = clampedY + 6;
   for (const line of lines) {
     const c = line.color ?? UI_THEME.textPrimary;
-    drawText(line.text, clampedX + 10, ly, c[0], c[1], c[2], "small");
-    ly += 18;
+    drawText(line.text, clampedX + 10, ly, c[0], c[1], c[2], "small", {
+      maxWidth: w - 20,
+    });
+    ly += rowStep;
   }
 }
 
@@ -169,12 +324,17 @@ export function drawPillBadge(
   textRgb: Rgb,
   drawText: DrawTextFn,
 ): number {
-  const w = Math.max(22, Math.round(label.length * 7.2) + 10);
-  const h = 16;
+  const m = measureText(drawText, label, "small");
+  const w = Math.max(24, Math.ceil(m.w) + 12);
+  const h = Math.max(18, Math.ceil(m.h) + 3);
   sdl.setDrawColor(bg[0], bg[1], bg[2], 235);
   sdl.fillRect(x, y, w, h);
   sdl.setDrawColor(border[0], border[1], border[2], 255);
   sdl.drawRect(x, y, w, h);
-  drawText(label, x + 5, y + 1, textRgb[0], textRgb[1], textRgb[2], "small");
+  drawText(label, x + 4, y, textRgb[0], textRgb[1], textRgb[2], "small", {
+    maxWidth: w - 8,
+    align: "center",
+    centerHeight: h,
+  });
   return w;
 }

@@ -46,7 +46,6 @@ import {
   TERRAIN_LAYER1_TAG,
   UNIT_TAG,
 } from "./atlas";
-import type { DrawTextFn } from "./city-modal";
 import {
   SDLK_BACKSPACE,
   SDLK_ESCAPE,
@@ -54,7 +53,7 @@ import {
   type SdlEvent,
   type Sdl3Context,
 } from "./sdl3";
-import { drawModalFrame } from "./ui-theme";
+import { drawModalFrame, measureText, wrapTextToWidth, type DrawTextFn } from "./ui-theme";
 
 export type CivilopediaHit =
   | { readonly kind: "close" }
@@ -358,13 +357,17 @@ export class CivilopediaModalRenderer {
     action: CivilopediaHit | null,
     drawText: DrawTextFn,
     textColor: [number, number, number] = [240, 245, 255],
-    textOffsetX = 8,
+    _textOffsetX = 8,
   ): void {
     this.sdl.setDrawColor(bg[0], bg[1], bg[2], 255);
     this.sdl.fillRect(x, y, w, h);
     this.sdl.setDrawColor(border[0], border[1], border[2], 255);
     this.sdl.drawRect(x, y, w, h);
-    drawText(label, x + textOffsetX, y + Math.floor((h - 16) / 2), textColor[0], textColor[1], textColor[2]);
+    drawText(label, x + 4, y, textColor[0], textColor[1], textColor[2], "small", {
+      maxWidth: Math.max(8, w - 8),
+      align: "center",
+      centerHeight: h,
+    });
     if (action) {
       this.hitBoxes.push({ x, y, w, h, action });
     }
@@ -430,10 +433,12 @@ export class CivilopediaModalRenderer {
     drawText(
       searchDisplay,
       searchX + 8,
-      searchY + 4,
+      searchY,
       state.searchQuery || state.searchFocused ? 240 : 135,
       state.searchQuery || state.searchFocused ? 245 : 152,
       state.searchQuery || state.searchFocused ? 255 : 178,
+      "small",
+      { maxWidth: Math.max(40, searchW - (state.searchQuery.length > 0 ? 34 : 16)), centerHeight: searchH },
     );
     this.hitBoxes.push({ x: searchX, y: searchY, w: searchW - 26, h: searchH, action: { kind: "focus_search" } });
 
@@ -575,15 +580,20 @@ export class CivilopediaModalRenderer {
         const catBadge = isGlobalSearch
           ? `[${CIVILOPEDIA_CATEGORIES.find((c) => c.id === item.category)?.shortLabel ?? item.category}] `
           : "";
+        const listTextMaxW = Math.max(40, w - nameOffset - 10);
         drawText(
-          `${catBadge}${item.name}`.slice(0, 34),
+          `${catBadge}${item.name}`,
           x + nameOffset,
           ry + 3,
           isSelected ? 255 : 230,
           isSelected ? 245 : 236,
           isSelected ? 200 : 246,
+          "body",
+          { maxWidth: listTextMaxW, shrinkToFit: true },
         );
-        drawText(item.subtitle.slice(0, 36), x + nameOffset, ry + 20, 148, 170, 198);
+        drawText(item.subtitle, x + nameOffset, ry + 20, 148, 170, 198, "small", {
+          maxWidth: listTextMaxW,
+        });
 
         // Clip hitbox strictly to visible pane
         const hitTop = Math.max(y, ry);
@@ -637,10 +647,10 @@ export class CivilopediaModalRenderer {
     };
 
     const addWrapped = (text: string, r: number, g: number, b: number, indent = 0) => {
-      const maxChars = Math.max(32, Math.floor((innerW - indent) / 8));
-      for (const line of wrapText(text, maxChars)) {
-        drawText(line, innerX + indent, cy, r, g, b);
-        cy += 19;
+      const wrapW = Math.max(120, innerW - indent);
+      for (const line of wrapTextToWidth(drawText, text, wrapW, "small")) {
+        drawText(line, innerX + indent, cy, r, g, b, "small", { maxWidth: wrapW });
+        cy += 18;
       }
     };
 
@@ -649,12 +659,13 @@ export class CivilopediaModalRenderer {
       links: readonly { readonly text: string; readonly ref: CivilopediaRef }[],
     ) => {
       if (links.length === 0) return;
-      drawText(label, innerX, cy + 3, 180, 200, 225);
-      let lx = innerX + Math.min(180, Math.max(105, label.length * 8 + 10));
+      const labelW = Math.min(180, Math.max(96, Math.ceil(measureText(drawText, label, "small").w) + 10));
+      drawText(label, innerX, cy, 180, 200, 225, "small", { maxWidth: labelW, centerHeight: 22 });
+      let lx = innerX + labelW;
       let ly = cy;
       const chipH = 22;
       for (const link of links) {
-        const chipW = Math.min(innerW - 20, Math.max(62, link.text.length * 8 + 16));
+        const chipW = Math.min(innerW - 20, Math.max(54, Math.ceil(measureText(drawText, link.text, "small").w) + 16));
         if (lx + chipW > innerX + innerW) {
           lx = innerX + 16;
           ly += chipH + 5;
@@ -663,7 +674,11 @@ export class CivilopediaModalRenderer {
         sdl.fillRect(lx, ly, chipW, chipH);
         sdl.setDrawColor(110, 160, 230, 255);
         sdl.drawRect(lx, ly, chipW, chipH);
-        drawText(link.text, lx + 8, ly + 3, 215, 238, 255);
+        drawText(link.text, lx + 4, ly, 215, 238, 255, "small", {
+          maxWidth: chipW - 8,
+          align: "center",
+          centerHeight: chipH,
+        });
 
         const hitTop = Math.max(y, ly);
         const hitBot = Math.min(y + h, ly + chipH);
@@ -737,36 +752,38 @@ export class CivilopediaModalRenderer {
       }
     }
 
-    drawText(headerInfo.title, titleX, cy + 2, 252, 244, 200);
-    drawText(headerInfo.subtitle, titleX, cy + 24, 155, 195, 232);
+    const headerTextMaxW = Math.max(80, innerX + innerW - titleX);
+    drawText(headerInfo.title, titleX, cy + 2, 252, 244, 200, "heading", { maxWidth: headerTextMaxW, shrinkToFit: true });
+    drawText(headerInfo.subtitle, titleX, cy + 25, 155, 195, 232, "small", { maxWidth: headerTextMaxW });
     cy += titleX > innerX ? 62 : 48;
 
     // --- Lore Block ---
     if (lore) {
       sdl.setDrawColor(28, 37, 54, 255);
-      const tagLines = wrapText(`"${lore.tagline}"`, Math.max(32, Math.floor((innerW - 20) / 8)));
-      const histLines = wrapText(lore.history, Math.max(32, Math.floor((innerW - 20) / 8)));
-      const tipLines = lore.tip ? wrapText(`Strategy: ${lore.tip}`, Math.max(32, Math.floor((innerW - 20) / 8))) : [];
-      const boxH = 16 + tagLines.length * 19 + 6 + histLines.length * 19 + (tipLines.length > 0 ? 8 + tipLines.length * 19 : 0);
+      const loreWrapW = Math.max(120, innerW - 20);
+      const tagLines = wrapTextToWidth(drawText, `"${lore.tagline}"`, loreWrapW, "small");
+      const histLines = wrapTextToWidth(drawText, lore.history, loreWrapW, "small");
+      const tipLines = lore.tip ? wrapTextToWidth(drawText, `Strategy: ${lore.tip}`, loreWrapW, "small") : [];
+      const boxH = 16 + tagLines.length * 18 + 6 + histLines.length * 18 + (tipLines.length > 0 ? 8 + tipLines.length * 18 : 0);
       sdl.fillRect(innerX, cy, innerW, boxH);
       sdl.setDrawColor(82, 106, 146, 255);
       sdl.drawRect(innerX, cy, innerW, boxH);
 
       let ly = cy + 8;
       for (const line of tagLines) {
-        drawText(line, innerX + 10, ly, 248, 224, 148);
-        ly += 19;
+        drawText(line, innerX + 10, ly, 248, 224, 148, "small", { maxWidth: loreWrapW });
+        ly += 18;
       }
       ly += 6;
       for (const line of histLines) {
-        drawText(line, innerX + 10, ly, 220, 228, 242);
-        ly += 19;
+        drawText(line, innerX + 10, ly, 220, 228, 242, "small", { maxWidth: loreWrapW });
+        ly += 18;
       }
       if (tipLines.length > 0) {
         ly += 8;
         for (const line of tipLines) {
-          drawText(line, innerX + 10, ly, 148, 224, 178);
-          ly += 19;
+          drawText(line, innerX + 10, ly, 148, 224, 178, "small", { maxWidth: loreWrapW });
+          ly += 18;
         }
       }
       cy += boxH + 12;

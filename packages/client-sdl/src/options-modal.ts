@@ -58,10 +58,14 @@ export class OptionsModalRenderer {
     sdl.setDrawColor(220, 235, 250, 255);
     sdl.drawRect(x + 12, y + 9, 20, 20);
     if (enabled) {
-      drawText("X", x + 17, y + 9, 15, 25, 20);
+      drawText("X", x + 12, y + 9, 15, 25, 20, "small", { maxWidth: 20, align: "center", centerHeight: 20 });
     }
 
-    drawText(label, x + 44, y + 9, 235, 242, 252);
+    drawText(label, x + 44, y, 235, 242, 252, "body", {
+      maxWidth: Math.max(60, w - 54),
+      centerHeight: h,
+      shrinkToFit: true,
+    });
     this.hitBoxes.push({ x, y, w, h, action });
   }
 
@@ -99,7 +103,11 @@ export class OptionsModalRenderer {
     sdl.fillRect(closeX, closeY, closeW, 28);
     sdl.setDrawColor(220, 120, 125, 255);
     sdl.drawRect(closeX, closeY, closeW, 28);
-    drawText("Close [Esc]", closeX + 8, closeY + 5, 255, 235, 235);
+    drawText("Close [Esc]", closeX + 6, closeY, 255, 235, 235, "small", {
+      maxWidth: closeW - 12,
+      align: "center",
+      centerHeight: 28,
+    });
     this.hitBoxes.push({ x: closeX, y: closeY, w: closeW, h: 28, action: { kind: "close" } });
 
     sdl.setDrawColor(65, 80, 108, 255);
@@ -155,7 +163,12 @@ export class OptionsModalRenderer {
       sdl.fillRect(mx + 18, actionY, modalW - 36, 40);
       sdl.setDrawColor(115, 225, 150, 255);
       sdl.drawRect(mx + 18, actionY, modalW - 36, 40);
-      drawText("Save Game & Replay  [Ctrl+S]", mx + 92, actionY + 11, 240, 255, 242);
+      drawText("Save Game & Replay  [Ctrl+S]", mx + 24, actionY, 240, 255, 242, "body", {
+        maxWidth: modalW - 48,
+        align: "center",
+        centerHeight: 40,
+        shrinkToFit: true,
+      });
       this.hitBoxes.push({ x: mx + 18, y: actionY, w: modalW - 36, h: 40, action: { kind: "save_game" } });
       actionY += 52;
     }
@@ -165,7 +178,12 @@ export class OptionsModalRenderer {
       sdl.fillRect(mx + 18, actionY, modalW - 36, 40);
       sdl.setDrawColor(215, 118, 125, 255);
       sdl.drawRect(mx + 18, actionY, modalW - 36, 40);
-      drawText("Return to Main Menu", mx + 124, actionY + 11, 255, 236, 238);
+      drawText("Return to Main Menu", mx + 24, actionY, 255, 236, 238, "body", {
+        maxWidth: modalW - 48,
+        align: "center",
+        centerHeight: 40,
+        shrinkToFit: true,
+      });
       this.hitBoxes.push({
         x: mx + 18,
         y: actionY,

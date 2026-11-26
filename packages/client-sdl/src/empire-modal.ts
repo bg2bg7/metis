@@ -11,9 +11,8 @@ import {
   type UnitTypeId,
 } from "@arete/shared";
 import { HexemplioAtlas, UNIT_TAG } from "./atlas";
-import type { DrawTextFn } from "./city-modal";
 import type { Sdl3Context } from "./sdl3";
-import { drawModalFrame } from "./ui-theme";
+import { drawModalFrame, measureText, type DrawTextFn } from "./ui-theme";
 
 export type EmpireModalTab = "cities" | "military" | "demographics" | "graphs";
 export type CitySortCol =
@@ -241,13 +240,17 @@ export class EmpireModalRenderer {
     action: EmpireModalHit,
     drawText: DrawTextFn,
     textColor: [number, number, number] = [240, 245, 255],
-    textOffsetX = 8,
+    _textOffsetX = 8,
   ): void {
     this.sdl.setDrawColor(bg[0], bg[1], bg[2], 255);
     this.sdl.fillRect(x, y, w, h);
     this.sdl.setDrawColor(border[0], border[1], border[2], 255);
     this.sdl.drawRect(x, y, w, h);
-    drawText(label, x + textOffsetX, y + Math.floor((h - 16) / 2), textColor[0], textColor[1], textColor[2]);
+    drawText(label, x + 5, y, textColor[0], textColor[1], textColor[2], "small", {
+      maxWidth: Math.max(8, w - 10),
+      align: "center",
+      centerHeight: h,
+    });
     this.hitBoxes.push({ x, y, w, h, action });
   }
 
@@ -306,7 +309,7 @@ export class EmpireModalRenderer {
     const tabY = my + 46;
     let tx = mx + 16;
     for (const t of allTabs) {
-      const tw = Math.max(124, t.label.length * 8 + 24);
+      const tw = Math.max(108, Math.ceil(measureText(drawText, t.label, "small").w) + 24);
       const active = state.tab === t.id;
       this.drawBtn(
         tx,
@@ -377,6 +380,8 @@ export class EmpireModalRenderer {
       totalGold += c.ownDetails!.summary.goldOutput;
       if (c.ownDetails!.inDisorder) disorderCount += 1;
     }
+    const hintText = "Click header to sort | Click city to open | Click Focus to cycle";
+    const hintW = Math.min(Math.floor(w * 0.42), Math.ceil(measureText(drawText, hintText, "small").w) + 4);
     drawText(
       `Cities: ${ownCities.length}  |  Pop: ${totalPop}  |  Food Surp: ${totalFood >= 0 ? "+" : ""}${totalFood}  |  Prod: +${totalProd}  |  Sci: +${totalSci}  |  Gold: +${totalGold}${disorderCount > 0 ? `  |  Disorder: ${disorderCount}!` : ""}`,
       x,
@@ -384,8 +389,10 @@ export class EmpireModalRenderer {
       205,
       222,
       244,
+      "small",
+      { maxWidth: Math.max(120, w - hintW - 16) },
     );
-    drawText("Click header to sort  |  Click city to open  |  Click Focus to cycle", x + w - 420, y, 145, 170, 200);
+    drawText(hintText, x + w - hintW, y, 145, 170, 200, "small", { maxWidth: hintW, align: "right" });
 
     const headerY = y + 24;
     const cols: Array<{ col: CitySortCol; label: string; ox: number; cw: number }> = [
@@ -434,15 +441,18 @@ export class EmpireModalRenderer {
         sdl.drawRect(x, ry, w, rowH - 2);
 
         const statusBadge = d.inDisorder ? " [!]" : d.celebrating ? " [*]" : "";
-        drawText(`${c.name}${statusBadge}`.slice(0, 21), x + 6, ry + 6, d.inDisorder ? 255 : 240, d.inDisorder ? 140 : 244, d.inDisorder ? 140 : 252);
-        drawText(`${c.size}`, x + 178, ry + 6, 230, 238, 250);
+        drawText(`${c.name}${statusBadge}`, x + 6, ry, d.inDisorder ? 255 : 240, d.inDisorder ? 140 : 244, d.inDisorder ? 140 : 252, "small", {
+          maxWidth: 162,
+          centerHeight: rowH - 2,
+        });
+        drawText(`${c.size}`, x + 178, ry, 230, 238, 250, "small", { maxWidth: 42, centerHeight: rowH - 2 });
         const fs = d.summary.foodSurplus;
-        drawText(`${fs >= 0 ? "+" : ""}${fs}`, x + 228, ry + 6, fs < 0 ? 245 : 140, fs < 0 ? 110 : 230, fs < 0 ? 110 : 155);
-        drawText(`+${d.summary.shieldSurplus}`, x + 286, ry + 6, 235, 195, 125);
-        drawText(`${d.summary.tradeOutput}`, x + 344, ry + 6, 245, 225, 130);
-        drawText(`+${d.summary.scienceOutput}`, x + 398, ry + 6, 125, 205, 255);
-        drawText(`+${d.summary.goldOutput}`, x + 454, ry + 6, 245, 215, 100);
-        drawText(`${d.culture}`, x + 512, ry + 6, 215, 165, 245);
+        drawText(`${fs >= 0 ? "+" : ""}${fs}`, x + 228, ry, fs < 0 ? 245 : 140, fs < 0 ? 110 : 230, fs < 0 ? 110 : 155, "small", { maxWidth: 50, centerHeight: rowH - 2 });
+        drawText(`+${d.summary.shieldSurplus}`, x + 286, ry, 235, 195, 125, "small", { maxWidth: 50, centerHeight: rowH - 2 });
+        drawText(`${d.summary.tradeOutput}`, x + 344, ry, 245, 225, 130, "small", { maxWidth: 46, centerHeight: rowH - 2 });
+        drawText(`+${d.summary.scienceOutput}`, x + 398, ry, 125, 205, 255, "small", { maxWidth: 48, centerHeight: rowH - 2 });
+        drawText(`+${d.summary.goldOutput}`, x + 454, ry, 245, 215, 100, "small", { maxWidth: 50, centerHeight: rowH - 2 });
+        drawText(`${d.culture}`, x + 512, ry, 215, 165, 245, "small", { maxWidth: 50, centerHeight: rowH - 2 });
 
         // Clickable Focus pill
         const focusX = x + 564;
@@ -457,7 +467,11 @@ export class EmpireModalRenderer {
         sdl.setDrawColor(110, 155, 220, 255);
         sdl.drawRect(focusX, ry + 3, focusW, 22);
         const fLabel = d.governorFocus.charAt(0).toUpperCase() + d.governorFocus.slice(1);
-        drawText(fLabel, focusX + 8, ry + 6, 220, 238, 255);
+        drawText(fLabel, focusX + 4, ry + 3, 220, 238, 255, "small", {
+          maxWidth: focusW - 8,
+          align: "center",
+          centerHeight: 22,
+        });
         if (hitBot > hitTop) {
           this.hitBoxes.push({ x: focusX, y: hitTop, w: focusW, h: hitBot - hitTop, action: { kind: "cycle_focus", cityId: c.id } });
         }
@@ -465,7 +479,10 @@ export class EmpireModalRenderer {
         const pInfo = productionInfo(d.production, selfNationId);
         const turns = cityTurnsLeft(c, selfNationId);
         const turnsStr = turns >= 9998 ? "--" : `${turns}t`;
-        drawText(`${pInfo.name} (${d.shieldStock}/${pInfo.cost}s, ${turnsStr})`, x + 682, ry + 6, 215, 228, 245);
+        drawText(`${pInfo.name} (${d.shieldStock}/${pInfo.cost}s, ${turnsStr})`, x + 682, ry, 215, 228, 245, "small", {
+          maxWidth: Math.max(80, x + w - (x + 688)),
+          centerHeight: rowH - 2,
+        });
       }
       ry += rowH;
     }
@@ -643,7 +660,7 @@ export class EmpireModalRenderer {
     // Metric selector pills
     let mx = x;
     for (const m of GRAPH_METRICS) {
-      const mw = Math.max(96, m.label.length * 8 + 24);
+      const mw = Math.max(82, Math.ceil(measureText(drawText, m.label, "small").w) + 22);
       const active = state.graphMetric === m.id;
       this.drawBtn(
         mx,
@@ -667,7 +684,10 @@ export class EmpireModalRenderer {
         : state.graphMetric === "score"
           ? "Showing self + contacted nations"
           : "Showing self + Embassy / Alliance / Shared Vision nations";
-    drawText(fogNote, mx + 12, y + 5, 150, 178, 210);
+    const fogAvailW = x + w - (mx + 12);
+    if (fogAvailW > 60) {
+      drawText(fogNote, mx + 12, y, 150, 178, 210, "small", { maxWidth: fogAvailW, centerHeight: 26 });
+    }
 
     const chartTop = y + 38;
     const legendW = 230;
@@ -763,7 +783,9 @@ export class EmpireModalRenderer {
       sdl.setDrawColor(r, g, b, 255);
       sdl.fillRect(legX, ly + 4, 12, 12);
       const selfTag = !observerMode && pid === view.self.id ? " *" : "";
-      drawText(`${nationName}${selfTag}: ${latest}`.slice(0, 24), legX + 18, ly + 1, 232, 238, 248);
+      drawText(`${nationName}${selfTag}: ${latest}`, legX + 18, ly + 1, 232, 238, 248, "small", {
+        maxWidth: Math.max(80, x + w - (legX + 20)),
+      });
       ly += 24;
     }
   }

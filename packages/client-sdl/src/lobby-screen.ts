@@ -35,7 +35,7 @@ import {
 } from "@arete/shared";
 import type { DrawTextFn } from "./city-modal";
 import { SDLK_BACKSPACE, SDLK_ESCAPE, SDLK_F1, SDLK_RETURN, type SdlEvent, type Sdl3Context } from "./sdl3";
-import { UI_THEME } from "./ui-theme";
+import { UI_THEME, wrapTextToWidth } from "./ui-theme";
 
 export type MenuScreen =
   | "main_menu"
@@ -610,13 +610,19 @@ export class LobbyRenderer {
     border: [number, number, number],
     hit: LobbyHit,
     drawText: DrawTextFn,
-    textOffsetX = 10,
+    _textOffsetX = 10,
   ): void {
     this.sdl.setDrawColor(bg[0], bg[1], bg[2], 255);
     this.sdl.fillRect(x, y, w, h);
     this.sdl.setDrawColor(border[0], border[1], border[2], 255);
     this.sdl.drawRect(x, y, w, h);
-    drawText(label, x + textOffsetX, y + Math.floor((h - 16) / 2), 240, 245, 255);
+    const variant = h <= 26 ? "small" : "body";
+    drawText(label, x + 5, y, 240, 245, 255, variant, {
+      maxWidth: Math.max(8, w - 10),
+      align: "center",
+      centerHeight: h,
+      shrinkToFit: true,
+    });
     this.hitBoxes.push({ x, y, w, h, hit });
   }
 
@@ -1006,18 +1012,19 @@ export class LobbyRenderer {
       const nationLabel = selNation
         ? `${selNation.name} (${TRAITS[selNation.traits[0]].shortLabel}/${TRAITS[selNation.traits[1]].shortLabel})`
         : "Random Nation";
-      drawText("Nation:", leftX, y + 5, 190, 208, 232);
+      const selectorTextW = Math.max(60, leftW - 152 - 34);
+      drawText("Nation:", leftX, y, 190, 208, 232, "body", { maxWidth: 112, centerHeight: 26, shrinkToFit: true });
       this.drawBtn(leftX + 118, y, 28, 26, "<", [48, 58, 78], [130, 155, 195], { kind: "cycle_nation", delta: -1 }, drawText, 9);
-      drawText(nationLabel, leftX + 152, y + 5, 245, 235, 175);
+      drawText(nationLabel, leftX + 152, y, 245, 235, 175, "small", { maxWidth: selectorTextW, centerHeight: 26 });
       this.drawBtn(leftX + leftW - 28, y, 28, 26, ">", [48, 58, 78], [130, 155, 195], { kind: "cycle_nation", delta: 1 }, drawText, 9);
       y += 32;
 
       // Leader selector
       const selLeader = lobby.leaderId ? LEADERS[lobby.leaderId] : null;
       const leaderLabel = selLeader ? `${selLeader.name} (${selLeader.personality.archetype})` : "Random Leader";
-      drawText("Leader:", leftX, y + 5, 190, 208, 232);
+      drawText("Leader:", leftX, y, 190, 208, 232, "body", { maxWidth: 112, centerHeight: 26, shrinkToFit: true });
       this.drawBtn(leftX + 118, y, 28, 26, "<", [48, 58, 78], [130, 155, 195], { kind: "cycle_leader", delta: -1 }, drawText, 9);
-      drawText(leaderLabel.slice(0, 24), leftX + 152, y + 5, 210, 228, 248);
+      drawText(leaderLabel, leftX + 152, y, 210, 228, 248, "small", { maxWidth: selectorTextW, centerHeight: 26 });
       this.drawBtn(leftX + leftW - 28, y, 28, 26, ">", [48, 58, 78], [130, 155, 195], { kind: "cycle_leader", delta: 1 }, drawText, 9);
       y += 34;
 
@@ -1086,12 +1093,17 @@ export class LobbyRenderer {
       sdl.fillRect(leftX, y, leftW, 108);
       sdl.setDrawColor(62, 82, 116, 255);
       sdl.drawRect(leftX, y, leftW, 108);
-      drawText(`${scriptMeta.name} — ${sizeMeta.label}`, leftX + 12, y + 12, 245, 230, 165);
-      drawText(scriptMeta.description.slice(0, 44), leftX + 12, y + 38, 175, 196, 222);
-      if (scriptMeta.description.length > 44) {
-        drawText(scriptMeta.description.slice(44), leftX + 12, y + 58, 175, 196, 222);
+      drawText(`${scriptMeta.name} — ${sizeMeta.label}`, leftX + 12, y + 12, 245, 230, 165, "body", {
+        maxWidth: leftW - 24,
+        shrinkToFit: true,
+      });
+      const descLines = wrapTextToWidth(drawText, scriptMeta.description, leftW - 24, "small").slice(0, 2);
+      for (let di = 0; di < descLines.length; di++) {
+        drawText(descLines[di]!, leftX + 12, y + 36 + di * 18, 175, 196, 222, "small", { maxWidth: leftW - 24 });
       }
-      drawText(`Recommended: ${sizeMeta.recommendedPlayers} players (WeGo)`, leftX + 12, y + 82, 145, 172, 202);
+      drawText(`Recommended: ${sizeMeta.recommendedPlayers} players (WeGo)`, leftX + 12, y + 82, 145, 172, 202, "small", {
+        maxWidth: leftW - 24,
+      });
 
       // Right column: Map Generation
       this.renderMapGenPanel(lobby, rightX, contentY, rightW, drawText);

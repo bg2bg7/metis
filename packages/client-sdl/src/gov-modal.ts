@@ -73,7 +73,11 @@ export class GovModalRenderer {
     sdl.fillRect(closeX, closeY, closeW, 28);
     sdl.setDrawColor(220, 120, 125, 255);
     sdl.drawRect(closeX, closeY, closeW, 28);
-    drawText("Close [Esc]", closeX + 10, closeY + 5, 255, 235, 235);
+    drawText("Close [Esc]", closeX + 6, closeY, 255, 235, 235, "small", {
+      maxWidth: closeW - 12,
+      align: "center",
+      centerHeight: 28,
+    });
     this.hitBoxes.push({ x: closeX, y: closeY, w: closeW, h: 28, action: { kind: "close" } });
 
     // Top-left: Tax / Luxury / Science rates
@@ -187,7 +191,7 @@ export class GovModalRenderer {
       sdl.fillRect(gpX, rowY + 5, 22, 22);
       sdl.setDrawColor(110, 155, 220, 255);
       sdl.drawRect(gpX, rowY + 5, 22, 22);
-      drawText("?", gpX + 7, rowY + 7, 215, 238, 255);
+      drawText("?", gpX, rowY + 5, 215, 238, 255, "small", { maxWidth: 22, align: "center", centerHeight: 22 });
       this.hitBoxes.push({
         x: gpX,
         y: rowY + 5,
@@ -196,36 +200,51 @@ export class GovModalRenderer {
         action: { kind: "pedia", ref: { category: "governments", id: govId } },
       });
 
-      const upkeepStr = `${g.unitUpkeepType === "gold" ? `${g.unitUpkeepFactor}g` : `${g.unitUpkeepFactor}s`} (free ${g.freeUnits})`;
-      const cwStr = `C:${g.baseCorruptionPct}% W:${g.baseWastePct}%`;
-      const empStr = `Emp:/${g.empireSizeBase}`;
-      drawText(g.name, mx + 52, rowY + 6, unlocked ? 245 : 145, unlocked ? 245 : 150, unlocked ? 250 : 165);
-      drawText(
-        `Max ${g.maxRatePct}% | Upkeep ${upkeepStr} | ${cwStr} | ${empStr} | ML ${g.martialLawMax}x${g.martialLawEach}`,
-        mx + 175,
-        rowY + 6,
-        unlocked ? 190 : 125,
-        unlocked ? 210 : 135,
-        unlocked ? 235 : 150,
-      );
-
       const btnW = 136;
       const btnX = mx + modalW - 18 - btnW - 6;
       const btnY = rowY + 4;
+
+      const upkeepStr = `${g.unitUpkeepType === "gold" ? `${g.unitUpkeepFactor}g` : `${g.unitUpkeepFactor}s`} (free ${g.freeUnits})`;
+      const cwStr = `C:${g.baseCorruptionPct}% W:${g.baseWastePct}%`;
+      const empStr = `Emp:/${g.empireSizeBase}`;
+      drawText(g.name, mx + 52, rowY, unlocked ? 245 : 145, unlocked ? 245 : 150, unlocked ? 250 : 165, "body", {
+        maxWidth: 118,
+        centerHeight: rowH - 4,
+        shrinkToFit: true,
+      });
+      drawText(
+        `Max ${g.maxRatePct}% | Upkeep ${upkeepStr} | ${cwStr} | ${empStr} | ML ${g.martialLawMax}x${g.martialLawEach}`,
+        mx + 175,
+        rowY,
+        unlocked ? 190 : 125,
+        unlocked ? 210 : 135,
+        unlocked ? 235 : 150,
+        "small",
+        { maxWidth: Math.max(80, btnX - (mx + 182)), centerHeight: rowH - 4 },
+      );
+
       if (isCurrent) {
-        drawText("CURRENT", btnX + 28, btnY + 3, 120, 235, 160);
+        drawText("CURRENT", btnX, btnY, 120, 235, 160, "small", { maxWidth: btnW, align: "center", centerHeight: 24 });
       } else if (isTarget) {
-        drawText("TRANSITIONING", btnX + 8, btnY + 3, 255, 220, 110);
+        drawText("TRANSITIONING", btnX, btnY, 255, 220, 110, "small", { maxWidth: btnW, align: "center", centerHeight: 24 });
       } else if (unlocked) {
         sdl.setDrawColor(48, 72, 108, 255);
         sdl.fillRect(btnX, btnY, btnW, 24);
         sdl.setDrawColor(125, 175, 240, 255);
         sdl.drawRect(btnX, btnY, btnW, 24);
-        drawText("Revolution", btnX + 28, btnY + 3, 235, 245, 255);
+        drawText("Revolution", btnX + 4, btnY, 235, 245, 255, "small", {
+          maxWidth: btnW - 8,
+          align: "center",
+          centerHeight: 24,
+        });
         this.hitBoxes.push({ x: btnX, y: btnY, w: btnW, h: 24, action: { kind: "revolution", government: govId } });
       } else {
         const reqName = g.techReq ? TECHS[g.techReq].name : "";
-        drawText(`Req: ${reqName}`, btnX - 18, btnY + 3, 165, 140, 140);
+        drawText(`Req: ${reqName}`, btnX, btnY, 165, 140, 140, "small", {
+          maxWidth: btnW,
+          align: "right",
+          centerHeight: 24,
+        });
       }
 
       rowY += rowH;

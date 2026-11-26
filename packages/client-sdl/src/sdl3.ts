@@ -131,6 +131,10 @@ const ttfLib = dlopen("libSDL3_ttf.so.0", {
     args: [FFIType.ptr, FFIType.cstring, FFIType.u64, FFIType.u32],
     returns: FFIType.ptr,
   },
+  TTF_GetStringSize: {
+    args: [FFIType.ptr, FFIType.cstring, FFIType.u64, FFIType.ptr, FFIType.ptr],
+    returns: FFIType.bool,
+  },
 });
 
 // Reusable scratch buffers to avoid per-frame allocations
@@ -141,6 +145,8 @@ const dstRectBuf = new Float32Array(4);
 const clipRectBuf = new Int32Array(4);
 const sizeWBuf = new Float32Array(1);
 const sizeHBuf = new Float32Array(1);
+const measureWBuf = new Int32Array(1);
+const measureHBuf = new Int32Array(1);
 
 function cstr(s: string): Uint8Array {
   return Buffer.from(`${s}\0`, "utf8");
@@ -153,10 +159,10 @@ export function packColor(r: number, g: number, b: number, a = 255): number {
 export type FontVariant = "small" | "body" | "heading" | "title";
 
 const FONT_SIZES: Record<FontVariant, number> = {
-  small: 13,
-  body: 15,
-  heading: 18,
-  title: 24,
+  small: 12,
+  body: 14,
+  heading: 17,
+  title: 22,
 };
 
 export class Sdl3Context {
@@ -307,6 +313,29 @@ export class Sdl3Context {
     dstRectBuf[2] = dw;
     dstRectBuf[3] = dh;
     sdlLib.symbols.SDL_RenderTexture(this.renderer, tex, null, ptr(dstRectBuf));
+  }
+
+  measureText(text: string, variant: FontVariant = "body"): { readonly w: number; readonly h: number } {
+    if (!text) return { w: 0, h: FONT_SIZES[variant] + 3 };
+    const activeFont = this.fonts[variant] ?? this.font;
+    if (!activeFont) {
+      const sz = FONT_SIZES[variant];
+      return { w: Math.ceil(text.length * sz * 0.62), h: sz + 3 };
+    }
+    measureWBuf[0] = 0;
+    measureHBuf[0] = 0;
+    const ok = ttfLib.symbols.TTF_GetStringSize(
+      activeFont,
+      cstr(text),
+      0n,
+      ptr(measureWBuf),
+      ptr(measureHBuf),
+    );
+    if (!ok) {
+      const sz = FONT_SIZES[variant];
+      return { w: Math.ceil(text.length * sz * 0.62), h: sz + 3 };
+    }
+    return { w: measureWBuf[0]!, h: measureHBuf[0]! };
   }
 
   createTextTexture(

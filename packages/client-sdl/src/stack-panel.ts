@@ -85,7 +85,10 @@ export class StackPanelRenderer {
     sdl.drawRect(x, y, w, h);
 
     const extra = stackUnits.length > MAX_VISIBLE_UNITS ? ` (+${stackUnits.length - MAX_VISIBLE_UNITS})` : "";
-    drawText(`Units on Hex (${stackUnits.length})${extra}`, x + 8, y + 3, 250, 230, 155);
+    drawText(`Units on Hex (${stackUnits.length})${extra}`, x + 8, y, 250, 230, 155, "small", {
+      maxWidth: w - 16,
+      centerHeight: HEADER_H,
+    });
 
     for (let i = 0; i < shown.length; i++) {
       const u = shown[i]!;
@@ -118,12 +121,14 @@ export class StackPanelRenderer {
       const badgeStr = badges.length > 0 ? ` [${badges.join(",")}]` : "";
       const label = `${def.name} ${u.hp}/${def.hitpoints} M:${moves}${badgeStr}`;
       drawText(
-        label.length > 34 ? `${label.slice(0, 33)}…` : label,
+        label,
         x + 14,
-        ry + 4,
+        ry,
         isOwned ? 238 : 210,
         isOwned ? 242 : 175,
         isOwned ? 252 : 175,
+        "small",
+        { maxWidth: w - 22, centerHeight: ROW_H - 2 },
       );
 
       if (isOwned) {

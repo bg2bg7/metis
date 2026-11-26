@@ -1,6 +1,6 @@
 import type { GameEvent, PlayerView } from "@arete/engine";
 import { BUILDINGS, GOVERNMENTS, LEADERS, NATIONS, TECHS, UNIT_TYPES, type HexCoord } from "@arete/shared";
-import type { DrawTextFn } from "./city-modal";
+import { measureText, type DrawTextFn } from "./ui-theme";
 import type { Sdl3Context } from "./sdl3";
 
 export type EventCategory = "combat" | "city" | "tech" | "diplo" | "world" | "info";
@@ -370,28 +370,39 @@ export class EventFeedRenderer {
       sdl.setDrawColor(78, 98, 134, 255);
       sdl.drawRect(x, y, w, h);
 
+      const logLabel = `Log (${entries.length}) [Q]`;
+      const btnW = Math.max(78, Math.ceil(measureText(drawText, logLabel, "small").w) + 14);
+      const btnX = x + w - btnW - 3;
+      const btnY = y + 3;
+
       const latest = entries[0];
       if (latest) {
         const col = CATEGORY_COLORS[latest.category];
         sdl.setDrawColor(col[0], col[1], col[2], 255);
         sdl.fillRect(x + 2, y + 3, 4, h - 6);
-        const shortText = latest.text.length > 32 ? `${latest.text.slice(0, 31)}…` : latest.text;
-        drawText(`T${latest.turn}: ${shortText}`, x + 10, y + 6, 225, 232, 245);
+        drawText(`T${latest.turn}: ${latest.text}`, x + 10, y, 225, 232, 245, "small", {
+          maxWidth: Math.max(40, btnX - (x + 14)),
+          centerHeight: h,
+        });
         if (latest.coord) {
-          this.hitBoxes.push({ x, y, w: w - 82, h, hit: { kind: "center", coord: latest.coord } });
+          this.hitBoxes.push({ x, y, w: Math.max(40, btnX - x - 2), h, hit: { kind: "center", coord: latest.coord } });
         }
       } else {
-        drawText("No turn events yet", x + 10, y + 6, 145, 160, 185);
+        drawText("No turn events yet", x + 10, y, 145, 160, 185, "small", {
+          maxWidth: Math.max(40, btnX - (x + 14)),
+          centerHeight: h,
+        });
       }
 
-      const btnW = 78;
-      const btnX = x + w - btnW - 3;
-      const btnY = y + 3;
       sdl.setDrawColor(44, 58, 84, 255);
       sdl.fillRect(btnX, btnY, btnW, h - 6);
       sdl.setDrawColor(120, 150, 200, 255);
       sdl.drawRect(btnX, btnY, btnW, h - 6);
-      drawText(`Log (${entries.length}) [Q]`, btnX + 5, btnY + 3, 230, 240, 255);
+      drawText(logLabel, btnX + 4, btnY, 230, 240, 255, "small", {
+        maxWidth: btnW - 8,
+        align: "center",
+        centerHeight: h - 6,
+      });
       this.hitBoxes.push({ x: btnX, y: btnY, w: btnW, h: h - 6, hit: { kind: "toggle" } });
       return;
     }
@@ -408,15 +419,23 @@ export class EventFeedRenderer {
     sdl.drawRect(x, y, w, h);
 
     // Header
-    drawText(`Turn Events (${entries.length})`, x + 10, y + 6, 250, 235, 175);
-    const hideW = 68;
+    const hideW = Math.max(68, Math.ceil(measureText(drawText, "Hide [Q]", "small").w) + 14);
     const hideX = x + w - hideW - 6;
     const hideY = y + 4;
+    drawText(`Turn Events (${entries.length})`, x + 10, y, 250, 235, 175, "body", {
+      maxWidth: Math.max(60, hideX - (x + 14)),
+      centerHeight: 30,
+      shrinkToFit: true,
+    });
     sdl.setDrawColor(46, 58, 80, 255);
     sdl.fillRect(hideX, hideY, hideW, 22);
     sdl.setDrawColor(125, 150, 195, 255);
     sdl.drawRect(hideX, hideY, hideW, 22);
-    drawText("Hide [Q]", hideX + 6, hideY + 3, 230, 240, 255);
+    drawText("Hide [Q]", hideX + 4, hideY, 230, 240, 255, "small", {
+      maxWidth: hideW - 8,
+      align: "center",
+      centerHeight: 22,
+    });
     this.hitBoxes.push({ x: hideX, y: hideY, w: hideW, h: 22, hit: { kind: "toggle" } });
 
     sdl.setDrawColor(62, 78, 108, 255);
@@ -432,7 +451,7 @@ export class EventFeedRenderer {
 
     sdl.setClipRect(listX, listY, listW, listH);
     if (entries.length === 0) {
-      drawText("No events recorded yet.", listX + 8, listY + 8, 150, 168, 192);
+      drawText("No events recorded yet.", listX + 8, listY + 8, 150, 168, 192, "small", { maxWidth: listW - 16 });
     } else {
       for (let i = 0; i < visibleRows && clampedScroll + i < entries.length; i++) {
         const entry = entries[clampedScroll + i]!;
@@ -445,10 +464,10 @@ export class EventFeedRenderer {
         sdl.fillRect(listX, ry, 4, FEED_ROW_H - 2);
 
         const prefix = entry.coord ? `T${entry.turn} [@] ` : `T${entry.turn} `;
-        const maxChars = 42;
-        const body = `${prefix}${entry.text}`;
-        const label = body.length > maxChars ? `${body.slice(0, maxChars - 1)}…` : body;
-        drawText(label, listX + 8, ry + 4, 228, 235, 248);
+        drawText(`${prefix}${entry.text}`, listX + 8, ry, 228, 235, 248, "small", {
+          maxWidth: listW - 14,
+          centerHeight: FEED_ROW_H - 2,
+        });
 
         if (entry.coord) {
           this.hitBoxes.push({

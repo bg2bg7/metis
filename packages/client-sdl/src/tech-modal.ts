@@ -251,16 +251,17 @@ export class TechModalRenderer {
       }
       sdl.drawRect(nx, ny, node.w, node.h);
 
-      // Truncate long tech names cleanly inside card
+      // Fit tech name cleanly inside card using exact pixel width
       const rawName = TECHS[node.id].name;
-      const label = rawName.length > 17 ? `${rawName.slice(0, 16)}…` : rawName;
       drawText(
-        label,
-        nx + 7,
-        ny + 6,
+        rawName,
+        nx + 6,
+        ny + 5,
         isKnown ? 195 : isActive || isAvailable || isHovered ? 245 : isOnGoalPath ? 255 : 165,
         isKnown ? 240 : isActive || isAvailable || isHovered ? 248 : isOnGoalPath ? 225 : 175,
         isKnown ? 205 : isActive || isAvailable || isHovered ? 255 : isOnGoalPath ? 155 : 195,
+        "small",
+        { maxWidth: Math.max(24, node.w - 12) },
       );
 
       const sub = isKnown
@@ -272,7 +273,7 @@ export class TechModalRenderer {
             : isAvailable
               ? `${getTechBulbCost(node.id, known.size)}b`
               : `Tier ${node.depth + 1}`;
-      drawText(sub, nx + 7, ny + 22, 160, 180, 205);
+      drawText(sub, nx + 6, ny + 22, 160, 180, 205, "small", { maxWidth: Math.max(24, node.w - 12) });
 
       // Register clipped hitbox
       const hx = Math.max(dx, nx);
@@ -343,7 +344,8 @@ export class TechModalRenderer {
       const cost = getTechBulbCost(techId, known.size);
       const depth = getTechDepth(techId);
 
-      drawText(def.name, px + 14, y, 250, 250, 255);
+      const innerW = pw - 28;
+      drawText(def.name, px + 14, y, 250, 250, 255, "heading", { maxWidth: innerW, shrinkToFit: true });
       y += 24;
 
       const status = isKnown
@@ -357,15 +359,22 @@ export class TechModalRenderer {
               : goalChain.has(techId)
                 ? "On Goal Path"
                 : "Locked";
-      drawText(`Status: ${status}  (Tier ${depth + 1})`, px + 14, y, 185, 215, 245);
       // [?] Civilopedia button for inspected tech
       const tpW = 68;
       const tpX = px + pw - tpW - 12;
+      drawText(`Status: ${status}  (Tier ${depth + 1})`, px + 14, y, 185, 215, 245, "small", {
+        maxWidth: Math.max(60, tpX - (px + 18)),
+        centerHeight: 18,
+      });
       sdl.setDrawColor(40, 58, 88, 255);
       sdl.fillRect(tpX, y - 3, tpW, 22);
       sdl.setDrawColor(115, 165, 230, 255);
       sdl.drawRect(tpX, y - 3, tpW, 22);
-      drawText("Info [?]", tpX + 8, y - 1, 215, 238, 255);
+      drawText("Info [?]", tpX + 4, y - 3, 215, 238, 255, "small", {
+        maxWidth: tpW - 8,
+        align: "center",
+        centerHeight: 22,
+      });
       this.hitBoxes.push({
         x: tpX,
         y: y - 3,
@@ -379,7 +388,7 @@ export class TechModalRenderer {
         const bulbs = isActive ? view.self.researchBulbs : 0;
         const remaining = Math.max(0, cost - bulbs);
         const turns = view.self.sciencePerTurn > 0 ? `${Math.ceil(remaining / view.self.sciencePerTurn)} turns` : "-- turns";
-        drawText(`Cost: ${bulbs}/${cost} bulbs  (${turns})`, px + 14, y, 220, 230, 245);
+        drawText(`Cost: ${bulbs}/${cost} bulbs  (${turns})`, px + 14, y, 220, 230, 245, "small", { maxWidth: innerW });
         y += 20;
 
         // Progress bar
@@ -399,12 +408,12 @@ export class TechModalRenderer {
       sdl.setDrawColor(50, 64, 90, 255);
       sdl.drawLine(px + 12, y, px + pw - 12, y);
       y += 10;
-      drawText("Prerequisites:", px + 14, y, 235, 220, 165);
+      drawText("Prerequisites:", px + 14, y, 235, 220, 165, "body", { maxWidth: innerW });
       y += 22;
 
       const prereqs = getDirectTechPrereqs(techId);
       if (prereqs.length === 0) {
-        drawText("  None (Root technology)", px + 14, y, 160, 185, 170);
+        drawText("  None (Root technology)", px + 14, y, 160, 185, 170, "small", { maxWidth: innerW });
         y += 20;
       } else {
         for (const req of prereqs) {
@@ -416,6 +425,8 @@ export class TechModalRenderer {
             has ? 135 : 225,
             has ? 225 : 175,
             has ? 155 : 165,
+            "small",
+            { maxWidth: innerW },
           );
           y += 20;
         }
@@ -426,42 +437,48 @@ export class TechModalRenderer {
       sdl.setDrawColor(50, 64, 90, 255);
       sdl.drawLine(px + 12, y, px + pw - 12, y);
       y += 10;
-      drawText("Unlocks:", px + 14, y, 235, 220, 165);
+      drawText("Unlocks:", px + 14, y, 235, 220, 165, "body", { maxWidth: innerW });
       y += 22;
 
       const unlocks = getTechUnlocks(techId);
       let shownUnlock = false;
+      const maxUnlockY = py + ph - 126;
       for (const uId of unlocks.units) {
+        if (y + 18 > maxUnlockY) break;
         const u = UNIT_TYPES[uId];
-        drawText(`  Unit: ${u.name} (${u.attack}/${u.defense}/${u.moveRate})`, px + 14, y, 200, 225, 255);
-        y += 20;
+        drawText(`  Unit: ${u.name} (${u.attack}/${u.defense}/${u.moveRate})`, px + 14, y, 200, 225, 255, "small", {
+          maxWidth: innerW,
+        });
+        y += 19;
         shownUnlock = true;
       }
       for (const bId of unlocks.buildings) {
+        if (y + 18 > maxUnlockY) break;
         const b = BUILDINGS[bId];
-        drawText(`  Building: ${b.name} (${b.buildCost}s)`, px + 14, y, 240, 225, 180);
-        y += 20;
+        drawText(`  Building: ${b.name} (${b.buildCost}s)`, px + 14, y, 240, 225, 180, "small", { maxWidth: innerW });
+        y += 19;
         shownUnlock = true;
       }
       for (const gId of unlocks.governments) {
+        if (y + 18 > maxUnlockY) break;
         const g = GOVERNMENTS[gId];
-        drawText(`  Government: ${g.name}`, px + 14, y, 205, 245, 200);
-        y += 20;
+        drawText(`  Government: ${g.name}`, px + 14, y, 205, 245, 200, "small", { maxWidth: innerW });
+        y += 19;
         shownUnlock = true;
       }
       if (!shownUnlock) {
-        drawText("  Advances prerequisite tree", px + 14, y, 150, 165, 185);
-        y += 20;
+        drawText("  Advances prerequisite tree", px + 14, y, 150, 165, 185, "small", { maxWidth: innerW });
+        y += 19;
       }
 
       // Interaction hint
-      y += 10;
-      if (!isKnown) {
+      y += 8;
+      if (!isKnown && y + 18 <= py + ph - 98) {
         const chainLen = getMissingPrereqChain(techId, known).length;
         const hint = isAvail
           ? "Click node to research immediately"
           : `Click node to set Goal (${chainLen} techs)`;
-        drawText(hint, px + 14, y, 145, 210, 245);
+        drawText(hint, px + 14, y, 145, 210, 245, "small", { maxWidth: innerW });
       }
     }
 
@@ -472,7 +489,9 @@ export class TechModalRenderer {
 
     if (goalTech) {
       const stepsLeft = getMissingPrereqChain(goalTech, known).length;
-      drawText(`Goal: ${TECHS[goalTech].name} (${stepsLeft} left)`, px + 14, goalY + 10, 255, 215, 95);
+      drawText(`Goal: ${TECHS[goalTech].name} (${stepsLeft} left)`, px + 14, goalY + 10, 255, 215, 95, "small", {
+        maxWidth: pw - 28,
+      });
       const clrX = px + 14;
       const clrY = goalY + 34;
       const clrW = 112;
@@ -480,12 +499,18 @@ export class TechModalRenderer {
       sdl.fillRect(clrX, clrY, clrW, 24);
       sdl.setDrawColor(210, 120, 125, 255);
       sdl.drawRect(clrX, clrY, clrW, 24);
-      drawText("Clear Goal", clrX + 16, clrY + 3, 255, 230, 230);
+      drawText("Clear Goal", clrX + 6, clrY, 255, 230, 230, "small", {
+        maxWidth: clrW - 12,
+        align: "center",
+        centerHeight: 24,
+      });
       this.hitBoxes.push({ x: clrX, y: clrY, w: clrW, h: 24, action: { kind: "clear_goal" } });
     } else {
-      drawText("Goal: None", px + 14, goalY + 12, 155, 168, 190);
+      drawText("Goal: None", px + 14, goalY + 12, 155, 168, 190, "small", { maxWidth: pw - 28 });
     }
 
-    drawText("Wheel/Drag: Scroll  |  [T]/[Esc]: Close", px + 14, py + ph - 24, 145, 165, 190);
+    drawText("Wheel/Drag: Scroll  |  [T]/[Esc]: Close", px + 14, py + ph - 24, 145, 165, 190, "small", {
+      maxWidth: pw - 28,
+    });
   }
 }

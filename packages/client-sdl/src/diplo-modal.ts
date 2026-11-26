@@ -11,9 +11,8 @@ import {
   type CivilopediaRef,
   type DialogueTrigger,
 } from "@arete/shared";
-import type { DrawTextFn } from "./city-modal";
 import type { Sdl3Context } from "./sdl3";
-import { drawModalFrame } from "./ui-theme";
+import { drawModalFrame, measureText, wrapTextToWidth, type DrawTextFn } from "./ui-theme";
 
 export type DiploModalHit =
   | { readonly kind: "close" }
@@ -69,24 +68,6 @@ function describeClause(c: TreatyClause): string {
   }
 }
 
-function wrapText(text: string, maxChars: number): string[] {
-  const words = text.split(/\s+/);
-  const lines: string[] = [];
-  let cur = "";
-  for (const w of words) {
-    if (!cur) {
-      cur = w;
-    } else if (cur.length + 1 + w.length <= maxChars) {
-      cur += " " + w;
-    } else {
-      lines.push(cur);
-      cur = w;
-    }
-  }
-  if (cur) lines.push(cur);
-  return lines;
-}
-
 function formatSignedScore(score: number): string {
   return score > 0 ? `+${score}` : `${score}`;
 }
@@ -124,7 +105,11 @@ export class DiploModalRenderer {
     this.sdl.fillRect(x, y, w, h);
     this.sdl.setDrawColor(border[0], border[1], border[2], 255);
     this.sdl.drawRect(x, y, w, h);
-    drawText(label, x + 6, y + 3, 240, 245, 255);
+    drawText(label, x + 4, y, 240, 245, 255, "small", {
+      maxWidth: Math.max(8, w - 8),
+      align: "center",
+      centerHeight: h,
+    });
     this.hitBoxes.push({ x, y, w, h, action });
   }
 
@@ -212,14 +197,21 @@ export class DiploModalRenderer {
           245,
           245,
           250,
+          "body",
+          { maxWidth: Math.max(40, leftW - 24), shrinkToFit: true },
         );
-
-        const st = stateLabel(d.state, d.turnsLeft);
-        drawText(st.text, leftX + 16, rowY + 27, st.color[0], st.color[1], st.color[2]);
 
         const attColor = ATTITUDE_TIER_COLORS[d.attitude.tier];
         const attLabel = `${ATTITUDE_TIER_LABELS[d.attitude.tier]} (${formatSignedScore(d.attitude.score)})`;
-        drawText(attLabel, leftX + leftW - 122, rowY + 27, attColor[0], attColor[1], attColor[2]);
+        const attW = Math.min(126, Math.ceil(measureText(drawText, attLabel, "small").w) + 6);
+        const st = stateLabel(d.state, d.turnsLeft);
+        drawText(st.text, leftX + 16, rowY + 27, st.color[0], st.color[1], st.color[2], "small", {
+          maxWidth: Math.max(40, leftW - attW - 24),
+        });
+        drawText(attLabel, leftX + leftW - attW - 6, rowY + 27, attColor[0], attColor[1], attColor[2], "small", {
+          maxWidth: attW,
+          align: "right",
+        });
 
         this.hitBoxes.push({
           x: leftX,
@@ -253,8 +245,6 @@ export class DiploModalRenderer {
         : nation
           ? `${nation.name} (${pInfo?.name ?? `Player ${activeDiplo.playerId}`})`
           : pInfo?.name ?? `Player ${activeDiplo.playerId}`;
-      drawText(headerTitle, rightX + 30, dy, 250, 245, 215);
-
       // Compact [?] Civilopedia links for Leader / Nation
       let infoBtnX = rightX + rightW - 14;
       if (nation) {
@@ -287,6 +277,11 @@ export class DiploModalRenderer {
         );
       }
 
+      drawText(headerTitle, rightX + 30, dy, 250, 245, 215, "body", {
+        maxWidth: Math.max(80, infoBtnX - (rightX + 36)),
+        shrinkToFit: true,
+      });
+
       const traitLine = [
         nation ? `[${TRAITS[nation.traits[0]].name} / ${TRAITS[nation.traits[1]].name}]` : null,
         leader ? leader.personality.archetype : null,
@@ -294,7 +289,9 @@ export class DiploModalRenderer {
       ]
         .filter(Boolean)
         .join("  •  ");
-      drawText(traitLine, rightX + 30, dy + 20, 165, 200, 230);
+      drawText(traitLine, rightX + 30, dy + 22, 165, 200, 230, "small", {
+        maxWidth: Math.max(80, rightW - 44),
+      });
       dy += 48;
 
       // Contextual Leader Dialogue Speech Box
@@ -304,8 +301,7 @@ export class DiploModalRenderer {
           ? recentEv.trigger
           : attitudeTierToGreetingTrigger(activeDiplo.attitude.tier);
       const quote = `"${getLeaderDialogue(pInfo?.leaderId, activeTrigger)}"`;
-      const maxChars = Math.max(36, Math.floor((rightW - 40) / 8));
-      const quoteLines = wrapText(quote, maxChars).slice(0, 3);
+      const quoteLines = wrapTextToWidth(drawText, quote, Math.max(120, rightW - 44), "small").slice(0, 3);
       const boxH = Math.max(46, quoteLines.length * 18 + 16);
 
       sdl.setDrawColor(32, 42, 60, 255);
@@ -315,7 +311,7 @@ export class DiploModalRenderer {
 
       let qy = dy + 8;
       for (const line of quoteLines) {
-        drawText(line, rightX + 20, qy, 242, 236, 205);
+        drawText(line, rightX + 20, qy, 242, 236, 205, "small", { maxWidth: rightW - 40 });
         qy += 18;
       }
       dy += boxH + 12;
@@ -323,6 +319,8 @@ export class DiploModalRenderer {
       // Civ 4-Style Attitude Tier & Transparent +/- Modifier Breakdown
       const attColor = ATTITUDE_TIER_COLORS[activeDiplo.attitude.tier];
       const st = stateLabel(activeDiplo.state, activeDiplo.turnsLeft);
+      const statusText = `STATUS: ${st.text}`;
+      const statusW = Math.min(200, Math.ceil(measureText(drawText, statusText, "small").w) + 8);
       drawText(
         `ATTITUDE: ${ATTITUDE_TIER_LABELS[activeDiplo.attitude.tier].toUpperCase()} (${formatSignedScore(activeDiplo.attitude.score)})`,
         rightX + 14,
@@ -330,13 +328,20 @@ export class DiploModalRenderer {
         attColor[0],
         attColor[1],
         attColor[2],
+        "body",
+        { maxWidth: Math.max(100, rightW - statusW - 32), shrinkToFit: true },
       );
-      drawText(`STATUS: ${st.text}`, rightX + rightW - 200, dy, st.color[0], st.color[1], st.color[2]);
+      drawText(statusText, rightX + rightW - statusW - 14, dy + 1, st.color[0], st.color[1], st.color[2], "small", {
+        maxWidth: statusW,
+        align: "right",
+      });
       dy += 22;
 
       const maxModY = bodyY + bodyH - 96;
       if (activeDiplo.attitude.modifiers.length === 0) {
-        drawText("No active diplomatic modifiers yet.", rightX + 18, dy, 150, 165, 185);
+        drawText("No active diplomatic modifiers yet.", rightX + 18, dy, 150, 165, 185, "small", {
+          maxWidth: rightW - 32,
+        });
         dy += 18;
       } else {
         for (const mod of activeDiplo.attitude.modifiers) {
@@ -345,7 +350,9 @@ export class DiploModalRenderer {
           const r = isPos ? 115 : 245;
           const g = isPos ? 230 : 115;
           const b = isPos ? 140 : 115;
-          drawText(`${formatSignedScore(mod.delta)}: ${mod.label}`, rightX + 18, dy, r, g, b);
+          drawText(`${formatSignedScore(mod.delta)}: ${mod.label}`, rightX + 18, dy, r, g, b, "small", {
+            maxWidth: rightW - 32,
+          });
           dy += 18;
         }
       }
@@ -363,6 +370,8 @@ export class DiploModalRenderer {
           170,
           215,
           235,
+          "small",
+          { maxWidth: rightW - 28 },
         );
       } else {
         drawText(
@@ -372,6 +381,8 @@ export class DiploModalRenderer {
           140,
           155,
           175,
+          "small",
+          { maxWidth: rightW - 28 },
         );
       }
 
@@ -470,13 +481,16 @@ export class DiploModalRenderer {
 
         sdl.setDrawColor(isIncoming ? 36 : 28, isIncoming ? 48 : 34, isIncoming ? 66 : 48, 255);
         sdl.fillRect(mx + 18, ty, modalW - 36, 28);
+        const treatyTextMaxW = Math.max(100, (isIncoming ? mx + modalW - 178 : mx + modalW - 100) - (mx + 26));
         drawText(
           `${isIncoming ? "FROM" : "TO"} ${otherName}: ${clauseSummary}`,
           mx + 26,
-          ty + 5,
+          ty,
           isIncoming ? 245 : 200,
           isIncoming ? 240 : 215,
           isIncoming ? 190 : 235,
+          "small",
+          { maxWidth: treatyTextMaxW, centerHeight: 28 },
         );
 
         if (isIncoming) {

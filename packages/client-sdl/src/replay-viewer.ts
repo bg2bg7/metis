@@ -278,7 +278,11 @@ export class ReplayHudRenderer {
     this.sdl.fillRect(x, y, w, h);
     this.sdl.setDrawColor(border[0], border[1], border[2], 255);
     this.sdl.drawRect(x, y, w, h);
-    drawText(label, x + 8, y + Math.floor((h - 16) / 2), 240, 246, 255);
+    drawText(label, x + 4, y, 240, 246, 255, "small", {
+      maxWidth: Math.max(8, w - 8),
+      align: "center",
+      centerHeight: h,
+    });
     this.hitBoxes.push({ x, y, w, h, hit });
   }
 

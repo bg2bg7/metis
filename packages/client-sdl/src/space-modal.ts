@@ -67,7 +67,11 @@ export class SpaceModalRenderer {
     sdl.fillRect(closeX, closeY, closeW, 28);
     sdl.setDrawColor(220, 120, 125, 255);
     sdl.drawRect(closeX, closeY, closeW, 28);
-    drawText("Close [Esc]", closeX + 8, closeY + 5, 255, 235, 235);
+    drawText("Close [Esc]", closeX + 6, closeY, 255, 235, 235, "small", {
+      maxWidth: closeW - 12,
+      align: "center",
+      centerHeight: 28,
+    });
     this.hitBoxes.push({ x: closeX, y: closeY, w: closeW, h: 28, action: { kind: "close" } });
 
     sdl.setDrawColor(65, 80, 108, 255);
@@ -99,6 +103,8 @@ export class SpaceModalRenderer {
       225,
       232,
       245,
+      "small",
+      { maxWidth: colW },
     );
     y += 20;
     drawText(
@@ -108,16 +114,18 @@ export class SpaceModalRenderer {
       view.globalWarmingRiskPct >= 50 || view.nuclearWinterRiskPct >= 50 ? 255 : 195,
       view.globalWarmingRiskPct >= 50 || view.nuclearWinterRiskPct >= 50 ? 185 : 210,
       145,
+      "small",
+      { maxWidth: colW },
     );
     y += 28;
 
-    drawText("SCORE & CULTURE STANDINGS", leftX, y, 165, 205, 255);
+    drawText("SCORE & CULTURE STANDINGS", leftX, y, 165, 205, 255, "small", { maxWidth: colW });
     y += 22;
     for (const p of sortedByScore.slice(0, 8)) {
       const isSelf = p.id === view.self.id;
       const ssTag = p.spaceship.launched ? ` [ETA T${p.spaceship.arrivalTurn}]` : "";
       const line = `${isSelf ? ">" : " "} ${p.name}: ${p.score} pts | Cul ${p.culture}${ssTag}`;
-      drawText(line, leftX, y, isSelf ? 255 : 215, isSelf ? 240 : 222, isSelf ? 150 : 235);
+      drawText(line, leftX, y, isSelf ? 255 : 215, isSelf ? 240 : 222, isSelf ? 150 : 235, "small", { maxWidth: colW });
       y += 20;
     }
 
@@ -192,7 +200,12 @@ export class SpaceModalRenderer {
       : launchQueued
         ? "Launch Queued (Click to Cancel)"
         : "Launch Spaceship";
-    drawText(btnLabel, rightX + 12, ry + 8, 245, 250, 255);
+    drawText(btnLabel, rightX + 6, ry, 245, 250, 255, "body", {
+      maxWidth: btnW - 12,
+      align: "center",
+      centerHeight: btnH,
+      shrinkToFit: true,
+    });
     if (canClickLaunch) {
       this.hitBoxes.push({ x: rightX, y: ry, w: btnW, h: btnH, action: { kind: "launch_spaceship" } });
     }
@@ -206,6 +219,8 @@ export class SpaceModalRenderer {
       165,
       180,
       205,
+      "small",
+      { maxWidth: modalW - 36 },
     );
   }
 }

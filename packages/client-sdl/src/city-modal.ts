@@ -36,7 +36,8 @@ import {
   HEX_TILE_W,
   hexToWorldTopLeft,
 } from "./hex-projection";
-import type { FontVariant, Sdl3Context } from "./sdl3";
+import type { Sdl3Context } from "./sdl3";
+import { measureText, type DrawTextFn, type DrawTextOptions } from "./ui-theme";
 
 export type CityModalHit =
   | { readonly kind: "close" }
@@ -86,15 +87,7 @@ function turnsText(remaining: number, rate: number): string {
   return `${Math.ceil(remaining / rate)}t`;
 }
 
-export type DrawTextFn = (
-  text: string,
-  x: number,
-  y: number,
-  r?: number,
-  g?: number,
-  b?: number,
-  variant?: FontVariant,
-) => void;
+export type { DrawTextFn, DrawTextOptions } from "./ui-theme";
 
 export class CityModalRenderer {
   private readonly sdl: Sdl3Context;
@@ -152,18 +145,30 @@ export class CityModalRenderer {
     const growthTurns = turnsText(foodBox - details.foodStock, sum.foodSurplus);
     const prodTurns = turnsText(activeProd.cost - details.shieldStock, sum.shieldSurplus);
 
-    drawText(
-      `${city.name}  (Size ${city.size})   Culture: ${details.culture}/${details.nextCultureTileCost} (+${sum.culturePerTurn}/t)`,
-      mx + 18,
-      my + 12,
-      250,
-      245,
-      210,
-    );
-    if (sum.inDisorder) {
-      drawText("CIVIL DISORDER!", mx + 410, my + 12, 255, 95, 95);
-    } else if (sum.celebrating) {
-      drawText("CELEBRATING", mx + 410, my + 12, 255, 225, 95);
+    // Close button
+    const closeW = 104;
+    const closeX = mx + modalW - closeW - 14;
+    const closeY = my + 12;
+    const headerMaxW = Math.max(180, closeX - mx - 26);
+
+    const cityTitle = `${city.name}  (Size ${city.size})   Culture: ${details.culture}/${details.nextCultureTileCost} (+${sum.culturePerTurn}/t)`;
+    const statusTag = sum.inDisorder ? "CIVIL DISORDER!" : sum.celebrating ? "CELEBRATING" : null;
+    const statusW = statusTag ? Math.ceil(measureText(drawText, statusTag, "small").w) + 12 : 0;
+    const titleMaxW = Math.max(120, headerMaxW - statusW);
+    drawText(cityTitle, mx + 18, my + 12, 250, 245, 210, "body", { maxWidth: titleMaxW, shrinkToFit: true });
+    if (statusTag) {
+      const titleDrawnW = Math.min(titleMaxW, Math.ceil(measureText(drawText, cityTitle, "body").w));
+      const sx = mx + 18 + titleDrawnW + 10;
+      drawText(
+        statusTag,
+        sx,
+        my + 13,
+        255,
+        sum.inDisorder ? 95 : 225,
+        95,
+        "small",
+        { maxWidth: Math.max(40, closeX - sx - 8) },
+      );
     }
     drawText(
       `Food: ${details.foodStock}/${foodBox} (${sum.foodSurplus >= 0 ? "+" : ""}${sum.foodSurplus}/t, ${growthTurns})   ` +
@@ -174,6 +179,8 @@ export class CityModalRenderer {
       195,
       215,
       240,
+      "small",
+      { maxWidth: Math.max(180, closeX - mx - 26) },
     );
     drawText(
       `Citizens: Happy ${sum.happyCitizens} | Content ${sum.contentCitizens} | Unhappy ${sum.unhappyCitizens}` +
@@ -185,17 +192,19 @@ export class CityModalRenderer {
       175,
       205,
       225,
+      "small",
+      { maxWidth: modalW - 36 },
     );
 
-    // Close button
-    const closeW = 104;
-    const closeX = mx + modalW - closeW - 14;
-    const closeY = my + 12;
     sdl.setDrawColor(110, 42, 46, 255);
     sdl.fillRect(closeX, closeY, closeW, 28);
     sdl.setDrawColor(220, 120, 125, 255);
     sdl.drawRect(closeX, closeY, closeW, 28);
-    drawText("Close [Esc]", closeX + 10, closeY + 5, 255, 235, 235);
+    drawText("Close [Esc]", closeX + 6, closeY, 255, 235, 235, "small", {
+      maxWidth: closeW - 12,
+      align: "center",
+      centerHeight: 28,
+    });
     this.hitBoxes.push({ x: closeX, y: closeY, w: closeW, h: 28, action: { kind: "close" } });
 
     const contentY = my + 78;
@@ -230,25 +239,32 @@ export class CityModalRenderer {
     sdl.setDrawColor(55, 70, 95, 255);
     sdl.drawRect(px, py, pw, ph);
 
+    // Auto-Governor button
+    const autoW = Math.max(116, Math.ceil(measureText(drawText, "Auto Governor", "small").w) + 18);
+    const autoX = px + pw - autoW - 8;
+    const autoY = py + 5;
+
     const unassigned = Math.max(0, city.size - details.workedTileIndices.length);
     drawText(
       `Citizens: ${details.workedTileIndices.length}/${city.size} working${unassigned > 0 ? ` (${unassigned} free)` : ""}  [${details.manualWorkers ? "Manual" : "Auto"}]`,
       px + 10,
-      py + 8,
+      py + 5,
       230,
       235,
       245,
+      "body",
+      { maxWidth: Math.max(80, autoX - px - 16), centerHeight: 24, shrinkToFit: true },
     );
 
-    // Auto-Governor button
-    const autoW = 132;
-    const autoX = px + pw - autoW - 8;
-    const autoY = py + 5;
     sdl.setDrawColor(40, 72, 95, 255);
     sdl.fillRect(autoX, autoY, autoW, 24);
     sdl.setDrawColor(110, 175, 220, 255);
     sdl.drawRect(autoX, autoY, autoW, 24);
-    drawText("Auto Governor", autoX + 12, autoY + 3, 225, 245, 255);
+    drawText("Auto Governor", autoX + 4, autoY, 225, 245, 255, "small", {
+      maxWidth: autoW - 8,
+      align: "center",
+      centerHeight: 24,
+    });
     this.hitBoxes.push({ x: autoX, y: autoY, w: autoW, h: 24, action: { kind: "auto_governor" } });
 
     // Governor Focus preset selector row
@@ -263,9 +279,9 @@ export class CityModalRenderer {
     ];
     const activeFocus = details.governorFocus ?? "balanced";
     const fBtnY = py + 32;
-    const fBtnH = 20;
+    const fBtnH = 22;
     const fBtnGap = 4;
-    const fBtnW = Math.max(44, Math.floor((pw - 20 - fBtnGap * (focusPresets.length - 1)) / focusPresets.length));
+    const fBtnW = Math.max(38, Math.floor((pw - 20 - fBtnGap * (focusPresets.length - 1)) / focusPresets.length));
     for (let i = 0; i < focusPresets.length; i++) {
       const preset = focusPresets[i]!;
       const bx = px + 10 + i * (fBtnW + fBtnGap);
@@ -278,7 +294,11 @@ export class CityModalRenderer {
       sdl.fillRect(bx, fBtnY, fBtnW, fBtnH);
       sdl.setDrawColor(isSelected ? 150 : 75, isSelected ? 215 : 95, isSelected ? 255 : 125, 255);
       sdl.drawRect(bx, fBtnY, fBtnW, fBtnH);
-      drawText(preset.label, bx + 6, fBtnY + 2, isSelected ? 245 : 190, isSelected ? 250 : 205, 225);
+      drawText(preset.label, bx + 2, fBtnY, isSelected ? 245 : 190, isSelected ? 250 : 205, isSelected ? 255 : 225, "small", {
+        maxWidth: fBtnW - 4,
+        align: "center",
+        centerHeight: fBtnH,
+      });
       this.hitBoxes.push({
         x: bx,
         y: fBtnY,
@@ -439,14 +459,17 @@ export class CityModalRenderer {
     for (let i = 0; i < specDefs.length; i++) {
       const s = specDefs[i]!;
       const sx = px + 10 + i * slotW;
-      drawText(`${s.label}:${s.count}`, sx + 4, specBarY + 5, s.color[0], s.color[1], s.color[2]);
-
       const mX = sx + slotW - 50;
+      drawText(`${s.label}:${s.count}`, sx + 4, specBarY, s.color[0], s.color[1], s.color[2], "small", {
+        maxWidth: Math.max(30, mX - sx - 8),
+        centerHeight: 28,
+      });
+
       sdl.setDrawColor(46, 54, 72, 255);
       sdl.fillRect(mX, specBarY + 4, 20, 20);
       sdl.setDrawColor(120, 140, 175, 255);
       sdl.drawRect(mX, specBarY + 4, 20, 20);
-      drawText("-", mX + 6, specBarY + 3, 240, 245, 255);
+      drawText("-", mX, specBarY + 4, 240, 245, 255, "small", { maxWidth: 20, align: "center", centerHeight: 20 });
       this.hitBoxes.push({ x: mX, y: specBarY + 4, w: 20, h: 20, action: { kind: "specialist", specialist: s.id, delta: -1 } });
 
       const pX = sx + slotW - 26;
@@ -454,11 +477,13 @@ export class CityModalRenderer {
       sdl.fillRect(pX, specBarY + 4, 20, 20);
       sdl.setDrawColor(120, 140, 175, 255);
       sdl.drawRect(pX, specBarY + 4, 20, 20);
-      drawText("+", pX + 5, specBarY + 3, 240, 245, 255);
+      drawText("+", pX, specBarY + 4, 240, 245, 255, "small", { maxWidth: 20, align: "center", centerHeight: 20 });
       this.hitBoxes.push({ x: pX, y: specBarY + 4, w: 20, h: 20, action: { kind: "specialist", specialist: s.id, delta: 1 } });
     }
 
-    drawText("Click owned hexes: workers | unowned: next culture tile | +/- Spec", px + 10, py + ph - 20, 155, 175, 200);
+    drawText("Click owned hexes: workers | unowned: next culture tile | +/- Spec", px + 10, py + ph - 20, 155, 175, 200, "small", {
+      maxWidth: pw - 20,
+    });
   }
 
   private renderBuildPanel(
@@ -499,17 +524,20 @@ export class CityModalRenderer {
 
     const buyBtnW = 94;
     const pediaW = 24;
+    const activeRowW = pw - 26 - buyBtnW - pediaW;
     sdl.setDrawColor(38, 60, 88, 255);
-    sdl.fillRect(px + 8, y, pw - 26 - buyBtnW - pediaW, 24);
+    sdl.fillRect(px + 8, y, activeRowW, 24);
     sdl.setDrawColor(120, 175, 235, 255);
-    sdl.drawRect(px + 8, y, pw - 26 - buyBtnW - pediaW, 24);
+    sdl.drawRect(px + 8, y, activeRowW, 24);
     drawText(
       isCap ? `1. ${active.name} (Shields -> Gold)` : `1. ${active.name} (${details.shieldStock}/${active.cost}s, ${activeTurns})`,
       px + 14,
-      y + 3,
+      y,
       245,
       250,
       255,
+      "body",
+      { maxWidth: Math.max(40, activeRowW - 12), centerHeight: 24, shrinkToFit: true },
     );
 
     const activePediaX = px + pw - 8 - buyBtnW - 4 - pediaW;
@@ -517,7 +545,7 @@ export class CityModalRenderer {
     sdl.fillRect(activePediaX, y, pediaW, 24);
     sdl.setDrawColor(115, 160, 225, 255);
     sdl.drawRect(activePediaX, y, pediaW, 24);
-    drawText("?", activePediaX + 8, y + 3, 215, 238, 255);
+    drawText("?", activePediaX, y, 215, 238, 255, "small", { maxWidth: pediaW, align: "center", centerHeight: 24 });
     this.hitBoxes.push({
       x: activePediaX,
       y,
@@ -536,11 +564,13 @@ export class CityModalRenderer {
     sdl.drawRect(buyX, y, buyBtnW, 24);
     drawText(
       isCap ? "N/A" : details.boughtThisTurn ? "Bought" : `Buy ${buyCost}g`,
-      buyX + 8,
-      y + 3,
+      buyX + 4,
+      y,
       canBuy ? 235 : 135,
       canBuy ? 255 : 145,
       canBuy ? 225 : 155,
+      "small",
+      { maxWidth: buyBtnW - 8, align: "center", centerHeight: 24 },
     );
     if (canBuy) {
       this.hitBoxes.push({ x: buyX, y, w: buyBtnW, h: 24, action: { kind: "buy_production" } });
@@ -555,13 +585,17 @@ export class CityModalRenderer {
       const t = turnsText(info.cost, details.summary.shieldSurplus);
       sdl.setDrawColor(28, 36, 52, 255);
       sdl.fillRect(px + 8, y, pw - 16, 24);
-      drawText(`${i + 2}. ${info.name} (${info.cost}s, ${t})`, px + 14, y + 3, 215, 225, 240);
+      const qPediaX = px + pw - 102;
+      drawText(`${i + 2}. ${info.name} (${info.cost}s, ${t})`, px + 14, y, 215, 225, 240, "body", {
+        maxWidth: Math.max(40, qPediaX - (px + 18)),
+        centerHeight: 24,
+        shrinkToFit: true,
+      });
 
       // [?] info button
-      const qPediaX = px + pw - 102;
       sdl.setDrawColor(40, 56, 84, 255);
       sdl.fillRect(qPediaX, y + 2, 22, 20);
-      drawText("?", qPediaX + 7, y + 3, 215, 238, 255);
+      drawText("?", qPediaX, y + 2, 215, 238, 255, "small", { maxWidth: 22, align: "center", centerHeight: 20 });
       this.hitBoxes.push({
         x: qPediaX,
         y: y + 2,
@@ -574,14 +608,14 @@ export class CityModalRenderer {
       const upX = px + pw - 74;
       sdl.setDrawColor(46, 66, 95, 255);
       sdl.fillRect(upX, y + 2, 30, 20);
-      drawText("Up", upX + 5, y + 3, 220, 235, 255);
+      drawText("Up", upX, y + 2, 220, 235, 255, "small", { maxWidth: 30, align: "center", centerHeight: 20 });
       this.hitBoxes.push({ x: upX, y: y + 2, w: 30, h: 20, action: { kind: "queue_up", queueIndex: i } });
 
       // [X] button
       const rmX = px + pw - 38;
       sdl.setDrawColor(105, 42, 46, 255);
       sdl.fillRect(rmX, y + 2, 26, 20);
-      drawText("X", rmX + 8, y + 3, 255, 220, 220);
+      drawText("X", rmX, y + 2, 255, 220, 220, "small", { maxWidth: 26, align: "center", centerHeight: 20 });
       this.hitBoxes.push({ x: rmX, y: y + 2, w: 26, h: 20, action: { kind: "queue_remove", queueIndex: i } });
 
       y += 26;
@@ -592,15 +626,18 @@ export class CityModalRenderer {
     sdl.drawLine(px + 8, y, px + pw - 8, y);
     y += 8;
 
-    drawText("ADD TO QUEUE (L-Click: Queue | R-Click: Now | Wheel: Scroll)", px + 10, y, 185, 215, 245);
-    // Scroll Up / Down buttons for large M4 catalog
     const scUpX = px + pw - 64;
     const scDnX = px + pw - 34;
+    drawText("ADD TO QUEUE (L-Click: Queue | R-Click: Now | Wheel: Scroll)", px + 10, y, 185, 215, 245, "small", {
+      maxWidth: Math.max(80, scUpX - (px + 14)),
+      centerHeight: 18,
+    });
+    // Scroll Up / Down buttons for large M4 catalog
     sdl.setDrawColor(40, 52, 74, 255);
     sdl.fillRect(scUpX, y - 1, 24, 18);
     sdl.fillRect(scDnX, y - 1, 24, 18);
-    drawText("^", scUpX + 8, y - 1, 220, 235, 255);
-    drawText("v", scDnX + 8, y - 1, 220, 235, 255);
+    drawText("^", scUpX, y - 1, 220, 235, 255, "small", { maxWidth: 24, align: "center", centerHeight: 18 });
+    drawText("v", scDnX, y - 1, 220, 235, 255, "small", { maxWidth: 24, align: "center", centerHeight: 18 });
     this.hitBoxes.push({ x: scUpX, y: y - 1, w: 24, h: 18, action: { kind: "catalog_scroll", delta: -2 } });
     this.hitBoxes.push({ x: scDnX, y: y - 1, w: 24, h: 18, action: { kind: "catalog_scroll", delta: 2 } });
     y += 22;
@@ -639,22 +676,24 @@ export class CityModalRenderer {
       sdl.fillRect(bx, by, colW, 22);
       sdl.setDrawColor(info.discountPct > 0 ? 110 : 75, info.discountPct > 0 ? 185 : 95, info.discountPct > 0 ? 140 : 130, 255);
       sdl.drawRect(bx, by, colW, 22);
+      const cpX = bx + colW - 21;
       drawText(
         `${tag}${info.name} (${info.cost}s${discTag})`,
         bx + 6,
-        by + 2,
+        by,
         isUnit ? 220 : 245,
         isUnit ? 235 : 225,
         isUnit ? 255 : 185,
+        "small",
+        { maxWidth: Math.max(24, cpX - (bx + 9)), centerHeight: 22 },
       );
       this.hitBoxes.push({ x: bx, y: by, w: colW - 22, h: 22, action: { kind: "catalog_item", target: opt } });
       // Compact [?] info button on right edge of catalog item (preserves R-click for immediate production)
-      const cpX = bx + colW - 21;
       sdl.setDrawColor(38, 54, 80, 255);
       sdl.fillRect(cpX, by + 1, 20, 20);
       sdl.setDrawColor(105, 148, 212, 255);
       sdl.drawRect(cpX, by + 1, 20, 20);
-      drawText("?", cpX + 6, by + 2, 215, 238, 255);
+      drawText("?", cpX, by + 1, 215, 238, 255, "small", { maxWidth: 20, align: "center", centerHeight: 20 });
       this.hitBoxes.push({
         x: cpX,
         y: by + 1,
@@ -670,7 +709,7 @@ export class CityModalRenderer {
       details.tradeRoutes.length > 0
         ? details.tradeRoutes.map((r) => `${r.partnerCityName}(+${r.tradePerTurn}t${r.intercontinental ? ",IC" : ""})`).join(", ")
         : "None";
-    drawText(`Routes: ${routeText}`, px + 10, py + ph - 44, 150, 215, 240);
-    drawText(`Built: ${builtNames}`, px + 10, py + ph - 24, 175, 195, 175);
+    drawText(`Routes: ${routeText}`, px + 10, py + ph - 44, 150, 215, 240, "small", { maxWidth: pw - 20 });
+    drawText(`Built: ${builtNames}`, px + 10, py + ph - 24, 175, 195, 175, "small", { maxWidth: pw - 20 });
   }
 }

@@ -53,8 +53,8 @@ export class KeybindsModalRenderer {
       sdl,
       viewportW,
       viewportH,
-      860,
-      640,
+      1120,
+      780,
       "Keyboard Shortcuts & Controls",
       drawText,
       40,
@@ -99,28 +99,30 @@ export class KeybindsModalRenderer {
         y += 26;
 
         const entries = getKeybindsByCategory(cat, DEFAULT_KEYBINDS);
-        const keyBadgeW = 112;
+        const keyBadgeW = 136;
         const labelW = Math.max(80, colW - keyBadgeW - 12);
+        const rowH = modalH >= 700 ? 25 : 21;
 
         for (let i = 0; i < entries.length; i++) {
-          if (y + 21 > contentBottom) break;
+          if (y + rowH > contentBottom) break;
           const entry = entries[i]!;
           if (i % 2 === 0) {
             sdl.setDrawColor(24, 31, 45, 195);
-            sdl.fillRect(colX, y, colW, 21);
+            sdl.fillRect(colX, y, colW, rowH);
           }
 
           drawText(entry.label, colX + 8, y, UI_THEME.textPrimary[0], UI_THEME.textPrimary[1], UI_THEME.textPrimary[2], "small", {
             maxWidth: labelW,
-            centerHeight: 21,
+            centerHeight: rowH,
             shrinkToFit: true,
           });
 
           const badgeX = colX + colW - keyBadgeW - 4;
+          const badgeH = rowH - 4;
           sdl.setDrawColor(36, 46, 66, 255);
-          sdl.fillRect(badgeX, y + 2, keyBadgeW, 17);
+          sdl.fillRect(badgeX, y + 2, keyBadgeW, badgeH);
           sdl.setDrawColor(92, 118, 160, 255);
-          sdl.drawRect(badgeX, y + 2, keyBadgeW, 17);
+          sdl.drawRect(badgeX, y + 2, keyBadgeW, badgeH);
           drawText(
             entry.displayKeys,
             badgeX + 4,
@@ -129,10 +131,10 @@ export class KeybindsModalRenderer {
             UI_THEME.titleGold[1],
             UI_THEME.titleGold[2],
             "small",
-            { maxWidth: keyBadgeW - 8, align: "center", centerHeight: 17 },
+            { maxWidth: keyBadgeW - 8, align: "center", centerHeight: badgeH },
           );
 
-          y += 22;
+          y += rowH + 1;
         }
         y += 10;
       }

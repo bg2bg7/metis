@@ -10,6 +10,7 @@ import {
   SDLK_F,
   SDLK_F1,
   SDLK_F10,
+  SDLK_F11,
   SDLK_F2,
   SDLK_F3,
   SDLK_F4,
@@ -89,6 +90,7 @@ export type KeybindActionId =
   | "toggle_national_borders"
   | "toggle_event_feed"
   | "toggle_mute"
+  | "toggle_fullscreen"
   | "undo_order"
   | "reset_turn"
   | "save_game"
@@ -338,6 +340,13 @@ export const DEFAULT_KEYBINDS: readonly KeybindEntry[] = [
     label: "Mute / Unmute Audio",
     displayKeys: "Ctrl+M",
     chords: [{ key: SDLK_M, ctrl: true }],
+  },
+  {
+    id: "toggle_fullscreen",
+    category: "Map & Turn Controls",
+    label: "Toggle Fullscreen",
+    displayKeys: "F11",
+    chords: [{ key: SDLK_F11 }],
   },
   {
     id: "undo_order",

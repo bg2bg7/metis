@@ -227,6 +227,8 @@ describe("Milestone 17 — Player Convenience, Audio Controls & Hotkey Architect
       showMinimap: false,
       soundEnabled: false,
       soundVolume: 0.35,
+      uiScale: 1.25,
+      fullscreen: false,
     };
     expect(saveClientConfig(custom, cfgPath)).toBe(true);
     expect(loadClientConfig(cfgPath)).toEqual(custom);

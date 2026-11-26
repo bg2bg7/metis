@@ -80,6 +80,8 @@ export interface ClientOptions {
   showMinimap: boolean;
   soundEnabled: boolean;
   soundVolume: number;
+  uiScale: number;
+  fullscreen: boolean;
 }
 
 /**
@@ -124,6 +126,8 @@ export class ClientController {
     showMinimap: true,
     soundEnabled: true,
     soundVolume: 0.8,
+    uiScale: 1.0,
+    fullscreen: true,
   };
   eventLog: EventLogEntry[] = [];
   recentMapMarkers: MapEventMarker[] = [];
@@ -133,6 +137,8 @@ export class ClientController {
   onSoundEffect?: (sfx: SoundEffectId) => void;
   onSoundEnabledChange?: (enabled: boolean) => void;
   onSoundVolumeChange?: (volume: number) => void;
+  onUiScaleChange?: (scale: number) => void;
+  onFullscreenChange?: (fullscreen: boolean) => void;
   onOptionsChange?: (options: Readonly<ClientOptions>) => void;
   onRegenerateMap?: () => void;
   onSaveGame?: () => string | null;
@@ -885,6 +891,25 @@ export class ClientController {
     this.setSoundVolume(this.options.soundVolume + delta);
   }
 
+  setUiScale(scale: number): void {
+    const snapped = Math.max(0.75, Math.min(2.0, Math.round(scale * 20) / 20));
+    this.options.uiScale = snapped;
+    this.onUiScaleChange?.(snapped);
+    this.onOptionsChange?.(this.options);
+    this.statusMessage = `UI Scale: ${Math.round(snapped * 100)}%`;
+  }
+
+  adjustUiScale(delta: number): void {
+    this.setUiScale(this.options.uiScale + delta);
+  }
+
+  toggleFullscreen(): void {
+    this.options.fullscreen = !this.options.fullscreen;
+    this.onFullscreenChange?.(this.options.fullscreen);
+    this.onOptionsChange?.(this.options);
+    this.statusMessage = `Display: ${this.options.fullscreen ? "Fullscreen" : "Windowed"}`;
+  }
+
   playTestSound(): void {
     if (!this.options.soundEnabled) {
       this.statusMessage = "Audio is muted — unmute to test sound.";
@@ -906,6 +931,14 @@ export class ClientController {
       const clamped = Math.max(0, Math.min(1, Math.round(opts.soundVolume * 100) / 100));
       this.options.soundVolume = clamped;
       this.onSoundVolumeChange?.(clamped);
+    }
+    if (typeof opts.uiScale === "number") {
+      const snapped = Math.max(0.75, Math.min(2.0, Math.round(opts.uiScale * 20) / 20));
+      this.options.uiScale = snapped;
+      this.onUiScaleChange?.(snapped);
+    }
+    if (typeof opts.fullscreen === "boolean") {
+      this.options.fullscreen = opts.fullscreen;
     }
   }
 

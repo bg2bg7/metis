@@ -47,8 +47,8 @@ export class SpyModalRenderer {
     if (!unit) return;
     const isSpy = Boolean(UNIT_TYPES[unit.type].isSpy);
 
-    const w = 420;
-    const h = target.targetCityId !== undefined ? 360 : 210;
+    const w = Math.min(640, Math.max(420, viewportW - 40));
+    const h = target.targetCityId !== undefined ? 400 : 230;
     const x = Math.floor((viewportW - w) / 2);
     const y = Math.floor((viewportH - h) / 2);
 
@@ -110,8 +110,8 @@ export class SpyModalRenderer {
   ): void {
     this.hitBoxes = [];
     const sdl = this.sdl;
-    const w = 480;
-    const h = 300;
+    const w = Math.min(640, Math.max(480, viewportW - 40));
+    const h = Math.min(420, Math.max(300, viewportH - 80));
     const x = Math.floor((viewportW - w) / 2);
     const y = Math.floor((viewportH - h) / 2);
 

@@ -20,7 +20,7 @@ import { InputHandler } from "./input";
 import { LobbyController, type LobbyLaunchAction } from "./lobby-screen";
 import { ClientRenderer } from "./renderer";
 import { ReplayViewerController } from "./replay-viewer";
-import { Sdl3Context } from "./sdl3";
+import { SDLK_F11, Sdl3Context, type SdlEvent } from "./sdl3";
 
 function getArg(name: string, fallback: string): string {
   const idx = process.argv.indexOf(`--${name}`);
@@ -241,15 +241,37 @@ async function main(): Promise<void> {
 
   const assetsRoot = resolve(import.meta.dir, "../../../assets/hexemplio");
   const soundsRoot = resolve(import.meta.dir, "../../../assets/sounds");
-  const sdl = Sdl3Context.create("Arete — Freeciv civ2civ3 (SDL3)", 1280, 800, findSystemFont());
-  const atlas = new HexemplioAtlas(sdl, assetsRoot);
   const clientOptions = loadClientConfig();
+  const startFullscreen = !hasFlag("windowed") && clientOptions.fullscreen;
+  const sdl = Sdl3Context.create("Arete — Freeciv civ2civ3 (SDL3)", 1280, 800, findSystemFont(), {
+    fullscreen: startFullscreen,
+    uiScale: clientOptions.uiScale,
+  });
+  const winSize = sdl.getWindowSize();
+  const atlas = new HexemplioAtlas(sdl, assetsRoot);
   const audio = AudioManager.create(soundsRoot);
   audio.setEnabled(clientOptions.soundEnabled);
   audio.setVolume(clientOptions.soundVolume);
   const renderer = new ClientRenderer(sdl, atlas);
-  const camera = new Camera(1280, 800);
+  const camera = new Camera(winSize.w, winSize.h);
   const input = new InputHandler();
+
+  const scaleEvents = (evs: readonly SdlEvent[], scale: number): SdlEvent[] => {
+    if (scale === 1.0) return [...evs];
+    return evs.map((ev) => {
+      switch (ev.type) {
+        case "mouse_down":
+        case "mouse_up":
+          return { ...ev, x: ev.x / scale, y: ev.y / scale };
+        case "mouse_motion":
+          return { ...ev, x: ev.x / scale, y: ev.y / scale, dx: ev.dx / scale, dy: ev.dy / scale };
+        case "mouse_wheel":
+          return { ...ev, mouseX: ev.mouseX / scale, mouseY: ev.mouseY / scale };
+        default:
+          return ev;
+      }
+    });
+  };
 
   let session: ActiveSession | null = null;
   let replayViewer: ReplayViewerController | null = null;
@@ -265,6 +287,18 @@ async function main(): Promise<void> {
     s.controller.onTextInputChange = (active) => {
       if (active) sdl.startTextInput();
       else sdl.stopTextInput();
+    };
+    s.controller.onUiScaleChange = (scale) => {
+      clientOptions.uiScale = scale;
+      if (sdl.setUiScale(scale)) {
+        renderer.clearTextCache();
+      }
+    };
+    s.controller.onFullscreenChange = (fullscreen) => {
+      clientOptions.fullscreen = fullscreen;
+      sdl.setFullscreen(fullscreen);
+      const sz = sdl.getWindowSize();
+      camera.resize(sz.w, sz.h);
     };
     if (s.action.kind === "start_local") {
       s.controller.onRegenerateMap = () => {
@@ -321,8 +355,22 @@ async function main(): Promise<void> {
     const events = sdl.pollEvents();
 
     if (replayViewer) {
+      for (const ev of events) {
+        if (ev.type === "key_down" && !ev.repeat && ev.key === SDLK_F11) {
+          clientOptions.fullscreen = !clientOptions.fullscreen;
+          sdl.setFullscreen(clientOptions.fullscreen);
+          saveClientConfig(clientOptions);
+          const sz = sdl.getWindowSize();
+          camera.resize(sz.w, sz.h);
+        }
+      }
       replayViewer.tick();
-      const res = replayViewer.processEvents(events, camera, renderer.replayHud, renderer.empireModal);
+      const res = replayViewer.processEvents(
+        scaleEvents(events, clientOptions.uiScale),
+        camera,
+        renderer.replayHud,
+        renderer.empireModal,
+      );
       if (res.quit) {
         cleanupAndExit();
         return;
@@ -334,7 +382,7 @@ async function main(): Promise<void> {
         lobby.navigate("replays");
         sdl.startTextInput();
       } else {
-        renderer.renderReplay(replayViewer, camera);
+        renderer.renderReplay(replayViewer, camera, clientOptions.uiScale);
       }
       setTimeout(loop, 16);
       return;
@@ -344,26 +392,33 @@ async function main(): Promise<void> {
       for (const ev of events) {
         if (ev.type === "window_resized") {
           camera.resize(ev.width, ev.height);
+        } else if (ev.type === "key_down" && !ev.repeat && ev.key === SDLK_F11) {
+          clientOptions.fullscreen = !clientOptions.fullscreen;
+          sdl.setFullscreen(clientOptions.fullscreen);
+          saveClientConfig(clientOptions);
+          const sz = sdl.getWindowSize();
+          camera.resize(sz.w, sz.h);
         }
       }
+      const uiEvents = scaleEvents(events, clientOptions.uiScale);
       if (lobbyCivilopedia.open) {
-        const pRes = lobbyCivilopedia.processEvents(events, renderer.civilopediaModal);
+        const pRes = lobbyCivilopedia.processEvents(uiEvents, renderer.civilopediaModal);
         if (pRes.quit) {
           cleanupAndExit();
           return;
         }
-        renderer.renderLobby(lobby, camera.viewportW, camera.viewportH, lobbyCivilopedia);
+        renderer.renderLobby(lobby, camera.viewportW, camera.viewportH, lobbyCivilopedia, clientOptions.uiScale);
         setTimeout(loop, 16);
         return;
       }
-      const res = lobby.processEvents(events, renderer.lobbyRenderer);
+      const res = lobby.processEvents(uiEvents, renderer.lobbyRenderer);
       if (res.quit) {
         cleanupAndExit();
         return;
       }
       if (res.openCivilopedia) {
         lobbyCivilopedia.openTo();
-        renderer.renderLobby(lobby, camera.viewportW, camera.viewportH, lobbyCivilopedia);
+        renderer.renderLobby(lobby, camera.viewportW, camera.viewportH, lobbyCivilopedia, clientOptions.uiScale);
         setTimeout(loop, 16);
         return;
       }
@@ -372,7 +427,7 @@ async function main(): Promise<void> {
           if (res.launch.kind === "open_replay") {
             replayViewer = launchReplay(res.launch.path, camera);
           } else {
-            session = launchSession(res.launch, camera, audio, loadClientConfig());
+            session = launchSession(res.launch, camera, audio, clientOptions);
             wireSessionCallbacks(session);
           }
           sdl.stopTextInput();
@@ -383,7 +438,7 @@ async function main(): Promise<void> {
           }
         }
       } else {
-        renderer.renderLobby(lobby, camera.viewportW, camera.viewportH, lobbyCivilopedia);
+        renderer.renderLobby(lobby, camera.viewportW, camera.viewportH, lobbyCivilopedia, clientOptions.uiScale);
       }
       setTimeout(loop, 16);
       return;

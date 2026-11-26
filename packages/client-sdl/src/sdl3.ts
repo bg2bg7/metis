@@ -1,6 +1,7 @@
 import { CString, dlopen, FFIType, ptr, type Pointer } from "bun:ffi";
 
 export const SDL_INIT_VIDEO = 0x00000020;
+export const SDL_WINDOW_FULLSCREEN = 0x0000000000000001n;
 export const SDL_WINDOW_RESIZABLE = 0x0000000000000020n;
 export const SDL_BLENDMODE_BLEND = 0x00000001;
 export const SDL_SCALEMODE_NEAREST = 0;
@@ -61,6 +62,7 @@ export const SDLK_F5 = 0x4000003e;
 export const SDLK_F6 = 0x4000003f;
 export const SDLK_F9 = 0x40000042;
 export const SDLK_F10 = 0x40000043;
+export const SDLK_F11 = 0x40000044;
 export const SDLK_RIGHT = 0x4000004f;
 export const SDLK_LEFT = 0x40000050;
 export const SDLK_DOWN = 0x40000051;
@@ -105,6 +107,7 @@ const sdlLib = dlopen("libSDL3.so.0", {
     returns: FFIType.bool,
   },
   SDL_SetRenderClipRect: { args: [FFIType.ptr, FFIType.ptr], returns: FFIType.bool },
+  SDL_SetRenderScale: { args: [FFIType.ptr, FFIType.f32, FFIType.f32], returns: FFIType.bool },
   SDL_RenderTexture: {
     args: [FFIType.ptr, FFIType.ptr, FFIType.ptr, FFIType.ptr],
     returns: FFIType.bool,
@@ -121,6 +124,7 @@ const sdlLib = dlopen("libSDL3.so.0", {
   SDL_DestroySurface: { args: [FFIType.ptr], returns: FFIType.void },
   SDL_PollEvent: { args: [FFIType.ptr], returns: FFIType.bool },
   SDL_GetWindowSize: { args: [FFIType.ptr, FFIType.ptr, FFIType.ptr], returns: FFIType.bool },
+  SDL_SetWindowFullscreen: { args: [FFIType.ptr, FFIType.bool], returns: FFIType.bool },
   SDL_StartTextInput: { args: [FFIType.ptr], returns: FFIType.bool },
   SDL_StopTextInput: { args: [FFIType.ptr], returns: FFIType.bool },
 });
@@ -175,26 +179,59 @@ const FONT_SIZES: Record<FontVariant, number> = {
 export class Sdl3Context {
   readonly window: Pointer;
   readonly renderer: Pointer;
-  readonly font: Pointer | null;
-  private readonly fonts: Partial<Record<FontVariant, Pointer>>;
+  font: Pointer | null;
+  private readonly fontPath: string | null;
+  private fonts: Partial<Record<FontVariant, Pointer>>;
+  private fullscreen: boolean;
+  private uiScale: number;
 
   private constructor(
     window: Pointer,
     renderer: Pointer,
+    fontPath: string | null,
     font: Pointer | null,
     fonts: Partial<Record<FontVariant, Pointer>>,
+    fullscreen: boolean,
+    uiScale: number,
   ) {
     this.window = window;
     this.renderer = renderer;
+    this.fontPath = fontPath;
     this.font = font;
     this.fonts = fonts;
+    this.fullscreen = fullscreen;
+    this.uiScale = uiScale;
   }
 
-  static create(title: string, width: number, height: number, fontPath: string | null): Sdl3Context {
+  private static openFontsForScale(
+    fontPath: string | null,
+    uiScale: number,
+  ): Partial<Record<FontVariant, Pointer>> {
+    const fonts: Partial<Record<FontVariant, Pointer>> = {};
+    if (!fontPath) return fonts;
+    for (const [variant, baseSize] of Object.entries(FONT_SIZES) as Array<[FontVariant, number]>) {
+      const scaledSize = Math.max(8, Math.round(baseSize * uiScale));
+      const opened = (ttfLib.symbols.TTF_OpenFont(cstr(fontPath), scaledSize) as Pointer | null) ?? null;
+      if (opened) fonts[variant] = opened;
+    }
+    return fonts;
+  }
+
+  static create(
+    title: string,
+    width: number,
+    height: number,
+    fontPath: string | null,
+    opts?: { readonly fullscreen?: boolean; readonly uiScale?: number },
+  ): Sdl3Context {
     if (!sdlLib.symbols.SDL_Init(SDL_INIT_VIDEO)) {
       throw new Error(`SDL_Init failed: ${sdlLib.symbols.SDL_GetError()}`);
     }
     ttfLib.symbols.TTF_Init();
+
+    const startFullscreen = Boolean(opts?.fullscreen);
+    const initialScale = Math.max(0.75, Math.min(2.0, opts?.uiScale ?? 1.0));
+    const flags = SDL_WINDOW_RESIZABLE | (startFullscreen ? SDL_WINDOW_FULLSCREEN : 0n);
 
     const winOut = new BigUint64Array(1);
     const renOut = new BigUint64Array(1);
@@ -202,7 +239,7 @@ export class Sdl3Context {
       cstr(title),
       width,
       height,
-      SDL_WINDOW_RESIZABLE,
+      flags,
       ptr(winOut),
       ptr(renOut),
     );
@@ -214,16 +251,52 @@ export class Sdl3Context {
     const renderer = Number(renOut[0]) as unknown as Pointer;
     sdlLib.symbols.SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
 
-    const fonts: Partial<Record<FontVariant, Pointer>> = {};
-    if (fontPath) {
-      for (const [variant, size] of Object.entries(FONT_SIZES) as Array<[FontVariant, number]>) {
-        const opened = (ttfLib.symbols.TTF_OpenFont(cstr(fontPath), size) as Pointer | null) ?? null;
-        if (opened) fonts[variant] = opened;
-      }
-    }
+    const fonts = Sdl3Context.openFontsForScale(fontPath, initialScale);
     const font = fonts.body ?? null;
 
-    return new Sdl3Context(window, renderer, font, fonts);
+    return new Sdl3Context(window, renderer, fontPath, font, fonts, startFullscreen, initialScale);
+  }
+
+  getWindowSize(): { readonly w: number; readonly h: number } {
+    measureWBuf[0] = 0;
+    measureHBuf[0] = 0;
+    sdlLib.symbols.SDL_GetWindowSize(this.window, ptr(measureWBuf), ptr(measureHBuf));
+    return { w: Math.max(1, measureWBuf[0]!), h: Math.max(1, measureHBuf[0]!) };
+  }
+
+  isFullscreen(): boolean {
+    return this.fullscreen;
+  }
+
+  setFullscreen(fullscreen: boolean): boolean {
+    const ok = sdlLib.symbols.SDL_SetWindowFullscreen(this.window, fullscreen);
+    if (ok) this.fullscreen = fullscreen;
+    return ok;
+  }
+
+  setRenderScale(scale: number): void {
+    const s = Math.max(0.25, Math.min(4.0, scale));
+    sdlLib.symbols.SDL_SetRenderScale(this.renderer, s, s);
+  }
+
+  getUiScale(): number {
+    return this.uiScale;
+  }
+
+  setUiScale(scale: number): boolean {
+    const next = Math.max(0.75, Math.min(2.0, Math.round(scale * 20) / 20));
+    if (Math.abs(next - this.uiScale) < 0.001) return false;
+    const closed = new Set<Pointer>();
+    for (const f of Object.values(this.fonts)) {
+      if (f && !closed.has(f)) {
+        closed.add(f);
+        ttfLib.symbols.TTF_CloseFont(f);
+      }
+    }
+    this.uiScale = next;
+    this.fonts = Sdl3Context.openFontsForScale(this.fontPath, next);
+    this.font = this.fonts.body ?? null;
+    return true;
   }
 
   setDrawColor(r: number, g: number, b: number, a = 255): void {
@@ -342,7 +415,10 @@ export class Sdl3Context {
       const sz = FONT_SIZES[variant];
       return { w: Math.ceil(text.length * sz * 0.62), h: sz + 3 };
     }
-    return { w: measureWBuf[0]!, h: measureHBuf[0]! };
+    return {
+      w: Math.ceil(measureWBuf[0]! / this.uiScale),
+      h: Math.ceil(measureHBuf[0]! / this.uiScale),
+    };
   }
 
   createTextTexture(
@@ -361,7 +437,7 @@ export class Sdl3Context {
     sdlLib.symbols.SDL_DestroySurface(surf);
     if (!tex) return null;
     sdlLib.symbols.SDL_GetTextureSize(tex, ptr(sizeWBuf), ptr(sizeHBuf));
-    return { tex, w: sizeWBuf[0]!, h: sizeHBuf[0]! };
+    return { tex, w: sizeWBuf[0]! / this.uiScale, h: sizeHBuf[0]! / this.uiScale };
   }
 
   pollEvents(): SdlEvent[] {

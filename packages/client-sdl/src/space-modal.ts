@@ -48,8 +48,8 @@ export class SpaceModalRenderer {
     sdl.setDrawColor(6, 10, 16, 178);
     sdl.fillRect(0, 0, viewportW, viewportH);
 
-    const modalW = Math.min(720, Math.max(540, viewportW - 80));
-    const modalH = Math.min(540, Math.max(420, viewportH - 80));
+    const modalW = Math.min(1040, Math.max(540, viewportW - 40));
+    const modalH = Math.min(740, Math.max(420, viewportH - 40));
     const mx = Math.floor((viewportW - modalW) / 2);
     const my = Math.floor((viewportH - modalH) / 2);
 

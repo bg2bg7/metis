@@ -9,11 +9,19 @@ export const DEFAULT_CLIENT_OPTIONS: Readonly<ClientOptions> = {
   showMinimap: true,
   soundEnabled: true,
   soundVolume: 0.8,
+  uiScale: 1.0,
+  fullscreen: true,
 };
 
 export function clampSoundVolume(vol: number): number {
   if (!Number.isFinite(vol)) return DEFAULT_CLIENT_OPTIONS.soundVolume;
   return Math.max(0, Math.min(1, Math.round(vol * 100) / 100));
+}
+
+export function clampUiScale(scale: number): number {
+  if (!Number.isFinite(scale)) return DEFAULT_CLIENT_OPTIONS.uiScale;
+  const snapped = Math.round(scale * 20) / 20;
+  return Math.max(0.75, Math.min(2.0, snapped));
 }
 
 export function resolveClientConfigPath(): string {
@@ -48,6 +56,10 @@ export function loadClientConfig(explicitPath?: string): ClientOptions {
         typeof raw.soundEnabled === "boolean" ? raw.soundEnabled : defaults.soundEnabled,
       soundVolume:
         typeof raw.soundVolume === "number" ? clampSoundVolume(raw.soundVolume) : defaults.soundVolume,
+      uiScale:
+        typeof raw.uiScale === "number" ? clampUiScale(raw.uiScale) : defaults.uiScale,
+      fullscreen:
+        typeof raw.fullscreen === "boolean" ? raw.fullscreen : defaults.fullscreen,
     };
   } catch {
     return defaults;
@@ -67,6 +79,8 @@ export function saveClientConfig(options: Readonly<ClientOptions>, explicitPath?
       showMinimap: Boolean(options.showMinimap),
       soundEnabled: Boolean(options.soundEnabled),
       soundVolume: clampSoundVolume(options.soundVolume),
+      uiScale: clampUiScale(options.uiScale),
+      fullscreen: Boolean(options.fullscreen),
     };
     writeFileSync(filePath, `${JSON.stringify(payload, null, 2)}\n`, "utf8");
     return true;

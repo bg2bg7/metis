@@ -384,7 +384,7 @@ export class CivilopediaModalRenderer {
     this.hitBoxes = [];
     const sdl = this.sdl;
 
-    const { mx, my, modalW, modalH } = drawModalFrame(sdl, viewportW, viewportH, 1120, 700, "CIVILOPEDIA", drawText);
+    const { mx, my, modalW, modalH } = drawModalFrame(sdl, viewportW, viewportH, 1520, 940, "CIVILOPEDIA", drawText);
 
     const canBack = state.canGoBack();
     const canFwd = state.canGoForward();

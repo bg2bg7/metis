@@ -21,6 +21,7 @@ import {
   SDLK_ESCAPE,
   SDLK_F1,
   SDLK_F10,
+  SDLK_F11,
   SDLK_F2,
   SDLK_F3,
   SDLK_F4,
@@ -72,13 +73,41 @@ export class InputHandler {
     keybindsModal?: KeybindsModalRenderer,
   ): { quit: boolean } {
     const view = controller.view;
+    const uiScale = Math.max(0.75, Math.min(2.0, controller.options.uiScale ?? 1.0));
+    const scaleEventForUi = (ev: SdlEvent): SdlEvent => {
+      if (uiScale === 1.0) return ev;
+      switch (ev.type) {
+        case "mouse_down":
+        case "mouse_up":
+          return { ...ev, x: ev.x / uiScale, y: ev.y / uiScale };
+        case "mouse_motion":
+          return {
+            ...ev,
+            x: ev.x / uiScale,
+            y: ev.y / uiScale,
+            dx: ev.dx / uiScale,
+            dy: ev.dy / uiScale,
+          };
+        case "mouse_wheel":
+          return { ...ev, mouseX: ev.mouseX / uiScale, mouseY: ev.mouseY / uiScale };
+        default:
+          return ev;
+      }
+    };
 
-    for (const ev of events) {
-      if (ev.type === "quit") return { quit: true };
-      if (ev.type === "window_resized") {
-        camera.resize(ev.width, ev.height);
+    for (const rawEv of events) {
+      if (rawEv.type === "quit") return { quit: true };
+      if (rawEv.type === "window_resized") {
+        camera.resize(rawEv.width, rawEv.height);
         continue;
       }
+      // Global F11 fullscreen toggle works even while any modal is open
+      if (rawEv.type === "key_down" && !rawEv.repeat && rawEv.key === SDLK_F11) {
+        controller.toggleFullscreen();
+        continue;
+      }
+
+      const ev = scaleEventForUi(rawEv);
 
       // Civilopedia overlay intercepts input first (stacks on top of any open modal)
       if (controller.civilopedia.open) {
@@ -303,6 +332,9 @@ export class InputHandler {
           else if (hit?.kind === "toggle_tile_borders") controller.toggleTileBorders();
           else if (hit?.kind === "toggle_national_borders") controller.toggleNationalBorders();
           else if (hit?.kind === "toggle_minimap") controller.toggleMinimap();
+          else if (hit?.kind === "toggle_fullscreen") controller.toggleFullscreen();
+          else if (hit?.kind === "adjust_ui_scale") controller.adjustUiScale(hit.delta);
+          else if (hit?.kind === "set_ui_scale") controller.setUiScale(hit.scale);
           else if (hit?.kind === "toggle_sound") controller.toggleSound();
           else if (hit?.kind === "adjust_sound_volume") controller.adjustSoundVolume(hit.delta);
           else if (hit?.kind === "set_sound_volume") controller.setSoundVolume(hit.volume);
@@ -446,6 +478,9 @@ export class InputHandler {
               case "toggle_mute":
                 controller.toggleSound();
                 break;
+              case "toggle_fullscreen":
+                controller.toggleFullscreen();
+                break;
               case "toggle_event_feed":
                 controller.toggleEventFeed();
                 break;
@@ -543,9 +578,9 @@ export class InputHandler {
         case "mouse_wheel":
           if (eventFeed && controller.eventFeedExpanded && eventFeed.isInside(ev.mouseX, ev.mouseY)) {
             controller.scrollEventFeed(ev.y > 0 ? -1 : 1);
-          } else if (view) {
-            const factor = ev.y > 0 ? 1.15 : 1 / 1.15;
-            camera.zoomAt(factor, ev.mouseX, ev.mouseY, view.topology);
+          } else if (view && rawEv.type === "mouse_wheel") {
+            const factor = rawEv.y > 0 ? 1.15 : 1 / 1.15;
+            camera.zoomAt(factor, rawEv.mouseX, rawEv.mouseY, view.topology);
           }
           break;
 
@@ -609,13 +644,15 @@ export class InputHandler {
                 break;
               }
             }
-            this.dragging = true;
-            this.dragMoved = false;
-            this.dragStartX = ev.x;
-            this.dragStartY = ev.y;
-          } else if (ev.button === 3 && view) {
-            if (ev.y > TOP_BAR_H && ev.y < camera.viewportH - BOTTOM_BAR_H) {
-              const wpt = camera.screenToWorld(ev.x, ev.y);
+            if (rawEv.type === "mouse_down") {
+              this.dragging = true;
+              this.dragMoved = false;
+              this.dragStartX = rawEv.x;
+              this.dragStartY = rawEv.y;
+            }
+          } else if (ev.button === 3 && view && rawEv.type === "mouse_down") {
+            if (rawEv.y > TOP_BAR_H * uiScale && rawEv.y < camera.viewportH - BOTTOM_BAR_H * uiScale) {
+              const wpt = camera.screenToWorld(rawEv.x, rawEv.y);
               const hex = worldToHex(wpt.x, wpt.y, view.topology);
               if (hex) controller.rightClickHex(hex);
             }
@@ -628,12 +665,17 @@ export class InputHandler {
             if (mmHit?.kind === "map") {
               camera.centerOn(mmHit.hex, view.topology);
             }
-          } else if (this.dragging && view) {
-            const dist = Math.hypot(ev.x - this.dragStartX, ev.y - this.dragStartY);
+          } else if (this.dragging && view && rawEv.type === "mouse_motion") {
+            const dist = Math.hypot(rawEv.x - this.dragStartX, rawEv.y - this.dragStartY);
             if (dist > 5) this.dragMoved = true;
-            camera.pan(ev.dx, ev.dy, view.topology);
-          } else if (view && ev.y > TOP_BAR_H && ev.y < camera.viewportH - BOTTOM_BAR_H) {
-            const wpt = camera.screenToWorld(ev.x, ev.y);
+            camera.pan(rawEv.dx, rawEv.dy, view.topology);
+          } else if (
+            view &&
+            rawEv.type === "mouse_motion" &&
+            rawEv.y > TOP_BAR_H * uiScale &&
+            rawEv.y < camera.viewportH - BOTTOM_BAR_H * uiScale
+          ) {
+            const wpt = camera.screenToWorld(rawEv.x, rawEv.y);
             controller.setHoveredHex(worldToHex(wpt.x, wpt.y, view.topology));
           } else {
             controller.setHoveredHex(null);
@@ -646,8 +688,15 @@ export class InputHandler {
               this.minimapDragging = false;
               break;
             }
-            if (this.dragging && !this.dragMoved && view && ev.y > TOP_BAR_H && ev.y < camera.viewportH - BOTTOM_BAR_H) {
-              const wpt = camera.screenToWorld(ev.x, ev.y);
+            if (
+              this.dragging &&
+              !this.dragMoved &&
+              view &&
+              rawEv.type === "mouse_up" &&
+              rawEv.y > TOP_BAR_H * uiScale &&
+              rawEv.y < camera.viewportH - BOTTOM_BAR_H * uiScale
+            ) {
+              const wpt = camera.screenToWorld(rawEv.x, rawEv.y);
               const hex = worldToHex(wpt.x, wpt.y, view.topology);
               if (hex) controller.selectHex(hex);
             }

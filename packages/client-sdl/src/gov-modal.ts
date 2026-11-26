@@ -63,7 +63,7 @@ export class GovModalRenderer {
       self.government === "anarchy"
         ? `Government: Anarchy (${self.anarchyTurnsLeft}t -> ${self.targetGovernment ? GOVERNMENTS[self.targetGovernment].name : "Choose"})`
         : `Government: ${curGov.name}  (Max Rate: ${curGov.maxRatePct}%)`;
-    const { mx, my, modalW, modalH } = drawModalFrame(sdl, viewportW, viewportH, 860, 580, govTitle, drawText, 40);
+    const { mx, my, modalW, modalH } = drawModalFrame(sdl, viewportW, viewportH, 1160, 780, govTitle, drawText, 40);
 
     // Close button
     const closeW = 104;

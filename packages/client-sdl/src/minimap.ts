@@ -209,9 +209,11 @@ export class MinimapRenderer {
     camera: Camera,
     bottomBarH: number,
     drawText: DrawTextFn,
+    viewportW?: number,
+    viewportH?: number,
   ): void {
     const sdl = this.sdl;
-    const rect = getMinimapRect(camera.viewportW, camera.viewportH, bottomBarH);
+    const rect = getMinimapRect(viewportW ?? camera.viewportW, viewportH ?? camera.viewportH, bottomBarH);
     this.lastRect = rect;
 
     // Frame & header

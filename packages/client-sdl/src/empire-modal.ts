@@ -274,7 +274,7 @@ export class EmpireModalRenderer {
     const title = observerMode
       ? `World Analytics & History  (Turn ${view.turn} — Observer)`
       : `Empire Advisors & Analytics  (Turn ${view.turn})`;
-    const { mx, my, modalW, modalH } = drawModalFrame(sdl, viewportW, viewportH, 1100, 680, title, drawText);
+    const { mx, my, modalW, modalH } = drawModalFrame(sdl, viewportW, viewportH, 1520, 940, title, drawText);
 
     // Close button
     const closeW = 104;

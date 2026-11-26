@@ -94,6 +94,7 @@ const PLAYER_COLORS: readonly [number, number, number][] = [
 ];
 
 function playerColor(ownerId: number, view?: PlayerView): [number, number, number] {
+  if (ownerId === 0) return [180, 48, 48];
   if (view) {
     const p = view.players.find((pl) => pl.id === ownerId);
     if (p?.nationId) {
@@ -102,6 +103,19 @@ function playerColor(ownerId: number, view?: PlayerView): [number, number, numbe
     }
   }
   return PLAYER_COLORS[Math.max(0, ownerId - 1) % PLAYER_COLORS.length]!;
+}
+
+/**
+ * Returns a short 2-letter nation monogram for a unit's ownership flag
+ * (e.g. "RO" for Rome, "EG" for Egypt, "BB" for Barbarians).
+ */
+export function getUnitFlagCode(ownerId: number, view: PlayerView): string {
+  if (ownerId === 0) return "BB";
+  const p = view.players.find((pl) => pl.id === ownerId);
+  if (p?.nationId) {
+    return NATIONS[p.nationId].name.slice(0, 2).toUpperCase();
+  }
+  return `P${ownerId}`;
 }
 
 interface CachedText {
@@ -224,26 +238,43 @@ export class ClientRenderer {
     this.replayHud = new ReplayHudRenderer(sdl);
   }
 
+  clearTextCache(): void {
+    for (const old of this.textCache.values()) {
+      this.sdl.destroyTexture(old.tex);
+    }
+    this.textCache.clear();
+  }
+
   renderLobby(
     lobby: LobbyController,
     viewportW: number,
     viewportH: number,
     civilopedia?: CivilopediaState,
+    uiScale = 1.0,
   ): void {
+    const scale = Math.max(0.75, Math.min(2.0, uiScale));
+    const uiW = Math.floor(viewportW / scale);
+    const uiH = Math.floor(viewportH / scale);
+    this.sdl.setRenderScale(scale);
     const showPedia = Boolean(civilopedia?.open);
-    this.lobbyRenderer.render(lobby, viewportW, viewportH, this.drawText, !showPedia);
+    this.lobbyRenderer.render(lobby, uiW, uiH, this.drawText, !showPedia);
     if (showPedia && civilopedia) {
-      this.civilopediaModal.render(civilopedia, viewportW, viewportH, this.drawText, null);
+      this.civilopediaModal.render(civilopedia, uiW, uiH, this.drawText, null);
+      this.sdl.setRenderScale(1.0);
       this.sdl.present();
+    } else {
+      this.sdl.setRenderScale(1.0);
     }
   }
 
-  renderReplay(replay: ReplayViewerController, camera: Camera): void {
+  renderReplay(replay: ReplayViewerController, camera: Camera, uiScale = 1.0): void {
     const sdl = this.sdl;
+    sdl.setRenderScale(1.0);
     sdl.setDrawColor(14, 18, 26, 255);
     sdl.clear();
 
     const view = replay.getCurrentView();
+    const scale = Math.max(0.75, Math.min(2.0, uiScale));
     const readOnlyController = {
       options: {
         showTileBorders: false,
@@ -251,6 +282,8 @@ export class ClientRenderer {
         showMinimap: true,
         soundEnabled: false,
         soundVolume: 0.8,
+        uiScale: scale,
+        fullscreen: false,
       },
       selectedUnitId: null,
       selectedCityId: null,
@@ -272,18 +305,23 @@ export class ClientRenderer {
     } as unknown as ClientController;
 
     this.renderMap(view, readOnlyController, camera);
-    this.minimap.render(view, camera, REPLAY_BOTTOM_BAR_H, this.drawText);
-    this.replayHud.render(replay, camera.viewportW, camera.viewportH, this.drawText);
+
+    const uiW = Math.floor(camera.viewportW / scale);
+    const uiH = Math.floor(camera.viewportH / scale);
+    sdl.setRenderScale(scale);
+    this.minimap.render(view, camera, REPLAY_BOTTOM_BAR_H, this.drawText, uiW, uiH);
+    this.replayHud.render(replay, uiW, uiH, this.drawText);
     if (replay.empireModal.open) {
       this.empireModal.render(
         view,
         replay.empireModal,
-        camera.viewportW,
-        camera.viewportH,
+        uiW,
+        uiH,
         this.drawText,
         replay.pov === "observer",
       );
     }
+    sdl.setRenderScale(1.0);
     sdl.present();
   }
 
@@ -387,21 +425,32 @@ export class ClientRenderer {
 
   render(controller: ClientController, camera: Camera): void {
     const sdl = this.sdl;
+    sdl.setRenderScale(1.0);
     sdl.setDrawColor(14, 18, 26, 255);
     sdl.clear();
 
+    const uiScale = Math.max(0.75, Math.min(2.0, controller.options.uiScale ?? 1.0));
+    const uiW = Math.floor(camera.viewportW / uiScale);
+    const uiH = Math.floor(camera.viewportH / uiScale);
+
     const view = controller.getPreviewView();
     if (!view) {
+      sdl.setRenderScale(uiScale);
       this.drawText(controller.statusMessage, 24, 24);
+      sdl.setRenderScale(1.0);
       sdl.present();
       return;
     }
 
+    // Passes 1-4: Map rendering at native 1.0 physical scale (independent scroll zoom)
     this.renderMap(view, controller, camera);
-    this.renderHud(view, controller, camera);
+
+    // UI Pass: HUD, overlays, and modals scaled cleanly by uiScale
+    sdl.setRenderScale(uiScale);
+    this.renderHud(view, controller, uiW, uiH);
 
     if (controller.options.showMinimap) {
-      this.minimap.render(view, camera, BOTTOM_BAR_H, this.drawText);
+      this.minimap.render(view, camera, BOTTOM_BAR_H, this.drawText, uiW, uiH);
     } else {
       this.minimap.lastRect = null;
     }
@@ -409,7 +458,7 @@ export class ClientRenderer {
       controller.eventLog,
       controller.eventFeedExpanded,
       controller.eventFeedScroll,
-      camera.viewportW,
+      uiW,
       TOP_BAR_H,
       this.drawText,
     );
@@ -418,41 +467,41 @@ export class ClientRenderer {
       controller.selectedUnitId,
       view.self.id,
       controller.getUnitPlans(),
-      camera.viewportH,
+      uiH,
       BOTTOM_BAR_H,
       this.drawText,
     );
 
     const modalCity = controller.getOpenModalCity();
     if (modalCity) {
-      this.cityModal.render(view, modalCity, controller, camera.viewportW, camera.viewportH, this.drawText);
+      this.cityModal.render(view, modalCity, controller, uiW, uiH, this.drawText);
     } else if (controller.techModalOpen) {
-      this.techModal.render(view, controller, camera.viewportW, camera.viewportH, this.drawText);
+      this.techModal.render(view, controller, uiW, uiH, this.drawText);
     } else if (controller.govModalOpen) {
-      this.govModal.render(view, camera.viewportW, camera.viewportH, this.drawText);
+      this.govModal.render(view, uiW, uiH, this.drawText);
     } else if (controller.diploModalOpen) {
       this.diploModal.render(
         view,
-        camera.viewportW,
-        camera.viewportH,
+        uiW,
+        uiH,
         this.drawText,
         controller.selectedDiploPlayerId,
         controller.lastDiploEventByPlayer,
       );
     } else if (controller.spaceModalOpen) {
-      this.spaceModal.render(view, controller, camera.viewportW, camera.viewportH, this.drawText);
+      this.spaceModal.render(view, controller, uiW, uiH, this.drawText);
     } else if (controller.empireModal.open) {
-      this.empireModal.render(view, controller.empireModal, camera.viewportW, camera.viewportH, this.drawText, false);
+      this.empireModal.render(view, controller.empireModal, uiW, uiH, this.drawText, false);
     } else if (controller.optionsModalOpen) {
-      this.optionsModal.render(controller, camera.viewportW, camera.viewportH, this.drawText);
+      this.optionsModal.render(controller, uiW, uiH, this.drawText);
     } else if (controller.keybindsModalOpen) {
-      this.keybindsModal.render(camera.viewportW, camera.viewportH, this.drawText);
+      this.keybindsModal.render(uiW, uiH, this.drawText);
     } else if (controller.spyModal) {
-      this.spyModal.renderActionPicker(view, controller.spyModal, camera.viewportW, camera.viewportH, this.drawText);
+      this.spyModal.renderActionPicker(view, controller.spyModal, uiW, uiH, this.drawText);
     } else if (controller.investigatedCity) {
-      this.spyModal.renderInvestigationReport(controller.investigatedCity, camera.viewportW, camera.viewportH, this.drawText);
+      this.spyModal.renderInvestigationReport(controller.investigatedCity, uiW, uiH, this.drawText);
     } else if (view.gameOver) {
-      this.renderGameOverBanner(view, camera.viewportW, camera.viewportH);
+      this.renderGameOverBanner(view, uiW, uiH);
     }
 
     // Civilopedia stacks cleanly on top of any active modal
@@ -460,13 +509,14 @@ export class ClientRenderer {
       const selfNationId = view.players.find((p) => p.id === view.self.id)?.nationId ?? null;
       this.civilopediaModal.render(
         controller.civilopedia,
-        camera.viewportW,
-        camera.viewportH,
+        uiW,
+        uiH,
         this.drawText,
         selfNationId,
       );
     }
 
+    sdl.setRenderScale(1.0);
     sdl.present();
   }
 
@@ -1089,12 +1139,62 @@ export class ClientRenderer {
   ): void {
     const uy = sy - h * 0.12;
     const [r, g, b] = playerColor(unit.ownerId, view);
+    const isOwn = unit.ownerId === view.self.id;
+    const isBarb = unit.ownerId === 0;
     const barW = Math.max(24, w * 0.36);
     const barX = Math.floor(sx + (w - barW) * 0.5);
     const barY = Math.floor(uy + 2);
     const maxHp = UNIT_TYPES[unit.type].hitpoints;
     const hpFrac = Math.max(0, Math.min(1, unit.hp / maxHp));
 
+    // Nation ownership flag on flagpole (upper-left of unit sprite, always visible in Pass 4)
+    const flagW = Math.max(20, Math.min(30, Math.round(w * 0.24)));
+    const flagH = Math.max(13, Math.min(18, Math.round(h * 0.25)));
+    const poleX = Math.floor(barX - flagW - 4);
+    const flagY = Math.floor(barY - 1);
+    const poleH = flagH + Math.max(12, Math.round(h * 0.28));
+
+    // Pole shadow + metallic shaft + finial dot
+    this.sdl.setDrawColor(12, 14, 18, 235);
+    this.sdl.fillRect(poleX - 1, flagY - 2, 4, poleH + 3);
+    this.sdl.setDrawColor(isOwn ? 235 : 195, isOwn ? 205 : 202, isOwn ? 118 : 215, 255);
+    this.sdl.fillRect(poleX, flagY - 1, 2, poleH);
+    this.sdl.setDrawColor(250, 235, 165, 255);
+    this.sdl.fillRect(poleX, flagY - 2, 2, 2);
+
+    // Flag dark backdrop + nation color fill + subtle top highlight + border
+    const fx = poleX + 2;
+    this.sdl.setDrawColor(10, 12, 16, 235);
+    this.sdl.fillRect(fx - 1, flagY - 1, flagW + 2, flagH + 2);
+    this.sdl.setDrawColor(r, g, b, 255);
+    this.sdl.fillRect(fx, flagY, flagW, flagH);
+    this.sdl.setDrawColor(
+      Math.min(255, r + 35),
+      Math.min(255, g + 35),
+      Math.min(255, b + 35),
+      190,
+    );
+    this.sdl.fillRect(fx, flagY, flagW, 2);
+    if (isOwn) {
+      this.sdl.setDrawColor(246, 214, 118, 255);
+    } else if (isBarb) {
+      this.sdl.setDrawColor(255, 95, 95, 255);
+    } else {
+      this.sdl.setDrawColor(232, 238, 248, 235);
+    }
+    this.sdl.drawRect(fx, flagY, flagW, flagH);
+
+    // High-contrast 2-letter nation monogram inside the flag
+    const flagCode = getUnitFlagCode(unit.ownerId, view);
+    const luma = 0.299 * r + 0.587 * g + 0.114 * b;
+    const [tr, tg, tb] = luma > 145 ? [14, 18, 26] : [250, 252, 255];
+    this.drawText(flagCode, fx + 1, flagY, tr, tg, tb, "small", {
+      maxWidth: flagW - 2,
+      align: "center",
+      centerHeight: flagH,
+    });
+
+    // Owner bar + HP bar
     this.sdl.setDrawColor(20, 20, 20, 225);
     this.sdl.fillRect(barX - 1, barY - 1, barW + 2, 10);
     this.sdl.setDrawColor(r, g, b, 255);
@@ -1144,8 +1244,8 @@ export class ClientRenderer {
       const tagW = Math.max(24, Math.ceil(measureText(this.drawText, orderTag, "small").w) + 12);
       drawPillBadge(
         this.sdl,
-        barX - tagW - 3,
-        barY - 3,
+        barX + Math.floor((barW - tagW) / 2),
+        barY - 20,
         orderTag,
         [22, 34, 54],
         [135, 195, 248],
@@ -1155,9 +1255,7 @@ export class ClientRenderer {
     }
   }
 
-  private renderHud(view: PlayerView, controller: ClientController, camera: Camera): void {
-    const W = camera.viewportW;
-    const H = camera.viewportH;
+  private renderHud(view: PlayerView, controller: ClientController, W: number, H: number): void {
     this.hudButtons = [];
 
     this.sdl.setDrawColor(UI_THEME.hudBarBg[0], UI_THEME.hudBarBg[1], UI_THEME.hudBarBg[2], UI_THEME.hudBarBg[3]);

@@ -129,8 +129,8 @@ export class DiploModalRenderer {
       sdl,
       viewportW,
       viewportH,
-      980,
-      640,
+      1480,
+      920,
       "Diplomacy & Foreign Leaders",
       drawText,
     );
@@ -156,7 +156,7 @@ export class DiploModalRenderer {
       );
     } else {
       // Master-detail split layout
-      const leftW = Math.min(320, Math.floor(modalW * 0.35));
+      const leftW = Math.min(340, Math.max(230, Math.floor(modalW * 0.26)));
       const leftX = mx + 16;
       const rightX = leftX + leftW + 14;
       const rightW = modalW - leftW - 46;

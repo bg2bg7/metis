@@ -128,8 +128,8 @@ export class CityModalRenderer {
     sdl.setDrawColor(6, 10, 16, 185);
     sdl.fillRect(0, 0, viewportW, viewportH);
 
-    const modalW = Math.min(980, viewportW - 40);
-    const modalH = Math.min(620, viewportH - 40);
+    const modalW = Math.min(1520, viewportW - 40);
+    const modalH = Math.min(920, viewportH - 40);
     const mx = Math.floor((viewportW - modalW) / 2);
     const my = Math.floor((viewportH - modalH) / 2);
 

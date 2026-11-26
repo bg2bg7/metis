@@ -103,8 +103,8 @@ export class TechModalRenderer {
       sdl,
       viewportW,
       viewportH,
-      1180,
-      720,
+      1560,
+      960,
       `Technology Tree  (${known.size}/${this.layout.nodes.length} known  |  Science: +${view.self.sciencePerTurn}/turn)`,
       drawText,
     );
@@ -122,7 +122,7 @@ export class TechModalRenderer {
 
     const bodyY = my + 48;
     const bodyH = modalH - 60;
-    const inspectorW = Math.max(300, Math.floor(modalW * 0.29));
+    const inspectorW = Math.min(420, Math.max(300, Math.floor(modalW * 0.28)));
     const dagW = modalW - inspectorW - 32;
     const dagX = mx + 12;
     const inspX = dagX + dagW + 10;

@@ -512,6 +512,15 @@ export function resolveTurn(
         path: [...q.path],
         ...(q.action ? { action: q.action } : {}),
       };
+    } else if (
+      !q.interrupted &&
+      q.path.length === 0 &&
+      q.action &&
+      unit.movesLeft <= 0 &&
+      (q.action.kind === "work_tile" || q.action.kind === "found_city")
+    ) {
+      // Arrived at destination with 0 moves left: carry over terminal civil action to next turn
+      unit.standingOrder = { path: [], action: q.action };
     } else {
       unit.standingOrder = null;
     }
@@ -615,8 +624,10 @@ export function resolveTurn(
     if (!unit || !q?.action) continue;
     const act = q.action;
     if (act.kind === "found_city") {
+      if (unit.movesLeft <= 0 && unit.standingOrder?.action?.kind === "found_city") continue;
       recordReject(unit.ownerId, execFoundCity(state, unit.ownerId, unit.id, act.name, events));
     } else if (act.kind === "work_tile") {
+      if (unit.movesLeft <= 0 && unit.standingOrder?.action?.kind === "work_tile") continue;
       recordReject(unit.ownerId, execWorkTile(state, unit.ownerId, unit.id, act.task));
     } else if (act.kind === "fortify") {
       recordReject(unit.ownerId, execFortifyUnit(state, unit.ownerId, unit.id));

@@ -11,7 +11,7 @@ import {
 } from "./atlas";
 import { CityModalRenderer } from "./city-modal";
 import { CivilopediaModalRenderer, type CivilopediaState } from "./civilopedia-modal";
-import type { ClientController } from "./client-state";
+import { projectPathMovement, type ClientController } from "./client-state";
 import { DiploModalRenderer } from "./diplo-modal";
 import { EmpireModalRenderer } from "./empire-modal";
 import { EventFeedRenderer } from "./event-feed";
@@ -280,6 +280,7 @@ export class ClientRenderer {
         showTileBorders: false,
         showNationalBorders: true,
         showMinimap: true,
+        transparentPlanningArrows: false,
         soundEnabled: false,
         soundVolume: 0.8,
         uiScale: scale,
@@ -520,6 +521,68 @@ export class ClientRenderer {
     sdl.present();
   }
 
+  private drawThickArrowSegment(
+    x1: number,
+    y1: number,
+    x2: number,
+    y2: number,
+    thickness: number,
+    color: readonly [number, number, number, number],
+    outline: readonly [number, number, number, number],
+    withArrowhead: boolean,
+  ): void {
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const len = Math.hypot(dx, dy);
+    if (len < 1) return;
+    const ux = dx / len;
+    const uy = dy / len;
+    const px = -uy;
+    const py = ux;
+
+    // Pull shaft tip slightly back if drawing an arrowhead so the tip stays sharp
+    const headLen = withArrowhead ? Math.min(14, len * 0.45) : 0;
+    const sx2 = x2 - ux * (headLen * 0.55);
+    const sy2 = y2 - uy * (headLen * 0.55);
+
+    // 1. Dark outer casing
+    const halfOuter = (thickness + 2) * 0.5;
+    this.sdl.setDrawColor(outline[0], outline[1], outline[2], outline[3]);
+    for (let o = -halfOuter; o <= halfOuter; o += 0.9) {
+      this.sdl.drawLine(x1 + px * o, y1 + py * o, sx2 + px * o, sy2 + py * o);
+    }
+
+    // 2. Bright inner shaft
+    const halfInner = thickness * 0.5;
+    this.sdl.setDrawColor(color[0], color[1], color[2], color[3]);
+    for (let o = -halfInner; o <= halfInner; o += 0.9) {
+      this.sdl.drawLine(x1 + px * o, y1 + py * o, sx2 + px * o, sy2 + py * o);
+    }
+
+    // 3. Crisp layered triangle arrowhead at endpoint
+    if (withArrowhead && headLen >= 4) {
+      const headHalfW = headLen * 0.62;
+      const baseX = x2 - ux * headLen;
+      const baseY = y2 - uy * headLen;
+      // Dark outline for arrowhead
+      this.sdl.setDrawColor(outline[0], outline[1], outline[2], outline[3]);
+      for (let t = 0; t <= 1.01; t += 0.12) {
+        const w = (headHalfW + 1.5) * t;
+        const cx = x2 - ux * ((headLen + 1.5) * t);
+        const cy = y2 - uy * ((headLen + 1.5) * t);
+        this.sdl.drawLine(cx - px * w, cy - py * w, cx + px * w, cy + py * w);
+      }
+      // Bright arrowhead fill
+      this.sdl.setDrawColor(color[0], color[1], color[2], color[3]);
+      for (let t = 0; t <= 1.01; t += 0.14) {
+        const w = headHalfW * t;
+        const cx = x2 + (baseX - x2) * t;
+        const cy = y2 + (baseY - y2) * t;
+        this.sdl.drawLine(cx - px * w, cy - py * w, cx + px * w, cy + py * w);
+      }
+    }
+  }
+
   private drawHexOutline(
     sx: number,
     sy: number,
@@ -655,26 +718,48 @@ export class ClientRenderer {
       }
     }
 
-    // Pass 3: Queued WeGo planning paths/actions + hover hex outline & A* path preview
+    // Pass 3: Queued WeGo planning paths/actions + ghost destination previews + hover path
     const unitPlans = controller.getUnitPlans();
     const unitById = new Map<number, UnitView>();
     for (const u of view.units) {
       if (u.ownerId === view.self.id) unitById.set(u.id, u);
     }
+    const transparentArrows = Boolean(controller.options.transparentPlanningArrows);
 
     for (const [unitId, plan] of unitPlans.entries()) {
       const unit = unitById.get(unitId);
       if (!unit) continue;
       const isSelected = unitId === controller.selectedUnitId;
-      const [pr, pg, pb, pa] = isSelected
-        ? ([90, 235, 255, 245] as const)
-        : plan.isStanding
-          ? ([160, 200, 140, 190] as const)
-          : ([120, 200, 230, 205] as const);
+      const isCombatAction =
+        plan.action?.kind === "attack" ||
+        plan.action?.kind === "bombard" ||
+        plan.action?.kind === "detonate_nuke";
 
-      // Draw planned path segments & waypoint dots (shortest wrapped segment across X seam)
+      const [pr, pg, pb]: readonly [number, number, number] = isCombatAction
+        ? [248, 92, 96]
+        : isSelected
+          ? [92, 240, 255]
+          : plan.isStanding
+            ? [152, 218, 138]
+            : [122, 206, 242];
+
+      const arrowAlpha = transparentArrows
+        ? isSelected
+          ? 140
+          : 76
+        : isSelected
+          ? 240
+          : plan.isStanding
+            ? 198
+            : 218;
+      const outlineAlpha = Math.round(arrowAlpha * 0.85);
+      const shaftThickness = isSelected ? 5 : 4;
+
+      // Draw thick dark-outlined directional arrow segments along planned path
       let prevCoord = { col: unit.col, row: unit.row };
-      for (const step of plan.path) {
+      for (let stepIdx = 0; stepIdx < plan.path.length; stepIdx++) {
+        const step = plan.path[stepIdx]!;
+        const isLastStep = stepIdx === plan.path.length - 1;
         const c1 = hexToWorldCenter(prevCoord);
         const c2 = hexToWorldCenter(step);
         const c2x = unwrapSegmentEndX(c1.x, c2.x, mapPixelW, topology.wrapX);
@@ -683,64 +768,163 @@ export class ClientRenderer {
           const y1 = (c1.y - camera.y) * z;
           const x2 = (c2x + shift - camera.x) * z;
           const y2 = (c2.y - camera.y) * z;
-          if (Math.max(x1, x2) < 0 || Math.min(x1, x2) > camera.viewportW) continue;
-          this.sdl.setDrawColor(pr, pg, pb, pa);
-          this.sdl.drawLine(x1, y1, x2, y2);
-          this.sdl.fillRect(x2 - 3, y2 - 3, 6, 6);
+          if (Math.max(x1, x2) < -24 || Math.min(x1, x2) > camera.viewportW + 24) continue;
+          this.drawThickArrowSegment(
+            x1,
+            y1,
+            x2,
+            y2,
+            shaftThickness,
+            [pr, pg, pb, arrowAlpha],
+            [10, 14, 22, outlineAlpha],
+            isLastStep,
+          );
+          if (!isLastStep) {
+            this.sdl.setDrawColor(10, 14, 22, outlineAlpha);
+            this.sdl.fillRect(x2 - 5, y2 - 5, 10, 10);
+            this.sdl.setDrawColor(pr, pg, pb, arrowAlpha);
+            this.sdl.fillRect(x2 - 3, y2 - 3, 6, 6);
+          }
         }
         prevCoord = step;
       }
 
-      // Draw action badge at planned destination
+      // Draw translucent ghost unit sprite at planned destination hex
+      if (plan.path.length > 0) {
+        const ghostAlpha = transparentArrows ? (isSelected ? 95 : 64) : isSelected ? 160 : 125;
+        const destTl = hexToWorldTopLeft(prevCoord);
+        const uSp = this.atlas.getSprite(UNIT_TAG[unit.type]);
+        if (uSp) {
+          const uW = tileW * 0.62;
+          const uH = tileH * 0.85;
+          for (const shift of wrapShifts) {
+            const dsx = Math.floor((destTl.x + shift - camera.x) * z);
+            const dsy = Math.floor((destTl.y - camera.y) * z);
+            if (dsx + tileW < 0 || dsx > camera.viewportW) continue;
+            const ux = dsx + (tileW - uW) * 0.5;
+            const uy = dsy - tileH * 0.12;
+            this.sdl.setTextureColorMod(uSp.tex, 210, 240, 255);
+            this.sdl.setTextureAlphaMod(uSp.tex, ghostAlpha);
+            this.sdl.drawTexture(uSp.tex, uSp.rect.x, uSp.rect.y, uSp.rect.w, uSp.rect.h, ux, uy, uW, uH);
+            this.sdl.setTextureColorMod(uSp.tex, 255, 255, 255);
+            this.sdl.setTextureAlphaMod(uSp.tex, 255);
+          }
+        }
+      }
+
+      // Draw action & projected-movement pill badge at planned destination
+      const badgeCoord =
+        plan.action &&
+        (plan.action.kind === "attack" || plan.action.kind === "bombard" || plan.action.kind === "detonate_nuke")
+          ? plan.action.target
+          : plan.action && (plan.action.kind === "unload" || plan.action.kind === "paradrop")
+            ? plan.action.to
+            : prevCoord;
+
+      let actionTag = "";
       if (plan.action) {
-        const badgeCoord =
-          plan.action.kind === "attack" || plan.action.kind === "bombard" || plan.action.kind === "detonate_nuke"
-            ? plan.action.target
-            : plan.action.kind === "unload" || plan.action.kind === "paradrop"
-              ? plan.action.to
-              : prevCoord;
-        const badgeLabel =
-          plan.action.kind === "attack"
-            ? "[ATK]"
-            : plan.action.kind === "bombard"
-              ? "[BMD]"
-              : plan.action.kind === "found_city"
-                ? "[CITY]"
-                : plan.action.kind === "fortify"
-                  ? "[FRT]"
-                  : plan.action.kind === "work_tile"
-                    ? "[WRK]"
-                    : plan.action.kind === "upgrade"
-                      ? "[UPG]"
-                      : plan.action.kind === "load"
-                        ? "[LD]"
-                        : plan.action.kind === "unload"
-                          ? "[UNL]"
-                          : plan.action.kind === "paradrop"
-                            ? "[DRP]"
-                            : plan.action.kind === "detonate_nuke"
-                              ? "[NUK]"
-                              : plan.action.kind === "diplomat_action"
-                                ? "[SPY]"
-                                : plan.action.kind === "establish_trade_route"
-                                  ? "[TRD]"
-                                  : plan.action.kind === "establish_embassy"
-                                    ? "[EMB]"
-                                    : plan.action.kind === "auto_explore"
-                                      ? "[A-E]"
-                                      : plan.action.kind === "auto_worker"
-                                        ? "[A-W]"
-                                        : "[SKP]";
+        switch (plan.action.kind) {
+          case "attack":
+            actionTag = "ATK";
+            break;
+          case "bombard":
+            actionTag = "BMD";
+            break;
+          case "found_city":
+            actionTag = "CITY";
+            break;
+          case "fortify":
+            actionTag = "FRT";
+            break;
+          case "work_tile":
+            actionTag =
+              plan.action.task === "irrigation"
+                ? "IRRIG"
+                : plan.action.task === "farmland"
+                  ? "FARM"
+                  : plan.action.task === "mine"
+                    ? "MINE"
+                    : plan.action.task === "road"
+                      ? "ROAD"
+                      : plan.action.task === "railroad"
+                        ? "RAIL"
+                        : plan.action.task === "maglev"
+                          ? "MAG"
+                          : plan.action.task === "fortress"
+                            ? "FORT"
+                            : plan.action.task === "airbase"
+                              ? "AIRB"
+                              : "WORK";
+            break;
+          case "upgrade":
+            actionTag = "UPG";
+            break;
+          case "load":
+            actionTag = "LOAD";
+            break;
+          case "unload":
+            actionTag = "UNLD";
+            break;
+          case "paradrop":
+            actionTag = "DROP";
+            break;
+          case "detonate_nuke":
+            actionTag = "NUKE";
+            break;
+          case "diplomat_action":
+            actionTag = "SPY";
+            break;
+          case "establish_trade_route":
+            actionTag = "TRD";
+            break;
+          case "establish_embassy":
+            actionTag = "EMB";
+            break;
+          case "auto_explore":
+            actionTag = "A-E";
+            break;
+          case "auto_worker":
+            actionTag = "A-W";
+            break;
+          default:
+            actionTag = "SKIP";
+            break;
+        }
+      }
+
+      let moveTag = "";
+      if (plan.path.length > 0) {
+        const proj = projectPathMovement(view, unit, plan.path);
+        if (proj.arrivalTurns > 0) {
+          moveTag = `T+${proj.arrivalTurns}`;
+        } else if (proj.movesLeftOnArrival > 0) {
+          moveTag = `${(proj.movesLeftOnArrival / SINGLE_MOVE).toFixed(1)}mv`;
+        } else {
+          moveTag = "0mv";
+        }
+      }
+
+      const fullLabel =
+        moveTag && actionTag ? `${moveTag} [${actionTag}]` : actionTag ? `[${actionTag}]` : moveTag;
+
+      if (fullLabel) {
+        const pillW = Math.max(36, Math.ceil(measureText(this.drawText, fullLabel, "small").w) + 12);
+        const pillH = 18;
         const bc = hexToWorldCenter(badgeCoord);
         for (const shift of wrapShifts) {
-          const bx = Math.floor((bc.x + shift - camera.x) * z) - 18;
-          const by = Math.floor((bc.y - camera.y) * z) - 22;
-          if (bx < -40 || bx > camera.viewportW + 40) continue;
-          this.sdl.setDrawColor(16, 22, 32, 220);
-          this.sdl.fillRect(bx - 2, by - 2, 42, 18);
-          this.sdl.setDrawColor(pr, pg, pb, 240);
-          this.sdl.drawRect(bx - 2, by - 2, 42, 18);
-          this.drawText(badgeLabel, bx, by, pr, pg, pb);
+          const bx = Math.floor((bc.x + shift - camera.x) * z - pillW / 2);
+          const by = Math.floor((bc.y - camera.y) * z) - 24;
+          if (bx < -pillW || bx > camera.viewportW + pillW) continue;
+          const bgAlpha = transparentArrows ? (isSelected ? 175 : 105) : 230;
+          this.sdl.setDrawColor(14, 20, 30, bgAlpha);
+          this.sdl.fillRect(bx, by, pillW, pillH);
+          this.sdl.setDrawColor(pr, pg, pb, arrowAlpha);
+          this.sdl.drawRect(bx, by, pillW, pillH);
+          this.drawText(fullLabel, bx + 2, by, pr, pg, pb, "small", {
+            maxWidth: pillW - 4,
+            align: "center",
+            centerHeight: pillH,
+          });
         }
       }
     }

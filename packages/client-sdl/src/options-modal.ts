@@ -13,6 +13,7 @@ export type OptionsModalHit =
   | { readonly kind: "toggle_tile_borders" }
   | { readonly kind: "toggle_national_borders" }
   | { readonly kind: "toggle_minimap" }
+  | { readonly kind: "toggle_transparent_arrows" }
   | { readonly kind: "toggle_fullscreen" }
   | { readonly kind: "adjust_ui_scale"; readonly delta: number }
   | { readonly kind: "set_ui_scale"; readonly scale: number }
@@ -136,7 +137,7 @@ export class OptionsModalRenderer {
     const modalH = Math.min(
       viewportH - 20,
       62 +
-        5 * (rowH + rowGap) +
+        6 * (rowH + rowGap) +
         2 * (sliderRowH + rowGap) +
         (actionH + actionGap) +
         actionCount * (actionH + actionGap) +
@@ -200,6 +201,18 @@ export class OptionsModalRenderer {
       controller.options.showMinimap,
       "Show Minimap",
       { kind: "toggle_minimap" },
+      drawText,
+    );
+    y += rowH + rowGap;
+
+    this.drawCheckboxRow(
+      rowX,
+      y,
+      rowW,
+      rowH,
+      controller.options.transparentPlanningArrows,
+      "Transparent Planning Arrows  [V]",
+      { kind: "toggle_transparent_arrows" },
       drawText,
     );
     y += rowH + rowGap;

@@ -35,6 +35,7 @@ import {
   SDLK_SPACE,
   SDLK_TAB,
   SDLK_U,
+  SDLK_V,
   SDLK_W,
   SDLK_X,
   SDLK_Y,
@@ -88,6 +89,7 @@ export type KeybindActionId =
   // Map & Turn Controls
   | "toggle_tile_borders"
   | "toggle_national_borders"
+  | "toggle_transparent_arrows"
   | "toggle_event_feed"
   | "toggle_mute"
   | "toggle_fullscreen"
@@ -326,6 +328,13 @@ export const DEFAULT_KEYBINDS: readonly KeybindEntry[] = [
     label: "Toggle National Borders",
     displayKeys: "N",
     chords: [{ key: SDLK_N }],
+  },
+  {
+    id: "toggle_transparent_arrows",
+    category: "Map & Turn Controls",
+    label: "Transparent Planning Arrows",
+    displayKeys: "V",
+    chords: [{ key: SDLK_V }],
   },
   {
     id: "toggle_event_feed",

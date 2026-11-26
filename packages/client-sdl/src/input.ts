@@ -332,6 +332,7 @@ export class InputHandler {
           else if (hit?.kind === "toggle_tile_borders") controller.toggleTileBorders();
           else if (hit?.kind === "toggle_national_borders") controller.toggleNationalBorders();
           else if (hit?.kind === "toggle_minimap") controller.toggleMinimap();
+          else if (hit?.kind === "toggle_transparent_arrows") controller.toggleTransparentPlanningArrows();
           else if (hit?.kind === "toggle_fullscreen") controller.toggleFullscreen();
           else if (hit?.kind === "adjust_ui_scale") controller.adjustUiScale(hit.delta);
           else if (hit?.kind === "set_ui_scale") controller.setUiScale(hit.scale);
@@ -489,6 +490,9 @@ export class InputHandler {
                 break;
               case "toggle_national_borders":
                 controller.toggleNationalBorders();
+                break;
+              case "toggle_transparent_arrows":
+                controller.toggleTransparentPlanningArrows();
                 break;
               case "cancel_unit_order":
                 controller.cancelSelectedUnitOrder();

@@ -1,6 +1,7 @@
 import {
   CITY_GOVERNOR_FOCUSES,
   findHexPath,
+  getStepMoveCost,
   OrderDraft,
   previewTurnOrders,
   type CityGovernorFocus,
@@ -78,10 +79,52 @@ export interface ClientOptions {
   showTileBorders: boolean;
   showNationalBorders: boolean;
   showMinimap: boolean;
+  transparentPlanningArrows: boolean;
   soundEnabled: boolean;
   soundVolume: number;
   uiScale: number;
   fullscreen: boolean;
+}
+
+export interface ProjectedPathMovement {
+  /** 0 = arrives on the current turn; N >= 1 = arrives in N turns. */
+  readonly arrivalTurns: number;
+  /** Remaining movement fragments (SINGLE_MOVE = 3) upon reaching destination. */
+  readonly movesLeftOnArrival: number;
+}
+
+/**
+ * Projects remaining movement fragments and arrival turn count for a planned path
+ * strictly from fog-safe `PlayerView` using the engine's exact `getStepMoveCost()`.
+ */
+export function projectPathMovement(
+  view: PlayerView,
+  unit: UnitView,
+  path: readonly HexCoord[],
+): ProjectedPathMovement {
+  const maxMoves = UNIT_TYPES[unit.type].moveRate * SINGLE_MOVE;
+  let movesLeft = unit.movesLeft;
+  let turns = 0;
+  let prev: HexCoord = { col: unit.col, row: unit.row };
+
+  for (const step of path) {
+    const fromTile = view.tiles[hexToIndex(prev, view.topology)];
+    const toTile = view.tiles[hexToIndex(step, view.topology)];
+    const rawCost = getStepMoveCost(
+      unit.type,
+      { terrain: fromTile?.terrain, extras: fromTile?.extras },
+      { terrain: toTile?.terrain, extras: toTile?.extras },
+    );
+    const cost = Number.isFinite(rawCost) ? rawCost : SINGLE_MOVE;
+    if (movesLeft <= 0) {
+      turns++;
+      movesLeft = maxMoves;
+    }
+    movesLeft = Math.max(0, movesLeft - cost);
+    prev = step;
+  }
+
+  return { arrivalTurns: turns, movesLeftOnArrival: movesLeft };
 }
 
 /**
@@ -124,6 +167,7 @@ export class ClientController {
     showTileBorders: false,
     showNationalBorders: true,
     showMinimap: true,
+    transparentPlanningArrows: false,
     soundEnabled: true,
     soundVolume: 0.8,
     uiScale: 1.0,
@@ -868,6 +912,12 @@ export class ClientController {
     this.statusMessage = `Minimap: ${this.options.showMinimap ? "ON" : "OFF"}`;
   }
 
+  toggleTransparentPlanningArrows(): void {
+    this.options.transparentPlanningArrows = !this.options.transparentPlanningArrows;
+    this.onOptionsChange?.(this.options);
+    this.statusMessage = `Planning arrows: ${this.options.transparentPlanningArrows ? "Transparent" : "Opaque"}`;
+  }
+
   toggleSound(): void {
     this.options.soundEnabled = !this.options.soundEnabled;
     this.onSoundEnabledChange?.(this.options.soundEnabled);
@@ -923,6 +973,9 @@ export class ClientController {
     if (typeof opts.showTileBorders === "boolean") this.options.showTileBorders = opts.showTileBorders;
     if (typeof opts.showNationalBorders === "boolean") this.options.showNationalBorders = opts.showNationalBorders;
     if (typeof opts.showMinimap === "boolean") this.options.showMinimap = opts.showMinimap;
+    if (typeof opts.transparentPlanningArrows === "boolean") {
+      this.options.transparentPlanningArrows = opts.transparentPlanningArrows;
+    }
     if (typeof opts.soundEnabled === "boolean") {
       this.options.soundEnabled = opts.soundEnabled;
       this.onSoundEnabledChange?.(opts.soundEnabled);
@@ -1156,6 +1209,11 @@ export class ClientController {
       (u) => u.ownerId !== this.view!.self.id && u.col === target.col && u.row === target.row,
     );
     const dist = hexDistance(unit, target, this.view.topology);
+    if (dist === 0) {
+      this.draft.clearUnitOrder(unit.id, true);
+      this.onDraftMutated(`Cleared path for ${UNIT_TYPES[unit.type].name}.`);
+      return;
+    }
 
     if (dist === 1) {
       if (unit.transportId != null) {
@@ -1221,27 +1279,36 @@ export class ClientController {
   ): void {
     const unit = this.getSelectedUnit();
     if (!unit || !this.canEditOrders() || !this.view) return;
-    const tile = this.view.tiles[hexToIndex(unit, this.view.topology)];
+    const existingPlan = this.getUnitPlans().get(unit.id);
+    const existingPath =
+      existingPlan && existingPlan.path.length > 0
+        ? existingPlan.path.map((h) => ({ col: h.col, row: h.row }))
+        : undefined;
+    const destCoord: HexCoord = existingPath ? existingPath[existingPath.length - 1]! : unit;
+    const tile = this.view.tiles[hexToIndex(destCoord, this.view.topology)];
     const extras = tile?.extras ?? [];
+    const withPath = existingPath ? { path: existingPath } : {};
+    const destSuffix = existingPath ? ` at (${destCoord.col}, ${destCoord.row})` : "";
+    const prefix = existingPath ? "Queued Move + " : "Queued ";
 
     switch (kind) {
       case "found_city":
-        this.draft.setUnitOrder({ unitId: unit.id, action: { kind: "found_city" } });
-        this.onDraftMutated("Queued Found City.");
+        this.draft.setUnitOrder({ unitId: unit.id, ...withPath, action: { kind: "found_city" } });
+        this.onDraftMutated(`${prefix}Found City${destSuffix}.`);
         break;
       case "fortify":
-        this.draft.setUnitOrder({ unitId: unit.id, action: { kind: "fortify" } });
-        this.onDraftMutated("Queued Fortify.");
+        this.draft.setUnitOrder({ unitId: unit.id, ...withPath, action: { kind: "fortify" } });
+        this.onDraftMutated(`${prefix}Fortify${destSuffix}.`);
         break;
       case "irrigate": {
         const task: WorkerTaskKind = extras.includes("irrigation") ? "farmland" : "irrigation";
-        this.draft.setUnitOrder({ unitId: unit.id, action: { kind: "work_tile", task } });
-        this.onDraftMutated(`Queued ${task}.`);
+        this.draft.setUnitOrder({ unitId: unit.id, ...withPath, action: { kind: "work_tile", task } });
+        this.onDraftMutated(`${prefix}${task}${destSuffix}.`);
         break;
       }
       case "mine":
-        this.draft.setUnitOrder({ unitId: unit.id, action: { kind: "work_tile", task: "mine" } });
-        this.onDraftMutated("Queued Mine.");
+        this.draft.setUnitOrder({ unitId: unit.id, ...withPath, action: { kind: "work_tile", task: "mine" } });
+        this.onDraftMutated(`${prefix}Mine${destSuffix}.`);
         break;
       case "road": {
         const task: WorkerTaskKind = extras.includes("railroad")
@@ -1249,19 +1316,19 @@ export class ClientController {
           : extras.includes("road")
             ? "railroad"
             : "road";
-        this.draft.setUnitOrder({ unitId: unit.id, action: { kind: "work_tile", task } });
-        this.onDraftMutated(`Queued ${task}.`);
+        this.draft.setUnitOrder({ unitId: unit.id, ...withPath, action: { kind: "work_tile", task } });
+        this.onDraftMutated(`${prefix}${task}${destSuffix}.`);
         break;
       }
       case "fortress":
-        this.draft.setUnitOrder({ unitId: unit.id, action: { kind: "work_tile", task: "fortress" } });
-        this.onDraftMutated("Queued Fortress.");
+        this.draft.setUnitOrder({ unitId: unit.id, ...withPath, action: { kind: "work_tile", task: "fortress" } });
+        this.onDraftMutated(`${prefix}Fortress${destSuffix}.`);
         break;
       case "airbase": {
         const isWater = tile?.terrain ? TERRAINS[tile.terrain].isWater : false;
         const task: WorkerTaskKind = isWater ? "buoy" : "airbase";
-        this.draft.setUnitOrder({ unitId: unit.id, action: { kind: "work_tile", task } });
-        this.onDraftMutated(`Queued ${task}.`);
+        this.draft.setUnitOrder({ unitId: unit.id, ...withPath, action: { kind: "work_tile", task } });
+        this.onDraftMutated(`${prefix}${task}${destSuffix}.`);
         break;
       }
       case "transform": {
@@ -1273,14 +1340,14 @@ export class ClientController {
             : spec.clearResult
               ? "clear_terrain"
               : "plant_forest";
-        this.draft.setUnitOrder({ unitId: unit.id, action: { kind: "work_tile", task } });
-        this.onDraftMutated(`Queued ${task}.`);
+        this.draft.setUnitOrder({ unitId: unit.id, ...withPath, action: { kind: "work_tile", task } });
+        this.onDraftMutated(`${prefix}${task}${destSuffix}.`);
         break;
       }
       case "clean": {
         const task: WorkerTaskKind = extras.includes("fallout") ? "clean_fallout" : "clean_pollution";
-        this.draft.setUnitOrder({ unitId: unit.id, action: { kind: "work_tile", task } });
-        this.onDraftMutated(`Queued ${task}.`);
+        this.draft.setUnitOrder({ unitId: unit.id, ...withPath, action: { kind: "work_tile", task } });
+        this.onDraftMutated(`${prefix}${task}${destSuffix}.`);
         break;
       }
       case "skip":

@@ -1,0 +1,16 @@
+{
+  "name": "@arete/client-sdl",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@arete/bot": "workspace:*",
+    "@arete/engine": "workspace:*",
+    "@arete/protocol": "workspace:*",
+    "@arete/server": "workspace:*",
+    "@arete/shared": "workspace:*"
+  }
+}

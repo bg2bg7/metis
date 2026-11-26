@@ -1,0 +1,323 @@
+import { dlopen, FFIType, ptr, type Pointer } from "bun:ffi";
+
+export const SDL_INIT_VIDEO = 0x00000020;
+export const SDL_WINDOW_RESIZABLE = 0x0000000000000020n;
+export const SDL_BLENDMODE_BLEND = 0x00000001;
+
+// SDL3 event type constants (from /usr/include/SDL3/SDL_events.h)
+export const SDL_EVENT_QUIT = 0x100;
+export const SDL_EVENT_WINDOW_RESIZED = 0x206;
+export const SDL_EVENT_KEY_DOWN = 0x300;
+export const SDL_EVENT_KEY_UP = 0x301;
+export const SDL_EVENT_MOUSE_MOTION = 0x400;
+export const SDL_EVENT_MOUSE_BUTTON_DOWN = 0x401;
+export const SDL_EVENT_MOUSE_BUTTON_UP = 0x402;
+export const SDL_EVENT_MOUSE_WHEEL = 0x403;
+
+// Common SDL3 Keycodes
+export const SDLK_RETURN = 0x0000000d;
+export const SDLK_ESCAPE = 0x0000001b;
+export const SDLK_TAB = 0x00000009;
+export const SDLK_SPACE = 0x00000020;
+export const SDLK_A = 0x00000061;
+export const SDLK_B = 0x00000062;
+export const SDLK_D = 0x00000064;
+export const SDLK_F = 0x00000066;
+export const SDLK_I = 0x00000069;
+export const SDLK_M = 0x0000006d;
+export const SDLK_R = 0x00000072;
+export const SDLK_S = 0x00000073;
+export const SDLK_W = 0x00000077;
+export const SDLK_RIGHT = 0x4000004f;
+export const SDLK_LEFT = 0x40000050;
+export const SDLK_DOWN = 0x40000051;
+export const SDLK_UP = 0x40000052;
+
+export type SdlEvent =
+  | { readonly type: "quit" }
+  | { readonly type: "window_resized"; readonly width: number; readonly height: number }
+  | { readonly type: "key_down"; readonly key: number; readonly repeat: boolean }
+  | { readonly type: "key_up"; readonly key: number }
+  | { readonly type: "mouse_motion"; readonly x: number; readonly y: number; readonly dx: number; readonly dy: number; readonly buttons: number }
+  | { readonly type: "mouse_down"; readonly button: number; readonly x: number; readonly y: number }
+  | { readonly type: "mouse_up"; readonly button: number; readonly x: number; readonly y: number }
+  | { readonly type: "mouse_wheel"; readonly y: number; readonly mouseX: number; readonly mouseY: number };
+
+const sdlLib = dlopen("libSDL3.so.0", {
+  SDL_Init: { args: [FFIType.u32], returns: FFIType.bool },
+  SDL_Quit: { args: [], returns: FFIType.void },
+  SDL_GetError: { args: [], returns: FFIType.cstring },
+  SDL_CreateWindowAndRenderer: {
+    args: [FFIType.cstring, FFIType.i32, FFIType.i32, FFIType.u64, FFIType.ptr, FFIType.ptr],
+    returns: FFIType.bool,
+  },
+  SDL_DestroyRenderer: { args: [FFIType.ptr], returns: FFIType.void },
+  SDL_DestroyWindow: { args: [FFIType.ptr], returns: FFIType.void },
+  SDL_SetRenderDrawColor: {
+    args: [FFIType.ptr, FFIType.u8, FFIType.u8, FFIType.u8, FFIType.u8],
+    returns: FFIType.bool,
+  },
+  SDL_SetRenderDrawBlendMode: { args: [FFIType.ptr, FFIType.u32], returns: FFIType.bool },
+  SDL_RenderClear: { args: [FFIType.ptr], returns: FFIType.bool },
+  SDL_RenderPresent: { args: [FFIType.ptr], returns: FFIType.bool },
+  SDL_RenderFillRect: { args: [FFIType.ptr, FFIType.ptr], returns: FFIType.bool },
+  SDL_RenderRect: { args: [FFIType.ptr, FFIType.ptr], returns: FFIType.bool },
+  SDL_RenderLine: {
+    args: [FFIType.ptr, FFIType.f32, FFIType.f32, FFIType.f32, FFIType.f32],
+    returns: FFIType.bool,
+  },
+  SDL_RenderTexture: {
+    args: [FFIType.ptr, FFIType.ptr, FFIType.ptr, FFIType.ptr],
+    returns: FFIType.bool,
+  },
+  SDL_SetTextureColorMod: {
+    args: [FFIType.ptr, FFIType.u8, FFIType.u8, FFIType.u8],
+    returns: FFIType.bool,
+  },
+  SDL_SetTextureAlphaMod: { args: [FFIType.ptr, FFIType.u8], returns: FFIType.bool },
+  SDL_GetTextureSize: { args: [FFIType.ptr, FFIType.ptr, FFIType.ptr], returns: FFIType.bool },
+  SDL_DestroyTexture: { args: [FFIType.ptr], returns: FFIType.void },
+  SDL_CreateTextureFromSurface: { args: [FFIType.ptr, FFIType.ptr], returns: FFIType.ptr },
+  SDL_DestroySurface: { args: [FFIType.ptr], returns: FFIType.void },
+  SDL_PollEvent: { args: [FFIType.ptr], returns: FFIType.bool },
+  SDL_GetWindowSize: { args: [FFIType.ptr, FFIType.ptr, FFIType.ptr], returns: FFIType.bool },
+});
+
+const imgLib = dlopen("libSDL3_image.so.0", {
+  IMG_LoadTexture: { args: [FFIType.ptr, FFIType.cstring], returns: FFIType.ptr },
+});
+
+const ttfLib = dlopen("libSDL3_ttf.so.0", {
+  TTF_Init: { args: [], returns: FFIType.bool },
+  TTF_Quit: { args: [], returns: FFIType.void },
+  TTF_OpenFont: { args: [FFIType.cstring, FFIType.f32], returns: FFIType.ptr },
+  TTF_CloseFont: { args: [FFIType.ptr], returns: FFIType.void },
+  TTF_RenderText_Blended: {
+    args: [FFIType.ptr, FFIType.cstring, FFIType.u64, FFIType.u32],
+    returns: FFIType.ptr,
+  },
+});
+
+// Reusable scratch buffers to avoid per-frame allocations
+const eventBuf = new Uint8Array(128);
+const eventView = new DataView(eventBuf.buffer);
+const srcRectBuf = new Float32Array(4);
+const dstRectBuf = new Float32Array(4);
+const sizeWBuf = new Float32Array(1);
+const sizeHBuf = new Float32Array(1);
+
+function cstr(s: string): Uint8Array {
+  return Buffer.from(`${s}\0`, "utf8");
+}
+
+export function packColor(r: number, g: number, b: number, a = 255): number {
+  return ((r & 0xff) | ((g & 0xff) << 8) | ((b & 0xff) << 16) | ((a & 0xff) << 24)) >>> 0;
+}
+
+export class Sdl3Context {
+  readonly window: Pointer;
+  readonly renderer: Pointer;
+  readonly font: Pointer | null;
+
+  private constructor(window: Pointer, renderer: Pointer, font: Pointer | null) {
+    this.window = window;
+    this.renderer = renderer;
+    this.font = font;
+  }
+
+  static create(title: string, width: number, height: number, fontPath: string | null): Sdl3Context {
+    if (!sdlLib.symbols.SDL_Init(SDL_INIT_VIDEO)) {
+      throw new Error(`SDL_Init failed: ${sdlLib.symbols.SDL_GetError()}`);
+    }
+    ttfLib.symbols.TTF_Init();
+
+    const winOut = new BigUint64Array(1);
+    const renOut = new BigUint64Array(1);
+    const ok = sdlLib.symbols.SDL_CreateWindowAndRenderer(
+      cstr(title),
+      width,
+      height,
+      SDL_WINDOW_RESIZABLE,
+      ptr(winOut),
+      ptr(renOut),
+    );
+    if (!ok) {
+      throw new Error(`SDL_CreateWindowAndRenderer failed: ${sdlLib.symbols.SDL_GetError()}`);
+    }
+
+    const window = Number(winOut[0]) as unknown as Pointer;
+    const renderer = Number(renOut[0]) as unknown as Pointer;
+    sdlLib.symbols.SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+
+    let font: Pointer | null = null;
+    if (fontPath) {
+      font = (ttfLib.symbols.TTF_OpenFont(cstr(fontPath), 15) as Pointer | null) ?? null;
+    }
+
+    return new Sdl3Context(window, renderer, font);
+  }
+
+  setDrawColor(r: number, g: number, b: number, a = 255): void {
+    sdlLib.symbols.SDL_SetRenderDrawColor(this.renderer, r, g, b, a);
+  }
+
+  clear(): void {
+    sdlLib.symbols.SDL_RenderClear(this.renderer);
+  }
+
+  present(): void {
+    sdlLib.symbols.SDL_RenderPresent(this.renderer);
+  }
+
+  fillRect(x: number, y: number, w: number, h: number): void {
+    dstRectBuf[0] = x;
+    dstRectBuf[1] = y;
+    dstRectBuf[2] = w;
+    dstRectBuf[3] = h;
+    sdlLib.symbols.SDL_RenderFillRect(this.renderer, ptr(dstRectBuf));
+  }
+
+  drawRect(x: number, y: number, w: number, h: number): void {
+    dstRectBuf[0] = x;
+    dstRectBuf[1] = y;
+    dstRectBuf[2] = w;
+    dstRectBuf[3] = h;
+    sdlLib.symbols.SDL_RenderRect(this.renderer, ptr(dstRectBuf));
+  }
+
+  drawLine(x1: number, y1: number, x2: number, y2: number): void {
+    sdlLib.symbols.SDL_RenderLine(this.renderer, x1, y1, x2, y2);
+  }
+
+  loadTexture(pngPath: string): Pointer | null {
+    return (imgLib.symbols.IMG_LoadTexture(this.renderer, cstr(pngPath)) as Pointer | null) ?? null;
+  }
+
+  destroyTexture(tex: Pointer): void {
+    sdlLib.symbols.SDL_DestroyTexture(tex);
+  }
+
+  setTextureColorMod(tex: Pointer, r: number, g: number, b: number): void {
+    sdlLib.symbols.SDL_SetTextureColorMod(tex, r, g, b);
+  }
+
+  setTextureAlphaMod(tex: Pointer, a: number): void {
+    sdlLib.symbols.SDL_SetTextureAlphaMod(tex, a);
+  }
+
+  drawTexture(
+    tex: Pointer,
+    sx: number,
+    sy: number,
+    sw: number,
+    sh: number,
+    dx: number,
+    dy: number,
+    dw: number,
+    dh: number,
+  ): void {
+    srcRectBuf[0] = sx;
+    srcRectBuf[1] = sy;
+    srcRectBuf[2] = sw;
+    srcRectBuf[3] = sh;
+    dstRectBuf[0] = dx;
+    dstRectBuf[1] = dy;
+    dstRectBuf[2] = dw;
+    dstRectBuf[3] = dh;
+    sdlLib.symbols.SDL_RenderTexture(this.renderer, tex, ptr(srcRectBuf), ptr(dstRectBuf));
+  }
+
+  drawFullTexture(tex: Pointer, dx: number, dy: number, dw: number, dh: number): void {
+    dstRectBuf[0] = dx;
+    dstRectBuf[1] = dy;
+    dstRectBuf[2] = dw;
+    dstRectBuf[3] = dh;
+    sdlLib.symbols.SDL_RenderTexture(this.renderer, tex, null, ptr(dstRectBuf));
+  }
+
+  createTextTexture(text: string, r: number, g: number, b: number, a = 255): { tex: Pointer; w: number; h: number } | null {
+    if (!this.font || !text) return null;
+    const surf = ttfLib.symbols.TTF_RenderText_Blended(this.font, cstr(text), 0n, packColor(r, g, b, a));
+    if (!surf) return null;
+    const tex = sdlLib.symbols.SDL_CreateTextureFromSurface(this.renderer, surf) as Pointer | null;
+    sdlLib.symbols.SDL_DestroySurface(surf);
+    if (!tex) return null;
+    sdlLib.symbols.SDL_GetTextureSize(tex, ptr(sizeWBuf), ptr(sizeHBuf));
+    return { tex, w: sizeWBuf[0]!, h: sizeHBuf[0]! };
+  }
+
+  pollEvents(): SdlEvent[] {
+    const out: SdlEvent[] = [];
+    while (sdlLib.symbols.SDL_PollEvent(ptr(eventBuf))) {
+      const type = eventView.getUint32(0, true);
+      switch (type) {
+        case SDL_EVENT_QUIT:
+          out.push({ type: "quit" });
+          break;
+        case SDL_EVENT_WINDOW_RESIZED:
+          out.push({
+            type: "window_resized",
+            width: eventView.getInt32(20, true),
+            height: eventView.getInt32(24, true),
+          });
+          break;
+        case SDL_EVENT_KEY_DOWN:
+          out.push({
+            type: "key_down",
+            key: eventView.getUint32(28, true),
+            repeat: eventView.getUint8(37) !== 0,
+          });
+          break;
+        case SDL_EVENT_KEY_UP:
+          out.push({
+            type: "key_up",
+            key: eventView.getUint32(28, true),
+          });
+          break;
+        case SDL_EVENT_MOUSE_MOTION:
+          out.push({
+            type: "mouse_motion",
+            buttons: eventView.getUint32(24, true),
+            x: eventView.getFloat32(28, true),
+            y: eventView.getFloat32(32, true),
+            dx: eventView.getFloat32(36, true),
+            dy: eventView.getFloat32(40, true),
+          });
+          break;
+        case SDL_EVENT_MOUSE_BUTTON_DOWN:
+          out.push({
+            type: "mouse_down",
+            button: eventView.getUint8(24),
+            x: eventView.getFloat32(28, true),
+            y: eventView.getFloat32(32, true),
+          });
+          break;
+        case SDL_EVENT_MOUSE_BUTTON_UP:
+          out.push({
+            type: "mouse_up",
+            button: eventView.getUint8(24),
+            x: eventView.getFloat32(28, true),
+            y: eventView.getFloat32(32, true),
+          });
+          break;
+        case SDL_EVENT_MOUSE_WHEEL:
+          out.push({
+            type: "mouse_wheel",
+            y: eventView.getFloat32(28, true),
+            mouseX: eventView.getFloat32(36, true),
+            mouseY: eventView.getFloat32(40, true),
+          });
+          break;
+      }
+    }
+    return out;
+  }
+
+  destroy(): void {
+    if (this.font) ttfLib.symbols.TTF_CloseFont(this.font);
+    sdlLib.symbols.SDL_DestroyRenderer(this.renderer);
+    sdlLib.symbols.SDL_DestroyWindow(this.window);
+    ttfLib.symbols.TTF_Quit();
+    sdlLib.symbols.SDL_Quit();
+  }
+}

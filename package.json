@@ -10,7 +10,8 @@
     "test": "bun test",
     "typecheck": "tsc --noEmit",
     "sim": "bun run packages/bot/src/sim-runner.ts",
-    "server": "bun run packages/server/src/cli.ts"
+    "server": "bun run packages/server/src/cli.ts",
+    "client": "bun run packages/client-sdl/src/cli.ts"
   },
   "devDependencies": {
     "@types/bun": "latest",

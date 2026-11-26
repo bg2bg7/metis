@@ -17,7 +17,8 @@
       "@arete/engine": ["packages/engine/src/index.ts"],
       "@arete/protocol": ["packages/protocol/src/index.ts"],
       "@arete/server": ["packages/server/src/index.ts"],
-      "@arete/bot": ["packages/bot/src/index.ts"]
+      "@arete/bot": ["packages/bot/src/index.ts"],
+      "@arete/client-sdl": ["packages/client-sdl/src/index.ts"]
     }
   },
   "include": ["packages/**/*.ts"]

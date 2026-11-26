@@ -1,0 +1,9 @@
+Freeciv Hexemplio & Amplio2 Tileset Assets
+==========================================
+
+The `.spec` and `.png` files in this directory are copied from Freeciv 3.2
+(https://www.freeciv.org/) and are licensed under the GNU General Public
+License, version 2 or (at your option) any later version (GPLv2+).
+
+Individual artist credits are preserved in the `[info]` section of each
+`.spec` file.

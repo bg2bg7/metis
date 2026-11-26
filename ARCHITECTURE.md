@@ -70,6 +70,7 @@ arete/
     │       ├── buildings.ts        # BuildingDef (city improvements)
     │       ├── techs.ts            # All 87 Freeciv 3.2 civ2civ3 techs + DAG/goal helpers
     │       ├── governments.ts      # GovernmentDef (penalty threshold, trade bonus, upkeep)
+    │       ├── world-rules.ts      # Space Race, Culture/Victory, Pollution, Barbarians & Disasters rules
     │       └── index.ts            # Re-exports + getTechUnlocks()
     ├── engine/src/
     │   ├── state.ts                # GameState, CityState, UnitState, PlayerView, hashGameState()
@@ -80,7 +81,8 @@ arete/
     │   ├── city.ts                 # Tile yields, 19-tile auto-governor, growth, buildQueue
     │   ├── orders.ts               # Serializable TurnOrders, OrderDraft builder & fog-safe previewTurnOrders()
     │   ├── actions.ts              # Reusable single-action executors (combat, city, worker, diplo, espionage)
-    │   └── resolution.ts           # Deterministic 7-phase WeGo resolveTurn() with interleaved movement
+    │   ├── world-systems.ts        # Space Race, All 5 Victory Modes, Pollution/Climate, Huts, Barbarians & Disasters
+    │   └── resolution.ts           # Deterministic 7-phase WeGo resolveTurn() with interleaved movement + Phase 6b Barbarians
     ├── protocol/src/
     │   ├── messages.ts             # PROTOCOL_VERSION (v2), submit_orders/turn_ready_update messages & parsers
     │   ├── transport.ts            # ClientTransport, MemoryTransportPair, WebSocketClientTransport
@@ -101,6 +103,7 @@ arete/
         ├── city-modal.ts           # Interactive 19-tile citizen selector & build queue modal
         ├── tech-layout.ts          # Pure top-to-bottom 87-tech layered DAG layout
         ├── tech-modal.ts           # Scrollable DAG + right-hand hovered/active tech inspector
+        ├── space-modal.ts          # Victory Status & Space Race assembly/launch modal ([H])
         ├── options-modal.ts        # Options modal (Show Tile Borders toggle)
         ├── renderer.ts             # 4-pass layered map renderer + top/bottom HUD + modals
         ├── input.ts                # SDL3 event router (modal isolation, camera, hotkeys)

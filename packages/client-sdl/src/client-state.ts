@@ -88,6 +88,7 @@ export class ClientController {
   optionsModalOpen = false;
   govModalOpen = false;
   diploModalOpen = false;
+  spaceModalOpen = false;
   spyModal: SpyModalTarget | null = null;
   investigatedCity: InvestigatedCityReport | null = null;
   paradropMode = false;
@@ -217,10 +218,23 @@ export class ClientController {
             this.investigatedCity = ev.report;
           } else if (ev.type === "unit_crashed_fuel") {
             this.statusMessage = `Air unit ran out of fuel and crashed!`;
+          } else if (ev.type === "hut_entered" && ev.playerId === this.playerId) {
+            this.statusMessage = `Village: ${ev.detail}`;
+          } else if (ev.type === "spaceship_launched") {
+            this.statusMessage = `Player ${ev.playerId} launched a spaceship (ETA Turn ${ev.arrivalTurn})!`;
+          } else if (ev.type === "global_warming") {
+            this.statusMessage = `Global Warming! ${ev.changedTiles} tiles degraded.`;
+          } else if (ev.type === "nuclear_winter") {
+            this.statusMessage = `Nuclear Winter! ${ev.changedTiles} tiles cooled.`;
+          } else if (ev.type === "city_disaster" && ev.ownerId === this.playerId) {
+            this.statusMessage = ev.detail;
+          } else if (ev.type === "barbarian_ransom" && ev.playerId === this.playerId) {
+            this.statusMessage = `Captured Barbarian Leader for ${ev.gold}g ransom!`;
           } else if (ev.type === "turn_started") {
             this.statusMessage = `Turn ${ev.turn} — Plan orders & press [Enter] to commit.`;
           } else if (ev.type === "game_over") {
-            this.statusMessage = `Game Over! Winner: Player ${ev.winnerId ?? "None"}`;
+            const vLabel = ev.victoryType ? ev.victoryType.replace("_", " ").toUpperCase() : "OVER";
+            this.statusMessage = `Game Over (${vLabel})! Winner(s): ${ev.winnerIds.length > 0 ? ev.winnerIds.map((id) => `Player ${id}`).join(", ") : "None"}`;
           }
         }
         this.recomputeHover();
@@ -419,6 +433,37 @@ export class ClientController {
   toggleDiploModal(): void {
     if (this.diploModalOpen) this.closeDiploModal();
     else this.openDiploModal();
+  }
+
+  openSpaceModal(): void {
+    this.spaceModalOpen = true;
+    this.techModalOpen = false;
+    this.optionsModalOpen = false;
+    this.govModalOpen = false;
+    this.diploModalOpen = false;
+    this.openCityModalId = null;
+    this.hoverPath = [];
+    this.hoverOdds = null;
+  }
+
+  closeSpaceModal(): void {
+    this.spaceModalOpen = false;
+  }
+
+  toggleSpaceModal(): void {
+    if (this.spaceModalOpen) this.closeSpaceModal();
+    else this.openSpaceModal();
+  }
+
+  toggleLaunchSpaceship(): void {
+    if (!this.canEditOrders() || !this.view?.self.spaceship.canLaunch) return;
+    const currentlyQueued = Boolean(this.draft.toTurnOrders().empire?.launchSpaceship);
+    this.draft.patchEmpireOrder({ launchSpaceship: !currentlyQueued });
+    this.onDraftMutated(
+      !currentlyQueued
+        ? "Queued Spaceship Launch for turn resolution!"
+        : "Canceled queued Spaceship Launch.",
+    );
   }
 
   proposeTreaty(toPlayerId: number, clauses: readonly TreatyClause[]): void {

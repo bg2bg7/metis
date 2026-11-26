@@ -50,6 +50,7 @@ export interface EmpireOrder {
   readonly researchGoal?: TechId | null;
   readonly taxRates?: { readonly tax: number; readonly luxury: number; readonly science: number };
   readonly revolution?: Exclude<GovernmentId, "anarchy">;
+  readonly launchSpaceship?: boolean;
 }
 
 export interface ProposeTreatyOrder {
@@ -241,6 +242,7 @@ export function parseTurnOrders(raw: unknown): TurnOrders | null {
     if (e.research !== undefined && typeof e.research !== "string") return null;
     if (e.researchGoal !== undefined && e.researchGoal !== null && typeof e.researchGoal !== "string") return null;
     if (e.revolution !== undefined && typeof e.revolution !== "string") return null;
+    if (e.launchSpaceship !== undefined && typeof e.launchSpaceship !== "boolean") return null;
     if (e.taxRates !== undefined) {
       if (!e.taxRates || typeof e.taxRates !== "object") return null;
       const tr = e.taxRates as Record<string, unknown>;
@@ -255,6 +257,7 @@ export function parseTurnOrders(raw: unknown): TurnOrders | null {
         ? { taxRates: { ...(e.taxRates as { tax: number; luxury: number; science: number }) } }
         : {}),
       ...(e.revolution !== undefined ? { revolution: e.revolution as Exclude<GovernmentId, "anarchy"> } : {}),
+      ...(e.launchSpaceship !== undefined ? { launchSpaceship: e.launchSpaceship } : {}),
     };
   }
 
@@ -414,6 +417,9 @@ export function validateTurnOrders(view: PlayerView, orders: TurnOrders): readon
     } else if (tax < 0 || luxury < 0 || science < 0 || tax > gov.maxRatePct || luxury > gov.maxRatePct || science > gov.maxRatePct) {
       issues.push({ scope: "empire", reason: `Rates must be between 0 and ${gov.maxRatePct}` });
     }
+  }
+  if (orders.empire?.launchSpaceship && !view.self.spaceship.canLaunch) {
+    issues.push({ scope: "empire", reason: "Spaceship cannot be launched yet" });
   }
 
   return issues;

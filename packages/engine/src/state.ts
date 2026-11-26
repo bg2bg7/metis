@@ -1,5 +1,7 @@
 import type {
   BuildingId,
+  CityDisasterKind,
+  GoodyHutOutcome,
   GovernmentId,
   HexCoord,
   MapTopology,
@@ -8,8 +10,38 @@ import type {
   TerrainId,
   TileExtraId,
   UnitTypeId,
+  VictoryType,
 } from "@arete/shared";
 import { SeededRng } from "@arete/shared";
+
+export interface SpaceshipState {
+  structurals: number;
+  propulsion: number;
+  fuel: number;
+  habitation: number;
+  lifeSupport: number;
+  solarPanel: number;
+  launched: boolean;
+  launchTurn: number | null;
+  arrivalTurn: number | null;
+}
+
+export interface SpaceshipView {
+  readonly structurals: number;
+  readonly propulsion: number;
+  readonly fuel: number;
+  readonly habitation: number;
+  readonly lifeSupport: number;
+  readonly solarPanel: number;
+  readonly launched: boolean;
+  readonly launchTurn: number | null;
+  readonly arrivalTurn: number | null;
+  readonly canLaunch: boolean;
+  readonly mass: number;
+  readonly travelTurns: number;
+  readonly successPct: number;
+  readonly population: number;
+}
 
 export type TurnMode = "wego";
 export type VisibilityLevel = "unknown" | "fogged" | "visible";
@@ -228,6 +260,8 @@ export interface PlayerState {
   name: string;
   alive: boolean;
   isBot: boolean;
+  /** True for the engine-owned Barbarian NPC faction (playerId = 0). */
+  readonly isBarbarian?: boolean;
   gold: number;
   culture: number;
   government: GovernmentId;
@@ -246,6 +280,8 @@ export interface PlayerState {
   embassies: Set<number>;
   /** Set of player IDs who receive this player's live vision. */
   sharedVisionTo: Set<number>;
+  /** Spaceship assembly & flight status. */
+  spaceship: SpaceshipState;
   vision: PlayerVisionState;
 }
 
@@ -257,6 +293,18 @@ export interface GameConfig {
   readonly wrapY: boolean;
   readonly turnMode: TurnMode;
   readonly maxTurns: number;
+  /** Optional Milestone 5 toggles (all default to true for full civ2civ3 rules). */
+  readonly victoryConquest?: boolean;
+  readonly victoryAllied?: boolean;
+  readonly victorySpaceRace?: boolean;
+  readonly victoryCulture?: boolean;
+  readonly victoryScore?: boolean;
+  readonly goodyHuts?: boolean;
+  readonly barbarians?: boolean;
+  readonly disasters?: boolean;
+  readonly globalWarming?: boolean;
+  /** Freeciv disaster frequency multiplier (default 10). */
+  readonly disasterFrequency?: number;
 }
 
 export interface GameState {
@@ -280,7 +328,17 @@ export interface GameState {
   nextCityId: number;
   nextTreatyId: number;
   winnerId: number | null;
+  winnerIds: number[];
+  victoryType: VictoryType | null;
   gameOver: boolean;
+  /** Cumulative global warming counter driven by polluted tiles. */
+  globalWarmingCounter: number;
+  /** Total global warming events that have occurred. */
+  globalWarmingEvents: number;
+  /** Cumulative nuclear winter counter driven by fallout tiles. */
+  nuclearWinterCounter: number;
+  /** Total nuclear winter events that have occurred. */
+  nuclearWinterEvents: number;
   readonly rng: SeededRng;
 }
 
@@ -345,6 +403,10 @@ export interface CityEconomySummary {
   readonly martialLawPacified: number;
   readonly celebrating: boolean;
   readonly inDisorder: boolean;
+  /** Net city pollution chance per turn (0..100). */
+  readonly pollution: number;
+  /** Plague chance per turn in tenths of a percent (0..1000). */
+  readonly plagueRiskPct: number;
 }
 
 export interface TradeRouteView {
@@ -406,6 +468,10 @@ export interface PlayerPublicInfo {
   readonly name: string;
   readonly alive: boolean;
   readonly turnReady: boolean;
+  readonly isBarbarian?: boolean;
+  readonly score: number;
+  readonly culture: number;
+  readonly spaceship: SpaceshipView;
 }
 
 export interface PlayerSelfInfo extends PlayerPublicInfo {
@@ -432,8 +498,15 @@ export interface PlayerView {
   readonly turn: number;
   readonly turnMode: TurnMode;
   readonly topology: MapTopology;
+  readonly maxTurns: number;
   readonly gameOver: boolean;
   readonly winnerId: number | null;
+  readonly winnerIds: readonly number[];
+  readonly victoryType: VictoryType | null;
+  readonly globalWarmingRiskPct: number;
+  readonly nuclearWinterRiskPct: number;
+  readonly globalWarmingEvents: number;
+  readonly nuclearWinterEvents: number;
   readonly self: PlayerSelfInfo;
   readonly players: readonly PlayerPublicInfo[];
   readonly diplomacy: readonly DiplomaticPlayerView[];
@@ -508,9 +581,19 @@ export type GameEvent =
       readonly coord: HexCoord;
     }
   | { readonly type: "city_investigated"; readonly viewerId: number; readonly report: InvestigatedCityReport }
+  | { readonly type: "spaceship_part_built"; readonly playerId: number; readonly cityId: number; readonly part: "structural" | "propulsion" | "fuel" | "habitation" | "life_support" | "solar_panel" }
+  | { readonly type: "spaceship_launched"; readonly playerId: number; readonly launchTurn: number; readonly arrivalTurn: number; readonly successPct: number }
+  | { readonly type: "spaceship_destroyed"; readonly playerId: number; readonly reason: "capital_lost" | "flight_failed" }
+  | { readonly type: "tile_polluted"; readonly coord: HexCoord; readonly extra: "pollution" | "fallout" }
+  | { readonly type: "global_warming"; readonly changedTiles: number; readonly eventCount: number }
+  | { readonly type: "nuclear_winter"; readonly changedTiles: number; readonly eventCount: number }
+  | { readonly type: "hut_entered"; readonly playerId: number; readonly coord: HexCoord; readonly outcome: GoodyHutOutcome; readonly detail: string }
+  | { readonly type: "barbarian_uprising"; readonly coord: HexCoord; readonly count: number; readonly isSea: boolean }
+  | { readonly type: "barbarian_ransom"; readonly playerId: number; readonly gold: number; readonly coord: HexCoord }
+  | { readonly type: "city_disaster"; readonly cityId: number; readonly ownerId: number; readonly coord: HexCoord; readonly kind: CityDisasterKind; readonly detail: string }
   | { readonly type: "player_eliminated"; readonly playerId: number }
   | { readonly type: "turn_started"; readonly turn: number }
-  | { readonly type: "game_over"; readonly winnerId: number | null };
+  | { readonly type: "game_over"; readonly winnerId: number | null; readonly winnerIds: readonly number[]; readonly victoryType: VictoryType | null };
 
 /**
  * Computes a deterministic 32-bit FNV-1a hash of the authoritative game state.
@@ -525,7 +608,9 @@ export function hashGameState(state: GameState): string {
     }
   };
 
-  mix(`T:${state.turn}|R:${state.rng.getState()}|GO:${state.gameOver}|W:${state.winnerId}`);
+  mix(
+    `T:${state.turn}|R:${state.rng.getState()}|GO:${state.gameOver}|W:${state.winnerId}|WS:${state.winnerIds.join(",")}|VT:${state.victoryType ?? ""}|GW:${state.globalWarmingCounter}/${state.globalWarmingEvents}|NW:${state.nuclearWinterCounter}/${state.nuclearWinterEvents}`,
+  );
 
   for (const tile of state.tiles) {
     const extras = [...tile.extras].sort().join(",");
@@ -537,8 +622,9 @@ export function hashGameState(state: GameState): string {
     const techs = [...p.knownTechs].sort().join(",");
     const embs = [...p.embassies].sort((a, b) => a - b).join(",");
     const sv = [...p.sharedVisionTo].sort((a, b) => a - b).join(",");
+    const ss = p.spaceship;
     mix(
-      `|p:${p.id},${p.alive},${p.gold},${p.culture},${p.government},${p.targetGovernment ?? ""},${p.anarchyTurnsLeft},${p.taxRate}/${p.luxuryRate}/${p.scienceRate},${p.currentResearch ?? ""},${p.researchGoal ?? ""},${p.researchBulbs},${techs},e=[${embs}],sv=[${sv}]`,
+      `|p:${p.id},${p.alive},${p.isBarbarian ? 1 : 0},${p.gold},${p.culture},${p.government},${p.targetGovernment ?? ""},${p.anarchyTurnsLeft},${p.taxRate}/${p.luxuryRate}/${p.scienceRate},${p.currentResearch ?? ""},${p.researchGoal ?? ""},${p.researchBulbs},${techs},e=[${embs}],sv=[${sv}],ss=${ss.structurals}/${ss.propulsion}/${ss.fuel}/${ss.habitation}/${ss.lifeSupport}/${ss.solarPanel}/${ss.launched ? 1 : 0}/${ss.launchTurn ?? ""}/${ss.arrivalTurn ?? ""}`,
     );
   }
 

@@ -43,7 +43,8 @@ export type TileExtraId =
   | "airbase"
   | "buoy"
   | "pollution"
-  | "fallout";
+  | "fallout"
+  | "hut";
 
 export const FORTRESS_TECH_REQ: TechId = "construction";
 export const FORTRESS_BUILD_TURNS = 3;
@@ -160,6 +161,41 @@ export const TILE_EXTRAS: Record<TileExtraId, TileExtraDef> = {
     buildTurns: 3,
     defenseBonusPct: 0,
   },
+  hut: {
+    id: "hut",
+    name: "Minor Tribe Village",
+    techReq: null,
+    buildTurns: 0,
+    defenseBonusPct: 0,
+    landOnly: true,
+  },
+};
+
+export interface ClimateTransformSpec {
+  readonly warmerWetter: TerrainId | null;
+  readonly warmerDrier: TerrainId | null;
+  readonly coolerWetter: TerrainId | null;
+  readonly coolerDrier: TerrainId | null;
+}
+
+/**
+ * Exact Freeciv 3.2 `civ2civ3` Global Warming (`warmer_*`) and Nuclear Winter (`cooler_*`)
+ * terrain degradation tables from `/usr/share/freeciv/civ2civ3/terrain.ruleset`.
+ */
+export const CLIMATE_TRANSFORMS: Record<TerrainId, ClimateTransformSpec> = {
+  ocean: { warmerWetter: null, warmerDrier: null, coolerWetter: "glacier", coolerDrier: null },
+  deep_ocean: { warmerWetter: null, warmerDrier: null, coolerWetter: null, coolerDrier: null },
+  lake: { warmerWetter: "swamp", warmerDrier: null, coolerWetter: "glacier", coolerDrier: null },
+  grassland: { warmerWetter: "swamp", warmerDrier: "swamp", coolerWetter: "swamp", coolerDrier: "tundra" },
+  plains: { warmerWetter: "swamp", warmerDrier: "desert", coolerWetter: "desert", coolerDrier: "desert" },
+  desert: { warmerWetter: "swamp", warmerDrier: null, coolerWetter: "tundra", coolerDrier: "tundra" },
+  hills: { warmerWetter: null, warmerDrier: null, coolerWetter: null, coolerDrier: null },
+  mountains: { warmerWetter: null, warmerDrier: null, coolerWetter: null, coolerDrier: null },
+  forest: { warmerWetter: "jungle", warmerDrier: null, coolerWetter: null, coolerDrier: null },
+  jungle: { warmerWetter: null, warmerDrier: null, coolerWetter: null, coolerDrier: "forest" },
+  swamp: { warmerWetter: "desert", warmerDrier: null, coolerWetter: "tundra", coolerDrier: "desert" },
+  tundra: { warmerWetter: "swamp", warmerDrier: "swamp", coolerWetter: "glacier", coolerDrier: "desert" },
+  glacier: { warmerWetter: "lake", warmerDrier: "tundra", coolerWetter: null, coolerDrier: null },
 };
 
 export interface TerrainTransformSpec {

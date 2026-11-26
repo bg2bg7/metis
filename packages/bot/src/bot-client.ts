@@ -130,12 +130,18 @@ export class HeuristicAgent implements PlayerAgent {
       draft.addRespondTreaty(treaty.id, accept);
     }
 
+    // 2c. Space Race: launch spaceship once ready with high success probability
+    if (view.self.spaceship.canLaunch && view.self.spaceship.successPct >= 80) {
+      draft.patchEmpireOrder({ launchSpaceship: true });
+    }
+
     // 3. City production, tax rates & disorder management
     const ownCities = view.cities.filter((c) => c.ownerId === view.self.id);
     const ownUnits = view.units.filter((u) => u.ownerId === view.self.id);
     const warPlayers = new Set(
       view.diplomacy.filter((d) => d.state === "war" || d.state === "no_contact").map((d) => d.playerId),
     );
+    warPlayers.add(0); // Barbarians are always hostile
     const enemyUnits = view.units.filter((u) => u.ownerId !== view.self.id && warPlayers.has(u.ownerId));
     const enemyCities = view.cities.filter((c) => c.ownerId !== view.self.id && warPlayers.has(c.ownerId));
 

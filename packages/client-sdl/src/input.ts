@@ -6,6 +6,7 @@ import type { GovModalRenderer } from "./gov-modal";
 import { worldToHex, type Camera } from "./hex-projection";
 import type { OptionsModalRenderer } from "./options-modal";
 import { BOTTOM_BAR_H, TOP_BAR_H, type HudButtonRect } from "./renderer";
+import type { SpaceModalRenderer } from "./space-modal";
 import type { SpyModalRenderer } from "./spy-modal";
 import type { TechModalRenderer } from "./tech-modal";
 import {
@@ -20,6 +21,7 @@ import {
   SDLK_ESCAPE,
   SDLK_F,
   SDLK_G,
+  SDLK_H,
   SDLK_I,
   SDLK_J,
   SDLK_K,
@@ -68,6 +70,7 @@ export class InputHandler {
     govModal?: GovModalRenderer,
     diploModal?: DiploModalRenderer,
     spyModal?: SpyModalRenderer,
+    spaceModal?: SpaceModalRenderer,
   ): { quit: boolean } {
     const view = controller.view;
 
@@ -119,6 +122,20 @@ export class InputHandler {
             }
           }
           this.techDragging = false;
+        }
+        continue;
+      }
+
+      // Space Race & Victory modal intercepts input while open
+      if (controller.spaceModalOpen) {
+        if (ev.type === "key_down" && !ev.repeat) {
+          if (ev.key === SDLK_ESCAPE || ev.key === SDLK_H) {
+            controller.closeSpaceModal();
+          }
+        } else if (ev.type === "mouse_down" && ev.button === 1 && spaceModal) {
+          const hit = spaceModal.hitTest(ev.x, ev.y);
+          if (hit?.kind === "close") controller.closeSpaceModal();
+          else if (hit?.kind === "launch_spaceship") controller.toggleLaunchSpaceship();
         }
         continue;
       }
@@ -280,6 +297,8 @@ export class InputHandler {
               controller.toggleGovModal();
             } else if (ev.key === SDLK_P) {
               controller.toggleDiploModal();
+            } else if (ev.key === SDLK_H) {
+              controller.toggleSpaceModal();
             } else if (ev.key === SDLK_E) {
               if (!controller.openSpyModal()) {
                 controller.establishAdjacentAction();
@@ -337,6 +356,7 @@ export class InputHandler {
                 else if (hit.id === "open_tech") controller.toggleTechModal();
                 else if (hit.id === "open_gov") controller.toggleGovModal();
                 else if (hit.id === "open_diplo") controller.toggleDiploModal();
+                else if (hit.id === "open_space") controller.toggleSpaceModal();
                 else if (hit.id === "options") controller.toggleOptionsModal();
                 else if (hit.id === "open_city" && controller.selectedCityId !== null) {
                   controller.openCityModal(controller.selectedCityId);

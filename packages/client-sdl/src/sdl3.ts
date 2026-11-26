@@ -29,6 +29,7 @@ export const SDLK_D = 0x00000064;
 export const SDLK_E = 0x00000065;
 export const SDLK_F = 0x00000066;
 export const SDLK_G = 0x00000067;
+export const SDLK_H = 0x00000068;
 export const SDLK_I = 0x00000069;
 export const SDLK_J = 0x0000006a;
 export const SDLK_K = 0x0000006b;

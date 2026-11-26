@@ -66,15 +66,15 @@ Source of truth on disk: `/usr/share/freeciv/civ2civ3/*.ruleset` and `README.civ
 - [x] **Uniform Human / AI / Script Protocol (`PROTOCOL_VERSION = 2`)**: Unified `submit_orders { turn, orders, ready }` with draft overwrite, commit/uncommit, and `turn_ready_update`; added `PlayerAgent` + `AgentClient` over `ClientTransport` and refactored `HeuristicBot` onto `HeuristicAgent` so `GameRoom` treats humans, bots, and scripts identically.
 - [x] **SDL3 Planning Mode & Live Local Preview**: Pass 3 queued path & action badge overlays for all owned units, live preview across City/Tech/Gov/Diplomacy modals, `Backspace`/`Delete` per-unit cancel, `Ctrl+Z` undo, `Ctrl+R` Reset Turn, and toggleable `Commit`/`Uncommit` HUD controls with ready-player counter.
 
+### Milestone 5 — Victory Conditions & World Systems `[COMPLETED]`
+- [x] **Space Race**: Apollo Program unlock, repeatable Structural/Component/Module spaceship parts (requiring Factory, Library, University, Research Lab), auto-balanced placement, launch & flight-time/success-rate calculation, capital-capture destruction, Space Race victory, and SDL3 Victory & Space Race modal (`H`).
+- [x] **All Victory Modes**: Conquest, Allied victory, Space Race, Culture victory (`>= 20,000` & `>= 2×` 2nd place), and configurable turn-limit score victory, plus Game Over victory banner.
+- [x] **Pollution, Global Warming & Nuclear Winter**: Exact `civ2civ3` industrial/population pollution formulas, Worker/Engineer & Transport ocean cleanup, and Global Warming / Nuclear Winter terrain degradation counters using `terrain.ruleset` `warmer_*`/`cooler_*` tables.
+- [x] **Minor World Systems**: Goody Huts (`tx.village` sprite, 14-slot `default.lua` outcomes + air frighten), engine-owned Barbarians (`playerId = 0`, deterministic Phase 6b AI, periodic uprisings, `100g` Barbarian Leader ransom), and configurable `civ2civ3` city disasters (Earthquake, Flood, Fire, Industrial Accident, Nuclear Accident) + Plague.
+
 ---
 
 ## Upcoming Milestones
-
-### Milestone 5 — Victory Conditions & World Systems
-- [ ] **Space Race**: Apollo Program, Structural/Component/Module spaceship parts, launch & flight-time calculation, Space Race victory.
-- [ ] **All Victory Modes**: Conquest, Allied victory, Space Race, Culture victory, and configurable turn-limit score victory.
-- [ ] **Pollution & Global Warming**: Industrial/population pollution generation, Worker/Engineer cleanup, global warming terrain degradation counter.
-- [ ] **Minor World Systems**: Goody Huts (gold, tech, mercenary, barbarians), Barbarian uprisings, city disasters (optional/configurable per `civ2civ3`).
 
 ### Milestone 6 — Client UX & Modernization (`@arete/client-sdl`)
 - [ ] **Minimap**: Clickable/draggable fog-of-war minimap with camera viewport box and X-wrap support.

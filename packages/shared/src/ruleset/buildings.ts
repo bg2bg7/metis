@@ -89,6 +89,8 @@ export interface BuildingDef {
   readonly genus: BuildingGenus;
   readonly techReq: TechId | null;
   readonly buildingReq?: BuildingId;
+  /** Additional required buildings in the same city (e.g. Space Parts require Factory, Library, University, Research Lab). */
+  readonly requiredBuildings?: readonly BuildingId[];
   readonly obsoleteBy?: TechId;
   readonly buildCost: number;
   readonly upkeep: number;
@@ -135,11 +137,14 @@ export interface BuildingDef {
   readonly roadTradeBonusPct?: number;
   /** Converts shield surplus into gold (Coinage). */
   readonly isCapitalization?: boolean;
-  /** Space Race part type (wired for Milestone 5). */
+  /** Space Race part type. */
   readonly isSpacePart?: "structural" | "component" | "module";
-  /** Pollution reduction metadata (wired for Milestone 5). */
+  /** Population pollution percentage modifier (civ2civ3: Factory/Mfg/Offshore/Highways +25, Mass Transit -50, Eiffel -25). */
   readonly pollutionPopPct?: number;
+  /** Production pollution percentage modifier. */
   readonly pollutionProdPct?: number;
+  /** City plague resistance percentage (civ2civ3 Health_Pct: Aqueducts +30, Sewer +30, Cure for Cancer +10). */
+  readonly healthPct?: number;
 }
 
 function makeBuilding(
@@ -183,6 +188,7 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
     upkeep: 1,
     sizeCapUnlock: 8,
     forbidsAdjacentRiverOrLake: true,
+    healthPct: 30,
   }),
   aqueduct_lake: makeBuilding({
     id: "aqueduct_lake",
@@ -193,6 +199,7 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
     upkeep: 0,
     sizeCapUnlock: 8,
     requiresAdjacentLake: true,
+    healthPct: 30,
   }),
   aqueduct_river: makeBuilding({
     id: "aqueduct_river",
@@ -203,6 +210,7 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
     upkeep: 0,
     sizeCapUnlock: 8,
     requiresAdjacentRiver: true,
+    healthPct: 30,
   }),
   bank: makeBuilding({
     id: "bank",
@@ -304,6 +312,7 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
     buildCost: 140,
     upkeep: 3,
     shieldBonusPct: 25,
+    pollutionPopPct: 25,
   }),
   granary: makeBuilding({
     id: "granary",
@@ -363,7 +372,7 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
     techReq: "mass_production",
     buildCost: 120,
     upkeep: 2,
-    pollutionPopPct: -100,
+    pollutionPopPct: -50,
   }),
   mfg_plant: makeBuilding({
     id: "mfg_plant",
@@ -374,6 +383,7 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
     buildCost: 220,
     upkeep: 4,
     shieldBonusPct: 25,
+    pollutionPopPct: 25,
   }),
   nuclear_plant: makeBuilding({
     id: "nuclear_plant",
@@ -395,6 +405,7 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
     upkeep: 3,
     requiresAdjacentOcean: true,
     oceanShieldBonus: 1,
+    pollutionPopPct: 25,
   }),
   palace: makeBuilding({
     id: "palace",
@@ -494,6 +505,7 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
     upkeep: 2,
     minCitySize: 9,
     sizeCapUnlock: 12,
+    healthPct: 30,
   }),
   solar_plant: makeBuilding({
     id: "solar_plant",
@@ -512,6 +524,7 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
     genus: "special",
     techReq: "superconductors",
     buildingReq: "research_lab",
+    requiredBuildings: ["factory", "library", "university", "research_lab"],
     buildCost: 300,
     upkeep: 0,
     isSpacePart: "component",
@@ -522,6 +535,7 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
     genus: "special",
     techReq: "environmentalism",
     buildingReq: "research_lab",
+    requiredBuildings: ["factory", "library", "university", "research_lab"],
     buildCost: 600,
     upkeep: 0,
     isSpacePart: "module",
@@ -532,6 +546,7 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
     genus: "special",
     techReq: "space_flight",
     buildingReq: "research_lab",
+    requiredBuildings: ["factory", "library", "university", "research_lab"],
     buildCost: 150,
     upkeep: 0,
     isSpacePart: "structural",
@@ -555,6 +570,7 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
     buildCost: 120,
     upkeep: 3,
     roadTradeBonusPct: 50,
+    pollutionPopPct: 25,
   }),
   supermarket: makeBuilding({
     id: "supermarket",
@@ -636,6 +652,7 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
     buildCost: 600,
     upkeep: 0,
     culturePerTurn: 6,
+    healthPct: 10,
   }),
   darwins_voyage: makeBuilding({
     id: "darwins_voyage",
@@ -654,6 +671,7 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
     buildCost: 300,
     upkeep: 0,
     culturePerTurn: 3,
+    pollutionPopPct: -25,
   }),
   great_library: makeBuilding({
     id: "great_library",

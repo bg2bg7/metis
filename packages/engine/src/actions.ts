@@ -1,4 +1,5 @@
 import {
+  BARBARIAN_RANSOM_GOLD,
   BUILDINGS,
   canResearchTech,
   FORTRESS_BUILD_TURNS,
@@ -25,6 +26,7 @@ import {
   type TechId,
 } from "@arete/shared";
 import { recomputeBorders } from "./borders";
+import { destroyPlayerSpaceship, evaluateVictoryConditions, resolveGoodyHutEntry } from "./world-systems";
 import {
   assignCityWorkers,
   canFoundCityAt,
@@ -158,58 +160,7 @@ function transferCityWonders(state: GameState, cityId: number, newOwnerId: numbe
 }
 
 export function checkEliminationAndVictory(state: GameState, events: GameEvent[]): void {
-  const alivePlayers: number[] = [];
-  for (const pid of state.playerOrder) {
-    const p = state.players.get(pid)!;
-    if (!p.alive) continue;
-
-    let hasCityOrUnit = false;
-    for (const c of state.cities.values()) {
-      if (c.ownerId === pid) {
-        hasCityOrUnit = true;
-        break;
-      }
-    }
-    if (!hasCityOrUnit) {
-      for (const u of state.units.values()) {
-        if (u.ownerId === pid) {
-          hasCityOrUnit = true;
-          break;
-        }
-      }
-    }
-
-    if (!hasCityOrUnit) {
-      p.alive = false;
-      p.turnReady = true;
-      events.push({ type: "player_eliminated", playerId: pid });
-    } else {
-      alivePlayers.push(pid);
-    }
-  }
-
-  if (alivePlayers.length <= 1 && state.playerOrder.length > 1) {
-    state.gameOver = true;
-    state.winnerId = alivePlayers[0] ?? null;
-    events.push({ type: "game_over", winnerId: state.winnerId });
-  } else if (state.turn > state.config.maxTurns) {
-    state.gameOver = true;
-    let bestPid: number | null = null;
-    let bestScore = -1;
-    for (const pid of alivePlayers) {
-      const p = state.players.get(pid)!;
-      let score = p.knownTechs.size * 5;
-      for (const c of state.cities.values()) {
-        if (c.ownerId === pid) score += 10 + c.size;
-      }
-      if (score > bestScore) {
-        bestScore = score;
-        bestPid = pid;
-      }
-    }
-    state.winnerId = bestPid;
-    events.push({ type: "game_over", winnerId: state.winnerId });
-  }
+  evaluateVictoryConditions(state, events);
 }
 
 export function execMoveUnit(
@@ -263,10 +214,15 @@ export function execMoveUnit(
         return { ok: false, reason: `${unit.type} cannot capture cities` };
       }
       const oldOwnerId = foreignCity.ownerId;
+      const hadPalace = foreignCity.buildings.has("palace");
       foreignCity.ownerId = playerId;
       foreignCity.size = Math.max(1, foreignCity.size - 1);
       foreignCity.manualWorkers = false;
       foreignCity.disorderTurns = 0;
+      if (hadPalace) {
+        foreignCity.buildings.delete("palace");
+        destroyPlayerSpaceship(state, oldOwnerId, "capital_lost", events);
+      }
       transferCityWonders(state, foreignCity.id, playerId);
       pruneInvalidTradeRoutesForCity(state, foreignCity, events);
       assignCityWorkers(state, foreignCity);
@@ -296,6 +252,9 @@ export function execMoveUnit(
   }
 
   events.push({ type: "unit_moved", unitId: unit.id, from, to });
+  if (toTile.extras.has("hut")) {
+    resolveGoodyHutEntry(state, unit, events);
+  }
   return { ok: true };
 }
 
@@ -347,7 +306,20 @@ export function execAttackUnit(
   });
 
   if (result.attackerWon) {
+    const killedBarbLeader = defender.type === "barbarian_leader";
     removeUnitAndCargo(state, defender.id);
+    if (killedBarbLeader) {
+      const attackerOwner = state.players.get(playerId);
+      if (attackerOwner && !attackerOwner.isBarbarian) {
+        attackerOwner.gold += BARBARIAN_RANSOM_GOLD;
+        events.push({
+          type: "barbarian_ransom",
+          playerId,
+          gold: BARBARIAN_RANSOM_GOLD,
+          coord: target,
+        });
+      }
+    }
     if (aDef.isMissile) {
       removeUnitAndCargo(state, attacker.id);
     } else if (!hasEnemyUnitsAt(state, target, playerId)) {
@@ -367,10 +339,15 @@ export function execAttackUnit(
         events.push({ type: "unit_moved", unitId: attacker.id, from, to: target });
         if (enemyCity && enemyCity.ownerId !== playerId) {
           const oldOwnerId = enemyCity.ownerId;
+          const hadPalace = enemyCity.buildings.has("palace");
           enemyCity.ownerId = playerId;
           enemyCity.size = Math.max(1, enemyCity.size - 1);
           enemyCity.manualWorkers = false;
           enemyCity.disorderTurns = 0;
+          if (hadPalace) {
+            enemyCity.buildings.delete("palace");
+            destroyPlayerSpaceship(state, oldOwnerId, "capital_lost", events);
+          }
           transferCityWonders(state, enemyCity.id, playerId);
           pruneInvalidTradeRoutesForCity(state, enemyCity, events);
           assignCityWorkers(state, enemyCity);
@@ -380,6 +357,9 @@ export function execAttackUnit(
         if ((targetTile.extras.has("fortress") || targetTile.extras.has("airbase")) && targetTile.fortressOwnerId !== playerId) {
           targetTile.fortressOwnerId = playerId;
           recomputeBorders(state);
+        }
+        if (targetTile.extras.has("hut")) {
+          resolveGoodyHutEntry(state, attacker, events);
         }
       }
     }
@@ -489,7 +469,10 @@ export function execWorkTile(
   const unit = getOwnedUnit(state, playerId, unitId);
   if (!player || !unit) return { ok: false, reason: "Unit not found" };
   const uDef = UNIT_TYPES[unit.type];
-  if (!uDef.canWorkTiles) return { ok: false, reason: `${unit.type} cannot improve tiles` };
+  const isTransportOceanClean = unit.type === "transport" && task === "clean_pollution";
+  if (!uDef.canWorkTiles && !isTransportOceanClean) {
+    return { ok: false, reason: `${unit.type} cannot improve tiles` };
+  }
   if (unit.movesLeft <= 0) return { ok: false, reason: "No movement points left" };
 
   const tile = state.tiles[hexToIndex(unit, state.topology)]!;
@@ -688,6 +671,9 @@ export function execParadropUnit(
   unit.paradroppedThisTurn = true;
 
   events.push({ type: "unit_paradropped", unitId: unit.id, from, to });
+  if (toTile.extras.has("hut")) {
+    resolveGoodyHutEntry(state, unit, events);
+  }
   return { ok: true };
 }
 

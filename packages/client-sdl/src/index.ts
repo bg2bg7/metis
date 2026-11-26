@@ -6,3 +6,4 @@ export * from "./city-modal";
 export * from "./tech-layout";
 export * from "./tech-modal";
 export * from "./options-modal";
+export * from "./space-modal";

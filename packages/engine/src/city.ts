@@ -20,6 +20,13 @@ import {
 import { recomputeBorders } from "./borders";
 import type { CityEconomySummary, CityState, GameEvent, GameState, PlayerState, TileState } from "./state";
 import {
+  addSpaceshipPart,
+  computeCityPlagueRiskPct,
+  computeCityPollution,
+  processCityDisastersAndPlague,
+  processCityPollution,
+} from "./world-systems";
+import {
   canBuildBuildingInCity,
   canBuildUnitInCity,
   cityHasActiveBuilding,
@@ -650,6 +657,8 @@ export function evaluateCity(state: GameState, city: CityState): CitySummary {
 
   const inDisorder = unhappy > happy;
   const celebrating = !inDisorder && city.size >= 3 && unhappy === 0 && happy >= Math.ceil(city.size / 2);
+  const pollution = computeCityPollution(state, city, owner, shields);
+  const plagueRiskPct = computeCityPlagueRiskPct(state, city, owner);
 
   return {
     foodOutput: food,
@@ -678,6 +687,8 @@ export function evaluateCity(state: GameState, city: CityState): CitySummary {
     martialLawPacified,
     celebrating,
     inDisorder,
+    pollution,
+    plagueRiskPct,
   };
 }
 
@@ -887,14 +898,35 @@ export function processCityTurn(
         }
       }
       city.shieldStock -= bDef.buildCost;
-      city.buildings.add(bDef.id);
-      events.push({ type: "production_completed", cityId: city.id, target: city.production });
-      if (bDef.isGreatWonder) {
-        onWonderCompleted(state, city, owner, bDef.id, events);
+      if (bDef.isSpacePart) {
+        const added = addSpaceshipPart(owner, bDef.isSpacePart);
+        events.push({ type: "production_completed", cityId: city.id, target: city.production });
+        if (added) {
+          events.push({
+            type: "spaceship_part_built",
+            playerId: owner.id,
+            cityId: city.id,
+            part: added,
+          });
+        }
+        // Space parts are repeatable: keep building same part if still allowed and queue is empty
+        if (city.buildQueue.length > 0 || !canBuildBuildingInCity(state, city, owner, bDef.id).ok) {
+          advanceCityQueue(state, city, owner, true);
+        }
+      } else {
+        city.buildings.add(bDef.id);
+        events.push({ type: "production_completed", cityId: city.id, target: city.production });
+        if (bDef.isGreatWonder) {
+          onWonderCompleted(state, city, owner, bDef.id, events);
+        }
+        advanceCityQueue(state, city, owner, true);
       }
-      advanceCityQueue(state, city, owner, true);
     }
   }
+
+  // City pollution & civ2civ3 city disasters / plague
+  processCityPollution(state, city, summary.pollution, events);
+  processCityDisastersAndPlague(state, city, owner, events);
 
   return events;
 }

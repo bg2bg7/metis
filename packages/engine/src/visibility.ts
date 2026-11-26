@@ -1,6 +1,11 @@
 import { hexDistance, hexSpiral, hexToIndex, UNIT_TYPES } from "@arete/shared";
 import { evaluateCity, getWorkableTileIndices } from "./city";
 import { areAllied, getDiplomaticRelation, hasEmbassy, hasSharedVision } from "./diplomacy";
+import {
+  buildSpaceshipView,
+  computePlayerScore,
+  getClimateThreshold,
+} from "./world-systems";
 import { isManhattanProjectBuilt } from "./wonders";
 import type {
   CityView,
@@ -266,6 +271,9 @@ export function buildPlayerView(state: GameState, playerId: number): PlayerView 
       name: p.name,
       alive: p.alive,
       turnReady: p.turnReady,
+      score: computePlayerScore(state, p.id),
+      culture: p.culture,
+      spaceship: buildSpaceshipView(p.spaceship),
     };
   });
 
@@ -324,17 +332,36 @@ export function buildPlayerView(state: GameState, playerId: number): PlayerView 
     .filter((t) => t.fromPlayerId === playerId || t.toPlayerId === playerId)
     .sort((a, b) => a.id - b.id);
 
+  const climateThreshold = getClimateThreshold(state);
+  const globalWarmingRiskPct = Math.min(
+    100,
+    Math.round((state.globalWarmingCounter / Math.max(1, climateThreshold)) * 100),
+  );
+  const nuclearWinterRiskPct = Math.min(
+    100,
+    Math.round((state.nuclearWinterCounter / Math.max(1, climateThreshold)) * 100),
+  );
+
   return {
     turn: state.turn,
     turnMode: state.config.turnMode,
     topology: state.topology,
+    maxTurns: state.config.maxTurns,
     gameOver: state.gameOver,
     winnerId: state.winnerId,
+    winnerIds: [...state.winnerIds],
+    victoryType: state.victoryType,
+    globalWarmingRiskPct,
+    nuclearWinterRiskPct,
+    globalWarmingEvents: state.globalWarmingEvents,
+    nuclearWinterEvents: state.nuclearWinterEvents,
     self: {
       id: player.id,
       name: player.name,
       alive: player.alive,
       turnReady: player.turnReady,
+      score: computePlayerScore(state, player.id),
+      spaceship: buildSpaceshipView(player.spaceship),
       gold: player.gold,
       culture: player.culture,
       government: player.government,

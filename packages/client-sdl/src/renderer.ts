@@ -22,6 +22,7 @@ import {
 } from "./hex-projection";
 import { OptionsModalRenderer } from "./options-modal";
 import type { Sdl3Context } from "./sdl3";
+import { SpaceModalRenderer } from "./space-modal";
 import { SpyModalRenderer } from "./spy-modal";
 import { TechModalRenderer } from "./tech-modal";
 
@@ -36,6 +37,7 @@ export interface HudButtonRect {
     | "open_tech"
     | "open_gov"
     | "open_diplo"
+    | "open_space"
     | "open_city"
     | "options";
   readonly x: number;
@@ -82,6 +84,7 @@ export class ClientRenderer {
   readonly optionsModal: OptionsModalRenderer;
   readonly govModal: GovModalRenderer;
   readonly diploModal: DiploModalRenderer;
+  readonly spaceModal: SpaceModalRenderer;
   readonly spyModal: SpyModalRenderer;
   hudButtons: HudButtonRect[] = [];
 
@@ -93,6 +96,7 @@ export class ClientRenderer {
     this.optionsModal = new OptionsModalRenderer(sdl);
     this.govModal = new GovModalRenderer(sdl);
     this.diploModal = new DiploModalRenderer(sdl);
+    this.spaceModal = new SpaceModalRenderer(sdl);
     this.spyModal = new SpyModalRenderer(sdl);
   }
 
@@ -145,12 +149,16 @@ export class ClientRenderer {
       this.govModal.render(view, camera.viewportW, camera.viewportH, this.drawText);
     } else if (controller.diploModalOpen) {
       this.diploModal.render(view, camera.viewportW, camera.viewportH, this.drawText);
+    } else if (controller.spaceModalOpen) {
+      this.spaceModal.render(view, controller, camera.viewportW, camera.viewportH, this.drawText);
     } else if (controller.optionsModalOpen) {
       this.optionsModal.render(controller, camera.viewportW, camera.viewportH, this.drawText);
     } else if (controller.spyModal) {
       this.spyModal.renderActionPicker(view, controller.spyModal, camera.viewportW, camera.viewportH, this.drawText);
     } else if (controller.investigatedCity) {
       this.spyModal.renderInvestigationReport(controller.investigatedCity, camera.viewportW, camera.viewportH, this.drawText);
+    } else if (view.gameOver) {
+      this.renderGameOverBanner(view, camera.viewportW, camera.viewportH);
     }
 
     sdl.present();
@@ -553,6 +561,9 @@ export class ClientRenderer {
     if (extras.includes("fallout")) {
       this.drawSpriteAt("tx.fallout", sx, sy, w, h, tint);
     }
+    if (extras.includes("hut")) {
+      this.drawSpriteAt("tx.village", sx, sy, w, h, tint);
+    }
 
     if (tile.resource) {
       this.drawSpriteAt(RESOURCE_TAG[tile.resource], sx, sy, w, h, tint);
@@ -677,10 +688,16 @@ export class ClientRenderer {
       : `PLANNING (${readyCount}/${aliveCount})`;
     const researchName = view.self.currentResearch ? TECHS[view.self.currentResearch].name : "None";
     const netSign = view.self.netGoldPerTurn >= 0 ? "+" : "";
-    const topLeftText = `Turn ${view.turn} | ${turnTag} | Gold: ${view.self.gold} (${netSign}${view.self.netGoldPerTurn}/t) | Cul: ${view.self.culture}`;
+    const climateTag =
+      view.globalWarmingRiskPct > 0 || view.nuclearWinterRiskPct > 0
+        ? ` | GW:${view.globalWarmingRiskPct}%`
+        : "";
+    const topLeftText = `Turn ${view.turn} | ${turnTag} | Gold: ${view.self.gold} (${netSign}${view.self.netGoldPerTurn}/t) | Cul: ${view.self.culture}${climateTag}`;
     this.drawText(topLeftText, 12, 10, 235, 240, 250);
 
     const incomingTreaties = view.treaties.filter((t) => t.toPlayerId === view.self.id).length;
+    const spaceLabel = view.self.spaceship.launched ? `Space [H] (T${view.self.spaceship.arrivalTurn})` : "Victory [H]";
+    const spaceW = view.self.spaceship.launched ? 124 : 88;
     const diploLabel = incomingTreaties > 0 ? `Diplo [P] (${incomingTreaties}!)` : "Diplo [P]";
     const diploW = incomingTreaties > 0 ? 116 : 84;
     const govLabel = `Gov [V]: ${GOVERNMENTS[view.self.government].name}`;
@@ -696,6 +713,14 @@ export class ClientRenderer {
     const resX = optX - resW - 6;
     const govX = resX - govW - 6;
     const diploX = govX - diploW - 6;
+    const spaceX = diploX - spaceW - 6;
+
+    this.sdl.setDrawColor(36, 62, 68, 255);
+    this.sdl.fillRect(spaceX, 5, spaceW, 28);
+    this.sdl.setDrawColor(115, 200, 215, 255);
+    this.sdl.drawRect(spaceX, 5, spaceW, 28);
+    this.drawText(spaceLabel, spaceX + 8, 10, 220, 245, 255);
+    this.hudButtons.push({ id: "open_space", x: spaceX, y: 5, w: spaceW, h: 28 });
 
     this.sdl.setDrawColor(incomingTreaties > 0 ? 96 : 44, incomingTreaties > 0 ? 74 : 58, incomingTreaties > 0 ? 32 : 76, 255);
     this.sdl.fillRect(diploX, 5, diploW, 28);
@@ -810,6 +835,45 @@ export class ClientRenderer {
     }
 
     this.drawText(controller.statusMessage, 14, by + 70, 255, 215, 130);
+  }
+
+  private renderGameOverBanner(view: PlayerView, viewportW: number, viewportH: number): void {
+    const sdl = this.sdl;
+    const w = 480;
+    const h = 230;
+    const x = Math.floor((viewportW - w) / 2);
+    const y = Math.floor((viewportH - h) / 2);
+
+    sdl.setDrawColor(14, 18, 30, 236);
+    sdl.fillRect(x, y, w, h);
+    sdl.setDrawColor(235, 200, 105, 255);
+    sdl.drawRect(x, y, w, h);
+
+    const vTitle = view.victoryType ? `${view.victoryType.replace("_", " ").toUpperCase()} VICTORY` : "GAME OVER";
+    this.drawText(vTitle, x + 20, y + 18, 255, 225, 120);
+
+    const winnerNames = view.winnerIds
+      .map((id) => view.players.find((p) => p.id === id)?.name ?? `Player ${id}`)
+      .join(" & ");
+    this.drawText(`Winner: ${winnerNames || "None"}`, x + 20, y + 50, 240, 245, 255);
+
+    let sy = y + 84;
+    const sorted = [...view.players]
+      .filter((p) => !p.isBarbarian)
+      .sort((a, b) => b.score - a.score || a.id - b.id);
+    for (const p of sorted.slice(0, 5)) {
+      this.drawText(
+        `${p.name}: ${p.score} pts | Culture ${p.culture}`,
+        x + 24,
+        sy,
+        view.winnerIds.includes(p.id) ? 255 : 205,
+        view.winnerIds.includes(p.id) ? 235 : 215,
+        view.winnerIds.includes(p.id) ? 140 : 230,
+      );
+      sy += 22;
+    }
+
+    this.drawText("Press [H] for full Victory & Space Race summary", x + 20, y + h - 28, 165, 185, 215);
   }
 
   destroy(): void {

@@ -17,7 +17,7 @@ describe("Milestone 4 civ2civ3 complete ruleset tables", () => {
   test("defines all 57 civ2civ3 units and all 73 buildings/wonders", () => {
     expect(ALL_UNIT_IDS.length).toBe(57);
     expect(ALL_BUILDING_IDS.length).toBe(73);
-    expect(Object.keys(TILE_EXTRAS).length).toBe(12);
+    expect(Object.keys(TILE_EXTRAS).length).toBe(13);
 
     // Non-buildable special units flagged
     expect(UNIT_TYPES.leader.unbuildable).toBe(true);
@@ -44,7 +44,7 @@ describe("Milestone 4 civ2civ3 complete ruleset tables", () => {
     expect(BUILDINGS.sewer_system.sizeCapUnlock).toBe(12);
     expect(BUILDINGS.pyramids.isGreatWonder).toBe(true);
     expect(BUILDINGS.space_structural.isSpacePart).toBe("structural");
-    expect(BUILDINGS.mass_transit.pollutionPopPct).toBe(-100);
+    expect(BUILDINGS.mass_transit.pollutionPopPct).toBe(-50);
   });
 
   test("follows unit upgrade chains and computes civ2civ3 upgrade & rush-buy costs", () => {

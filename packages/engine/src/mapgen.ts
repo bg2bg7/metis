@@ -16,6 +16,7 @@ import {
 import { checkFirstContacts } from "./diplomacy";
 import type { GameConfig, GameState, PlayerState, TileState, UnitState } from "./state";
 import { createEmptyVision, recomputePlayerVision } from "./visibility";
+import { createEmptySpaceship, ensureBarbarianPlayer, seedGoodyHuts } from "./world-systems";
 
 export interface PlayerSetup {
   readonly id: number;
@@ -286,6 +287,7 @@ export function createGameState(config: GameConfig, playerSetups: readonly Playe
       cityNameCounter: 0,
       embassies: new Set(),
       sharedVisionTo: new Set(),
+      spaceship: createEmptySpaceship(),
       vision: createEmptyVision(tiles.length),
     };
     players.set(player.id, player);
@@ -315,9 +317,22 @@ export function createGameState(config: GameConfig, playerSetups: readonly Playe
     nextCityId: 1,
     nextTreatyId: 1,
     winnerId: null,
+    winnerIds: [],
+    victoryType: null,
     gameOver: false,
+    globalWarmingCounter: 0,
+    globalWarmingEvents: 0,
+    nuclearWinterCounter: 0,
+    nuclearWinterEvents: 0,
     rng,
   };
+
+  if (config.barbarians !== false) {
+    ensureBarbarianPlayer(state);
+  }
+  if (config.goodyHuts !== false) {
+    seedGoodyHuts(state, startPositions);
+  }
 
   for (const playerId of playerOrder) {
     recomputePlayerVision(state, playerId);

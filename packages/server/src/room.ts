@@ -241,10 +241,28 @@ export class GameRoom {
       case "game_over":
       case "player_eliminated":
       case "wonder_built":
+      case "spaceship_launched":
+      case "spaceship_destroyed":
+      case "global_warming":
+      case "nuclear_winter":
         return true;
       case "tech_researched":
       case "government_changed":
+      case "spaceship_part_built":
+      case "barbarian_ransom":
         return ev.playerId === playerId;
+      case "hut_entered": {
+        if (ev.playerId === playerId) return true;
+        const p = this.state.players.get(playerId);
+        const idx = ev.coord.row * this.state.topology.width + ev.coord.col;
+        return (p?.vision.levels[idx] ?? 0) === 2;
+      }
+      case "city_disaster": {
+        if (ev.ownerId === playerId) return true;
+        const p = this.state.players.get(playerId);
+        const idx = ev.coord.row * this.state.topology.width + ev.coord.col;
+        return (p?.vision.levels[idx] ?? 0) === 2;
+      }
       case "city_investigated":
         return ev.viewerId === playerId;
       case "spy_action":
@@ -305,7 +323,9 @@ export class GameRoom {
       case "combat_resolved":
       case "tile_bombarded":
       case "tile_improved":
-      case "terrain_transformed": {
+      case "terrain_transformed":
+      case "tile_polluted":
+      case "barbarian_uprising": {
         const p = this.state.players.get(playerId);
         const idx = ev.coord.row * this.state.topology.width + ev.coord.col;
         return (p?.vision.levels[idx] ?? 0) === 2;

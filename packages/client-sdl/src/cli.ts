@@ -98,6 +98,7 @@ async function main(): Promise<void> {
       renderer.govModal,
       renderer.diploModal,
       renderer.spyModal,
+      renderer.spaceModal,
     );
     if (res.quit) {
       running = false;

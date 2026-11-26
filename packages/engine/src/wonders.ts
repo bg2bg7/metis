@@ -186,9 +186,31 @@ export function canBuildBuildingInCity(
   ) {
     return { ok: false, reason: "City already has an Aqueduct" };
   }
-  // Space parts require Apollo Program (owned by player or built in world)
-  if (bDef.isSpacePart && !state.builtWonders.has("apollo_program")) {
-    return { ok: false, reason: "Requires Apollo Program" };
+  // Space parts require Apollo Program (built anywhere in world), all requiredBuildings, and available part slots
+  if (bDef.requiredBuildings) {
+    for (const reqB of bDef.requiredBuildings) {
+      if (!city.buildings.has(reqB)) {
+        return { ok: false, reason: `${bDef.name} requires ${BUILDINGS[reqB].name}` };
+      }
+    }
+  }
+  if (bDef.isSpacePart) {
+    if (!state.builtWonders.has("apollo_program")) {
+      return { ok: false, reason: "Requires Apollo Program" };
+    }
+    const ss = owner.spaceship;
+    if (ss.launched) {
+      return { ok: false, reason: "Spaceship has already been launched" };
+    }
+    const hasSlot =
+      bDef.isSpacePart === "structural"
+        ? ss.structurals < 32
+        : bDef.isSpacePart === "component"
+          ? ss.propulsion < 8 || ss.fuel < 8
+          : ss.habitation < 4 || ss.lifeSupport < 4 || ss.solarPanel < 4;
+    if (!hasSlot) {
+      return { ok: false, reason: `Maximum ${bDef.name}s already built` };
+    }
   }
 
   return { ok: true };

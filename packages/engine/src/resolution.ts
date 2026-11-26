@@ -68,6 +68,7 @@ import type { TurnOrders, UnitOrder } from "./orders";
 import type { GameEvent, GameState, UnitOrderAction } from "./state";
 import { recomputePlayerVision } from "./visibility";
 import { applyTurnStartWonderEffects, cityHasActiveBuilding, getEffectiveMoveRate } from "./wonders";
+import { execLaunchSpaceship, processBarbarianTurn, processClimateDegradation } from "./world-systems";
 
 export interface TurnResolutionResult {
   readonly events: readonly GameEvent[];
@@ -218,6 +219,9 @@ export function resolveTurn(
       if (orders.empire.taxRates !== undefined) {
         const { tax, luxury, science } = orders.empire.taxRates;
         recordReject(pid, execSetTaxRates(state, pid, tax, luxury, science));
+      }
+      if (orders.empire.launchSpaceship) {
+        recordReject(pid, execLaunchSpaceship(state, pid, events));
       }
     }
 
@@ -527,6 +531,11 @@ export function resolveTurn(
   }
 
   // =========================================================================
+  // PHASE 6b: Engine-Owned Barbarian AI & Uprisings (playerId = 0)
+  // =========================================================================
+  processBarbarianTurn(state, events);
+
+  // =========================================================================
   // PHASE 7: End-of-Turn World Advancement
   // =========================================================================
   const contestedWonderWinners = resolveContestedWonders(state);
@@ -696,6 +705,7 @@ export function resolveTurn(
   }
 
   advanceDiplomacyTurn(state, events);
+  processClimateDegradation(state, events);
   recomputeBorders(state);
   for (const pid of state.playerOrder) {
     const p = state.players.get(pid)!;

@@ -1,9 +1,17 @@
 import { parseTurnOrders, type GameEvent, type PlayerView, type TurnOrders } from "@arete/engine";
+import { isLeaderId, isNationId, type LeaderId, type NationId } from "@arete/shared";
 
 export const PROTOCOL_VERSION = 2;
 
 export type ClientMessage =
-  | { readonly type: "hello"; readonly version: number; readonly name: string; readonly isBot: boolean }
+  | {
+      readonly type: "hello";
+      readonly version: number;
+      readonly name: string;
+      readonly isBot: boolean;
+      readonly nationId?: NationId;
+      readonly leaderId?: LeaderId;
+    }
   | { readonly type: "ready"; readonly ready: boolean }
   | {
       readonly type: "submit_orders";
@@ -19,6 +27,8 @@ export interface LobbyPlayerSummary {
   readonly name: string;
   readonly isBot: boolean;
   readonly ready: boolean;
+  readonly nationId?: NationId;
+  readonly leaderId?: LeaderId;
 }
 
 export type ServerMessage =
@@ -43,11 +53,21 @@ export function parseClientMessage(raw: string): ClientMessage | null {
     const obj = JSON.parse(raw) as Record<string, unknown>;
     if (!obj || typeof obj !== "object" || typeof obj.type !== "string") return null;
     switch (obj.type) {
-      case "hello":
+      case "hello": {
         if (typeof obj.version !== "number" || typeof obj.name !== "string" || typeof obj.isBot !== "boolean") {
           return null;
         }
-        return { type: "hello", version: obj.version, name: obj.name, isBot: obj.isBot };
+        const nationId = isNationId(obj.nationId) ? obj.nationId : undefined;
+        const leaderId = isLeaderId(obj.leaderId) ? obj.leaderId : undefined;
+        return {
+          type: "hello",
+          version: obj.version,
+          name: obj.name,
+          isBot: obj.isBot,
+          ...(nationId ? { nationId } : {}),
+          ...(leaderId ? { leaderId } : {}),
+        };
+      }
       case "ready":
         if (typeof obj.ready !== "boolean") return null;
         return { type: "ready", ready: obj.ready };

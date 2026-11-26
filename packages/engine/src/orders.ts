@@ -1,6 +1,8 @@
 import {
   BUILDINGS,
   canResearchTech,
+  getEffectiveBuildingBuildCost,
+  getEffectiveUnitBuildCost,
   getMissingPrereqChain,
   getNextTechForGoal,
   getRushBuyCost,
@@ -13,15 +15,17 @@ import {
   type HexCoord,
   type TechId,
 } from "@arete/shared";
-import type {
-  CitySpecialists,
-  CityView,
-  PlayerView,
-  ProductionTarget,
-  TreatyClause,
-  UnitAutoMode,
-  UnitOrderAction,
-  UnitView,
+import {
+  CITY_GOVERNOR_FOCUSES,
+  type CityGovernorFocus,
+  type CitySpecialists,
+  type CityView,
+  type PlayerView,
+  type ProductionTarget,
+  type TreatyClause,
+  type UnitAutoMode,
+  type UnitOrderAction,
+  type UnitView,
 } from "./state";
 
 export const TURN_ORDERS_VERSION = 1;
@@ -43,6 +47,8 @@ export interface CityOrder {
   /** `null` re-enables Auto-Governor; array sets manual worked tile indices. */
   readonly workedTileIndices?: readonly number[] | null;
   readonly specialists?: Readonly<CitySpecialists>;
+  /** Sets the Auto-Governor focus preset (also re-enables Auto-Governor unless manual workers are specified). */
+  readonly governorFocus?: CityGovernorFocus;
   readonly buyProduction?: boolean;
   /** Next unowned tile in city radius to acquire on cultural border expansion (`null` clears selection). */
   readonly cultureTargetTileIdx?: number | null;
@@ -228,6 +234,11 @@ export function parseTurnOrders(raw: unknown): TurnOrders | null {
         return null;
       }
     }
+    if (c.governorFocus !== undefined) {
+      if (typeof c.governorFocus !== "string" || !CITY_GOVERNOR_FOCUSES.includes(c.governorFocus as CityGovernorFocus)) {
+        return null;
+      }
+    }
     if (c.buyProduction !== undefined && typeof c.buyProduction !== "boolean") return null;
     if (
       c.cultureTargetTileIdx !== undefined &&
@@ -244,6 +255,7 @@ export function parseTurnOrders(raw: unknown): TurnOrders | null {
         ? { workedTileIndices: c.workedTileIndices === null ? null : [...(c.workedTileIndices as number[])] }
         : {}),
       ...(c.specialists ? { specialists: { ...(c.specialists as CitySpecialists) } } : {}),
+      ...(c.governorFocus !== undefined ? { governorFocus: c.governorFocus as CityGovernorFocus } : {}),
       ...(c.buyProduction !== undefined ? { buyProduction: c.buyProduction } : {}),
       ...(c.cultureTargetTileIdx !== undefined
         ? { cultureTargetTileIdx: c.cultureTargetTileIdx as number | null }
@@ -385,7 +397,9 @@ export function validateTurnOrders(view: PlayerView, orders: TurnOrders): readon
         issues.push({ scope: "city", entityId: co.cityId, reason: "Cannot rush-buy Coinage" });
       } else {
         const targetCost =
-          target.kind === "unit" ? UNIT_TYPES[target.id].buildCost : BUILDINGS[target.id].buildCost;
+          target.kind === "unit"
+            ? getEffectiveUnitBuildCost(target.id, view.self.nationId)
+            : getEffectiveBuildingBuildCost(target.id, view.self.nationId);
         const remaining = Math.max(0, targetCost - city.ownDetails.shieldStock);
         const buyKind: "unit" | "improvement" | "wonder" =
           target.kind === "unit"
@@ -471,11 +485,12 @@ export function previewTurnOrders(view: PlayerView, orders: TurnOrders): Plannin
           : [...co.workedTileIndices]
         : c.ownDetails.workedTileIndices;
     const manualWorkers =
-      co.workedTileIndices === null
+      co.workedTileIndices === null || (co.governorFocus !== undefined && co.workedTileIndices === undefined && co.specialists === undefined)
         ? false
         : co.workedTileIndices !== undefined || co.specialists !== undefined
           ? true
           : c.ownDetails.manualWorkers;
+    const governorFocus = co.governorFocus ?? c.ownDetails.governorFocus;
     const specialists = co.specialists ? { ...co.specialists } : c.ownDetails.specialists;
     const cultureTargetTileIdx =
       co.cultureTargetTileIdx !== undefined
@@ -487,7 +502,9 @@ export function previewTurnOrders(view: PlayerView, orders: TurnOrders): Plannin
     if (co.buyProduction && !boughtThisTurn) {
       if (!(production.kind === "building" && BUILDINGS[production.id].isCapitalization)) {
         const targetCost =
-          production.kind === "unit" ? UNIT_TYPES[production.id].buildCost : BUILDINGS[production.id].buildCost;
+          production.kind === "unit"
+            ? getEffectiveUnitBuildCost(production.id, view.self.nationId)
+            : getEffectiveBuildingBuildCost(production.id, view.self.nationId);
         const remaining = Math.max(0, targetCost - shieldStock);
         if (remaining > 0) {
           const buyKind: "unit" | "improvement" | "wonder" =
@@ -515,6 +532,7 @@ export function previewTurnOrders(view: PlayerView, orders: TurnOrders): Plannin
         workedTileIndices,
         cultureTargetTileIdx,
         manualWorkers,
+        governorFocus,
         specialists,
         shieldStock,
         boughtThisTurn,

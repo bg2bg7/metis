@@ -2,6 +2,7 @@ import {
   findHexPath,
   OrderDraft,
   previewTurnOrders,
+  type CityGovernorFocus,
   type CityView,
   type DiplomatActionKind,
   type EffectiveUnitPlan,
@@ -37,6 +38,8 @@ import {
   type BuildingId,
   type GovernmentId,
   type HexCoord,
+  type LeaderId,
+  type NationId,
   type SpecialistId,
   type TechId,
   type UnitTypeId,
@@ -117,9 +120,18 @@ export class ClientController {
   onFirstView?: (view: PlayerView) => void;
   private notifiedFirstView = false;
 
-  constructor(playerName: string, transport: ClientTransport) {
+  private readonly nationId?: NationId;
+  private readonly leaderId?: LeaderId;
+
+  constructor(
+    playerName: string,
+    transport: ClientTransport,
+    opts?: { readonly nationId?: NationId; readonly leaderId?: LeaderId },
+  ) {
     this.playerName = playerName;
     this.transport = transport;
+    this.nationId = opts?.nationId;
+    this.leaderId = opts?.leaderId;
     this.transport.onMessage((msg) => this.handleMessage(msg));
   }
 
@@ -129,6 +141,8 @@ export class ClientController {
       version: PROTOCOL_VERSION,
       name: this.playerName,
       isBot: false,
+      ...(this.nationId ? { nationId: this.nationId } : {}),
+      ...(this.leaderId ? { leaderId: this.leaderId } : {}),
     });
   }
 
@@ -1215,6 +1229,12 @@ export class ClientController {
     if (!this.canEditOrders()) return;
     this.draft.patchCityOrder(cityId, { workedTileIndices: null });
     this.onDraftMutated();
+  }
+
+  setCityGovernorFocus(cityId: number, focus: CityGovernorFocus): void {
+    if (!this.canEditOrders()) return;
+    this.draft.patchCityOrder(cityId, { governorFocus: focus, workedTileIndices: null });
+    this.onDraftMutated(`Governor focus set to ${focus}.`);
   }
 
   setCityCultureTarget(cityId: number, tileIdx: number): void {

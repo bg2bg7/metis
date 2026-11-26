@@ -4,8 +4,10 @@ import type {
   GoodyHutOutcome,
   GovernmentId,
   HexCoord,
+  LeaderId,
   MapGenParams,
   MapTopology,
+  NationId,
   ResourceId,
   TechId,
   TerrainId,
@@ -137,6 +139,25 @@ export interface CitySpecialists {
   scientist: number;
 }
 
+export type CityGovernorFocus =
+  | "balanced"
+  | "growth"
+  | "production"
+  | "trade"
+  | "science"
+  | "gold"
+  | "celebrate";
+
+export const CITY_GOVERNOR_FOCUSES: readonly CityGovernorFocus[] = [
+  "balanced",
+  "growth",
+  "production",
+  "trade",
+  "science",
+  "gold",
+  "celebrate",
+];
+
 export interface TradeRoute {
   readonly partnerCityId: number;
   readonly tradePerTurn: number;
@@ -225,6 +246,8 @@ export interface CityState {
   specialists: CitySpecialists;
   /** If true, governor will not override workedTileIndices/specialists automatically. */
   manualWorkers: boolean;
+  /** Auto-governor priority preset (defaults to "balanced"). */
+  governorFocus?: CityGovernorFocus;
   /** Accumulated culture (History) for this city. */
   culture: number;
   /** Whether the city is currently celebrating (size >= 3, unhappy === 0, happy >= ceil(size/2)). */
@@ -272,6 +295,10 @@ export interface PlayerState {
   isBot: boolean;
   /** True for the engine-owned Barbarian NPC faction (playerId = 0). */
   readonly isBarbarian?: boolean;
+  /** Selected Nation (determines 2 production traits, color & city names). */
+  nationId?: NationId;
+  /** Selected Leader (belongs to nationId; carries future AI personality profile). */
+  leaderId?: LeaderId;
   gold: number;
   culture: number;
   government: GovernmentId;
@@ -468,6 +495,7 @@ export interface CityView {
     readonly cultureExpandableTileIndices: readonly number[];
     readonly specialists: Readonly<CitySpecialists>;
     readonly manualWorkers: boolean;
+    readonly governorFocus: CityGovernorFocus;
     readonly culture: number;
     readonly celebrating: boolean;
     readonly inDisorder: boolean;
@@ -484,6 +512,8 @@ export interface PlayerPublicInfo {
   readonly alive: boolean;
   readonly turnReady: boolean;
   readonly isBarbarian?: boolean;
+  readonly nationId?: NationId;
+  readonly leaderId?: LeaderId;
   readonly score: number;
   readonly culture: number;
   readonly spaceship: SpaceshipView;
@@ -640,7 +670,7 @@ export function hashGameState(state: GameState): string {
     const sv = [...p.sharedVisionTo].sort((a, b) => a - b).join(",");
     const ss = p.spaceship;
     mix(
-      `|p:${p.id},${p.alive},${p.isBarbarian ? 1 : 0},${p.gold},${p.culture},${p.government},${p.targetGovernment ?? ""},${p.anarchyTurnsLeft},${p.taxRate}/${p.luxuryRate}/${p.scienceRate},${p.currentResearch ?? ""},${p.researchGoal ?? ""},${p.researchBulbs},${techs},e=[${embs}],sv=[${sv}],ss=${ss.structurals}/${ss.propulsion}/${ss.fuel}/${ss.habitation}/${ss.lifeSupport}/${ss.solarPanel}/${ss.launched ? 1 : 0}/${ss.launchTurn ?? ""}/${ss.arrivalTurn ?? ""}`,
+      `|p:${p.id},${p.alive},${p.isBarbarian ? 1 : 0},${p.nationId ?? ""},${p.leaderId ?? ""},${p.gold},${p.culture},${p.government},${p.targetGovernment ?? ""},${p.anarchyTurnsLeft},${p.taxRate}/${p.luxuryRate}/${p.scienceRate},${p.currentResearch ?? ""},${p.researchGoal ?? ""},${p.researchBulbs},${techs},e=[${embs}],sv=[${sv}],ss=${ss.structurals}/${ss.propulsion}/${ss.fuel}/${ss.habitation}/${ss.lifeSupport}/${ss.solarPanel}/${ss.launched ? 1 : 0}/${ss.launchTurn ?? ""}/${ss.arrivalTurn ?? ""}`,
     );
   }
 
@@ -671,7 +701,7 @@ export function hashGameState(state: GameState): string {
     const routes = c.tradeRoutes.map((r) => `${r.partnerCityId}:${r.tradePerTurn}:${r.intercontinental ? 1 : 0}`).join(",");
     const claimed = (c.claimedTileIndices ?? []).join(",");
     mix(
-      `|c:${c.id},${c.ownerId},${c.col},${c.row},${c.size},${c.foodStock},${c.shieldStock},${c.culture},${c.celebrating ? 1 : 0},${c.inDisorder ? 1 : 0},${c.disorderTurns},${c.boughtThisTurn ? 1 : 0},${c.stealCount ?? 0},${sp},tr=[${routes}],cl=[${claimed}],ct=${c.cultureTargetTileIdx ?? ""},${c.production.kind}:${c.production.id},q=[${q}],${bldgs}`,
+      `|c:${c.id},${c.ownerId},${c.col},${c.row},${c.size},${c.foodStock},${c.shieldStock},${c.culture},${c.celebrating ? 1 : 0},${c.inDisorder ? 1 : 0},${c.disorderTurns},${c.boughtThisTurn ? 1 : 0},${c.stealCount ?? 0},${sp},gf=${c.governorFocus ?? "balanced"},tr=[${routes}],cl=[${claimed}],ct=${c.cultureTargetTileIdx ?? ""},${c.production.kind}:${c.production.id},q=[${q}],${bldgs}`,
     );
   }
 

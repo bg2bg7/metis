@@ -1,5 +1,5 @@
 import type { DiplomaticState, PlayerView, TreatyClause } from "@arete/engine";
-import { GOVERNMENTS } from "@arete/shared";
+import { GOVERNMENTS, LEADERS, NATIONS, TRAITS } from "@arete/shared";
 import type { DrawTextFn } from "./city-modal";
 import type { Sdl3Context } from "./sdl3";
 
@@ -138,7 +138,14 @@ export class DiploModalRenderer {
       for (const d of contacted) {
         if (y + 68 > my + modalH - 180) break;
         const pInfo = view.players.find((p) => p.id === d.playerId);
-        const name = pInfo?.name ?? `Player ${d.playerId}`;
+        const nation = pInfo?.nationId ? NATIONS[pInfo.nationId] : null;
+        const leader = pInfo?.leaderId ? LEADERS[pInfo.leaderId] : null;
+        const traitSummary = nation
+          ? `[${TRAITS[nation.traits[0]].shortLabel}/${TRAITS[nation.traits[1]].shortLabel}]`
+          : "";
+        const displayName = nation
+          ? `${nation.name}${leader ? ` (${leader.name})` : ""} ${traitSummary}`
+          : pInfo?.name ?? `Player ${d.playerId}`;
         const st = stateLabel(d.state, d.turnsLeft);
 
         sdl.setDrawColor(28, 36, 52, 255);
@@ -147,8 +154,8 @@ export class DiploModalRenderer {
         sdl.drawRect(mx + 18, y, modalW - 36, 62);
 
         const scoreTag = pInfo ? `Score:${pInfo.score} Cul:${pInfo.culture}` : "";
-        drawText(`${name}${pInfo && !pInfo.alive ? " (Eliminated)" : ""}`, mx + 28, y + 6, 245, 245, 250);
-        drawText(st.text, mx + 180, y + 6, st.color[0], st.color[1], st.color[2]);
+        drawText(`${displayName}${pInfo && !pInfo.alive ? " (Eliminated)" : ""}`, mx + 28, y + 6, 245, 245, 250);
+        drawText(st.text, mx + 285, y + 6, st.color[0], st.color[1], st.color[2]);
 
         const flags = [
           scoreTag || null,
@@ -156,7 +163,7 @@ export class DiploModalRenderer {
           d.weShareVision || d.theyShareVision ? "Vision" : null,
         ].filter(Boolean).join(" | ");
         if (flags) {
-          drawText(flags, mx + 335, y + 6, 150, 215, 245);
+          drawText(flags, mx + 410, y + 6, 150, 215, 245);
         }
 
         if (d.embassyIntel) {

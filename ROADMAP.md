@@ -17,6 +17,7 @@ Source of truth on disk: `/usr/share/freeciv/civ2civ3/*.ruleset` and `README.civ
 | Governments | 9 | **9 / 9** (100%) |
 | Units | 57 | **57 / 57** (100%) |
 | Buildings & Wonders | 73 | **73 / 73** (100%) |
+| Nations, Traits & Leaders | Arete Custom | **8 Traits / 12 Nations / 24 Leaders** |
 
 ---
 
@@ -97,8 +98,41 @@ Source of truth on disk: `/usr/share/freeciv/civ2civ3/*.ruleset` and `README.civ
 - [x] **Main Menu & New Game Screen (`@arete/client-sdl`)**: Evolve the startup lobby into a dedicated **Main Menu** (`New Game`, `Multiplayer`, `Load Game`, `Replays`, `Quit`) leading to a **New Game** setup screen for player/bot count, core rules, and all mapgen parameters (reused in **Multiplayer → Host Server**), intentionally omitting a map preview on the New Game screen to preserve fog-of-war exploration mystery.
 - [x] **Headless Mapgen Inspector & Balance Audit CLI**: Add a developer CLI (`bun run mapgen`) for generating ASCII/image previews and multi-seed statistical audits (land/water ratios, biome shares, river lengths, landmass connectivity, start-yield fairness variance) to verify and tune map scripts quantitatively.
 
+### Milestone 10 — Competent AI & Shared Engine Automation `[COMPLETED]`
+- [x] **Shared Engine Automation (`@arete/engine` & `@arete/client-sdl`)**: Added `CityGovernorFocus` presets (`balanced`, `growth`, `production`, `trade`, `science`, `gold`, `celebrate`) with starvation guard, growth-cap specialist assignment, celebration solver, and SDL3 City Modal focus selector; upgraded `planAutoWorker()` (exact `computeTileYield()` deltas respecting government penalty thresholds & city focus, inter-city road/rail/maglev networking, tile reservation) and `planAutoExplore()` (movement-cost & `visionRadius` pathing, Goody Hut priority, multi-explorer frontier spreading, danger avoidance), plus fixed a border-expansion loop edge case in `borders.ts`.
+- [x] **Zero-Hardcoded Ruleset Introspection & ROI Valuation (`@arete/bot`)**: Derived all unit roles/scores, building & wonder payback ROI, simulated empire government utility, and recursive tech-tree DAG utility directly from `@arete/shared` ruleset tables (`valuation.ts`) so balance edits automatically reshape AI behavior.
+- [x] **Macro Brain ("Nation as Organism") & City Roles (`@arete/bot`)**: Added persistent fog-safe `StrategicMemory`, empire macro postures (`expand`, `develop`, `mobilize`, `war`, `victory_push`), dynamic city roles (`core`, `fringe`, `frontier`, `naval_hub`), governor focus assignment, automation delegation (`auto_explore` / `auto_worker`), `computeTileYield()` settler site scoring, dynamic tax/luxury/science optimization, caravans/diplomats, and proactive diplomacy (`macro.ts`).
+- [x] **War Planning & Combined-Arms Unit Groups (`@arete/bot`)**: Persistent `WarPlan` (neighbor power ratio, mobilization staging, objective selection, war/peace triggers in `war-planner.ts`) and `UnitGroupManager` task forces (`assault`, `defense_reserve`, `garrison`, `naval_invasion`, `air_wing` in `unit-groups.ts`) coordinating vanguard, siege bombardment, escorts, and amphibious landings.
+- [x] **`StrategicAgent`, Default Wiring & A/B Benchmark Harness**: Shipped deterministic `StrategicAgent` / `StrategicBot` (`strategic-agent.ts`) as the default AI, retained legacy `HeuristicAgent` for headless A/B benchmarking (`bun run sim --benchmark`), and verified with automation, balance-perturbation, determinism, and multi-seed benchmark tests.
+
+### Milestone 11 — Nations, Production Traits & Leaders `[COMPLETED]`
+- [x] **Ruleset Tables (`@arete/shared/src/ruleset/nations.ts`)**: Added 8 production-discount Traits (`Aggressive`, `Protective`, `Industrious`, `Expansive`, `Philosophical`, `Financial`, `Spiritual`, `Seafaring`) applying `-25%` standard `buildCost` discounts (`-15%` Wonders for `Industrious`) via ruleset predicates with zero tile yield modifications; 12 historical Nations with unique 2-trait pairs, RGB colors, and curated city name lists; and 24 Leaders (2 per nation) with forward-looking typed `LeaderPersonality` scalar profiles (metadata-only for future AI personality wiring).
+- [x] **Engine, Protocol & Server Integration**: Extended `PlayerSetup`, `PlayerState`, `PlayerPublicInfo`, `hashGameState()`, `.arete-save.json` serialization, and `hello` protocol with optional `nationId`/`leaderId` (auto-assigning distinct deterministic nations from `state.rng` when omitted); wired `getEffectiveUnitBuildCost()` / `getEffectiveBuildingBuildCost()` into `processCityTurn()`, contested Wonder checks, Rush-Buy costs, and `OrderDraft` previews; and drew default city names from `NATIONS[nationId].cityNames`.
+- [x] **Automatic AI & SDL3 UI Integration**: Updated `StrategicAgent` (`valuation.ts` / `macro.ts`) to automatically evaluate discounted effective build costs; added Nation/Leader selectors (`Random` or explicit) to the SDL3 New Game / Multiplayer screens, discounted cost tags in the City Modal, Nation/Leader/Trait info in the Diplomacy Modal, and Nation colors on borders, banners, and minimap.
+
 ---
 
 ## Upcoming Milestones
 
-*(All currently planned milestones 1–9 are completed.)*
+### Milestone 12 — Leader AI Personalities & Civ 4-Style Diplomacy
+- [ ] **Hook Up `LeaderPersonality` in `StrategicAgent` (`@arete/bot`)**: Wire each leader's `LeaderPersonality` scalar profile (`aggression`, `expansion`, `infrastructure`, `science`, `wonderAffinity`, `navalAffinity`, `diplomacyTrust`, `preferredGovStyle`) into `ValuationContext`, `WarPlanner` mobilization/declaration thresholds, Wonder/Tech scoring, and treaty evaluation while preserving zero-hardcoded ruleset introspection.
+- [ ] **Civ 4-Style Diplomatic Attitude & Visible Modifiers (`@arete/engine`)**: Add per-pair numeric attitude scores mapping to 5 tiers (`Furious`, `Annoyed`, `Cautious`, `Pleased`, `Friendly`) with transparent `+/-` modifier breakdowns (e.g., years of peace, shared war, trade routes, embassies, close border tension, war declarations, broken cease-fires), exposed in `PlayerView` (`DiplomaticPlayerView`) and mixed into `hashGameState()`.
+- [ ] **Customizable Per-Leader Diplomatic Dialogue (`@arete/shared` & `@arete/client-sdl`)**: Define structured per-leader dialogue lines (with archetype fallbacks) for First Contact, Greeting by Attitude Tier, War Declaration, Peace/Cease-Fire, Alliance, and Treaty Accepted/Rejected; surface leader dialogue + visible `+/-` attitude breakdown in the Diplomacy Modal.
+
+### Milestone 13 — Expanded Map Scripts & AI Difficulty Tiers
+- [ ] **New `MapScript`s (`Continents`, `Archipelago`, `Fractal`)**: Extend the Milestone 9 pluggable `MapScript` registry (`packages/engine/src/mapgen/scripts/`) with multi-continent, island-chain (making `Seafaring` nations and naval invasions shine), and organic fractal scripts, verified via `bun run mapgen` statistical audits.
+- [ ] **AI Difficulty Tiers**: Add configurable difficulty presets (`Chieftain`, `Prince`, `Monarch`, `Emperor`) selectable in New Game / Host Server and CLI (`--difficulty`), pairing transparent ruleset-level production/research scaling or Legacy `HeuristicBot` vs. `StrategicBot` tiers.
+- [ ] **Strategic AI Pass 2**: Tune multi-front war orchestration, Lakes early expansion cadence, naval invasion coordination across `Continents`/`Archipelago`, and add leader-personality A/B benchmark reporting.
+
+### Milestone 14 — Civilopedia & Flavor Lore
+- [ ] **Structured Lore & Flavor Text (`@arete/shared`)**: Add concise historical/flavor entries for all **87 Techs**, **73 Buildings & Wonders**, **57 Units**, **12 Nations**, **24 Leaders**, **8 Traits**, **14 Terrains**, and **9 Governments**, cleanly separated from mechanical stats.
+- [ ] **In-Game Civilopedia Modal (`@arete/client-sdl`)**: Build a categorized, searchable, cross-linked in-game Civilopedia (`F1` / `[?]` hotkey and right-click/info links from City, Tech, Diplomacy, and Gov modals) rendering both flavor text and live ruleset stats (including effective nation-discounted costs where applicable).
+
+### Milestone 15 — Empire Advisors, Demographics & Turn-History Graphs
+- [ ] **Turn-History Telemetry (`@arete/engine`)**: Deterministically record compact per-turn empire snapshots (score, population, cities, military power, science, gold, culture) for live analytics and replays.
+- [ ] **Empire Advisor & City/Unit List (`@arete/client-sdl`)**: Add a sortable F1-style Empire Overview modal listing all owned cities (size, yields, focus, current build, turns left, disorder/celebration) and military unit counts by role.
+- [ ] **Demographics & Score/Power Graphs (`@arete/client-sdl`)**: Add Civ 4-style Demographics rankings (rank 1..N vs. best/average/worst) and multi-series line graphs (Score, Power, Science, Culture, Population) usable both mid-game (fog-respecting) and in the Replay Viewer.
+
+### Milestone 16 — Final UI Rework & Visual Polish (Pre-1.0)
+- [ ] **Cohesive Visual Redesign (`@arete/client-sdl`)**: Unify typography, spacing, panels, buttons, tooltips, color hierarchy, and responsive layout across the Main Menu, HUD, City Modal, Tech Tree, Diplomacy/Dialogue, Civilopedia, Advisors/Graphs, and Replay Viewer once all game screens are feature-complete.
+- [ ] **Map Readability & UX Polish**: Settler 19-tile city-radius yield preview on hover, crisp combat/capture map markers, polished unit stack & standing-order indicators, and expanded SFX cues across diplomacy, wonders, and tech unlocks.

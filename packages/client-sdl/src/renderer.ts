@@ -1,5 +1,5 @@
 import type { CityView, PlayerView, TileView, UnitView } from "@arete/engine";
-import { BUILDINGS, GOVERNMENTS, hexToIndex, SINGLE_MOVE, TECHS, TERRAINS, UNIT_TYPES, wrapCoord } from "@arete/shared";
+import { BUILDINGS, GOVERNMENTS, hexToIndex, NATIONS, SINGLE_MOVE, TECHS, TERRAINS, UNIT_TYPES, wrapCoord } from "@arete/shared";
 import type { Pointer } from "bun:ffi";
 import {
   HexemplioAtlas,
@@ -76,8 +76,15 @@ const PLAYER_COLORS: readonly [number, number, number][] = [
   [90, 225, 225],  // P6 Cyan
 ];
 
-function playerColor(ownerId: number): [number, number, number] {
-  return PLAYER_COLORS[(ownerId - 1) % PLAYER_COLORS.length]!;
+function playerColor(ownerId: number, view?: PlayerView): [number, number, number] {
+  if (view) {
+    const p = view.players.find((pl) => pl.id === ownerId);
+    if (p?.nationId) {
+      const c = NATIONS[p.nationId].color;
+      return [c[0], c[1], c[2]];
+    }
+  }
+  return PLAYER_COLORS[Math.max(0, ownerId - 1) % PLAYER_COLORS.length]!;
 }
 
 interface CachedText {
@@ -332,7 +339,7 @@ export class ClientRenderer {
       for (const d of visibleDraws) {
         const ownerId = d.tile.ownerId;
         if (ownerId == null) continue;
-        const [r, g, b] = playerColor(ownerId);
+        const [r, g, b] = playerColor(ownerId, view);
         const alpha = d.tile.visibility === "fogged" ? 150 : 235;
         const col = d.tile.col;
         const row = d.tile.row;
@@ -522,10 +529,10 @@ export class ClientRenderer {
     for (const d of visibleDraws) {
       if (d.unitsHere && d.unitsHere.length > 0) {
         const topUnit = d.unitsHere.find((u) => u.id === controller.selectedUnitId) ?? d.unitsHere[0]!;
-        this.drawUnitBadge(topUnit, d.unitsHere.length, d.sx, d.sy, tileW, tileH);
+        this.drawUnitBadge(view, topUnit, d.unitsHere.length, d.sx, d.sy, tileW, tileH);
       }
       if (d.city) {
-        this.drawCityLabel(d.city, d.sx, d.sy, tileW, tileH, controller.selectedCityId === d.city.id);
+        this.drawCityLabel(view, d.city, d.sx, d.sy, tileW, tileH, controller.selectedCityId === d.city.id);
       }
     }
 
@@ -665,6 +672,7 @@ export class ClientRenderer {
   }
 
   private drawCityLabel(
+    view: PlayerView,
     city: CityView,
     sx: number,
     sy: number,
@@ -672,7 +680,7 @@ export class ClientRenderer {
     h: number,
     selected: boolean,
   ): void {
-    const [r, g, b] = playerColor(city.ownerId);
+    const [r, g, b] = playerColor(city.ownerId, view);
     const label = `${city.name} [${city.size}]`;
     const entry = this.getTextEntry(label, 245, 245, 250);
     const textW = entry ? entry.w : label.length * 8;
@@ -718,6 +726,7 @@ export class ClientRenderer {
   }
 
   private drawUnitBadge(
+    view: PlayerView,
     unit: UnitView,
     stackCount: number,
     sx: number,
@@ -726,7 +735,7 @@ export class ClientRenderer {
     h: number,
   ): void {
     const uy = sy - h * 0.12;
-    const [r, g, b] = playerColor(unit.ownerId);
+    const [r, g, b] = playerColor(unit.ownerId, view);
     const barW = Math.max(24, w * 0.36);
     const barX = Math.floor(sx + (w - barW) * 0.5);
     const barY = Math.floor(uy + 2);

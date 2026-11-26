@@ -4,6 +4,8 @@ import {
   canResearchTech,
   FORTRESS_BUILD_TURNS,
   FORTRESS_TECH_REQ,
+  getEffectiveBuildingBuildCost,
+  getEffectiveUnitBuildCost,
   getMissingPrereqChain,
   getNextTechForGoal,
   getRushBuyCost,
@@ -15,6 +17,7 @@ import {
   isAirClass,
   isLandClass,
   isSeaClass,
+  NATIONS,
   SINGLE_MOVE,
   TERRAIN_TRANSFORMS,
   TERRAINS,
@@ -56,6 +59,7 @@ import {
 import { executeDiplomatAction } from "./espionage";
 import { getStepMoveCost } from "./pathfinding";
 import type {
+  CityGovernorFocus,
   CitySpecialists,
   DiplomatActionKind,
   GameEvent,
@@ -426,7 +430,10 @@ export function execFoundCity(
   if (!valid.ok) return valid;
 
   player.cityNameCounter += 1;
-  const cityName = name ?? `${player.name} City ${player.cityNameCounter}`;
+  const nationCityName = player.nationId
+    ? NATIONS[player.nationId].cityNames[player.cityNameCounter - 1]
+    : undefined;
+  const cityName = name ?? nationCityName ?? `${player.name} City ${player.cityNameCounter}`;
   const isFirstCity = ![...state.cities.values()].some((c) => c.ownerId === playerId);
 
   const city = {
@@ -750,8 +757,8 @@ export function execBuyProduction(
 
   const targetCost =
     city.production.kind === "unit"
-      ? UNIT_TYPES[city.production.id].buildCost
-      : BUILDINGS[city.production.id].buildCost;
+      ? getEffectiveUnitBuildCost(city.production.id, player.nationId)
+      : getEffectiveBuildingBuildCost(city.production.id, player.nationId);
   const remaining = Math.max(0, targetCost - city.shieldStock);
   if (remaining === 0) return { ok: false, reason: "Production is already funded" };
 
@@ -1033,6 +1040,20 @@ export function execSetCityCultureTarget(
     return { ok: false, reason: `Tile ${tileIdx} is not eligible for cultural expansion` };
   }
   city.cultureTargetTileIdx = tileIdx;
+  return { ok: true };
+}
+
+export function execSetCityGovernorFocus(
+  state: GameState,
+  playerId: number,
+  cityId: number,
+  focus: CityGovernorFocus,
+): ActionExecResult {
+  const city = state.cities.get(cityId);
+  if (!city || city.ownerId !== playerId) return { ok: false, reason: "City not found" };
+  city.governorFocus = focus;
+  city.manualWorkers = false;
+  assignCityWorkers(state, city);
   return { ok: true };
 }
 

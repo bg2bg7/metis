@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { basename, resolve } from "node:path";
 import { DEFAULT_MAPGEN_PARAMS, type MapScriptId } from "@arete/shared";
-import { HeuristicBot } from "@arete/bot";
+import { StrategicBot } from "@arete/bot";
 import { deserializeGameState, parseReplayLog } from "@arete/engine";
 import { createMemoryTransportPair, WebSocketClientTransport, type ClientTransport } from "@arete/protocol";
 import { GameRoom, startWebSocketServer, type AreteWsServer } from "@arete/server";
@@ -78,7 +78,7 @@ function launchSession(
       const bp = botPlayers[i]!;
       const botPair = createMemoryTransportPair(`bot-${bp.id}`);
       localRoom.attachConnection(botPair.server);
-      const bot = new HeuristicBot(bp.name, botPair.client);
+      const bot = new StrategicBot(bp.name, botPair.client);
       bot.start();
     }
   } else if (action.kind === "host_server") {
@@ -109,7 +109,7 @@ function launchSession(
     for (let i = 1; i <= action.bots; i++) {
       const botPair = createMemoryTransportPair(`bot-${i}`);
       hostedServer.room.attachConnection(botPair.server);
-      const bot = new HeuristicBot(`Bot-${i}`, botPair.client);
+      const bot = new StrategicBot(`Bot-${i}`, botPair.client);
       bot.start();
     }
   } else {
@@ -140,12 +140,14 @@ function launchSession(
     for (let i = 1; i <= action.bots; i++) {
       const botPair = createMemoryTransportPair(`bot-${i}`);
       localRoom.attachConnection(botPair.server);
-      const bot = new HeuristicBot(`Bot-${i}`, botPair.client);
+      const bot = new StrategicBot(`Bot-${i}`, botPair.client);
       bot.start();
     }
   }
 
-  const controller = new ClientController(action.playerName, transport);
+  const nationId = "nationId" in action ? action.nationId : undefined;
+  const leaderId = "leaderId" in action ? action.leaderId : undefined;
+  const controller = new ClientController(action.playerName, transport, { nationId, leaderId });
   controller.onSoundEffect = (sfx) => audio.play(sfx);
   controller.onSoundEnabledChange = (enabled) => audio.setEnabled(enabled);
   if (localRoom) {

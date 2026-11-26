@@ -1,0 +1,798 @@
+import type { CityView, PlayerView, UnitView } from "@arete/engine";
+import {
+  BUILDINGS,
+  getAvailableTechs,
+  getDirectTechPrereqs,
+  getEffectiveBuildingBuildCost,
+  getEffectiveUnitBuildCost,
+  getMissingPrereqChain,
+  getTechBulbCost,
+  getTechUnlocks,
+  GOVERNMENT_ORDER,
+  GOVERNMENTS,
+  hexDistance,
+  hexNeighbors,
+  hexToIndex,
+  isAirClass,
+  isLandClass,
+  isSeaClass,
+  TECHS,
+  TERRAINS,
+  UNIT_TYPES,
+  type BuildingDef,
+  type BuildingId,
+  type GovernmentId,
+  type NationId,
+  type TechId,
+  type UnitTypeDef,
+  type UnitTypeId,
+} from "@arete/shared";
+
+export type UnitRole =
+  | "attacker"
+  | "defender"
+  | "raider"
+  | "siege"
+  | "explorer"
+  | "worker"
+  | "settler"
+  | "transport"
+  | "naval_escort"
+  | "air_fighter"
+  | "air_bomber"
+  | "diplomat"
+  | "trade";
+
+export type EmpirePosture = "expand" | "develop" | "mobilize" | "war" | "victory_push";
+
+export type CityRole = "core" | "fringe" | "frontier" | "naval_hub";
+
+export interface ValuationContext {
+  readonly posture: EmpirePosture;
+  readonly warIntensity: number; // 0 = peace, 1 = active war, 2+ = multi-front / existential
+  readonly hasRemoteOverseasTargets: boolean;
+  readonly expansionNeeded: boolean;
+  readonly knownTechs: ReadonlySet<TechId>;
+  readonly builtWondersGlobal: ReadonlySet<BuildingId>;
+  readonly ownWonders: ReadonlySet<BuildingId>;
+}
+
+/**
+ * Classifies a unit definition into tactical/economic roles strictly from its ruleset stats.
+ * Zero hardcoded unit IDs.
+ */
+export function classifyUnitRoles(def: UnitTypeDef): UnitRole[] {
+  if (def.unbuildable) return [];
+  const roles: UnitRole[] = [];
+
+  if (def.canFoundCity) roles.push("settler");
+  if (def.canWorkTiles && !def.canFoundCity) roles.push("worker");
+  if (def.canEstablishTradeRoute) roles.push("trade");
+  if (def.isDiplomat || def.isSpy) roles.push("diplomat");
+
+  if (isSeaClass(def.unitClass)) {
+    if (def.cargoCapacity > 0 && def.cargoClasses?.some((c) => isLandClass(c))) {
+      roles.push("transport");
+    }
+    if (def.attack >= 2 && (def.cargoCapacity === 0 || !def.cargoClasses?.some((c) => isLandClass(c)))) {
+      roles.push("naval_escort");
+    }
+  } else if (isAirClass(def.unitClass)) {
+    if (def.isFighter) roles.push("air_fighter");
+    if (def.attack >= 4 && !def.isNuclear && !def.isMissile) roles.push("air_bomber");
+  } else if (isLandClass(def.unitClass)) {
+    if (def.bombardRate > 0) {
+      roles.push("siege");
+    }
+    if (def.attack >= 1 && !def.canFoundCity && !def.canWorkTiles) {
+      roles.push("attacker");
+      if (def.moveRate >= 2 && def.attack >= 2 && def.bombardRate === 0) {
+        roles.push("raider");
+      }
+    }
+    if (def.defense >= 1 && !def.canFoundCity && !def.canWorkTiles && def.bombardRate === 0) {
+      roles.push("defender");
+    }
+    if (
+      !def.canFoundCity &&
+      !def.canWorkTiles &&
+      !def.canEstablishTradeRoute &&
+      (def.igTer || def.visionRadius >= 2 || (def.moveRate >= 2 && def.buildCost <= 40) || def.buildCost <= 20)
+    ) {
+      roles.push("explorer");
+    }
+  }
+
+  return roles;
+}
+
+/**
+ * Scores how effective a unit definition is for a given role strictly from ruleset stats.
+ */
+export function scoreUnitForRole(
+  def: UnitTypeDef,
+  role: UnitRole,
+  nationId?: NationId | null,
+): number {
+  const effectiveCost = nationId ? getEffectiveUnitBuildCost(def.id, nationId) : def.buildCost;
+  const cost = Math.max(10, effectiveCost);
+  const durability = Math.sqrt(Math.max(1, def.hitpoints) * Math.max(1, def.firepower));
+
+  switch (role) {
+    case "attacker": {
+      if (!isLandClass(def.unitClass) || def.attack <= 0 || def.canFoundCity || def.canWorkTiles) return 0;
+      const moveBonus = 1 + Math.min(2, def.moveRate - 1) * 0.14;
+      const wallBonus = def.igWall ? 1.2 : 1.0;
+      const marineBonus = def.marines ? 1.06 : 1.0;
+      const capturePenalty = def.noCityCapture ? 0.55 : 1.0;
+      const siegePenalty = def.bombardRate > 0 ? 0.65 : 1.0;
+      const popPenalty = def.popCost > 0 ? 0.8 : 1.0;
+      return (
+        ((def.attack * durability * moveBonus * wallBonus * marineBonus * capturePenalty * siegePenalty * popPenalty) /
+          Math.pow(cost, 0.35)) *
+        (1 + def.defense * 0.04)
+      );
+    }
+    case "defender": {
+      if (!isLandClass(def.unitClass) || def.defense <= 0 || def.canFoundCity || def.canWorkTiles) return 0;
+      const pikeBonus = def.isPikemen ? 1.08 : 1.0;
+      const bombardPenalty = def.bombardRate > 0 ? 0.45 : 1.0;
+      const popPenalty = def.popCost > 0 ? 0.8 : 1.0;
+      return (
+        ((def.defense * durability * pikeBonus * bombardPenalty * popPenalty) / Math.pow(cost, 0.38)) *
+        (1 + def.attack * 0.03)
+      );
+    }
+    case "raider": {
+      if (!isLandClass(def.unitClass) || def.attack < 2 || def.moveRate < 2 || def.bombardRate > 0) return 0;
+      return (def.attack * durability * Math.pow(def.moveRate, 0.65)) / Math.pow(cost, 0.35);
+    }
+    case "siege": {
+      if (!isLandClass(def.unitClass) || def.bombardRate <= 0) return 0;
+      const wallBonus = def.igWall ? 1.25 : 1.0;
+      return (def.attack * def.bombardRate * Math.sqrt(Math.max(1, def.firepower)) * wallBonus) / Math.pow(cost, 0.32);
+    }
+    case "explorer": {
+      if (!isLandClass(def.unitClass) || def.canFoundCity || def.canWorkTiles || def.canEstablishTradeRoute) return 0;
+      const igTerBonus = def.igTer ? 1.9 : 1.0;
+      const embBonus = def.canEstablishEmbassy ? 1.2 : 1.0;
+      const combatFloor = def.attack > 0 || def.defense > 0 ? 1.0 + Math.min(0.35, def.defense * 0.08) : 0.9;
+      return (
+        (Math.max(1, def.moveRate) * Math.max(1, def.visionRadius) * igTerBonus * embBonus * combatFloor) /
+        Math.pow(cost, 0.55)
+      );
+    }
+    case "worker": {
+      if (!def.canWorkTiles || def.canFoundCity) return 0;
+      const speed = def.workSpeedMultiplier ?? 1;
+      const transformBonus = def.canTransformTerrain ? 1.35 : 1.0;
+      const popPenalty = def.popCost > 0 ? 0.1 : 1.0;
+      return (speed * def.moveRate * transformBonus * popPenalty * 20) / Math.pow(cost, 0.35);
+    }
+    case "settler": {
+      if (!def.canFoundCity) return 0;
+      return (def.moveRate * 25) / (Math.pow(cost, 0.35) * (1 + def.popCost * 0.15));
+    }
+    case "transport": {
+      if (!isSeaClass(def.unitClass) || def.cargoCapacity <= 0) return 0;
+      if (!def.cargoClasses?.some((c) => isLandClass(c))) return 0;
+      const triremePenalty = def.unitClass === "trireme" ? 0.65 : 1.0;
+      return (def.cargoCapacity * def.moveRate * durability * triremePenalty) / Math.pow(cost, 0.3);
+    }
+    case "naval_escort": {
+      if (!isSeaClass(def.unitClass) || def.attack <= 0) return 0;
+      if (def.cargoCapacity > 0 && def.cargoClasses?.some((c) => isLandClass(c))) return 0;
+      const antiSubBonus = def.isAntiSub ? 1.12 : 1.0;
+      const aegisBonus = def.isAegis ? 1.12 : 1.0;
+      return ((def.attack + def.defense * 0.6) * durability * Math.sqrt(def.moveRate) * antiSubBonus * aegisBonus) / Math.pow(cost, 0.32);
+    }
+    case "air_fighter": {
+      if (!isAirClass(def.unitClass) || !def.isFighter) return 0;
+      return (def.attack * durability * def.moveRate) / Math.pow(cost, 0.3);
+    }
+    case "air_bomber": {
+      if (!isAirClass(def.unitClass) || def.isNuclear || def.isMissile || def.attack < 4) return 0;
+      return (def.attack * durability * Math.sqrt(def.moveRate) * Math.max(1, def.fuel)) / Math.pow(cost, 0.3);
+    }
+    case "diplomat": {
+      if (!def.isDiplomat && !def.isSpy) return 0;
+      const spyBonus = def.isSpy ? 1.8 : 1.0;
+      return (def.moveRate * spyBonus * 15) / Math.pow(cost, 0.35);
+    }
+    case "trade": {
+      if (!def.canEstablishTradeRoute) return 0;
+      return (def.moveRate * 20) / Math.pow(cost, 0.35);
+    }
+  }
+}
+
+export function isUnitBuildable(
+  id: UnitTypeId,
+  known: ReadonlySet<TechId>,
+  government: GovernmentId,
+  opts?: { isCoastal?: boolean; manhattanBuilt?: boolean },
+): boolean {
+  const def = UNIT_TYPES[id];
+  if (def.unbuildable) return false;
+  if (def.techReq && !known.has(def.techReq)) return false;
+  if (def.govReq && government !== def.govReq) return false;
+  if (def.isNuclear && !opts?.manhattanBuilt) return false;
+  if (isSeaClass(def.unitClass) && opts?.isCoastal === false) return false;
+  if (def.obsoleteBy) {
+    const obs = UNIT_TYPES[def.obsoleteBy];
+    if (
+      !obs.unbuildable &&
+      (!obs.techReq || known.has(obs.techReq)) &&
+      (!obs.govReq || government === obs.govReq)
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+export function pickBestUnitForRole(
+  role: UnitRole,
+  known: ReadonlySet<TechId>,
+  government: GovernmentId,
+  opts?: { isCoastal?: boolean; manhattanBuilt?: boolean; nationId?: NationId | null },
+): UnitTypeId | null {
+  let bestId: UnitTypeId | null = null;
+  let bestScore = 0;
+  const allIds = Object.keys(UNIT_TYPES) as UnitTypeId[];
+  for (const id of allIds) {
+    if (!isUnitBuildable(id, known, government, opts)) continue;
+    const score = scoreUnitForRole(UNIT_TYPES[id], role, opts?.nationId);
+    if (score > bestScore) {
+      bestScore = score;
+      bestId = id;
+    }
+  }
+  return bestId;
+}
+
+export function getCityWaterProfile(
+  view: PlayerView,
+  city: CityView,
+): { hasWater: boolean; hasOcean: boolean; hasRiver: boolean; hasLake: boolean } {
+  let hasWater = false;
+  let hasOcean = false;
+  let hasRiver = false;
+  let hasLake = false;
+  const centerTile = view.tiles[hexToIndex(city, view.topology)];
+  if (centerTile?.extras?.includes("river")) hasRiver = true;
+
+  for (const n of hexNeighbors(city, view.topology)) {
+    const t = view.tiles[hexToIndex(n, view.topology)];
+    if (!t?.terrain) continue;
+    if (t.extras?.includes("river")) hasRiver = true;
+    if (t.terrain === "lake") {
+      hasWater = true;
+      hasLake = true;
+    } else if (t.terrain === "ocean" || t.terrain === "deep_ocean") {
+      hasWater = true;
+      hasOcean = true;
+    }
+  }
+  return { hasWater, hasOcean, hasRiver, hasLake };
+}
+
+export function canBuildBuildingInView(
+  view: PlayerView,
+  city: CityView,
+  known: ReadonlySet<TechId>,
+  bId: BuildingId,
+  builtGlobal: ReadonlySet<BuildingId>,
+): boolean {
+  const def = BUILDINGS[bId];
+  const ownBldgs = new Set(city.ownDetails?.buildings ?? []);
+  if (!def.isCapitalization && !def.isSpacePart && ownBldgs.has(bId)) return false;
+  if (def.techReq && !known.has(def.techReq)) return false;
+  if (def.obsoleteBy && known.has(def.obsoleteBy)) return false;
+  if (def.buildingReq && !ownBldgs.has(def.buildingReq)) return false;
+  if (def.requiredBuildings && !def.requiredBuildings.every((r) => ownBldgs.has(r))) return false;
+  if (def.isGreatWonder && builtGlobal.has(bId)) return false;
+  if (def.isSmallWonder && view.cities.some((c) => c.ownerId === view.self.id && c.ownDetails?.buildings.includes(bId))) {
+    return false;
+  }
+  if (def.minCitySize && city.size < def.minCitySize) return false;
+  if (def.isSpacePart && !builtGlobal.has("apollo_program")) return false;
+
+  const wp = getCityWaterProfile(view, city);
+  if (def.requiresAdjacentOcean && !wp.hasOcean) return false;
+  if (def.requiresAdjacentRiver && !wp.hasRiver) return false;
+  if (def.requiresAdjacentLake && !wp.hasLake) return false;
+  if (def.forbidsAdjacentRiverOrLake && (wp.hasRiver || wp.hasLake)) return false;
+
+  return true;
+}
+
+/**
+ * Estimates the current city size cap strictly from owned buildings' `sizeCapUnlock` metadata.
+ */
+export function getCitySizeCapFromBuildings(buildings: readonly BuildingId[]): number {
+  let cap = 8;
+  for (const bId of buildings) {
+    const unlock = BUILDINGS[bId].sizeCapUnlock;
+    if (unlock === 8) cap = Math.max(cap, 12);
+    if (unlock === 12) cap = 999;
+  }
+  return cap;
+}
+
+/**
+ * Dynamically scores a building or wonder for a specific city based on `BuildingDef` fields,
+ * the city's actual economy summary, city role, and empire posture.
+ * Returns a utility score (higher is better; <= 0 means don't build).
+ */
+export function scoreBuildingForCity(
+  bId: BuildingId,
+  view: PlayerView,
+  city: CityView,
+  ownCities: readonly CityView[],
+  role: CityRole,
+  ctx: ValuationContext,
+  isTopProdCity: boolean,
+  alreadyPlannedWonders: ReadonlySet<BuildingId>,
+): number {
+  const details = city.ownDetails;
+  if (!details) return 0;
+  const def: BuildingDef = BUILDINGS[bId];
+  if (!canBuildBuildingInView(view, city, ctx.knownTechs, bId, ctx.builtWondersGlobal)) return 0;
+  if (def.isCapitalization) {
+    // Only consider capitalization when treasury is tight and nothing better is needed
+    return view.self.netGoldPerTurn < 0 ? 4 : 1;
+  }
+
+  const sum = details.summary;
+  const ownBldgs = new Set(details.buildings);
+  const shieldRate = Math.max(1, sum.shieldSurplus);
+  const effectiveCost = getEffectiveBuildingBuildCost(bId, view.self.nationId);
+  const remainingShields =
+    details.production.kind === "building" && details.production.id === bId
+      ? Math.max(1, effectiveCost - details.shieldStock)
+      : effectiveCost;
+  const turnsToBuild = remainingShields / shieldRate;
+  const gov = GOVERNMENTS[view.self.government];
+  const effectiveUpkeep = def.upkeep <= gov.buildingUpkeepFreeUpTo ? 0 : def.upkeep;
+
+  // Space Race parts: top priority when Apollo Program is built and spaceship isn't launched
+  if (def.isSpacePart) {
+    if (view.self.spaceship.launched) return 0;
+    const ss = view.self.spaceship;
+    if (def.isSpacePart === "module" && (ss.habitation < 1 || ss.lifeSupport < 1 || ss.solarPanel < 1)) {
+      return 260 / Math.pow(turnsToBuild, 0.35);
+    }
+    if (def.isSpacePart === "component" && (ss.propulsion < 2 || ss.fuel < 2)) {
+      return 230 / Math.pow(turnsToBuild, 0.35);
+    }
+    if (def.isSpacePart === "structural" && ss.structurals < 8) {
+      return 200 / Math.pow(turnsToBuild, 0.35);
+    }
+    return 0;
+  }
+
+  // Great / Small Wonders: only build in top production core city, not when threatened or already planned
+  if (def.isGreatWonder || def.isSmallWonder) {
+    if (alreadyPlannedWonders.has(bId)) return 0;
+    if (!isTopProdCity || role === "fringe" || role === "frontier") return 0;
+    if (sum.inDisorder || sum.shieldSurplus < 4) return 0;
+    const isContinuing = details.production.kind === "building" && details.production.id === bId;
+    if (!isContinuing && turnsToBuild > 32) return 0;
+    if (ctx.warIntensity >= 2 && !isContinuing) return 0;
+
+    // Score wonder dynamically from its stats + empire scale
+    let wonderValue = 28 + def.culturePerTurn * 3.5;
+    if (def.growthFoodPct > 0) wonderValue += ownCities.length * 10;
+    if (def.contentCitizens > 0) wonderValue += ownCities.length * def.contentCitizens * 7;
+    if (def.scienceBonusPct > 0) wonderValue += sum.scienceOutput * (def.scienceBonusPct / 100) * 8;
+    if (def.shieldBonusPct && def.shieldBonusPct > 0) wonderValue += ownCities.length * 8;
+    if (def.producesVeteranLand || def.producesVeteranSea || def.producesVeteranAir) wonderValue += 25;
+    if (def.landDefenseBonusPct > 0) wonderValue += ownCities.length * 5;
+    if (def.healthPct && def.healthPct > 0) wonderValue += ownCities.length * 3;
+    // Apollo Program unlocks Space Race
+    if (bId === "apollo_program") wonderValue += 95;
+    // High-cost wonders that have special engine effects (Great Library, Leonardo's, Statue of Liberty, Hoover, etc.)
+    if (wonderValue < 45 && def.isGreatWonder) {
+      wonderValue += Math.min(70, def.buildCost * 0.22 + ownCities.length * 4);
+    }
+    if (isContinuing) wonderValue *= 1.35;
+    return (wonderValue / Math.pow(Math.max(4, turnsToBuild), 0.55)) * (ctx.posture === "war" ? 0.6 : 1.0);
+  }
+
+  // Standard city improvements: compute direct economic/military value from BuildingDef fields
+  let value = 0;
+
+  // 1. Growth cap unlock (Aqueduct / Sewer)
+  const curCap = getCitySizeCapFromBuildings(details.buildings);
+  if (def.sizeCapUnlock && curCap <= def.sizeCapUnlock) {
+    if (city.size >= curCap - 1 && sum.foodSurplus > 0) {
+      value += 75;
+    } else if (city.size >= curCap - 2 && sum.foodSurplus > 0) {
+      value += 28;
+    }
+  }
+
+  // 2. Food retention (Granary)
+  if (def.growthFoodPct > 0 && city.size < curCap && sum.foodSurplus > 0) {
+    const growthNeed = role === "fringe" || ctx.posture === "expand" ? 1.35 : 1.0;
+    value += (def.growthFoodPct / 50) * 34 * growthNeed;
+  }
+
+  // 3. Shield multipliers & power plants
+  if (def.shieldBonusPct && def.shieldBonusPct > 0) {
+    const hasPowerPlant = details.buildings.some((b) => BUILDINGS[b].powerPlantTier !== undefined);
+    if (def.powerPlantTier && hasPowerPlant) return 0;
+    const netShieldGain = (sum.shieldOutput - sum.wasteShields) * (def.shieldBonusPct / 100);
+    value += netShieldGain * 9.5;
+  }
+
+  // 4. Science / Gold / Luxury multipliers (scaled by actual city net trade & rates!)
+  if (def.scienceBonusPct > 0) {
+    const gain = sum.scienceOutput * (def.scienceBonusPct / 100);
+    value += gain * (role === "core" ? 8.2 : 5.2);
+  }
+  if (def.goldBonusPct > 0) {
+    const gain = sum.goldOutput * (def.goldBonusPct / 100);
+    value += gain * (view.self.netGoldPerTurn < 10 ? 8.5 : 6.0);
+  }
+  if (def.luxuryBonusPct > 0) {
+    const gain = sum.luxuryOutput * (def.luxuryBonusPct / 100);
+    value += gain * (sum.unhappyCitizens > 0 ? 7.5 : 3.5);
+  }
+
+  // 5. Happiness & War Weariness
+  if (def.contentCitizens > 0) {
+    const unhappyPressure = sum.inDisorder ? 2.4 : sum.unhappyCitizens > 0 ? 1.5 : city.size >= 4 ? 0.85 : 0.35;
+    value += def.contentCitizens * 16 * unhappyPressure;
+  }
+  if (def.warWearinessReduction && def.warWearinessReduction > 0 && sum.warWearinessUnhappy > 0) {
+    value += sum.warWearinessUnhappy * 18;
+  }
+
+  // 6. Waste & Corruption reduction (Courthouse / Palace)
+  if (def.wasteReductionPct > 0 && sum.wasteShields > 0) {
+    value += sum.wasteShields * (def.wasteReductionPct / 100) * 11;
+  }
+  if (def.corruptionReductionPct > 0 && sum.corruptionTrade > 0) {
+    value += sum.corruptionTrade * (def.corruptionReductionPct / 100) * 8;
+  }
+
+  // 7. Military veteran training
+  if (def.producesVeteranLand) {
+    const hasVetLand = details.buildings.some((b) => BUILDINGS[b].producesVeteranLand);
+    if (hasVetLand) return 0;
+    const milWeight = role === "frontier" || ctx.posture === "war" || ctx.posture === "mobilize" ? 36 : role === "core" ? 26 : 10;
+    value += milWeight;
+  }
+  if (def.producesVeteranSea && role === "naval_hub") {
+    value += 22;
+  }
+  if (def.producesVeteranAir && role === "core" && ctx.warIntensity > 0) {
+    value += 16;
+  }
+
+  // 8. City Defense (City Walls, Coastal Defense, SAM, SDI)
+  if (def.landDefenseBonusPct > 0) {
+    const defWeight = role === "frontier" ? 34 : ctx.warIntensity > 0 ? 18 : 5;
+    value += (def.landDefenseBonusPct / 100) * defWeight;
+  }
+  if (def.seaDefenseBonusPct && def.seaDefenseBonusPct > 0 && role === "naval_hub" && ctx.warIntensity > 0) {
+    value += 14;
+  }
+  if (def.sdiDefensePct && def.sdiDefensePct > 0 && view.manhattanProjectBuilt) {
+    value += role === "core" ? 42 : 20;
+  }
+
+  // 9. Special tile yield bonuses (Harbor, Offshore Platform, Supermarket, Super Highways)
+  if (def.oceanFoodBonus && def.oceanFoodBonus > 0) {
+    value += 16;
+  }
+  if (def.oceanShieldBonus && def.oceanShieldBonus > 0) {
+    value += 20;
+  }
+  if (def.farmlandFoodPct && def.farmlandFoodPct > 0 && city.size >= 5) {
+    value += 22;
+  }
+  if (def.roadTradeBonusPct && def.roadTradeBonusPct > 0) {
+    value += sum.netTrade * 1.4;
+  }
+
+  // 10. Pollution / Plague mitigation
+  if (def.pollutionPopPct && def.pollutionPopPct < 0 && sum.pollution > 5) {
+    value += sum.pollution * 1.6;
+  }
+  if (def.pollutionProdPct && def.pollutionProdPct < 0 && sum.pollution > 5) {
+    value += sum.pollution * 1.6;
+  }
+  if (def.healthPct && def.healthPct > 0 && sum.plagueRiskPct > 30) {
+    value += (sum.plagueRiskPct / 100) * 14;
+  }
+
+  // 11. Culture
+  if (def.culturePerTurn > 0) {
+    value += def.culturePerTurn * (ctx.posture === "victory_push" ? 4.5 : 1.8);
+  }
+
+  // Penalize upkeep when treasury is tight or city is a corrupt fringe city
+  const upkeepPenalty = effectiveUpkeep * (view.self.netGoldPerTurn < 5 ? 8.5 : 4.2);
+  const netValue = value - upkeepPenalty;
+  if (netValue <= 4) return 0;
+
+  // Slightly favor continuing an already started building
+  const continueBonus =
+    details.production.kind === "building" && details.production.id === bId ? 1.25 : 1.0;
+
+  // Avoid building 30-turn infrastructure in tiny fringe cities
+  if (turnsToBuild > 28 && !ownBldgs.has(bId) && continueBonus === 1.0) return 0;
+
+  return (netValue / Math.pow(Math.max(2, turnsToBuild), 0.55)) * continueBonus;
+}
+
+/**
+ * Simulates the empire-wide utility of a candidate government strictly from `GOVERNMENTS[govId]`
+ * ruleset fields applied to the player's actual cities and units.
+ */
+export function scoreGovernmentForEmpire(
+  govId: Exclude<GovernmentId, "anarchy">,
+  view: PlayerView,
+  ownCities: readonly CityView[],
+  ownUnits: readonly UnitView[],
+  warIntensity: number,
+): number {
+  const g = GOVERNMENTS[govId];
+  const cityCount = Math.max(1, ownCities.length);
+  const totalPop = ownCities.reduce((acc, c) => acc + c.size, 0);
+  const avgSize = totalPop / cityCount;
+  const milUnits = ownUnits.filter((u) => UNIT_TYPES[u.type].attack > 0).length;
+
+  // 1. Tile output penalty vs trade bonus
+  const hasRailroad = view.self.knownTechs.includes("railroad");
+  const hasPyramids = view.builtWonders.some((w) => w.id === "pyramids" && w.ownerId === view.self.id);
+  const penaltyActive = g.outputPenaltyThreshold !== null && !hasRailroad && !hasPyramids;
+  const outputPenaltyCost = penaltyActive
+    ? totalPop * (g.outputPenaltyThreshold! <= 2 ? 3.2 : 1.4)
+    : 0;
+  const tradeBonusGain = g.tileTradeBonus * totalPop * 2.4 + (g.celebrateTradeBonus && avgSize >= 3 ? cityCount * 4.5 : 0);
+
+  // 2. Corruption & Waste across empire cities
+  const capital = ownCities.find((c) => c.ownDetails?.buildings.includes("palace")) ?? ownCities[0];
+  let avgDist = 0;
+  if (capital && ownCities.length > 1) {
+    for (const c of ownCities) {
+      avgDist += hexDistance(c, capital, view.topology);
+    }
+    avgDist /= ownCities.length;
+  }
+  const hasCorp = view.self.knownTechs.includes("the_corporation");
+  const hasTrade = view.self.knownTechs.includes("trade");
+  const corrPct = Math.min(
+    90,
+    g.baseCorruptionPct + avgDist * (hasCorp ? g.corruptionDistPctAfterCorp : g.corruptionDistPctBeforeCorp),
+  );
+  const wastePct = Math.min(
+    90,
+    g.baseWastePct + avgDist * (hasTrade ? g.wasteDistPctAfterTrade : g.wasteDistPctBeforeTrade),
+  );
+  const efficiencyGain = (100 - corrPct) * totalPop * 0.14 + (100 - wastePct) * totalPop * 0.12;
+
+  // 3. Unit upkeep
+  const totalFree = g.freeUnits * cityCount;
+  const paidUnits = Math.max(0, ownUnits.length - totalFree);
+  const upkeepCost = paidUnits * g.unitUpkeepFactor * (g.unitUpkeepType === "gold" ? 2.4 : 2.8);
+
+  // 4. War weariness vs martial law
+  const warWearinessCost = warIntensity > 0 ? g.warUnhappyPerUnit * Math.max(0, milUnits - g.freeAggressiveUnits * cityCount) * (3.5 + warIntensity * 2.5) : 0;
+  const senatePenalty = warIntensity > 0 && g.hasSenate ? 14 * warIntensity : 0;
+  const martialLawValue = g.martialLawMax * g.martialLawEach * cityCount * (warIntensity > 0 ? 2.6 : 1.1);
+
+  // 5. Empire size unhappiness
+  const empireUnhappy =
+    g.empireSizeBase > 0 && cityCount > g.empireSizeBase
+      ? ((cityCount - g.empireSizeBase) / Math.max(1, g.empireSizeStep)) * cityCount * 2.2
+      : 0;
+
+  // 6. Rate cap, science modifier, free building upkeep, luxury/content bonuses
+  const rateFlexibility = (g.maxRatePct - 60) * 0.5;
+  const scienceMod = (g.scienceBonusPct / 100) * Math.max(10, view.self.sciencePerTurn) * 2.2;
+  const freeBldgUpkeep = g.buildingUpkeepFreeUpTo >= 1 ? cityCount * 3.5 : 0;
+  const happyBonus = (g.bonusContentCitizens * 3.2 + g.bonusLuxuryPerCity * 1.8) * cityCount;
+  const vetBonus = (g.landVeteranBonusPct / 100) * (warIntensity > 0 ? 18 : 6);
+
+  return (
+    efficiencyGain +
+    tradeBonusGain +
+    martialLawValue +
+    rateFlexibility +
+    scienceMod +
+    freeBldgUpkeep +
+    happyBonus +
+    vetBonus -
+    outputPenaltyCost -
+    upkeepCost -
+    warWearinessCost -
+    senatePenalty -
+    empireUnhappy
+  );
+}
+
+/**
+ * Scores a directly unlocked tech by inspecting everything it unlocks via `getTechUnlocks()`
+ * (units, buildings, wonders, governments, tile extras) plus 1-hop lookahead in the tech DAG,
+ * divided by remaining bulb cost. Zero hardcoded tech lists.
+ */
+export function scoreTech(
+  techId: TechId,
+  view: PlayerView,
+  known: ReadonlySet<TechId>,
+  ownCities: readonly CityView[],
+  ownUnits: readonly UnitView[],
+  ctx: ValuationContext,
+  depth = 0,
+): number {
+  const unlocks = getTechUnlocks(techId);
+  const currentGov = view.self.government === "anarchy" ? "despotism" : view.self.government;
+  const currentGovScore = scoreGovernmentForEmpire(currentGov, view, ownCities, ownUnits, ctx.warIntensity);
+
+  let value = 6; // small baseline for advancing the tree
+
+  // 1. Unlocked units: value the improvement over our current best in each role
+  const rolesToCheck: UnitRole[] = [
+    "attacker",
+    "defender",
+    "siege",
+    "raider",
+    "worker",
+    "transport",
+    "naval_escort",
+    "air_fighter",
+    "air_bomber",
+    "trade",
+    "diplomat",
+  ];
+  for (const uId of unlocks.units) {
+    const def = UNIT_TYPES[uId];
+    if (def.unbuildable) continue;
+    for (const role of rolesToCheck) {
+      const newScore = scoreUnitForRole(def, role);
+      if (newScore <= 0) continue;
+      if ((role === "transport" || role === "naval_escort") && !ctx.hasRemoteOverseasTargets) continue;
+      const curBestId = pickBestUnitForRole(role, known, currentGov);
+      const curScore = curBestId ? scoreUnitForRole(UNIT_TYPES[curBestId], role) : 0;
+      if (newScore > curScore * 1.08) {
+        const roleWeight =
+          role === "attacker" || role === "defender" || role === "siege"
+            ? ctx.warIntensity > 0
+              ? 3.2
+              : 1.9
+            : role === "worker" || role === "trade"
+              ? 2.2
+              : 1.4;
+        value += (newScore - curScore) * roleWeight;
+      }
+    }
+  }
+
+  // 2. Unlocked buildings & wonders
+  for (const bId of unlocks.buildings) {
+    const bDef = BUILDINGS[bId];
+    if (bDef.isCapitalization) continue;
+    if (bDef.isSpacePart) {
+      value += 65;
+      continue;
+    }
+    if (bDef.isGreatWonder) {
+      if (!ctx.builtWondersGlobal.has(bId)) {
+        value += 26 + bDef.culturePerTurn * 2;
+      }
+      continue;
+    }
+    if (bDef.growthFoodPct > 0) value += 34;
+    if (bDef.sizeCapUnlock) value += ownCities.some((c) => c.size >= bDef.sizeCapUnlock! - 2) ? 40 : 18;
+    if (bDef.scienceBonusPct > 0) value += 28 + bDef.scienceBonusPct * 0.35;
+    if (bDef.goldBonusPct > 0) value += 20 + bDef.goldBonusPct * 0.25;
+    if (bDef.shieldBonusPct && bDef.shieldBonusPct > 0) value += 28 + bDef.shieldBonusPct * 0.4;
+    if (bDef.contentCitizens > 0) value += 16 + bDef.contentCitizens * 8;
+    if (bDef.producesVeteranLand) value += ctx.warIntensity > 0 ? 28 : 16;
+    if (bDef.wasteReductionPct > 0 || bDef.corruptionReductionPct > 0) value += ownCities.length >= 4 ? 26 : 10;
+    if (bDef.landDefenseBonusPct > 0) value += ctx.warIntensity > 0 ? 22 : 8;
+    if (bDef.oceanFoodBonus || bDef.oceanShieldBonus) value += ctx.hasRemoteOverseasTargets ? 16 : 6;
+    if (bDef.farmlandFoodPct || bDef.roadTradeBonusPct) value += 24;
+  }
+
+  // 3. Unlocked governments: value positive delta over current government
+  for (const gId of unlocks.governments) {
+    if (gId === "anarchy") continue;
+    const candScore = scoreGovernmentForEmpire(gId, view, ownCities, ownUnits, ctx.warIntensity);
+    if (candScore > currentGovScore + 10) {
+      value += Math.min(90, (candScore - currentGovScore) * 0.9);
+    }
+  }
+
+  // 4. Unlocked tile extras (Railroad, Maglev, Farmland, Fortress, Airbase)
+  for (const extra of unlocks.extras) {
+    if (extra === "railroad") value += 70;
+    else if (extra === "farmland") value += 35;
+    else if (extra === "maglev") value += 30;
+    else value += 12;
+  }
+
+  // 5. Lookahead 1 hop in the tech DAG so prerequisites of high-value techs (like Monarchy/Republic/Railroad) get pulled forward
+  if (depth === 0) {
+    const nextKnown = new Set(known);
+    nextKnown.add(techId);
+    let bestChild = 0;
+    for (const nextId of Object.keys(TECHS) as TechId[]) {
+      if (nextKnown.has(nextId)) continue;
+      const reqs = getDirectTechPrereqs(nextId);
+      if (reqs.includes(techId) && reqs.every((r) => nextKnown.has(r))) {
+        const childVal = scoreTech(nextId, view, nextKnown, ownCities, ownUnits, ctx, 1);
+        if (childVal > bestChild) bestChild = childVal;
+      }
+    }
+    value += bestChild * 0.42;
+  }
+
+  const prereqCount = Math.max(1, getMissingPrereqChain(techId, known).length);
+  const bulbCost = Math.max(10, getTechBulbCost(techId, known.size));
+  return (value / (prereqCount * Math.pow(bulbCost / 20, 0.25)));
+}
+
+/**
+ * Picks the highest-utility available tech strictly from ruleset introspection.
+ */
+export function pickBestAvailableTech(
+  view: PlayerView,
+  known: ReadonlySet<TechId>,
+  ownCities: readonly CityView[],
+  ownUnits: readonly UnitView[],
+  ctx: ValuationContext,
+): TechId | null {
+  const avail = getAvailableTechs(known);
+  if (avail.length === 0) return null;
+  let best: TechId = avail[0]!;
+  let bestScore = -Infinity;
+  for (const t of avail) {
+    const s = scoreTech(t, view, known, ownCities, ownUnits, ctx, 0);
+    if (s > bestScore) {
+      bestScore = s;
+      best = t;
+    }
+  }
+  return best;
+}
+
+/**
+ * Picks the best unlocked government if switching yields a meaningful net gain over current government.
+ */
+export function pickBestGovernmentSwitch(
+  view: PlayerView,
+  known: ReadonlySet<TechId>,
+  ownCities: readonly CityView[],
+  ownUnits: readonly UnitView[],
+  warIntensity: number,
+): Exclude<GovernmentId, "anarchy"> | null {
+  if (view.self.government === "anarchy") return null;
+  const curGov = view.self.government;
+  const curScore = scoreGovernmentForEmpire(curGov, view, ownCities, ownUnits, warIntensity);
+  const hasStatueOfLiberty = view.builtWonders.some(
+    (w) => w.id === "statue_of_liberty" && w.ownerId === view.self.id,
+  );
+  // Require a clear margin to justify 1–3 turns of Anarchy (smaller margin if Statue of Liberty makes it instant)
+  const switchMargin = hasStatueOfLiberty ? 8 : Math.max(22, ownCities.length * 6);
+
+  let bestGov: Exclude<GovernmentId, "anarchy"> | null = null;
+  let bestScore = curScore + switchMargin;
+
+  for (const gId of GOVERNMENT_ORDER) {
+    if (gId === "anarchy" || gId === curGov) continue;
+    const gDef = GOVERNMENTS[gId];
+    if (gDef.techReq && !known.has(gDef.techReq)) continue;
+    const score = scoreGovernmentForEmpire(gId, view, ownCities, ownUnits, warIntensity);
+    if (score > bestScore) {
+      bestScore = score;
+      bestGov = gId;
+    }
+  }
+  return bestGov;
+}

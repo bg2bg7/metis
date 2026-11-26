@@ -25,9 +25,11 @@ export function getNextCultureTileThreshold(claimedCount: number): number {
  * covered by the city owner's cultural borders and are not impassable (eligible as next culture target).
  */
 export function getCultureExpandableTileIndices(state: GameState, city: CityState): number[] {
+  const alreadyClaimed = new Set(city.claimedTileIndices ?? []);
   const result: number[] = [];
   for (const hex of hexSpiral(city, CULTURE_CLAIM_RADIUS, state.topology)) {
     const idx = hexToIndex(hex, state.topology);
+    if (alreadyClaimed.has(idx)) continue;
     const tile = state.tiles[idx]!;
     if (tile.ownerId === city.ownerId) continue;
     if (TERRAINS[tile.terrain].isImpassable) continue;
@@ -78,10 +80,8 @@ export function processCityCultureExpansion(state: GameState, city: CityState): 
       }
     }
 
-    if (chosen === null) break;
-    if (!city.claimedTileIndices.includes(chosen)) {
-      city.claimedTileIndices.push(chosen);
-    }
+    if (chosen === null || city.claimedTileIndices.includes(chosen)) break;
+    city.claimedTileIndices.push(chosen);
     if (city.cultureTargetTileIdx === chosen) {
       city.cultureTargetTileIdx = null;
     }

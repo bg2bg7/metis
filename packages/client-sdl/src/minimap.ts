@@ -1,5 +1,5 @@
 import type { PlayerView } from "@arete/engine";
-import { hexToIndex, type HexCoord, type MapTopology, type TerrainId } from "@arete/shared";
+import { hexToIndex, NATIONS, type HexCoord, type MapTopology, type TerrainId } from "@arete/shared";
 import type { DrawTextFn } from "./city-modal";
 import { HEX_COL_STEP, HEX_ROW_STEP, type Camera } from "./hex-projection";
 import type { Sdl3Context } from "./sdl3";
@@ -64,7 +64,14 @@ const PLAYER_COLORS: readonly [number, number, number][] = [
   [245, 120, 185],
 ];
 
-function playerColor(playerId: number): [number, number, number] {
+function playerColor(playerId: number, view?: PlayerView): [number, number, number] {
+  if (view && playerId > 0) {
+    const p = view.players.find((pl) => pl.id === playerId);
+    if (p?.nationId) {
+      const c = NATIONS[p.nationId].color;
+      return [c[0], c[1], c[2]];
+    }
+  }
   return PLAYER_COLORS[playerId % PLAYER_COLORS.length] ?? [220, 220, 220];
 }
 
@@ -241,7 +248,7 @@ export class MinimapRenderer {
         let g = base[1];
         let b = base[2];
         if (tile.ownerId != null) {
-          const pc = playerColor(tile.ownerId);
+          const pc = playerColor(tile.ownerId, view);
           r = Math.round(r * 0.72 + pc[0] * 0.28);
           g = Math.round(g * 0.72 + pc[1] * 0.28);
           b = Math.round(b * 0.72 + pc[2] * 0.28);
@@ -259,7 +266,7 @@ export class MinimapRenderer {
     // Visible units (2x2 dots)
     for (const u of view.units) {
       if (u.transportId != null) continue;
-      const pc = playerColor(u.ownerId);
+      const pc = playerColor(u.ownerId, view);
       const ux = rect.mapX + (u.col + 0.5) * cellW - 1;
       const uy = rect.mapY + (u.row + 0.5) * cellH - 1;
       sdl.setDrawColor(pc[0], pc[1], pc[2], 255);
@@ -268,7 +275,7 @@ export class MinimapRenderer {
 
     // Cities (bright 4x4 squares with dark outline)
     for (const c of view.cities) {
-      const pc = playerColor(c.ownerId);
+      const pc = playerColor(c.ownerId, view);
       const cx = rect.mapX + (c.col + 0.5) * cellW - 2;
       const cy = rect.mapY + (c.row + 0.5) * cellH - 2;
       sdl.setDrawColor(10, 12, 18, 255);

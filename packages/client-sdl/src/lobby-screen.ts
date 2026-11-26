@@ -2,19 +2,26 @@ import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import {
   DEFAULT_MAPGEN_PARAMS,
+  getLeadersForNation,
+  LEADERS,
   MAP_SCRIPT_IDS,
   MAP_SCRIPT_META,
   MAP_SIZE_IDS,
   MAP_SIZE_PRESETS,
+  NATION_IDS,
+  NATIONS,
   RAINFALL_IDS,
   RESOURCE_DENSITY_IDS,
   SEA_LEVEL_IDS,
   START_BALANCE_IDS,
   TEMPERATURE_IDS,
+  TRAITS,
   WORLD_AGE_IDS,
+  type LeaderId,
   type MapGenParams,
   type MapScriptId,
   type MapSizeId,
+  type NationId,
   type RainfallId,
   type ResourceDensityId,
   type SeaLevelId,
@@ -50,6 +57,8 @@ export type LobbyLaunchAction =
   | {
       readonly kind: "start_local";
       readonly playerName: string;
+      readonly nationId?: NationId;
+      readonly leaderId?: LeaderId;
       readonly seed: number;
       readonly width: number;
       readonly height: number;
@@ -62,6 +71,8 @@ export type LobbyLaunchAction =
   | {
       readonly kind: "host_server";
       readonly playerName: string;
+      readonly nationId?: NationId;
+      readonly leaderId?: LeaderId;
       readonly port: number;
       readonly totalPlayers: number;
       readonly bots: number;
@@ -76,6 +87,8 @@ export type LobbyLaunchAction =
   | {
       readonly kind: "join_server";
       readonly playerName: string;
+      readonly nationId?: NationId;
+      readonly leaderId?: LeaderId;
       readonly url: string;
     }
   | {
@@ -105,6 +118,8 @@ export type LobbyHit =
   | { readonly kind: "toggle_barbarians" }
   | { readonly kind: "toggle_goody_huts" }
   | { readonly kind: "cycle_max_turns" }
+  | { readonly kind: "cycle_nation"; readonly delta: number }
+  | { readonly kind: "cycle_leader"; readonly delta: number }
   | { readonly kind: "bots_delta"; readonly delta: number }
   | { readonly kind: "total_players_delta"; readonly delta: number }
   | { readonly kind: "select_file"; readonly path: string }
@@ -150,6 +165,8 @@ export class LobbyController {
   screen: MenuScreen = "main_menu";
   focusedField: LobbyFieldId | null = null;
   playerName = "Player";
+  nationId: NationId | null = null; // null = Random
+  leaderId: LeaderId | null = null; // null = Random
   seedText = "42";
 
   // Map Generation parameters
@@ -281,6 +298,31 @@ export class LobbyController {
     this.maxTurns = MAX_TURN_PRESETS[nextIdx]!;
   }
 
+  cycleNation(delta: number): void {
+    const options: Array<NationId | null> = [null, ...NATION_IDS];
+    const idx = options.indexOf(this.nationId);
+    const nextIdx = (idx + delta + options.length) % options.length;
+    this.nationId = options[nextIdx] ?? null;
+    if (this.nationId) {
+      const leaders = getLeadersForNation(this.nationId);
+      this.leaderId = leaders[0]?.id ?? null;
+    } else {
+      this.leaderId = null;
+    }
+  }
+
+  cycleLeader(delta: number): void {
+    if (!this.nationId) {
+      this.leaderId = null;
+      return;
+    }
+    const leaders = getLeadersForNation(this.nationId);
+    const ids: Array<LeaderId | null> = leaders.map((l) => l.id);
+    const idx = ids.indexOf(this.leaderId);
+    const nextIdx = (idx + delta + ids.length) % ids.length;
+    this.leaderId = ids[nextIdx] ?? null;
+  }
+
   appendText(text: string): void {
     if (!this.focusedField || !text) return;
     switch (this.focusedField) {
@@ -335,10 +377,16 @@ export class LobbyController {
     const seed = Math.max(1, Number.parseInt(this.seedText, 10) || 42);
     const mapGen = this.getMapGenParams();
 
+    const nationPatch = {
+      ...(this.nationId ? { nationId: this.nationId } : {}),
+      ...(this.leaderId ? { leaderId: this.leaderId } : {}),
+    };
+
     if (this.screen === "new_game") {
       return {
         kind: "start_local",
         playerName: name,
+        ...nationPatch,
         seed,
         width: dims.width,
         height: dims.height,
@@ -359,6 +407,7 @@ export class LobbyController {
       return {
         kind: "host_server",
         playerName: name,
+        ...nationPatch,
         port,
         totalPlayers: this.hostTotalPlayers,
         bots: this.hostBots,
@@ -392,6 +441,7 @@ export class LobbyController {
     return {
       kind: "join_server",
       playerName: name,
+      ...nationPatch,
       url,
     };
   }
@@ -444,6 +494,12 @@ export class LobbyController {
         return { quit: false, launch: null };
       case "cycle_max_turns":
         this.cycleMaxTurns();
+        return { quit: false, launch: null };
+      case "cycle_nation":
+        this.cycleNation(hit.delta);
+        return { quit: false, launch: null };
+      case "cycle_leader":
+        this.cycleLeader(hit.delta);
         return { quit: false, launch: null };
       case "bots_delta":
         this.adjustBots(hit.delta);
@@ -885,7 +941,27 @@ export class LobbyRenderer {
         "playerName",
         drawText,
       );
-      y += 40;
+      y += 36;
+
+      // Nation selector
+      const selNation = lobby.nationId ? NATIONS[lobby.nationId] : null;
+      const nationLabel = selNation
+        ? `${selNation.name} (${TRAITS[selNation.traits[0]].shortLabel}/${TRAITS[selNation.traits[1]].shortLabel})`
+        : "Random Nation";
+      drawText("Nation:", leftX, y + 5, 190, 208, 232);
+      this.drawBtn(leftX + 118, y, 28, 26, "<", [48, 58, 78], [130, 155, 195], { kind: "cycle_nation", delta: -1 }, drawText, 9);
+      drawText(nationLabel, leftX + 152, y + 5, 245, 235, 175);
+      this.drawBtn(leftX + leftW - 28, y, 28, 26, ">", [48, 58, 78], [130, 155, 195], { kind: "cycle_nation", delta: 1 }, drawText, 9);
+      y += 32;
+
+      // Leader selector
+      const selLeader = lobby.leaderId ? LEADERS[lobby.leaderId] : null;
+      const leaderLabel = selLeader ? `${selLeader.name} (${selLeader.personality.archetype})` : "Random Leader";
+      drawText("Leader:", leftX, y + 5, 190, 208, 232);
+      this.drawBtn(leftX + 118, y, 28, 26, "<", [48, 58, 78], [130, 155, 195], { kind: "cycle_leader", delta: -1 }, drawText, 9);
+      drawText(leaderLabel.slice(0, 24), leftX + 152, y + 5, 210, 228, 248);
+      this.drawBtn(leftX + leftW - 28, y, 28, 26, ">", [48, 58, 78], [130, 155, 195], { kind: "cycle_leader", delta: 1 }, drawText, 9);
+      y += 34;
 
       drawText("AI Opponents:", leftX, y + 5, 190, 208, 232);
       this.drawBtn(leftX + 118, y, 32, 28, "-", [48, 58, 78], [130, 155, 195], { kind: "bots_delta", delta: -1 }, drawText, 11);

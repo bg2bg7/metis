@@ -1,0 +1,979 @@
+import {
+  computeTileYield,
+  findHexPath,
+  type CityGovernorFocus,
+  type CityView,
+  type GameEvent,
+  type OrderDraft,
+  type PlayerView,
+  type ProductionTarget,
+  type TileState,
+  type TileView,
+  type UnitView,
+} from "@arete/engine";
+import {
+  BUILDINGS,
+  getEffectiveBuildingBuildCost,
+  getEffectiveUnitBuildCost,
+  getRushBuyCost,
+  getUnitUpgradeCost,
+  getUpgradeTarget,
+  GOVERNMENTS,
+  hexDistance,
+  hexNeighbors,
+  hexSpiral,
+  hexToIndex,
+  isLandClass,
+  MAX_TRADE_ROUTES_PER_CITY,
+  TERRAINS,
+  UNIT_TYPES,
+  type BuildingId,
+  type HexCoord,
+  type TechId,
+} from "@arete/shared";
+import { pickDeficitMilitaryRole, type MilitaryRoleDeficit } from "./unit-groups";
+import {
+  getCitySizeCapFromBuildings,
+  getCityWaterProfile,
+  pickBestUnitForRole,
+  scoreBuildingForCity,
+  type CityRole,
+  type EmpirePosture,
+  type ValuationContext,
+} from "./valuation";
+import type { NeighborAssessment, WarPlan } from "./war-planner";
+
+/**
+ * Persistent fog-safe memory maintained per `StrategicAgent` across turns.
+ */
+export interface StrategicMemory {
+  warPlan: WarPlan | null;
+  cityRoles: Map<number, CityRole>;
+  hostilityByPlayer: Map<number, number>;
+  lastWarCheckTurn: number;
+}
+
+export function createStrategicMemory(): StrategicMemory {
+  return {
+    warPlan: null,
+    cityRoles: new Map(),
+    hostilityByPlayer: new Map(),
+    lastWarCheckTurn: 0,
+  };
+}
+
+/**
+ * Updates persistent memory from visible `GameEvent[]` (strictly fog-safe).
+ */
+export function updateMemoryFromEvents(
+  memory: StrategicMemory,
+  view: PlayerView,
+  events: readonly GameEvent[],
+): void {
+  const selfId = view.self.id;
+  for (const ev of events) {
+    if (ev.type === "city_captured" && ev.oldOwnerId === selfId) {
+      const prev = memory.hostilityByPlayer.get(ev.newOwnerId) ?? 0;
+      memory.hostilityByPlayer.set(ev.newOwnerId, prev + 3);
+    } else if (ev.type === "diplomacy_changed" && ev.state === "war") {
+      const other = ev.playerA === selfId ? ev.playerB : ev.playerB === selfId ? ev.playerA : null;
+      if (other !== null) {
+        const prev = memory.hostilityByPlayer.get(other) ?? 0;
+        memory.hostilityByPlayer.set(other, prev + 1);
+      }
+    }
+  }
+}
+
+/**
+ * Computes the fraction of tiles still `unknown` in `PlayerView`.
+ */
+export function computeUnknownFraction(view: PlayerView): number {
+  if (view.tiles.length === 0) return 0;
+  let unknown = 0;
+  for (const t of view.tiles) {
+    if (t.visibility === "unknown") unknown++;
+  }
+  return unknown / view.tiles.length;
+}
+
+/**
+ * Classifies each owned city dynamically into `core`, `fringe`, `frontier`, or `naval_hub`
+ * based on waste/corruption, threat proximity, size/potential, and coastal access.
+ */
+export function classifyCityRoles(
+  view: PlayerView,
+  ownCities: readonly CityView[],
+  enemyUnits: readonly UnitView[],
+  enemyCities: readonly CityView[],
+  hasRemoteTargets: boolean,
+): Map<number, CityRole> {
+  const roles = new Map<number, CityRole>();
+  if (ownCities.length === 0) return roles;
+
+  const capital = ownCities.find((c) => c.ownDetails?.buildings.includes("palace")) ?? ownCities[0]!;
+  let assignedNavalHubs = 0;
+  const maxNavalHubs = hasRemoteTargets ? Math.max(1, Math.min(2, Math.floor(ownCities.length / 2))) : 0;
+
+  for (const city of ownCities) {
+    const details = city.ownDetails;
+    if (!details) {
+      roles.set(city.id, "core");
+      continue;
+    }
+
+    const sum = details.summary;
+    const distCap = hexDistance(city, capital, view.topology);
+    const enemyThreatNear =
+      enemyUnits.some((e) => e.ownerId !== 0 && hexDistance(city, e, view.topology) <= 6) ||
+      enemyCities.some((ec) => ec.ownerId !== 0 && hexDistance(city, ec, view.topology) <= 7);
+
+    if (enemyThreatNear && city.id !== capital.id) {
+      roles.set(city.id, "frontier");
+      continue;
+    }
+
+    const wp = getCityWaterProfile(view, city);
+    if (hasRemoteTargets && wp.hasOcean && assignedNavalHubs < maxNavalHubs && (ownCities.length >= 2 || city.size >= 3)) {
+      roles.set(city.id, "naval_hub");
+      assignedNavalHubs++;
+      continue;
+    }
+
+    const wasteRatio = sum.shieldOutput > 0 ? sum.wasteShields / sum.shieldOutput : 0;
+    const corrRatio = sum.tradeOutput > 0 ? sum.corruptionTrade / sum.tradeOutput : 0;
+    const isHighCorruption = wasteRatio >= 0.35 || corrRatio >= 0.4 || distCap >= 10;
+
+    if (city.id === capital.id || (!isHighCorruption && (city.size >= 3 || distCap <= 5))) {
+      roles.set(city.id, "core");
+    } else {
+      roles.set(city.id, "fringe");
+    }
+  }
+
+  return roles;
+}
+
+/**
+ * Determines the empire's macro strategic posture ("nation as organism").
+ */
+export function computeEmpirePosture(
+  view: PlayerView,
+  ownCities: readonly CityView[],
+  warPlan: WarPlan | null,
+  unknownFraction: number,
+  openSitesAvailable: boolean,
+): EmpirePosture {
+  const activeWars = view.diplomacy.filter((d) => d.state === "war").length;
+  if (activeWars > 0) return "war";
+
+  // Victory push if Apollo Program is built or culture is high
+  const apolloBuilt = view.builtWonders.some((w) => w.id === "apollo_program");
+  if (apolloBuilt || view.self.culture >= 7500) {
+    return "victory_push";
+  }
+
+  if (warPlan?.phase === "mobilize") {
+    return "mobilize";
+  }
+
+  // Expand while fertile room exists and empire hasn't saturated early growth
+  if (openSitesAvailable && (ownCities.length < 6 || unknownFraction > 0.45)) {
+    return "expand";
+  }
+
+  return "develop";
+}
+
+/**
+ * Chooses the optimal engine `CityGovernorFocus` for a city given its role, size cap, and empire posture.
+ */
+export function chooseCityGovernorFocus(
+  view: PlayerView,
+  city: CityView,
+  role: CityRole,
+  posture: EmpirePosture,
+): CityGovernorFocus {
+  const details = city.ownDetails;
+  if (!details) return "balanced";
+  const cap = getCitySizeCapFromBuildings(details.buildings);
+  const gov = GOVERNMENTS[view.self.government];
+
+  // If city can celebrate profitably in Republic/Democracy/Federation/Monarchy
+  if (
+    gov.celebrateTradeBonus &&
+    city.size >= 3 &&
+    city.size < cap &&
+    !details.summary.inDisorder &&
+    posture !== "war" &&
+    role === "core" &&
+    view.self.luxuryRate >= 20
+  ) {
+    return "celebrate";
+  }
+
+  if (role === "frontier") {
+    return city.size <= 3 ? "growth" : "production";
+  }
+
+  if (role === "fringe") {
+    if (city.size >= cap) {
+      return view.self.netGoldPerTurn < 5 ? "gold" : "science";
+    }
+    return city.size < 4 ? "growth" : "balanced";
+  }
+
+  if (role === "naval_hub") {
+    return city.size <= 3 ? "growth" : posture === "war" || posture === "mobilize" ? "production" : "balanced";
+  }
+
+  // Core city: grow rapidly until size 4 before shifting into pure production
+  if (city.size < 4) {
+    return "growth";
+  }
+  if (posture === "war" || posture === "mobilize" || posture === "victory_push") {
+    return "production";
+  }
+  if (city.size >= cap) {
+    return view.self.netGoldPerTurn < 5 ? "gold" : "science";
+  }
+  return "balanced";
+}
+
+/**
+ * Evaluates a candidate city site using `computeTileYield()` over the 19-tile city radius.
+ * Zero hardcoded terrain yield constants.
+ */
+export function scoreCitySiteDynamic(
+  view: PlayerView,
+  coord: HexCoord,
+  existingCities: readonly HexCoord[],
+): number {
+  const center = view.tiles[hexToIndex(coord, view.topology)];
+  if (!center?.terrain || !TERRAINS[center.terrain].canFoundCity) return -999;
+
+  // Enforce comfortable spacing (>= 3 hexes) and penalize overlap with existing cities
+  let minCityDist = 99;
+  for (const c of existingCities) {
+    const d = hexDistance(coord, c, view.topology);
+    if (d < 3) return -999;
+    if (d < minCityDist) minCityDist = d;
+  }
+
+  let score = 0;
+  let hasFreshWater = false;
+  let hasOcean = false;
+  const gov = view.self.government;
+
+  for (const h of hexSpiral(coord, 2, view.topology)) {
+    const t = view.tiles[hexToIndex(h, view.topology)];
+    if (!t?.terrain) continue;
+    const isCenter = h.col === coord.col && h.row === coord.row;
+    const dist = hexDistance(coord, h, view.topology);
+    const extras = new Set(t.extras ?? []);
+    if (dist <= 1 && (extras.has("river") || t.terrain === "lake")) hasFreshWater = true;
+    if (dist === 1 && (t.terrain === "ocean" || t.terrain === "deep_ocean")) hasOcean = true;
+
+    const simTile: TileState = {
+      col: h.col,
+      row: h.row,
+      terrain: t.terrain,
+      resource: t.resource ?? null,
+      extras,
+      ownerId: t.ownerId ?? null,
+      fortressOwnerId: null,
+      continentId: 0,
+    };
+    const y = computeTileYield(simTile, gov, isCenter);
+    const tileVal = y.food * 3.2 + y.shields * 2.5 + y.trade * 1.4;
+    score += isCenter ? tileVal * 1.4 : dist === 1 ? tileVal * 1.1 : tileVal * 0.85;
+  }
+
+  if (hasFreshWater) score += 14;
+  if (hasOcean) score += 6;
+  // Prefer compact-yet-non-overlapping expansion (distance 4–6 from existing cities)
+  if (existingCities.length > 0) {
+    if (minCityDist >= 4 && minCityDist <= 6) score += 8;
+    else if (minCityDist > 8) score -= (minCityDist - 8) * 2;
+  }
+
+  return score;
+}
+
+export function findBestCitySiteDynamic(
+  view: PlayerView,
+  from: HexCoord,
+  existingCities: readonly HexCoord[],
+  enemyUnits: readonly UnitView[],
+  searchRadius = 7,
+): { coord: HexCoord; score: number } | null {
+  let best: { coord: HexCoord; score: number } | null = null;
+  for (const h of hexSpiral(from, searchRadius, view.topology)) {
+    const rawScore = scoreCitySiteDynamic(view, h, existingCities);
+    if (rawScore < 20) continue;
+    // Penalize sites near visible enemies
+    const nearEnemy = enemyUnits.some((e) => hexDistance(h, e, view.topology) <= 3);
+    const dist = hexDistance(from, h, view.topology);
+    const adjScore = rawScore - dist * 4.5 - (nearEnemy ? 40 : 0);
+    if (!best || adjScore > best.score) {
+      best = { coord: h, score: adjScore };
+    }
+  }
+  return best;
+}
+
+/**
+ * Counts how many workable land tiles in our cities still benefit from worker improvements.
+ */
+function countUnimprovedWorkedTiles(view: PlayerView, ownCities: readonly CityView[]): number {
+  let count = 0;
+  for (const c of ownCities) {
+    if (!c.ownDetails) continue;
+    for (const idx of c.ownDetails.workedTileIndices) {
+      const t = view.tiles[idx];
+      if (!t?.terrain || TERRAINS[t.terrain].isWater) continue;
+      const extras = t.extras ?? [];
+      if (
+        extras.includes("pollution") ||
+        extras.includes("fallout") ||
+        (!extras.includes("road") && !extras.includes("railroad") && !extras.includes("maglev")) ||
+        (TERRAINS[t.terrain].canIrrigate && !extras.includes("irrigation") && !extras.includes("farmland") && !extras.includes("mine")) ||
+        (TERRAINS[t.terrain].canMine && !extras.includes("mine") && !extras.includes("irrigation"))
+      ) {
+        count++;
+      }
+    }
+  }
+  return count;
+}
+
+/**
+ * Dynamically selects a city's production target using ruleset introspection (`valuation.ts`),
+ * city role (`core` / `fringe` / `frontier` / `naval_hub`), empire posture, and military deficits.
+ */
+export function chooseCityProductionDynamic(
+  view: PlayerView,
+  city: CityView,
+  role: CityRole,
+  ownCities: readonly CityView[],
+  ownUnits: readonly UnitView[],
+  enemyUnits: readonly UnitView[],
+  ctx: ValuationContext,
+  deficit: MilitaryRoleDeficit,
+  isTopProdCity: boolean,
+  plannedWonders: ReadonlySet<BuildingId>,
+  plannedSettlers: number,
+  plannedWorkers: number,
+  plannedExplorers: number,
+  unknownFraction: number,
+  openSitesAvailable: boolean,
+): ProductionTarget {
+  const details = city.ownDetails!;
+  const gov = view.self.government;
+  const wp = getCityWaterProfile(view, city);
+  const unitOpts = { isCoastal: wp.hasWater, manhattanBuilt: view.manhattanProjectBuilt, nationId: view.self.nationId };
+
+  const bestDefender = pickBestUnitForRole("defender", ctx.knownTechs, gov, unitOpts) ?? "warriors";
+  const bestAttacker = pickBestUnitForRole("attacker", ctx.knownTechs, gov, unitOpts) ?? bestDefender;
+
+  // 1. Emergency local garrison if city has 0 defenders
+  const garrisonHere = ownUnits.filter(
+    (u) =>
+      u.col === city.col &&
+      u.row === city.row &&
+      isLandClass(UNIT_TYPES[u.type].unitClass) &&
+      UNIT_TYPES[u.type].defense >= 1 &&
+      !UNIT_TYPES[u.type].canFoundCity &&
+      !UNIT_TYPES[u.type].canWorkTiles,
+  );
+  if (garrisonHere.length === 0) {
+    return { kind: "unit", id: bestDefender };
+  }
+
+  // 2. Frontier city under immediate enemy threat builds defender
+  const immediateThreat = enemyUnits.some((e) => hexDistance(city, e, view.topology) <= 3);
+  if (immediateThreat && garrisonHere.length < 2) {
+    return { kind: "unit", id: bestDefender };
+  }
+
+  // 2b. Production commitment inertia: avoid thrashing mid-build once >= 25% shields are invested
+  const curProd = details.production;
+  const curCost =
+    curProd.kind === "unit"
+      ? getEffectiveUnitBuildCost(curProd.id, view.self.nationId)
+      : getEffectiveBuildingBuildCost(curProd.id, view.self.nationId);
+  const curIsCap = curProd.kind === "building" && BUILDINGS[curProd.id].isCapitalization;
+  if (!curIsCap && details.shieldStock >= Math.max(8, Math.floor(curCost * 0.25))) {
+    return curProd;
+  }
+
+  // 3. Expansion: Settlers (safe non-frontier cities keep expanding even during distant wars)
+  const bestSettler = pickBestUnitForRole("settler", ctx.knownTechs, gov, unitOpts);
+  if (bestSettler && openSitesAvailable && !immediateThreat && role !== "frontier") {
+    const popCost = UNIT_TYPES[bestSettler].popCost;
+    const curSettlers = ownUnits.filter((u) => UNIT_TYPES[u.type].canFoundCity).length + plannedSettlers;
+    const desiredSettlers =
+      ownCities.length < 5 ? 2 : ctx.posture === "expand" ? 2 : ctx.posture === "war" ? 0 : 1;
+    if (city.size >= popCost + 1 && curSettlers < desiredSettlers && (role === "fringe" || ownCities.length < 6)) {
+      return { kind: "unit", id: bestSettler };
+    }
+  }
+
+  // 4. Dedicated explorer only if we have zero explorers and map is still mostly unknown
+  const curExplorers =
+    ownUnits.filter(
+      (u) =>
+        u.standingOrder?.autoMode === "explore" ||
+        (UNIT_TYPES[u.type].igTer && !UNIT_TYPES[u.type].canFoundCity && !UNIT_TYPES[u.type].canWorkTiles),
+    ).length + plannedExplorers;
+  if (curExplorers === 0 && unknownFraction > 0.5 && ownCities.length <= 3 && !immediateThreat && view.turn >= 8) {
+    const expUnit = pickBestUnitForRole("explorer", ctx.knownTechs, gov, unitOpts);
+    if (expUnit) return { kind: "unit", id: expUnit };
+  }
+
+  // 5. Workers / Engineers scaled dynamically to unimproved worked tiles
+  const bestWorker = pickBestUnitForRole("worker", ctx.knownTechs, gov, unitOpts);
+  if (bestWorker && !immediateThreat) {
+    const curWorkers =
+      ownUnits.filter((u) => UNIT_TYPES[u.type].canWorkTiles && !UNIT_TYPES[u.type].canFoundCity).length +
+      plannedWorkers;
+    const unimproved = countUnimprovedWorkedTiles(view, ownCities);
+    const desiredWorkers = Math.min(
+      Math.ceil(ownCities.length * 1.25),
+      Math.max(ownCities.length, Math.ceil(unimproved / 3)),
+    );
+    if (curWorkers < desiredWorkers && (role === "fringe" || city.size >= 2)) {
+      return { kind: "unit", id: bestWorker };
+    }
+  }
+
+  // 6. Score all legal buildings & wonders dynamically from ruleset stats
+  let bestBuilding: BuildingId | null = null;
+  let bestBuildingScore = 0;
+  for (const bId of Object.keys(BUILDINGS) as BuildingId[]) {
+    const s = scoreBuildingForCity(
+      bId,
+      view,
+      city,
+      ownCities,
+      role,
+      ctx,
+      isTopProdCity,
+      plannedWonders,
+    );
+    if (s > bestBuildingScore) {
+      bestBuildingScore = s;
+      bestBuilding = bId;
+    }
+  }
+
+  // 7. Score needed military / trade / diplomat unit
+  const neededMilRole = pickDeficitMilitaryRole(deficit, role);
+  let milScore = 0;
+  let milUnit: ProductionTarget | null = null;
+  if (neededMilRole) {
+    const uId = pickBestUnitForRole(neededMilRole, ctx.knownTechs, gov, unitOpts);
+    if (uId) {
+      milUnit = { kind: "unit", id: uId };
+      const urgency =
+        ctx.posture === "war"
+          ? 28
+          : ctx.posture === "mobilize"
+            ? 24
+            : role === "frontier"
+              ? 22
+              : role === "naval_hub" && (neededMilRole === "transport" || neededMilRole === "naval_escort")
+                ? 20
+                : 12;
+      const turns =
+        getEffectiveUnitBuildCost(uId, view.self.nationId) / Math.max(1, details.summary.shieldSurplus);
+      milScore = urgency / Math.pow(Math.max(1, turns), 0.35);
+    }
+  }
+
+  // 8. Consider Trade Caravan / Freight if peaceful foreign partners exist and city has free trade route slots
+  const hasPeacefulForeign = view.diplomacy.some((d) => d.state === "peace" || d.state === "alliance");
+  if (
+    hasPeacefulForeign &&
+    role === "core" &&
+    ctx.posture === "develop" &&
+    details.tradeRoutes.length < MAX_TRADE_ROUTES_PER_CITY
+  ) {
+    const tradeUnit = pickBestUnitForRole("trade", ctx.knownTechs, gov, unitOpts);
+    const curTraders = ownUnits.filter((u) => UNIT_TYPES[u.type].canEstablishTradeRoute).length;
+    if (tradeUnit && curTraders < 2 && bestBuildingScore < 18 && milScore < 16) {
+      return { kind: "unit", id: tradeUnit };
+    }
+  }
+
+  // Pick winner between top building/wonder and top military unit
+  if (bestBuilding && bestBuildingScore >= milScore && bestBuildingScore >= 7) {
+    return { kind: "building", id: bestBuilding };
+  }
+  if (milUnit) {
+    return milUnit;
+  }
+  if (bestBuilding && bestBuildingScore > 0) {
+    return { kind: "building", id: bestBuilding };
+  }
+
+  // Fallback: best attacker or defender
+  return { kind: "unit", id: bestAttacker };
+}
+
+/**
+ * Dynamic Tax / Luxury / Science optimizer driven by actual city disorder/celebration state and treasury health.
+ */
+export function planDynamicTaxRates(
+  draft: OrderDraft,
+  view: PlayerView,
+  ownCities: readonly CityView[],
+): void {
+  if (view.self.government === "anarchy") return;
+  const gov = GOVERNMENTS[view.self.government];
+  const maxRate = gov.maxRatePct;
+
+  const disordered = ownCities.filter((c) => c.ownDetails?.summary.inDisorder).length;
+  const unhappyCities = ownCities.filter((c) => (c.ownDetails?.summary.unhappyCitizens ?? 0) > 0).length;
+  const celebratable = ownCities.filter((c) => c.size >= 3).length;
+
+  let targetLux = 0;
+  if (disordered >= 2) targetLux = Math.min(maxRate, 30);
+  else if (disordered === 1) targetLux = Math.min(maxRate, 20);
+  else if (gov.celebrateTradeBonus && celebratable >= 2 && view.self.gold >= 100 && view.self.netGoldPerTurn >= 0) {
+    targetLux = Math.min(maxRate, 20);
+  } else if (unhappyCities >= Math.ceil(ownCities.length * 0.6) && ownCities.length >= 3) {
+    targetLux = Math.min(maxRate, 10);
+  }
+
+  let targetTax = 20;
+  if (view.self.gold + view.self.netGoldPerTurn < 15) {
+    targetTax = Math.min(maxRate, 60);
+  } else if (view.self.netGoldPerTurn < 0 && view.self.gold < 90) {
+    targetTax = Math.min(maxRate, 50);
+  } else if (view.self.netGoldPerTurn < 3 && view.self.gold < 160) {
+    targetTax = Math.min(maxRate, 40);
+  } else if (view.self.gold < 220) {
+    targetTax = Math.min(maxRate, 30);
+  } else if (view.self.gold >= 380 && view.self.netGoldPerTurn >= 10) {
+    targetTax = Math.min(maxRate, 10);
+  }
+
+  targetTax = Math.min(maxRate, Math.max(0, targetTax));
+  if (targetTax + targetLux > 100) {
+    targetTax = Math.max(0, 100 - targetLux);
+  }
+
+  let targetSci = Math.max(0, 100 - targetTax - targetLux);
+  if (targetSci > maxRate) {
+    const excess = targetSci - maxRate;
+    targetSci = maxRate;
+    const addTax = Math.min(excess, maxRate - targetTax);
+    targetTax += addTax;
+    const rem = excess - addTax;
+    if (rem > 0) targetLux = Math.min(maxRate, targetLux + rem);
+  }
+
+  targetTax = Math.round(targetTax / 10) * 10;
+  targetLux = Math.round(targetLux / 10) * 10;
+  targetSci = 100 - targetTax - targetLux;
+
+  if (
+    targetTax >= 0 &&
+    targetLux >= 0 &&
+    targetSci >= 0 &&
+    targetTax <= maxRate &&
+    targetLux <= maxRate &&
+    targetSci <= maxRate &&
+    targetTax + targetLux + targetSci === 100 &&
+    (targetTax !== view.self.taxRate || targetLux !== view.self.luxuryRate || targetSci !== view.self.scienceRate)
+  ) {
+    draft.patchEmpireOrder({ taxRates: { tax: targetTax, luxury: targetLux, science: targetSci } });
+  }
+}
+
+/**
+ * Rush-buy & unit upgrade budget allocator.
+ */
+export function planEconomySpending(
+  draft: OrderDraft,
+  view: PlayerView,
+  ownCities: readonly CityView[],
+  ownUnits: readonly UnitView[],
+  enemyUnits: readonly UnitView[],
+  known: ReadonlySet<TechId>,
+  orderedUnits: Set<number>,
+): void {
+  let budgetGold = view.self.gold;
+
+  // 1. Emergency defender rush-buy for threatened undefended cities
+  for (const city of ownCities) {
+    if (!city.ownDetails || city.ownDetails.boughtThisTurn || city.ownDetails.summary.inDisorder) continue;
+    const prod = city.ownDetails.production;
+    if (prod.kind !== "unit") continue;
+    const enemyNear = enemyUnits.some((e) => hexDistance(city, e, view.topology) <= 3);
+    const garrison = ownUnits.filter(
+      (u) => u.col === city.col && u.row === city.row && UNIT_TYPES[u.type].defense >= 1,
+    ).length;
+    if (!enemyNear || garrison > 0) continue;
+
+    const cost = getRushBuyCost(
+      Math.max(0, getEffectiveUnitBuildCost(prod.id, view.self.nationId) - city.ownDetails.shieldStock),
+      city.ownDetails.shieldStock,
+      "unit",
+    );
+    if (cost > 0 && budgetGold >= cost + 10) {
+      draft.patchCityOrder(city.id, { buyProduction: true });
+      budgetGold -= cost;
+    }
+  }
+
+  // 2. Upgrade obsolete units stationed in owned cities
+  const ownCitySet = new Set(ownCities.map((c) => hexToIndex(c, view.topology)));
+  for (const unit of ownUnits) {
+    if (orderedUnits.has(unit.id) || unit.movesLeft <= 0 || unit.workerTask || unit.transportId !== null) continue;
+    if (!ownCitySet.has(hexToIndex(unit, view.topology))) continue;
+    const upgTarget = getUpgradeTarget(unit.type, known);
+    if (!upgTarget) continue;
+    const cost = getUnitUpgradeCost(unit.type, upgTarget, known.has("invention"));
+    if (budgetGold >= cost + 50) {
+      draft.setUnitOrder({ unitId: unit.id, action: { kind: "upgrade" } });
+      orderedUnits.add(unit.id);
+      budgetGold -= cost;
+    }
+  }
+
+  // 3. Surplus treasury rush-buy for high-progress non-wonder improvements
+  for (const city of ownCities) {
+    if (!city.ownDetails || city.ownDetails.boughtThisTurn || city.ownDetails.summary.inDisorder) continue;
+    const prod = city.ownDetails.production;
+    if (prod.kind === "building") {
+      const def = BUILDINGS[prod.id];
+      if (def.isCapitalization || def.isGreatWonder || def.isSmallWonder) continue;
+      const effCost = getEffectiveBuildingBuildCost(prod.id, view.self.nationId);
+      if (city.ownDetails.shieldStock < Math.floor(effCost * 0.45)) continue;
+      const cost = getRushBuyCost(Math.max(0, effCost - city.ownDetails.shieldStock), city.ownDetails.shieldStock, "improvement");
+      if (cost > 0 && budgetGold >= cost + 220) {
+        draft.patchCityOrder(city.id, { buyProduction: true });
+        budgetGold -= cost;
+      }
+    }
+  }
+}
+
+/**
+ * Delegates Workers to engine `auto_worker`, Explorers to engine `auto_explore`,
+ * and orders Settlers, Caravans/Freight, and Diplomats/Spies.
+ */
+export function planCivilianAndAutomationUnits(
+  draft: OrderDraft,
+  view: PlayerView,
+  ownCities: readonly CityView[],
+  ownUnits: readonly UnitView[],
+  enemyUnits: readonly UnitView[],
+  orderedUnits: Set<number>,
+  explorerIds: ReadonlySet<number>,
+): void {
+  const plannedCitySites: HexCoord[] = view.cities.map((c) => ({ col: c.col, row: c.row }));
+  const enemySet = new Set(enemyUnits.map((e) => hexToIndex(e, view.topology)));
+
+  const pathSafe = (unit: UnitView, goal: HexCoord): HexCoord[] | null => {
+    const goalIdx = hexToIndex(goal, view.topology);
+    const path = findHexPath(
+      { col: unit.col, row: unit.row },
+      goal,
+      unit.type,
+      view.topology,
+      (idx) => {
+        const t: TileView = view.tiles[idx]!;
+        return { terrain: t.terrain, extras: t.extras, blocked: idx !== goalIdx && enemySet.has(idx) };
+      },
+      120,
+    );
+    if (!path || path.length === 0) return null;
+    return path.slice(0, Math.max(1, UNIT_TYPES[unit.type].moveRate));
+  };
+
+  for (const unit of ownUnits) {
+    if (orderedUnits.has(unit.id) || unit.transportId !== null) continue;
+    const def = UNIT_TYPES[unit.type];
+    const here: HexCoord = { col: unit.col, row: unit.row };
+    const adjEnemy = enemyUnits.some((e) => hexDistance(here, e, view.topology) <= 1);
+
+    // 1. Workers & Engineers -> delegate to shared engine Auto-Worker!
+    if (def.canWorkTiles && !def.canFoundCity) {
+      if (adjEnemy && unit.movesLeft > 0) {
+        // Emergency flee toward nearest own city
+        const safeCity = [...ownCities].sort(
+          (a, b) => hexDistance(here, a, view.topology) - hexDistance(here, b, view.topology),
+        )[0];
+        if (safeCity && (safeCity.col !== here.col || safeCity.row !== here.row)) {
+          const flee = pathSafe(unit, { col: safeCity.col, row: safeCity.row });
+          if (flee && flee.length > 0) {
+            draft.setUnitOrder({ unitId: unit.id, path: flee });
+            orderedUnits.add(unit.id);
+            continue;
+          }
+        }
+      }
+      // If not already in auto_worker standing order, arm engine auto_worker!
+      if (unit.standingOrder?.autoMode !== "worker" && !unit.workerTask) {
+        draft.setUnitOrder({ unitId: unit.id, action: { kind: "auto_worker" } });
+      }
+      orderedUnits.add(unit.id);
+      continue;
+    }
+
+    // 2. Dedicated Explorers -> delegate to shared engine Auto-Explore!
+    if (explorerIds.has(unit.id)) {
+      if (adjEnemy && unit.movesLeft > 0) {
+        // Step away from danger
+        const safeNb = hexNeighbors(here, view.topology).find((n) => {
+          const t = view.tiles[hexToIndex(n, view.topology)];
+          if (!t?.terrain || TERRAINS[t.terrain].isWater || TERRAINS[t.terrain].isImpassable) return false;
+          return !enemyUnits.some((e) => hexDistance(n, e, view.topology) <= 1);
+        });
+        if (safeNb) {
+          draft.setUnitOrder({ unitId: unit.id, path: [safeNb] });
+          orderedUnits.add(unit.id);
+          continue;
+        }
+      }
+      if (unit.standingOrder?.autoMode !== "explore") {
+        draft.setUnitOrder({ unitId: unit.id, action: { kind: "auto_explore" } });
+      }
+      orderedUnits.add(unit.id);
+      continue;
+    }
+
+    if (unit.movesLeft <= 0 || unit.workerTask) continue;
+
+    // 3. Settlers -> found city at best scored site (or explore if none visible yet)
+    if (def.canFoundCity) {
+      const hereScore = scoreCitySiteDynamic(view, here, plannedCitySites);
+      const mustFoundCapital = ownCities.length === 0 && hereScore > 0;
+      const threshold = ownCities.length < 4 ? 20 : 26;
+      if ((mustFoundCapital || hereScore >= threshold) && !adjEnemy) {
+        plannedCitySites.push(here);
+        draft.setUnitOrder({ unitId: unit.id, action: { kind: "found_city" } });
+        orderedUnits.add(unit.id);
+        continue;
+      }
+      const best = findBestCitySiteDynamic(view, here, plannedCitySites, enemyUnits, 8);
+      if (best) {
+        if (best.coord.col === here.col && best.coord.row === here.row) {
+          plannedCitySites.push(here);
+          draft.setUnitOrder({ unitId: unit.id, action: { kind: "found_city" } });
+          orderedUnits.add(unit.id);
+          continue;
+        }
+        const path = pathSafe(unit, best.coord);
+        if (path && path.length > 0) {
+          draft.setUnitOrder({ unitId: unit.id, path });
+          orderedUnits.add(unit.id);
+          continue;
+        }
+      }
+      // Fallback: auto-explore to uncover fertile territory
+      if (unit.standingOrder?.autoMode !== "explore") {
+        draft.setUnitOrder({ unitId: unit.id, action: { kind: "auto_explore" } });
+      }
+      orderedUnits.add(unit.id);
+      continue;
+    }
+
+    // 4. Caravans / Freight -> establish foreign trade route with peaceful neighbor
+    if (def.canEstablishTradeRoute) {
+      const peacefulIds = new Set(
+        view.diplomacy.filter((d) => d.state === "peace" || d.state === "alliance").map((d) => d.playerId),
+      );
+      const foreignCities = view.cities
+        .filter((c) => peacefulIds.has(c.ownerId))
+        .sort((a, b) => hexDistance(here, a, view.topology) - hexDistance(here, b, view.topology));
+      const target = foreignCities[0];
+      if (target) {
+        if (hexDistance(here, target, view.topology) <= 1) {
+          draft.setUnitOrder({
+            unitId: unit.id,
+            action: { kind: "establish_trade_route", targetCityId: target.id },
+          });
+          orderedUnits.add(unit.id);
+          continue;
+        }
+        const path = pathSafe(unit, { col: target.col, row: target.row });
+        if (path && path.length > 0) {
+          draft.setUnitOrder({ unitId: unit.id, path });
+          orderedUnits.add(unit.id);
+          continue;
+        }
+      }
+      orderedUnits.add(unit.id);
+      continue;
+    }
+
+    // 5. Diplomats / Spies -> establish embassies or steal tech / investigate war targets
+    if (def.isDiplomat || def.isSpy) {
+      const needsEmbassy = new Set(
+        view.diplomacy.filter((d) => d.state !== "no_contact" && !d.hasEmbassy).map((d) => d.playerId),
+      );
+      const warIds = new Set(view.diplomacy.filter((d) => d.state === "war").map((d) => d.playerId));
+      const targetCity = view.cities
+        .filter((c) => needsEmbassy.has(c.ownerId) || warIds.has(c.ownerId))
+        .sort((a, b) => hexDistance(here, a, view.topology) - hexDistance(here, b, view.topology))[0];
+      if (targetCity) {
+        if (hexDistance(here, targetCity, view.topology) <= 1) {
+          if (needsEmbassy.has(targetCity.ownerId)) {
+            draft.setUnitOrder({
+              unitId: unit.id,
+              action: { kind: "establish_embassy", targetCityId: targetCity.id },
+            });
+          } else {
+            draft.setUnitOrder({
+              unitId: unit.id,
+              action: { kind: "diplomat_action", action: "steal_tech", targetCityId: targetCity.id },
+            });
+          }
+          orderedUnits.add(unit.id);
+          continue;
+        }
+        const path = pathSafe(unit, { col: targetCity.col, row: targetCity.row });
+        if (path && path.length > 0) {
+          draft.setUnitOrder({ unitId: unit.id, path });
+          orderedUnits.add(unit.id);
+          continue;
+        }
+      }
+      orderedUnits.add(unit.id);
+    }
+  }
+}
+
+/**
+ * Proactive diplomacy driven by neighbor power assessments, war plan readiness, and Senate rules.
+ */
+export function planSmartDiplomacy(
+  draft: OrderDraft,
+  view: PlayerView,
+  ownCities: readonly CityView[],
+  ownUnits: readonly UnitView[],
+  enemyCities: readonly CityView[],
+  enemyUnits: readonly UnitView[],
+  neighbors: readonly NeighborAssessment[],
+  warPlan: WarPlan | null,
+  assaultReady: boolean,
+): void {
+  const selfScore = Math.max(1, view.self.score);
+  const activeWarPartners = neighbors.filter((n) => n.relation === "war");
+  const neighborById = new Map(neighbors.map((n) => [n.playerId, n]));
+  const gov = GOVERNMENTS[view.self.government];
+
+  // 1. Evaluate incoming treaty proposals
+  for (const treaty of view.treaties) {
+    if (treaty.toPlayerId !== view.self.id) continue;
+    const nb = neighborById.get(treaty.fromPlayerId);
+    const senderStronger = nb ? nb.powerRatio < 0.85 : false;
+    const multiFrontWar = activeWarPartners.length >= 2;
+
+    let goldDemanded = 0;
+    let goldOffered = 0;
+    let techDemanded = 0;
+    let techOffered = 0;
+    let proposesPeace = false;
+    let hasPositive = false;
+
+    for (const c of treaty.clauses) {
+      if (c.kind === "cease_fire" || c.kind === "peace") {
+        proposesPeace = true;
+        hasPositive = true;
+      } else if (c.kind === "alliance" || c.kind === "embassy" || c.kind === "map" || c.kind === "shared_vision") {
+        hasPositive = true;
+      } else if (c.kind === "gold") {
+        if (c.fromPlayerId === view.self.id) goldDemanded += c.amount;
+        else if (c.toPlayerId === view.self.id) goldOffered += c.amount;
+      } else if (c.kind === "tech") {
+        if (c.fromPlayerId === view.self.id) techDemanded++;
+        else if (c.toPlayerId === view.self.id) techOffered++;
+      }
+    }
+
+    const besiegingSender =
+      proposesPeace &&
+      !senderStronger &&
+      !multiFrontWar &&
+      enemyCities.some(
+        (ec) =>
+          ec.ownerId === treaty.fromPlayerId &&
+          ownUnits.some((u) => UNIT_TYPES[u.type].attack > 0 && hexDistance(u, ec, view.topology) <= 2),
+      );
+
+    const maxGold = Math.floor(view.self.gold * (senderStronger || multiFrontWar ? 0.38 : 0.18));
+    const fairGold = goldDemanded <= maxGold + goldOffered + techOffered * 45;
+    const fairTech = techDemanded <= techOffered + Math.floor(goldOffered / 50) + (senderStronger && proposesPeace ? 1 : 0);
+
+    const accept = !besiegingSender && fairGold && fairTech && (hasPositive || goldOffered > 0 || techOffered > 0);
+    draft.addRespondTreaty(treaty.id, accept);
+  }
+
+  // 2. Proactive proposals & war declarations
+  const pendingTo = new Set(
+    view.treaties.filter((t) => t.fromPlayerId === view.self.id).map((t) => t.toPlayerId),
+  );
+  const ownThreatened = ownCities.some((c) =>
+    enemyUnits.some((e) => e.ownerId !== 0 && hexDistance(c, e, view.topology) <= 4),
+  );
+
+  for (const nb of neighbors) {
+    if (pendingTo.has(nb.playerId)) continue;
+    const rel = view.diplomacy.find((d) => d.playerId === nb.playerId);
+    if (!rel) continue;
+
+    // Mutual embassy with non-hostile neighbors
+    if (
+      (rel.state === "peace" || rel.state === "alliance" || rel.state === "cease_fire") &&
+      !rel.hasEmbassy &&
+      view.turn % 4 === view.self.id % 4
+    ) {
+      draft.addProposeTreaty(nb.playerId, [
+        { kind: "embassy", fromPlayerId: view.self.id, toPlayerId: nb.playerId },
+        { kind: "embassy", fromPlayerId: nb.playerId, toPlayerId: view.self.id },
+      ]);
+      continue;
+    }
+
+    // Seek cease-fire if outmatched or fighting multi-front wars while threatened
+    if (
+      rel.state === "war" &&
+      (nb.powerRatio < 0.72 || (activeWarPartners.length >= 2 && ownThreatened)) &&
+      view.turn % 5 === 0
+    ) {
+      draft.addProposeTreaty(nb.playerId, [{ kind: "cease_fire" }]);
+      continue;
+    }
+
+    // Propose alliance with a peaceful peer when at war with someone else
+    if (
+      rel.state === "peace" &&
+      activeWarPartners.length >= 1 &&
+      nb.theirScore >= selfScore * 0.75 &&
+      view.turn % 6 === 0
+    ) {
+      draft.addProposeTreaty(nb.playerId, [{ kind: "alliance" }]);
+      continue;
+    }
+
+    // Declare war ONLY when our WarPlan is mobilized and the Assault Group is rallied and ready!
+    if (
+      warPlan &&
+      warPlan.phase === "mobilize" &&
+      warPlan.targetPlayerId === nb.playerId &&
+      assaultReady &&
+      !gov.hasSenate &&
+      rel.state !== "war" &&
+      rel.state !== "alliance" &&
+      rel.turnsLeft === 0 &&
+      !ownThreatened
+    ) {
+      draft.addDeclareWar(nb.playerId);
+    }
+  }
+}

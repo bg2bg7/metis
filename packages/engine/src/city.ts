@@ -1,5 +1,7 @@
 import {
   BUILDINGS,
+  getEffectiveBuildingBuildCost,
+  getEffectiveUnitBuildCost,
   GOVERNMENTS,
   hexDistance,
   hexSpiral,
@@ -18,7 +20,15 @@ import {
   type YieldTriplet,
 } from "@arete/shared";
 import { processCityCultureExpansion, recomputeBorders } from "./borders";
-import type { CityEconomySummary, CityState, GameEvent, GameState, PlayerState, TileState } from "./state";
+import type {
+  CityEconomySummary,
+  CityGovernorFocus,
+  CityState,
+  GameEvent,
+  GameState,
+  PlayerState,
+  TileState,
+} from "./state";
 import {
   addSpaceshipPart,
   computeCityPlagueRiskPct,
@@ -247,12 +257,55 @@ export function reconcileCityCitizens(state: GameState, city: CityState): void {
   }
 }
 
+export interface GovernorWeights {
+  readonly food: number;
+  readonly shields: number;
+  readonly trade: number;
+}
+
 /**
- * Auto-governor: assigns up to `city.size` citizens to the highest-value workable hexes,
- * and converts lowest-yield workers to Entertainers if needed to prevent Civil Disorder.
+ * Returns deterministic yield weights for a city's Auto-Governor focus preset,
+ * automatically softening food weight when the city is at its growth size cap.
+ */
+export function getGovernorWeights(
+  focus: CityGovernorFocus,
+  citySize: number,
+  maxSize: number,
+): GovernorWeights {
+  const atCap = citySize >= maxSize;
+  switch (focus) {
+    case "growth":
+      return atCap
+        ? { food: 1.5, shields: 2.6, trade: 1.8 }
+        : { food: 5.5, shields: 2.0, trade: 1.1 };
+    case "production":
+      return { food: atCap ? 1.0 : 2.1, shields: 5.2, trade: 1.0 };
+    case "trade":
+      return { food: atCap ? 1.0 : 2.2, shields: 1.6, trade: 4.5 };
+    case "science":
+      return { food: atCap ? 1.0 : 2.0, shields: 1.5, trade: 4.8 };
+    case "gold":
+      return { food: atCap ? 1.0 : 2.0, shields: 1.6, trade: 4.6 };
+    case "celebrate":
+      return { food: atCap ? 1.2 : 2.8, shields: 1.8, trade: 3.4 };
+    case "balanced":
+    default:
+      return atCap
+        ? { food: 1.2, shields: 3.0, trade: 2.2 }
+        : { food: 3.2, shields: 2.5, trade: 1.4 };
+  }
+}
+
+/**
+ * Auto-governor: assigns up to `city.size` citizens according to `city.governorFocus`,
+ * enforces a no-starvation guard, converts weak tiles to Science/Tax specialists when
+ * beneficial, prevents Civil Disorder, and can optimize for Celebration.
  */
 export function assignCityWorkers(state: GameState, city: CityState): void {
   const owner = state.players.get(city.ownerId)!;
+  const focus: CityGovernorFocus = city.governorFocus ?? "balanced";
+  const maxSize = getCityMaxSize(city);
+  const weights = getGovernorWeights(focus, city.size, maxSize);
   const workable = getWorkableTileIndices(state, city);
   const yieldOpts: TileYieldOptions = {
     celebrating: city.celebrating,
@@ -271,26 +324,149 @@ export function assignCityWorkers(state: GameState, city: CityState): void {
     return {
       idx,
       yield: y,
-      score: y.food * 3.2 + y.shields * 2.5 + y.trade * 1.4,
+      score: y.food * weights.food + y.shields * weights.shields + y.trade * weights.trade,
     };
   });
 
   // Sort deterministically by score desc, then index asc
   scored.sort((a, b) => b.score - a.score || a.idx - b.idx);
-  city.workedTileIndices = scored.slice(0, city.size).map((s) => s.idx);
+
+  const chosen = scored.slice(0, city.size);
+  const remaining = scored.slice(city.size);
+
+  city.workedTileIndices = chosen.map((s) => s.idx);
+  const unassigned = Math.max(0, city.size - city.workedTileIndices.length);
   city.specialists = {
-    entertainer: Math.max(0, city.size - city.workedTileIndices.length),
-    taxman: 0,
-    scientist: 0,
+    entertainer: focus === "science" || focus === "gold" ? 0 : unassigned,
+    taxman: focus === "gold" ? unassigned : 0,
+    scientist: focus === "science" ? unassigned : 0,
   };
 
-  // Prevent Civil Disorder automatically by converting lowest-yield workers into Entertainers
+  // 1. No-starve guard: swap lowest-food worked tile for higher-food unworked tile if starving
+  if (remaining.length > 0 && chosen.length > 0) {
+    let starveGuard = 0;
+    while (starveGuard++ < chosen.length) {
+      const summary = evaluateCity(state, city);
+      if (summary.foodSurplus >= 0) break;
+
+      // Pick best unworked food tile
+      let bestRemIdx = -1;
+      for (let i = 0; i < remaining.length; i++) {
+        const cand = remaining[i]!;
+        if (
+          bestRemIdx === -1 ||
+          cand.yield.food > remaining[bestRemIdx]!.yield.food ||
+          (cand.yield.food === remaining[bestRemIdx]!.yield.food && cand.score > remaining[bestRemIdx]!.score)
+        ) {
+          bestRemIdx = i;
+        }
+      }
+      if (bestRemIdx === -1) break;
+      const bestRem = remaining[bestRemIdx]!;
+
+      // Pick lowest-food worked tile (tie-break by lowest score)
+      let worstChosenIdx = -1;
+      for (let i = 0; i < chosen.length; i++) {
+        const cur = chosen[i]!;
+        if (cur.yield.food >= bestRem.yield.food) continue;
+        if (
+          worstChosenIdx === -1 ||
+          cur.yield.food < chosen[worstChosenIdx]!.yield.food ||
+          (cur.yield.food === chosen[worstChosenIdx]!.yield.food && cur.score < chosen[worstChosenIdx]!.score)
+        ) {
+          worstChosenIdx = i;
+        }
+      }
+      if (worstChosenIdx === -1) break;
+
+      const swappedOut = chosen[worstChosenIdx]!;
+      chosen[worstChosenIdx] = bestRem;
+      remaining[bestRemIdx] = swappedOut;
+      chosen.sort((a, b) => b.score - a.score || a.idx - b.idx);
+      city.workedTileIndices = chosen.map((s) => s.idx);
+    }
+  }
+
+  // 2. Specialist optimization for science/gold focus or growth-capped cities (when not starving)
+  const preferSpec: "scientist" | "taxman" | null =
+    focus === "science"
+      ? "scientist"
+      : focus === "gold"
+        ? "taxman"
+        : city.size >= maxSize
+          ? owner.scienceRate >= owner.taxRate
+            ? "scientist"
+            : "taxman"
+          : null;
+
+  if (preferSpec && chosen.length > 0) {
+    const specOutput =
+      preferSpec === "scientist" ? SPECIALISTS.scientist.scienceBonus : SPECIALISTS.taxman.goldBonus;
+    const specScore = specOutput * (focus === "science" || focus === "gold" ? 3.2 : 1.8);
+
+    let specGuard = 0;
+    while (specGuard++ < chosen.length && chosen.length > 0) {
+      const summary = evaluateCity(state, city);
+      const weakest = chosen[chosen.length - 1]!;
+      // Only replace a worked tile if removing it won't cause starvation and the specialist beats it
+      if (summary.foodSurplus - weakest.yield.food < 0) break;
+      if (weakest.score >= specScore) break;
+      chosen.pop();
+      city.workedTileIndices = chosen.map((s) => s.idx);
+      city.specialists[preferSpec] += 1;
+    }
+  }
+
+  // 3. Prevent Civil Disorder automatically by converting lowest-yield workers (or non-entertainer specialists) into Entertainers
   let guard = 0;
-  while (guard++ < city.size && city.workedTileIndices.length > 0) {
+  while (guard++ < city.size) {
     const summary = evaluateCity(state, city);
     if (!summary.inDisorder) break;
-    city.workedTileIndices.pop();
-    city.specialists.entertainer += 1;
+    if (city.specialists.scientist > 0) {
+      city.specialists.scientist -= 1;
+      city.specialists.entertainer += 1;
+    } else if (city.specialists.taxman > 0) {
+      city.specialists.taxman -= 1;
+      city.specialists.entertainer += 1;
+    } else if (chosen.length > 0) {
+      // Prefer converting the lowest-scoring worked tile that does not cause starvation
+      let pickIdx = chosen.length - 1;
+      for (let i = chosen.length - 1; i >= 0; i--) {
+        if (summary.foodSurplus - chosen[i]!.yield.food >= 0) {
+          pickIdx = i;
+          break;
+        }
+      }
+      chosen.splice(pickIdx, 1);
+      city.workedTileIndices = chosen.map((s) => s.idx);
+      city.specialists.entertainer += 1;
+    } else {
+      break;
+    }
+  }
+
+  // 4. Celebration solver: under "celebrate" focus (size >= 3), test up to 2 entertainers if it triggers celebration without starving
+  if (focus === "celebrate" && city.size >= 3) {
+    const baseSummary = evaluateCity(state, city);
+    if (!baseSummary.celebrating && !baseSummary.inDisorder && city.workedTileIndices.length > 0) {
+      const savedWorked = [...city.workedTileIndices];
+      const savedSpec = { ...city.specialists };
+      let achieved = false;
+      for (let extra = 1; extra <= Math.min(2, savedWorked.length); extra++) {
+        city.workedTileIndices.pop();
+        city.specialists.entertainer += 1;
+        const testSummary = evaluateCity(state, city);
+        if (testSummary.foodSurplus < 0) break;
+        if (testSummary.celebrating) {
+          achieved = true;
+          break;
+        }
+      }
+      if (!achieved) {
+        city.workedTileIndices = savedWorked;
+        city.specialists = savedSpec;
+      }
+    }
   }
 }
 
@@ -845,9 +1021,10 @@ export function processCityTurn(
 
   if (city.production.kind === "unit") {
     const uDef = UNIT_TYPES[city.production.id];
+    const effectiveCost = getEffectiveUnitBuildCost(uDef.id, owner.nationId);
     const canAffordPop = uDef.popCost === 0 || city.size > uDef.popCost;
-    if (city.shieldStock >= uDef.buildCost && canAffordPop) {
-      city.shieldStock -= uDef.buildCost;
+    if (city.shieldStock >= effectiveCost && canAffordPop) {
+      city.shieldStock -= effectiveCost;
       if (uDef.popCost > 0) {
         city.size = Math.max(1, city.size - uDef.popCost);
         if (!city.manualWorkers) assignCityWorkers(state, city);
@@ -891,7 +1068,8 @@ export function processCityTurn(
     }
   } else {
     const bDef = BUILDINGS[city.production.id];
-    if (!city.buildings.has(bDef.id) && city.shieldStock >= bDef.buildCost) {
+    const effectiveCost = getEffectiveBuildingBuildCost(bDef.id, owner.nationId);
+    if (!city.buildings.has(bDef.id) && city.shieldStock >= effectiveCost) {
       if (bDef.isGreatWonder) {
         const winnerCityId = contestedWonderWinners?.get(bDef.id);
         const alreadyTaken = state.builtWonders.has(bDef.id) || state.destroyedWonders.has(bDef.id);
@@ -901,7 +1079,7 @@ export function processCityTurn(
           return events;
         }
       }
-      city.shieldStock -= bDef.buildCost;
+      city.shieldStock -= effectiveCost;
       if (bDef.isSpacePart) {
         const added = addSpaceshipPart(owner, bDef.isSpacePart);
         events.push({ type: "production_completed", cityId: city.id, target: city.production });

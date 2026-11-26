@@ -25,11 +25,15 @@ import {
   type ServerClientConnection,
 } from "@arete/protocol";
 
+import type { LeaderId, NationId } from "@arete/shared";
+
 interface ConnectedSlot {
   readonly playerId: number;
   name: string;
   isBot: boolean;
   ready: boolean;
+  nationId?: NationId;
+  leaderId?: LeaderId;
   readonly conn: ServerClientConnection;
 }
 
@@ -199,6 +203,8 @@ export class GameRoom {
           name: safeName || `Player ${playerId}`,
           isBot: msg.isBot,
           ready: false,
+          ...(msg.nationId ? { nationId: msg.nationId } : {}),
+          ...(msg.leaderId ? { leaderId: msg.leaderId } : {}),
           conn,
         };
         this.slots.set(playerId, slot);
@@ -344,7 +350,13 @@ export class GameRoom {
     } else {
       const setups = [...this.slots.values()]
         .sort((a, b) => a.playerId - b.playerId)
-        .map((s) => ({ id: s.playerId, name: s.name, isBot: s.isBot }));
+        .map((s) => ({
+          id: s.playerId,
+          name: s.name,
+          isBot: s.isBot,
+          ...(s.nationId ? { nationId: s.nationId } : {}),
+          ...(s.leaderId ? { leaderId: s.leaderId } : {}),
+        }));
 
       this.state = createGameState(this.options.config, setups);
       this.replayRecorder = new ReplayRecorder(this.options.config, setups, this.state);

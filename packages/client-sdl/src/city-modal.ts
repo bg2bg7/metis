@@ -2,17 +2,23 @@ import {
   CITY_RADIUS,
   computeTileYield,
   getFoodBoxSize,
+  type CityGovernorFocus,
   type CityView,
   type PlayerView,
   type ProductionTarget,
 } from "@arete/engine";
 import {
   BUILDINGS,
+  getBuildingProductionDiscountPct,
+  getEffectiveBuildingBuildCost,
+  getEffectiveUnitBuildCost,
   getRushBuyCost,
+  getUnitProductionDiscountPct,
   hexSpiral,
   hexToIndex,
   UNIT_TYPES,
   type HexCoord,
+  type NationId,
   type SpecialistId,
 } from "@arete/shared";
 import {
@@ -34,6 +40,7 @@ import type { Sdl3Context } from "./sdl3";
 export type CityModalHit =
   | { readonly kind: "close" }
   | { readonly kind: "auto_governor" }
+  | { readonly kind: "governor_focus"; readonly focus: CityGovernorFocus }
   | { readonly kind: "buy_production" }
   | { readonly kind: "catalog_scroll"; readonly delta: number }
   | { readonly kind: "tile"; readonly tileIdx: number }
@@ -51,13 +58,24 @@ export interface CityModalHitBox {
   readonly action: CityModalHit;
 }
 
-function productionLabel(target: ProductionTarget): { name: string; cost: number } {
+function productionLabel(
+  target: ProductionTarget,
+  nationId?: NationId | null,
+): { name: string; cost: number; discountPct: number } {
   if (target.kind === "unit") {
     const def = UNIT_TYPES[target.id];
-    return { name: def.name, cost: def.buildCost };
+    return {
+      name: def.name,
+      cost: getEffectiveUnitBuildCost(target.id, nationId),
+      discountPct: getUnitProductionDiscountPct(target.id, nationId),
+    };
   }
   const def = BUILDINGS[target.id];
-  return { name: def.name, cost: def.buildCost };
+  return {
+    name: def.name,
+    cost: getEffectiveBuildingBuildCost(target.id, nationId),
+    discountPct: getBuildingProductionDiscountPct(target.id, nationId),
+  };
 }
 
 function turnsText(remaining: number, rate: number): string {
@@ -120,7 +138,7 @@ export class CityModalRenderer {
     // Header
     const sum = details.summary;
     const foodBox = getFoodBoxSize(city.size);
-    const activeProd = productionLabel(details.production);
+    const activeProd = productionLabel(details.production, view.self.nationId);
     const growthTurns = turnsText(foodBox - details.foodStock, sum.foodSurplus);
     const prodTurns = turnsText(activeProd.cost - details.shieldStock, sum.shieldSurplus);
 
@@ -222,6 +240,43 @@ export class CityModalRenderer {
     sdl.drawRect(autoX, autoY, autoW, 24);
     drawText("Auto Governor", autoX + 12, autoY + 3, 225, 245, 255);
     this.hitBoxes.push({ x: autoX, y: autoY, w: autoW, h: 24, action: { kind: "auto_governor" } });
+
+    // Governor Focus preset selector row
+    const focusPresets: ReadonlyArray<{ readonly id: CityGovernorFocus; readonly label: string }> = [
+      { id: "balanced", label: "Bal" },
+      { id: "growth", label: "Food" },
+      { id: "production", label: "Prod" },
+      { id: "trade", label: "Trd" },
+      { id: "science", label: "Sci" },
+      { id: "gold", label: "Gold" },
+      { id: "celebrate", label: "Cel" },
+    ];
+    const activeFocus = details.governorFocus ?? "balanced";
+    const fBtnY = py + 32;
+    const fBtnH = 20;
+    const fBtnGap = 4;
+    const fBtnW = Math.max(44, Math.floor((pw - 20 - fBtnGap * (focusPresets.length - 1)) / focusPresets.length));
+    for (let i = 0; i < focusPresets.length; i++) {
+      const preset = focusPresets[i]!;
+      const bx = px + 10 + i * (fBtnW + fBtnGap);
+      const isSelected = !details.manualWorkers && activeFocus === preset.id;
+      if (isSelected) {
+        sdl.setDrawColor(55, 110, 155, 255);
+      } else {
+        sdl.setDrawColor(26, 36, 52, 255);
+      }
+      sdl.fillRect(bx, fBtnY, fBtnW, fBtnH);
+      sdl.setDrawColor(isSelected ? 150 : 75, isSelected ? 215 : 95, isSelected ? 255 : 125, 255);
+      sdl.drawRect(bx, fBtnY, fBtnW, fBtnH);
+      drawText(preset.label, bx + 6, fBtnY + 2, isSelected ? 245 : 190, isSelected ? 250 : 205, 225);
+      this.hitBoxes.push({
+        x: bx,
+        y: fBtnY,
+        w: fBtnW,
+        h: fBtnH,
+        action: { kind: "governor_focus", focus: preset.id },
+      });
+    }
 
     const centerCoord: HexCoord = { col: city.col, row: city.row };
     const centerIdx = hexToIndex(centerCoord, view.topology);
@@ -418,7 +473,8 @@ export class CityModalRenderer {
     y += 22;
 
     // Active production row + Rush-Buy button
-    const active = productionLabel(details.production);
+    const nationId = controller.view?.self.nationId;
+    const active = productionLabel(details.production, nationId);
     const activeTurns = turnsText(active.cost - details.shieldStock, details.summary.shieldSurplus);
     const isCap = details.production.kind === "building" && Boolean(BUILDINGS[details.production.id].isCapitalization);
     const remShields = Math.max(0, active.cost - details.shieldStock);
@@ -467,7 +523,7 @@ export class CityModalRenderer {
     const maxQueueShown = 5;
     for (let i = 0; i < Math.min(maxQueueShown, details.buildQueue.length); i++) {
       const q = details.buildQueue[i]!;
-      const info = productionLabel(q);
+      const info = productionLabel(q, nationId);
       const t = turnsText(info.cost, details.summary.shieldSurplus);
       sdl.setDrawColor(28, 36, 52, 255);
       sdl.fillRect(px + 8, y, pw - 16, 24);
@@ -527,7 +583,7 @@ export class CityModalRenderer {
       const by = y + row * 26;
       if (by + 24 > maxY) break;
 
-      const info = productionLabel(opt);
+      const info = productionLabel(opt, nationId);
       const isUnit = opt.kind === "unit";
       const tag =
         !isUnit && BUILDINGS[opt.id].isGreatWonder
@@ -537,12 +593,13 @@ export class CityModalRenderer {
             : !isUnit && BUILDINGS[opt.id].isCapitalization
               ? "[G] "
               : "";
+      const discTag = info.discountPct > 0 ? ` -${info.discountPct}%` : "";
       sdl.setDrawColor(isUnit ? 32 : 42, isUnit ? 44 : 40, isUnit ? 62 : 56, 255);
       sdl.fillRect(bx, by, colW, 22);
-      sdl.setDrawColor(75, 95, 130, 255);
+      sdl.setDrawColor(info.discountPct > 0 ? 110 : 75, info.discountPct > 0 ? 185 : 95, info.discountPct > 0 ? 140 : 130, 255);
       sdl.drawRect(bx, by, colW, 22);
       drawText(
-        `${tag}${info.name} (${info.cost}s)`,
+        `${tag}${info.name} (${info.cost}s${discTag})`,
         bx + 6,
         by + 2,
         isUnit ? 220 : 245,

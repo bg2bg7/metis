@@ -15,7 +15,7 @@ flowchart TD
   ENGINE["@arete/engine<br/>Authoritative deterministic simulation"]
   PROTO["@arete/protocol<br/>Wire messages & Transport abstraction"]
   SERVER["@arete/server<br/>GameRoom & Bun.serve WebSocket server"]
-  BOT["@arete/bot<br/>Fog-respecting HeuristicBot & sim runner"]
+  BOT["@arete/bot<br/>Fog-respecting StrategicAgent, HeuristicBot & A/B sim runner"]
   CLIENT["@arete/client-sdl<br/>Native SDL3 + Hexemplio client (bun:ffi)"]
 
   ENGINE --> SHARED
@@ -72,6 +72,7 @@ arete/
     │       ├── buildings.ts        # BuildingDef (city improvements)
     │       ├── techs.ts            # All 87 Freeciv 3.2 civ2civ3 techs + DAG/goal helpers
     │       ├── governments.ts      # GovernmentDef (penalty threshold, trade bonus, upkeep)
+    │       ├── nations.ts          # 8 production-discount Traits, 12 Nations (unique 2-trait pairs, city names) & 24 Leaders
     │       ├── world-rules.ts      # Space Race, Culture/Victory, Pollution, Barbarians & Disasters rules
     │       └── index.ts            # Re-exports + getTechUnlocks()
     ├── engine/src/
@@ -86,10 +87,10 @@ arete/
     │   ├── visibility.ts           # Per-player unknown/fogged/visible grid, buildPlayerView() & buildObserverView()
     │   ├── pathfinding.ts          # Wrap-aware hex A* (movement fragments, roads, rivers, fog)
     │   ├── combat.ts               # civ2civ3 combat (killstack=false), bombard, predictCombatOdds()
-    │   ├── city.ts                 # Tile yields, 19-tile auto-governor, growth, buildQueue
+    │   ├── city.ts                 # Tile yields, focus-aware 19-tile auto-governor (CityGovernorFocus), growth, buildQueue
     │   ├── orders.ts               # Serializable TurnOrders, OrderDraft builder & fog-safe previewTurnOrders()
     │   ├── actions.ts              # Reusable single-action executors (combat, city, worker, diplo, espionage)
-    │   ├── automation.ts           # Deterministic fog-safe Auto-Explore & Auto-Worker planners
+    │   ├── automation.ts           # Deterministic fog-safe coordinated Auto-Explore & ruleset-driven Auto-Worker planners
     │   ├── world-systems.ts        # Space Race, All 5 Victory Modes, Pollution/Climate, Huts, Barbarians & Disasters
     │   ├── resolution.ts           # Deterministic 7-phase WeGo resolveTurn() with interleaved movement + Phase 6b Barbarians
     │   ├── serialization.ts        # Versioned .arete-save.json full-state serialization & hash integrity verification
@@ -104,10 +105,15 @@ arete/
     │   ├── cli.ts                  # `bun run server` CLI (with --load & --save-dir)
     │   └── replay-cli.ts           # `bun run replay` deterministic action-log hash verifier CLI
     ├── bot/src/
-    │   ├── strategy.ts             # Fog-safe gov switching, tax optimization, wonder/space priority, diplomacy & rush-buy
+    │   ├── valuation.ts            # Zero-hardcoded ruleset introspection & ROI (units, buildings, wonders, govs, tech DAG)
+    │   ├── war-planner.ts          # Fog-safe neighbor power assessment, mobilization staging & WarPlan objectives
+    │   ├── unit-groups.ts          # Persistent combined-arms UnitGroupManager (assault, defense, garrison, naval, air)
+    │   ├── macro.ts                # Nation-as-Organism macro brain (postures, Core/Fringe/Frontier/Naval roles, automation handoff)
+    │   ├── strategic-agent.ts      # Default deterministic fog-respecting StrategicAgent & StrategicBot (Milestone 10)
+    │   ├── strategy.ts             # Legacy HeuristicAgent strategic helpers
     │   ├── tactics.ts              # Fog-safe landmass analysis, naval transport/invasions & combined-arms siege
-    │   ├── bot-client.ts           # Fog-respecting HeuristicAgent (PlayerAgent) & HeuristicBot wrapper
-    │   └── sim-runner.ts           # `bun run sim` headless multi-bot WeGo simulation CLI (--save-replay / --save-snapshot)
+    │   ├── bot-client.ts           # Legacy HeuristicAgent & HeuristicBot (retained for A/B benchmarks)
+    │   └── sim-runner.ts           # `bun run sim` headless multi-bot WeGo sim & `--benchmark` A/B runner CLI
     └── client-sdl/src/
         ├── sdl3.ts                 # bun:ffi bindings (libSDL3, libSDL3_image, libSDL3_ttf, text input)
         ├── audio.ts                # Optional libSDL3_mixer 3.x SFX manager (no-op in headless mode)
@@ -115,16 +121,16 @@ arete/
         ├── atlas.ts                # Lazy GPU texture atlas + tag mappings (NEAREST scale mode)
         ├── hex-projection.ts       # Flat-top Hexemplio projection (63x64) & Camera
         ├── client-state.ts         # Pure WeGo ClientController (OrderDraft, PlanningPreview, eventLog, automation, save hook)
-        ├── minimap.ts              # Docked fog-of-war minimap with X-wrap viewport box & click/drag pan
+        ├── minimap.ts              # Docked fog-of-war minimap with nation colors, X-wrap viewport box & click/drag pan
         ├── event-feed.ts           # Collapsible scrollable Turn Event & Notification Feed ([Q])
         ├── stack-panel.ts          # Bottom-left Unit Stack Selector panel for multi-unit hexes
-        ├── lobby-screen.ts         # Main Menu, New Game (mapgen & rules), Multiplayer Host/Join, Load & Replays screens
+        ├── lobby-screen.ts         # Main Menu, New Game (Nation/Leader, mapgen & rules), Multiplayer Host/Join, Load & Replays
         ├── replay-viewer.ts        # Interactive SDL3 Replay Viewer (step/play/pause, POV switcher, HASH VERIFIED badge)
-        ├── city-modal.ts           # Interactive 19-tile citizen selector & build queue modal
+        ├── city-modal.ts           # Interactive 19-tile citizen selector, Governor Focus presets & discounted Build Queue modal
         ├── tech-layout.ts          # Pure top-to-bottom 87-tech layered DAG layout
         ├── tech-modal.ts           # Scrollable DAG + right-hand hovered/active tech inspector
         ├── gov-modal.ts            # Government, Revolution preview & Tax/Lux/Sci Rate modal ([V])
-        ├── diplo-modal.ts          # Diplomacy, Nations, Scores & Treaties modal ([P])
+        ├── diplo-modal.ts          # Diplomacy, Nations/Leaders/Traits, Scores & Treaties modal ([P])
         ├── spy-modal.ts            # Diplomat / Spy action picker & City Investigation report
         ├── space-modal.ts          # Victory Status & Space Race assembly/launch modal ([H])
         ├── options-modal.ts        # Options modal (Tile/National Borders, Minimap, Sound, Save [Ctrl+S], Return to Main Menu)
@@ -181,3 +187,7 @@ arete/
   - **Zero Mid-Turn Information Leakage**: No action reveals fog of war or enemy positions until between-turn resolution; local UI previews use `previewTurnOrders(view, orders)` strictly on `PlayerView`.
   - **7-Phase Deterministic Resolution (`resolveTurn`)**: Once all alive players commit, the server resolves turns in order: (1) Diplomacy & Empire/City Admin → (2) Rush-Buy & Unit Upgrades → (3) Embarkation (`load`) → (4) Interleaved step-by-step Movement & Combat with seeded `state.rng` shuffle per step and persistent multi-turn `standingOrder` paths → (5) Tactical/Special Actions → (6) City Founding, Worker Tasks & Fortify → (7) City Growth, fair simultaneous Great Wonder tie-breaking, Upkeep, Research, Healing, Borders, Vision, and `turn += 1`.
   - **Uniform Human/AI/Script Parity**: `GameRoom` has zero `isBot` branching in turn flow; bots and external scripts plug in via `PlayerAgent` + `AgentClient` over `ClientTransport`.
+
+### 3.7 Nation Production Traits & Zero-Hardcoded Ruleset-Driven AI
+- **Nation Production Traits Only**: Each Nation has 2 Traits (`packages/shared/src/ruleset/nations.ts`) that strictly reduce production `buildCost` via `getEffectiveUnitBuildCost()` and `getEffectiveBuildingBuildCost()`. Traits MUST NEVER modify tile yields (`computeTileYield()`).
+- **Zero-Hardcoded AI Valuation**: `StrategicAgent` (`@arete/bot`) derives all unit roles, building/wonder ROI, government utility, and tech DAG scores strictly from `@arete/shared` ruleset tables and effective build costs so balance tuning propagates automatically without rewriting AI tables.

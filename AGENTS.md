@@ -52,6 +52,7 @@ Follow these steps in order for every task:
 | Strict TypeScript check | `bun run typecheck` (or `/home/ptdn/.bun/bin/bun x tsc --noEmit`) |
 | Run full test suite | `bun test` (or `/home/ptdn/.bun/bin/bun test`) |
 | Run headless 4-bot sim | `bun run sim --seed 42 --turns 50 --bots 4` |
+| Run AI A/B benchmark (Strategic vs Heuristic) | `bun run sim --benchmark --seeds 11,22,33,44 --turns 60` |
 | Verify deterministic replay log | `bun run replay --file saves/demo.arete-replay.json` |
 | Start WebSocket server | `bun run server --port 7777 --players 2` |
 | Launch native SDL3 client (local quick-play) | `bun run client --seed 42 --bots 3` |
@@ -69,4 +70,6 @@ Follow these steps in order for every task:
 - **DO NOT remove `SDL_SCALEMODE_NEAREST`** on loaded sprite sheets. Bilinear filtering bleeds the opaque bright green `[0, 255, 0, 255]` 1px cell borders from Freeciv sprite sheets onto the map.
 - **DO NOT draw city labels or unit badges inside the terrain tile loop.** Always draw them in Pass 4 of `ClientRenderer.renderMap()` so southern hexes never clip them.
 - **DO NOT make `Escape` quit the SDL3 window.** `Escape` closes the active modal (City / Tech / Options) or cancels unit/city selection and clears `hoverPath`.
+- **DO NOT hardcode balance priority lists in `StrategicAgent`.** Derive unit, building, wonder, government, and tech values dynamically from `@arete/shared` tables and `getEffectiveUnitBuildCost()` / `getEffectiveBuildingBuildCost()`.
+- **DO NOT modify tile yields for Nation traits.** Nation traits strictly apply production `buildCost` discounts in `packages/shared/src/ruleset/nations.ts`.
 - **DO keep `strict: true` and `noUncheckedIndexedAccess: true` happy.** Avoid `any`; use explicit type guards or non-null assertions only when bounds are proven.

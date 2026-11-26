@@ -2,6 +2,7 @@ import {
   BUILDINGS,
   FORTRESS_HEAL_PCT,
   getAvailableTechs,
+  getEffectiveBuildingBuildCost,
   getNextTechForGoal,
   getTechBulbCost,
   hexDistance,
@@ -34,6 +35,7 @@ import {
   execProposeTreaty,
   execRespondTreaty,
   execSetCityCultureTarget,
+  execSetCityGovernorFocus,
   execSetCityProduction,
   execSetCitySpecialists,
   execSetCityWorkers,
@@ -127,7 +129,8 @@ function resolveContestedWonders(state: GameState): Map<BuildingId, number> {
       const summary = evaluateCity(state, city);
       if (summary.inDisorder) continue;
       const projectedShields = city.shieldStock + Math.max(0, summary.shieldSurplus);
-      if (projectedShields >= bDef.buildCost) {
+      const wonderCost = getEffectiveBuildingBuildCost(bDef.id, player.nationId);
+      if (projectedShields >= wonderCost) {
         const list = contenders.get(bDef.id) ?? [];
         list.push({ cityId: city.id, shieldSurplus: summary.shieldSurplus });
         contenders.set(bDef.id, list);
@@ -238,6 +241,9 @@ export function resolveTurn(
           recordReject(pid, execSetCityProduction(state, pid, co.cityId, city.production, co.buildQueue));
         }
       }
+      if (co.governorFocus !== undefined) {
+        recordReject(pid, execSetCityGovernorFocus(state, pid, co.cityId, co.governorFocus));
+      }
       if (co.workedTileIndices !== undefined) {
         recordReject(pid, execSetCityWorkers(state, pid, co.cityId, co.workedTileIndices));
       }
@@ -309,6 +315,16 @@ export function resolveTurn(
   }
 
   const activeQueues = new Map<number, ActiveUnitQueue>();
+  const reservedExploreByPlayer = new Map<number, Set<number>>();
+  const reservedWorkerByPlayer = new Map<number, Set<number>>();
+  const getReserved = (map: Map<number, Set<number>>, ownerId: number): Set<number> => {
+    let set = map.get(ownerId);
+    if (!set) {
+      set = new Set<number>();
+      map.set(ownerId, set);
+    }
+    return set;
+  };
   const allUnitsSorted = [...state.units.values()].sort((a, b) => a.id - b.id);
   for (const unit of allUnitsSorted) {
     const player = state.players.get(unit.ownerId);
@@ -330,9 +346,13 @@ export function resolveTurn(
         }
         if (autoMode === "worker" && unit.workerTask !== null) {
           unit.standingOrder = { path: [], autoMode: "worker" };
+          getReserved(reservedWorkerByPlayer, unit.ownerId).add(hexToIndex(unit, state.topology));
           continue;
         }
-        const planned = autoMode === "explore" ? planAutoExplore(state, unit) : planAutoWorker(state, unit);
+        const planned =
+          autoMode === "explore"
+            ? planAutoExplore(state, unit, getReserved(reservedExploreByPlayer, unit.ownerId))
+            : planAutoWorker(state, unit, getReserved(reservedWorkerByPlayer, unit.ownerId));
         if (planned) {
           activeQueues.set(unit.id, {
             ownerId: unit.ownerId,
@@ -362,9 +382,13 @@ export function resolveTurn(
         const autoMode = unit.standingOrder.autoMode;
         if (autoMode === "worker" && unit.workerTask !== null) {
           // Keep worker automation armed while finishing current tile improvement
+          getReserved(reservedWorkerByPlayer, unit.ownerId).add(hexToIndex(unit, state.topology));
           continue;
         }
-        const planned = autoMode === "explore" ? planAutoExplore(state, unit) : planAutoWorker(state, unit);
+        const planned =
+          autoMode === "explore"
+            ? planAutoExplore(state, unit, getReserved(reservedExploreByPlayer, unit.ownerId))
+            : planAutoWorker(state, unit, getReserved(reservedWorkerByPlayer, unit.ownerId));
         if (planned) {
           activeQueues.set(unit.id, {
             ownerId: unit.ownerId,

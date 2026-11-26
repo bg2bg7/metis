@@ -241,6 +241,9 @@ export class InputHandler {
               case "auto_governor":
                 controller.resetCityAutoGovernor(cid);
                 break;
+              case "governor_focus":
+                controller.setCityGovernorFocus(cid, hit.focus);
+                break;
               case "buy_production":
                 controller.buyCityProduction(cid);
                 break;

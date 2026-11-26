@@ -1,9 +1,14 @@
 import {
+  getLeadersForNation,
+  LEADERS,
+  NATION_IDS,
   SeededRng,
   SINGLE_MOVE,
   UNIT_TYPES,
   type HexCoord,
+  type LeaderId,
   type MapTopology,
+  type NationId,
 } from "@arete/shared";
 import { checkFirstContacts } from "./diplomacy";
 import { generateMap } from "./mapgen/pipeline";
@@ -15,6 +20,8 @@ export interface PlayerSetup {
   readonly id: number;
   readonly name: string;
   readonly isBot: boolean;
+  readonly nationId?: NationId;
+  readonly leaderId?: LeaderId;
 }
 
 export function createGameState(config: GameConfig, playerSetups: readonly PlayerSetup[]): GameState {
@@ -59,14 +66,41 @@ export function createGameState(config: GameConfig, playerSetups: readonly Playe
     return unit;
   };
 
+  // Deterministically assign distinct Nations & Leaders for any player without an explicit choice
+  const usedNations = new Set<NationId>();
+  for (const setup of playerSetups) {
+    if (setup.nationId) usedNations.add(setup.nationId);
+  }
+  const availableNations: NationId[] = NATION_IDS.filter((id) => !usedNations.has(id));
+  // Deterministic Fisher-Yates shuffle of remaining nations
+  for (let i = availableNations.length - 1; i > 0; i--) {
+    const j = rng.nextInt(0, i);
+    const tmp = availableNations[i]!;
+    availableNations[i] = availableNations[j]!;
+    availableNations[j] = tmp;
+  }
+  let nextRandomNationIdx = 0;
+
   for (let i = 0; i < playerSetups.length; i++) {
     const setup = playerSetups[i]!;
     const start = startPositions[i]!;
+    const nationId: NationId =
+      setup.nationId ??
+      availableNations[nextRandomNationIdx++] ??
+      NATION_IDS[i % NATION_IDS.length]!;
+    let leaderId: LeaderId | undefined = setup.leaderId;
+    if (!leaderId || LEADERS[leaderId].nationId !== nationId) {
+      const nationLeaders = getLeadersForNation(nationId);
+      leaderId = nationLeaders[rng.nextInt(0, nationLeaders.length - 1)]!.id;
+    }
+
     const player: PlayerState = {
       id: setup.id,
       name: setup.name,
       alive: true,
       isBot: setup.isBot,
+      nationId,
+      leaderId,
       gold: 50,
       culture: 0,
       government: "despotism",

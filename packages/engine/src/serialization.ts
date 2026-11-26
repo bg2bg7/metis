@@ -2,7 +2,9 @@ import {
   SeededRng,
   type BuildingId,
   type GovernmentId,
+  type LeaderId,
   type MapTopology,
+  type NationId,
   type ResourceId,
   type TechId,
   type TerrainId,
@@ -11,6 +13,7 @@ import {
 } from "@arete/shared";
 import {
   hashGameState,
+  type CityGovernorFocus,
   type CitySpecialists,
   type CityState,
   type DiplomaticRelation,
@@ -45,6 +48,8 @@ export interface SerializedPlayer {
   readonly alive: boolean;
   readonly isBot: boolean;
   readonly isBarbarian?: boolean;
+  readonly nationId?: NationId;
+  readonly leaderId?: LeaderId;
   readonly gold: number;
   readonly culture: number;
   readonly government: GovernmentId;
@@ -81,6 +86,7 @@ export interface SerializedCity {
   readonly workedTileIndices: readonly number[];
   readonly specialists: CitySpecialists;
   readonly manualWorkers: boolean;
+  readonly governorFocus?: CityGovernorFocus;
   readonly culture: number;
   readonly celebrating: boolean;
   readonly inDisorder: boolean;
@@ -178,6 +184,8 @@ export function serializeGameState(state: GameState, savedAt = new Date().toISOS
       alive: p.alive,
       isBot: p.isBot,
       ...(p.isBarbarian ? { isBarbarian: true } : {}),
+      ...(p.nationId ? { nationId: p.nationId } : {}),
+      ...(p.leaderId ? { leaderId: p.leaderId } : {}),
       gold: p.gold,
       culture: p.culture,
       government: p.government,
@@ -231,6 +239,7 @@ export function serializeGameState(state: GameState, savedAt = new Date().toISOS
       workedTileIndices: [...c.workedTileIndices],
       specialists: { ...c.specialists },
       manualWorkers: c.manualWorkers,
+      ...(c.governorFocus !== undefined ? { governorFocus: c.governorFocus } : {}),
       culture: c.culture,
       celebrating: c.celebrating,
       inDisorder: c.inDisorder,
@@ -361,6 +370,8 @@ export function deserializeGameState(raw: unknown): GameState {
       alive: p.alive,
       isBot: p.isBot,
       ...(p.isBarbarian ? { isBarbarian: true } : {}),
+      ...(p.nationId ? { nationId: p.nationId } : {}),
+      ...(p.leaderId ? { leaderId: p.leaderId } : {}),
       gold: p.gold,
       culture: p.culture,
       government: p.government,
@@ -404,6 +415,7 @@ export function deserializeGameState(raw: unknown): GameState {
       workedTileIndices: [...c.workedTileIndices],
       specialists: { ...c.specialists },
       manualWorkers: c.manualWorkers,
+      ...(c.governorFocus !== undefined ? { governorFocus: c.governorFocus } : {}),
       culture: c.culture,
       celebrating: c.celebrating,
       inDisorder: c.inDisorder,

@@ -1,4 +1,16 @@
-import { hexDistance, hexSpiral, hexToIndex, UNIT_TYPES } from "@arete/shared";
+import {
+  axialToOffset,
+  hexDistance,
+  hexSpiral,
+  hexToIndex,
+  isAirClass,
+  offsetToAxial,
+  UNIT_TYPES,
+  wrapCoord,
+  type HexCoord,
+  type MapTopology,
+  type TerrainId,
+} from "@arete/shared";
 import { computeDemographics, projectTurnHistoryForPlayer } from "./analytics";
 import { getCultureExpandableTileIndices, getNextCultureTileThreshold } from "./borders";
 import { evaluateCity, getWorkableTileIndices } from "./city";
@@ -16,6 +28,7 @@ import type {
   PlayerPublicInfo,
   PlayerView,
   PlayerVisionState,
+  TileState,
   TileView,
   TradeRouteView,
   UnitView,
@@ -25,6 +38,101 @@ import type {
 export const VIS_UNKNOWN = 0;
 export const VIS_FOGGED = 1;
 export const VIS_VISIBLE = 2;
+
+export const LOS_BLOCKING_TERRAINS: ReadonlySet<TerrainId> = new Set([
+  "forest",
+  "jungle",
+  "hills",
+  "mountains",
+]);
+
+export const ELEVATED_VISION_TERRAINS: ReadonlySet<TerrainId> = new Set([
+  "hills",
+  "mountains",
+]);
+
+function roundCubeToOffset(fq: number, fr: number, fs: number): HexCoord {
+  let q = Math.round(fq);
+  let r = Math.round(fr);
+  const s = Math.round(fs);
+  const dq = Math.abs(q - fq);
+  const dr = Math.abs(r - fr);
+  const ds = Math.abs(s - fs);
+  if (dq > dr && dq > ds) {
+    q = -r - s;
+  } else if (dr > ds) {
+    r = -q - s;
+  }
+  return axialToOffset({ q, r });
+}
+
+/**
+ * Symmetric hex Line-of-Sight check (Civ 5/6 style):
+ * - Distance <= 1 (adjacent tiles) is always visible.
+ * - For distance >= 2, Forest, Jungle, Hills, and Mountains block vision behind them
+ *   unless `ignoreBlocking` is true (unit standing on Hill/Mountain, Air unit, or City).
+ * - Uses dual-nudge (+/- epsilon) cube interpolation so rays passing along a hex edge
+ *   are visible if either side is unobstructed.
+ */
+export function hasLineOfSight(
+  origin: HexCoord,
+  target: HexCoord,
+  tiles: readonly TileState[],
+  topology: MapTopology,
+  ignoreBlocking: boolean,
+): boolean {
+  if (ignoreBlocking) return true;
+  const dist = hexDistance(origin, target, topology);
+  if (dist <= 1) return true;
+
+  // Unwrap target column across cylindrical wrapX seam to get shortest axial vector
+  let bestTargetCol = target.col;
+  if (topology.wrapX) {
+    const aOrig = offsetToAxial(origin);
+    let bestD = Infinity;
+    for (const shift of [0, topology.width, -topology.width]) {
+      const aCand = offsetToAxial({ col: target.col + shift, row: target.row });
+      const dq = aCand.q - aOrig.q;
+      const dr = aCand.r - aOrig.r;
+      const d = (Math.abs(dq) + Math.abs(dq + dr) + Math.abs(dr)) / 2;
+      if (d < bestD) {
+        bestD = d;
+        bestTargetCol = target.col + shift;
+      }
+    }
+  }
+
+  const a1 = offsetToAxial(origin);
+  const a2 = offsetToAxial({ col: bestTargetCol, row: target.row });
+  const q1 = a1.q;
+  const r1 = a1.r;
+  const s1 = -q1 - r1;
+  const q2 = a2.q;
+  const r2 = a2.r;
+  const s2 = -q2 - r2;
+
+  const isRayClear = (epsSign: 1 | -1): boolean => {
+    const eq = epsSign * 1e-6;
+    const er = epsSign * 2e-6;
+    const es = -eq - er;
+    for (let step = 1; step < dist; step++) {
+      const t = step / dist;
+      const fq = q1 + (q2 - q1) * t + eq;
+      const fr = r1 + (r2 - r1) * t + er;
+      const fs = s1 + (s2 - s1) * t + es;
+      const rawCoord = roundCubeToOffset(fq, fr, fs);
+      const wrapped = wrapCoord(rawCoord, topology);
+      if (!wrapped) continue;
+      const tile = tiles[hexToIndex(wrapped, topology)];
+      if (tile && LOS_BLOCKING_TERRAINS.has(tile.terrain)) {
+        return false;
+      }
+    }
+    return true;
+  };
+
+  return isRayClear(1) || isRayClear(-1);
+}
 
 export function createEmptyVision(tileCount: number): PlayerVisionState {
   return {
@@ -61,10 +169,14 @@ export function recomputePlayerVision(state: GameState, playerId: number): void 
   }
 
   const revealedThisPass = new Uint8Array(levels.length);
-  const reveal = (col: number, row: number, radius: number) => {
-    for (const hex of hexSpiral({ col, row }, radius, state.topology)) {
+  const reveal = (col: number, row: number, radius: number, ignoreBlocking: boolean) => {
+    const origin = { col, row };
+    for (const hex of hexSpiral(origin, radius, state.topology)) {
       const idx = hexToIndex(hex, state.topology);
       if (revealedThisPass[idx] === 1) continue;
+      if (!hasLineOfSight(origin, hex, state.tiles, state.topology, ignoreBlocking)) {
+        continue;
+      }
       revealedThisPass[idx] = 1;
       levels[idx] = VIS_VISIBLE;
       const tile = state.tiles[idx]!;
@@ -88,21 +200,25 @@ export function recomputePlayerVision(state: GameState, playerId: number): void 
   for (const unit of state.units.values()) {
     if (visionProviders.has(unit.ownerId)) {
       const def = UNIT_TYPES[unit.type];
-      reveal(unit.col, unit.row, def.visionRadius);
+      const originTile = state.tiles[hexToIndex(unit, state.topology)];
+      const ignoreBlocking =
+        isAirClass(def.unitClass) ||
+        (originTile !== undefined && ELEVATED_VISION_TERRAINS.has(originTile.terrain));
+      reveal(unit.col, unit.row, def.visionRadius, ignoreBlocking);
     }
   }
 
   for (const city of state.cities.values()) {
     if (visionProviders.has(city.ownerId)) {
       // City sees its full 2-ring city radius (19 hexes)
-      reveal(city.col, city.row, 2);
+      reveal(city.col, city.row, 2, true);
     }
   }
 
   // Owned Buoys & Airbases provide radius-2 vision
   for (const tile of state.tiles) {
     if ((tile.extras.has("buoy") || tile.extras.has("airbase")) && tile.fortressOwnerId !== null && visionProviders.has(tile.fortressOwnerId)) {
-      reveal(tile.col, tile.row, 2);
+      reveal(tile.col, tile.row, 2, true);
     }
   }
 }

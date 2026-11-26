@@ -24,11 +24,13 @@ export interface GeneratedMapResult {
 }
 
 /**
- * Modern 4-Stage Deterministic Map Generation Pipeline:
+ * Modern 4-Stage Deterministic Map Generation Pipeline with Terrain Sculpting
+ * & Deterministic Rejection Filtering:
  * 1. Domain-warped elevation & tectonic ridged mountain spines (via pluggable MapScript)
  * 2. Latitude temperature + prevailing-wind rain-shadow moisture simulation -> coherent biomes
+ * 2.5. Terrain sculpting: cap forest/jungle blobs, break huge open plains, guarantee mountain ranges
  * 3. Connected-component freshwater lake / ocean classification + true downhill river carving
- * 4. Anti-clumping resource placement + region-balanced start selection & fairness normalization
+ * 4. Anti-clumping resource placement + region-balanced start selection & start baseline guarantees
  */
 export function generateMap(
   config: GameConfig,
@@ -37,6 +39,40 @@ export function generateMap(
   rng: SeededRng,
 ): GeneratedMapResult {
   const params = resolveMapGenParams(config.mapGen);
+  // Consume a single deterministic base seed from caller's RNG so rejection retries
+  // never perturb downstream RNG state or break determinism.
+  const baseSeed = rng.nextInt(1, 0x7fffffff);
+  const maxAttempts = 6;
+
+  let bestResult: GeneratedMapResult | null = null;
+  let bestViability = -Infinity;
+
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    const attemptSeed =
+      attempt === 0
+        ? baseSeed
+        : ((baseSeed ^ Math.imul(attempt + 1, 0x9e3779b1)) >>> 0) || 1;
+    const attemptRng = new SeededRng(attemptSeed);
+    const result = generateMapOnce(params, topology, playerCount, attemptRng);
+    const { viable, score } = evaluateMapViability(result.tiles, result.startPositions, topology);
+    if (viable) {
+      return result;
+    }
+    if (score > bestViability) {
+      bestViability = score;
+      bestResult = result;
+    }
+  }
+
+  return bestResult!;
+}
+
+function generateMapOnce(
+  params: MapGenParams,
+  topology: MapTopology,
+  playerCount: number,
+  rng: SeededRng,
+): GeneratedMapResult {
   const { width, height, wrapX } = topology;
   const count = width * height;
 
@@ -79,11 +115,11 @@ export function generateMap(
     }
   }
 
-  // World Age shifts mountain & hill thresholds
+  // World Age shifts mountain & hill thresholds (hills tuned to ~14-18% of land across scripts)
   const mountainThresh =
     params.worldAge === "young" ? 0.67 : params.worldAge === "old" ? 0.80 : 0.74;
   const hillThresh =
-    params.worldAge === "young" ? 0.50 : params.worldAge === "old" ? 0.65 : 0.58;
+    params.worldAge === "young" ? 0.45 : params.worldAge === "old" ? 0.59 : 0.52;
 
   // =========================================================================
   // STAGE 2: Climate & Prevailing-Wind Rain-Shadow Biome Simulation
@@ -192,6 +228,11 @@ export function generateMap(
   }
 
   // =========================================================================
+  // STAGE 2.5: Terrain Sculpting (Forest Caps, Mountain Ranges, Open-Space Breaking)
+  // =========================================================================
+  sculptTerrainVariety(tiles, relief, moisture, topology, rng);
+
+  // =========================================================================
   // STAGE 3: Water Body Classification (Lakes vs Ocean/Deep Ocean) & Downhill Rivers
   // =========================================================================
   classifyWaterBodies(tiles, topology, allowOuterOcean);
@@ -259,6 +300,251 @@ function chooseBiomeTerrain(
   if (moist > 0.78 && landH < 0.22) return "swamp";
   if (moist > 0.51) return "forest";
   return "grassland";
+}
+
+const WOODED_TERRAINS: ReadonlySet<TerrainId> = new Set(["forest", "jungle"]);
+const OPEN_FLAT_TERRAINS: ReadonlySet<TerrainId> = new Set(["grassland", "plains", "desert"]);
+
+function findConnectedComponents(
+  tiles: readonly TileState[],
+  topology: MapTopology,
+  predicate: (t: TileState) => boolean,
+): number[][] {
+  const visited = new Uint8Array(tiles.length);
+  const components: number[][] = [];
+  for (let i = 0; i < tiles.length; i++) {
+    if (visited[i] || !predicate(tiles[i]!)) continue;
+    const comp: number[] = [];
+    const queue: number[] = [i];
+    visited[i] = 1;
+    let head = 0;
+    while (head < queue.length) {
+      const cur = queue[head++]!;
+      comp.push(cur);
+      for (const n of hexNeighbors(tiles[cur]!, topology)) {
+        const ni = hexToIndex(n, topology);
+        if (!visited[ni] && predicate(tiles[ni]!)) {
+          visited[ni] = 1;
+          queue.push(ni);
+        }
+      }
+    }
+    components.push(comp);
+  }
+  return components;
+}
+
+function sculptTerrainVariety(
+  tiles: TileState[],
+  relief: Float64Array,
+  moisture: Float64Array,
+  topology: MapTopology,
+  rng: SeededRng,
+): void {
+  ensureMountainRanges(tiles, relief, topology, rng);
+  breakLargeForestBlobs(tiles, topology, rng, 10);
+  breakLargeOpenSpaces(tiles, moisture, topology, rng, 16);
+}
+
+function ensureMountainRanges(
+  tiles: TileState[],
+  relief: Float64Array,
+  topology: MapTopology,
+  rng: SeededRng,
+): void {
+  let landCount = 0;
+  for (const t of tiles) {
+    if (!TERRAINS[t.terrain].isWater) landCount++;
+  }
+  const minRanges = landCount >= 300 ? 3 : landCount >= 120 ? 2 : 1;
+  const existingRanges = findConnectedComponents(tiles, topology, (t) => t.terrain === "mountains").filter(
+    (c) => c.length >= 2,
+  );
+  if (existingRanges.length >= minRanges) return;
+
+  const rangeCenters: HexCoord[] = existingRanges.map((c) => {
+    const t = tiles[c[0]!]!;
+    return { col: t.col, row: t.row };
+  });
+
+  // Gather candidate inland land tiles sorted by relief descending
+  const candidates: Array<{ idx: number; score: number }> = [];
+  for (let i = 0; i < tiles.length; i++) {
+    const t = tiles[i]!;
+    if (TERRAINS[t.terrain].isWater || t.terrain === "glacier" || t.terrain === "mountains") continue;
+    if (t.row <= 1 || t.row >= topology.height - 2) continue;
+    const landNeighbors = hexNeighbors(t, topology).filter(
+      (n) => !TERRAINS[tiles[hexToIndex(n, topology)]!.terrain].isWater,
+    );
+    if (landNeighbors.length < 4) continue;
+    const score = relief[i]! + (t.terrain === "hills" ? 0.25 : 0) + rng.next() * 0.08;
+    candidates.push({ idx: i, score });
+  }
+  candidates.sort((a, b) => b.score - a.score);
+
+  const minRangeSpacing = Math.max(5, Math.floor(Math.min(topology.width, topology.height) * 0.22));
+  let needed = minRanges - existingRanges.length;
+
+  for (const cand of candidates) {
+    if (needed <= 0) break;
+    const seedTile = tiles[cand.idx]!;
+    if (seedTile.terrain === "mountains") continue;
+    if (rangeCenters.some((rc) => hexDistance(rc, seedTile, topology) < minRangeSpacing)) continue;
+
+    // Grow a compact 2..4 tile mountain ridge along high-relief land neighbors
+    const targetLen = rng.nextInt(2, 4);
+    const ridgeIndices: number[] = [cand.idx];
+    seedTile.terrain = "mountains";
+
+    let curIdx = cand.idx;
+    for (let step = 1; step < targetLen; step++) {
+      const nextNeighbors = hexNeighbors(tiles[curIdx]!, topology)
+        .map((n) => hexToIndex(n, topology))
+        .filter((ni) => {
+          const nt = tiles[ni]!;
+          return (
+            !ridgeIndices.includes(ni) &&
+            !TERRAINS[nt.terrain].isWater &&
+            nt.terrain !== "glacier" &&
+            nt.terrain !== "mountains" &&
+            nt.row > 1 &&
+            nt.row < topology.height - 2
+          );
+        })
+        .sort((a, b) => relief[b]! - relief[a]!);
+      if (nextNeighbors.length === 0) break;
+      const pick = nextNeighbors[0]!;
+      tiles[pick]!.terrain = "mountains";
+      ridgeIndices.push(pick);
+      curIdx = pick;
+    }
+
+    // Add 2..3 foothills around the ridge for organic topography
+    let foothills = 0;
+    for (const rIdx of ridgeIndices) {
+      for (const n of hexNeighbors(tiles[rIdx]!, topology)) {
+        if (foothills >= 3) break;
+        const nt = tiles[hexToIndex(n, topology)]!;
+        if (OPEN_FLAT_TERRAINS.has(nt.terrain) && rng.chance(0.55)) {
+          nt.terrain = "hills";
+          foothills++;
+        }
+      }
+    }
+
+    rangeCenters.push({ col: seedTile.col, row: seedTile.row });
+    needed--;
+  }
+}
+
+function breakLargeForestBlobs(
+  tiles: TileState[],
+  topology: MapTopology,
+  rng: SeededRng,
+  maxBlob: number,
+): void {
+  for (let pass = 0; pass < 12; pass++) {
+    const oversized = findConnectedComponents(tiles, topology, (t) => WOODED_TERRAINS.has(t.terrain)).filter(
+      (c) => c.length > maxBlob,
+    );
+    if (oversized.length === 0) break;
+
+    for (const comp of oversized) {
+      const compSet = new Set<number>(comp);
+      // Score tiles by how many wooded neighbors they have (cut through interior cores first)
+      const ranked = comp
+        .map((idx) => {
+          let deg = 0;
+          for (const n of hexNeighbors(tiles[idx]!, topology)) {
+            if (compSet.has(hexToIndex(n, topology))) deg++;
+          }
+          return { idx, deg, jitter: rng.next() };
+        })
+        .sort((a, b) => b.deg - a.deg || b.jitter - a.jitter);
+
+      const cuts = Math.max(1, Math.min(4, Math.ceil((comp.length - maxBlob) * 0.45)));
+      let cutCount = 0;
+      for (const item of ranked) {
+        if (cutCount >= cuts) break;
+        const tile = tiles[item.idx]!;
+        if (!WOODED_TERRAINS.has(tile.terrain)) continue;
+        // Carve natural clearings: grassland/plains or occasional hill
+        const isJungle = tile.terrain === "jungle";
+        tile.terrain = rng.chance(0.24)
+          ? "hills"
+          : isJungle || rng.chance(0.62)
+            ? "grassland"
+            : "plains";
+        cutCount++;
+      }
+    }
+  }
+}
+
+function breakLargeOpenSpaces(
+  tiles: TileState[],
+  moisture: Float64Array,
+  topology: MapTopology,
+  rng: SeededRng,
+  maxOpen: number,
+): void {
+  for (let pass = 0; pass < 8; pass++) {
+    const oversized = findConnectedComponents(tiles, topology, (t) => OPEN_FLAT_TERRAINS.has(t.terrain)).filter(
+      (c) => c.length > maxOpen,
+    );
+    if (oversized.length === 0) break;
+
+    for (const comp of oversized) {
+      const compSet = new Set<number>(comp);
+      // Rank interior open tiles (most open-flat neighbors) so features appear in the middle of open plains
+      const ranked = comp
+        .map((idx) => {
+          let openDeg = 0;
+          for (const n of hexNeighbors(tiles[idx]!, topology)) {
+            if (compSet.has(hexToIndex(n, topology))) openDeg++;
+          }
+          return { idx, openDeg, jitter: rng.next() };
+        })
+        .sort((a, b) => b.openDeg - a.openDeg || b.jitter - a.jitter);
+
+      const featuresToPlace = Math.max(1, Math.min(4, Math.ceil((comp.length - maxOpen) / 10)));
+      const placedCenters: HexCoord[] = [];
+
+      for (const item of ranked) {
+        if (placedCenters.length >= featuresToPlace) break;
+        const center = tiles[item.idx]!;
+        if (!OPEN_FLAT_TERRAINS.has(center.terrain)) continue;
+        if (placedCenters.some((pc) => hexDistance(pc, center, topology) < 3)) continue;
+
+        // Only place a small forest grove if no neighbor is already wooded (prevents merging into >10 blobs)
+        const touchesWood = hexNeighbors(center, topology).some((n) =>
+          WOODED_TERRAINS.has(tiles[hexToIndex(n, topology)]!.terrain),
+        );
+        const makeGrove = !touchesWood && center.terrain !== "desert" && moisture[item.idx]! > 0.30 && rng.chance(0.48);
+        const featureTerrain: TerrainId = makeGrove ? "forest" : "hills";
+        center.terrain = featureTerrain;
+
+        // Grow by 1-2 adjacent open tiles for a natural hill ridge or small 2-3 tile grove
+        const extraCount = rng.nextInt(1, 2);
+        const adjOpen = hexNeighbors(center, topology)
+          .map((n) => hexToIndex(n, topology))
+          .filter((ni) => {
+            if (!OPEN_FLAT_TERRAINS.has(tiles[ni]!.terrain)) return false;
+            if (featureTerrain === "forest") {
+              return !hexNeighbors(tiles[ni]!, topology).some((nn) => {
+                const nni = hexToIndex(nn, topology);
+                return nni !== item.idx && WOODED_TERRAINS.has(tiles[nni]!.terrain);
+              });
+            }
+            return true;
+          });
+        for (let e = 0; e < Math.min(extraCount, adjOpen.length); e++) {
+          tiles[adjOpen[e]!]!.terrain = featureTerrain;
+        }
+        placedCenters.push({ col: center.col, row: center.row });
+      }
+    }
+  }
 }
 
 function classifyWaterBodies(
@@ -599,22 +885,35 @@ export function scoreStartLocation(
 
   let score = 0;
   let landCount = 0;
+  let foodTiles = 0;
+  let totalFood = 0;
+  let hillCount = 0;
+  let isCoastal = false;
   let hasFreshWater = center.extras.has("river");
   const ring = hexSpiral(coord, 2, topology);
   for (const hex of ring) {
     const t = tiles[hexToIndex(hex, topology)]!;
     const def = TERRAINS[t.terrain];
     if (!def.isWater) landCount++;
+    if (t.terrain === "ocean" || t.terrain === "deep_ocean") isCoastal = true;
+    if (t.terrain === "hills") hillCount++;
     if (t.terrain === "lake" || t.extras.has("river")) hasFreshWater = true;
 
     const resBonus = t.resource ? RESOURCES[t.resource].bonus : { food: 0, shields: 0, trade: 0 };
     const food = def.baseYield.food + resBonus.food;
     const shields = def.baseYield.shields + resBonus.shields;
     const trade = def.baseYield.trade + resBonus.trade + (t.extras.has("river") ? 1 : 0);
+    if (food >= 2) foodTiles++;
+    totalFood += food;
     score += food * 3 + shields * 2.5 + trade;
   }
 
   if (landCount < minLandTiles) return -500;
+  if (foodTiles < 5 || totalFood < 24) score -= 24;
+  if (!isCoastal) {
+    if (hillCount >= 2 && hillCount <= 4) score += 10;
+    else if (hillCount === 0) score -= 12;
+  }
   if (hasFreshWater) score += 8;
   return Math.round(score);
 }
@@ -746,7 +1045,10 @@ function selectAndBalanceStarts(
     starts.push(coord);
   }
 
-  // Apply Start Balance normalization ("standard" leaves terrain untouched)
+  // Enforce baseline start viability across ALL presets (min food, 2-3 hills on non-coastal, diverse resources)
+  enforceStartBaseline(starts, tiles, topology, rng);
+
+  // Apply extra Start Balance equalization on "balanced" and "legendary"
   if (params.startBalance === "balanced" || params.startBalance === "legendary") {
     normalizeStartRegions(starts, tiles, topology, params.startBalance, rng);
   }
@@ -754,30 +1056,80 @@ function selectAndBalanceStarts(
   return starts;
 }
 
-function addBestTerrainResource(tile: TileState, rng: SeededRng): boolean {
+function getStartMetrics(
+  start: HexCoord,
+  tiles: readonly TileState[],
+  topology: MapTopology,
+): { foodTiles: number; totalFood: number; hillCount: number; isCoastal: boolean; usedResources: Set<ResourceId> } {
+  const ring = hexSpiral(start, 2, topology);
+  let foodTiles = 0;
+  let totalFood = 0;
+  let hillCount = 0;
+  let isCoastal = false;
+  const usedResources = new Set<ResourceId>();
+
+  for (const h of ring) {
+    const t = tiles[hexToIndex(h, topology)]!;
+    const def = TERRAINS[t.terrain];
+    if (t.terrain === "ocean" || t.terrain === "deep_ocean") isCoastal = true;
+    if (t.terrain === "hills") hillCount++;
+    if (t.resource) usedResources.add(t.resource);
+    const resFood = t.resource ? RESOURCES[t.resource].bonus.food : 0;
+    const food = def.baseYield.food + resFood;
+    if (food >= 2) foodTiles++;
+    totalFood += food;
+  }
+  return { foodTiles, totalFood, hillCount, isCoastal, usedResources };
+}
+
+function addDiverseTerrainResource(
+  tile: TileState,
+  usedResources: Set<ResourceId>,
+  rng: SeededRng,
+  preferFood = false,
+): boolean {
   if (tile.resource) return false;
-  const valid = (Object.keys(RESOURCES) as ResourceId[]).filter((id) =>
+  const allValid = (Object.keys(RESOURCES) as ResourceId[]).filter((id) =>
     RESOURCES[id].terrains.includes(tile.terrain),
   );
-  if (valid.length === 0) return false;
-  // Sort by total yield descending and pick from top candidates
-  valid.sort((a, b) => {
-    const ba = RESOURCES[a].bonus;
-    const bb = RESOURCES[b].bonus;
-    return bb.food * 3 + bb.shields * 2.5 + bb.trade - (ba.food * 3 + ba.shields * 2.5 + ba.trade);
+  if (allValid.length === 0) return false;
+
+  const unused = allValid.filter((id) => !usedResources.has(id));
+  const pool = unused.length > 0 ? unused : allValid;
+
+  // Weighted random pick across valid resources so start locations stay diverse across seeds
+  const weights = pool.map((id) => {
+    const b = RESOURCES[id].bonus;
+    const yieldWeight = preferFood
+      ? 1 + b.food * 4 + b.shields + b.trade * 0.5
+      : 2 + b.food * 1.2 + b.shields * 1.1 + b.trade * 0.8;
+    return Math.max(1, yieldWeight);
   });
-  tile.resource = valid.length > 1 && rng.chance(0.35) ? valid[1]! : valid[0]!;
+  const totalWeight = weights.reduce((a, b) => a + b, 0);
+  let roll = rng.next() * totalWeight;
+  let chosen = pool[pool.length - 1]!;
+  for (let i = 0; i < pool.length; i++) {
+    roll -= weights[i]!;
+    if (roll <= 0) {
+      chosen = pool[i]!;
+      break;
+    }
+  }
+
+  tile.resource = chosen;
+  usedResources.add(chosen);
   return true;
 }
 
-function normalizeStartRegions(
+function enforceStartBaseline(
   starts: readonly HexCoord[],
   tiles: TileState[],
   topology: MapTopology,
-  mode: "balanced" | "legendary",
   rng: SeededRng,
 ): void {
-  // Pass 1: Ensure every start has a fertile center, baseline food & shields, and freshwater
+  const MIN_FOOD_TILES = 5;
+  const MIN_TOTAL_FOOD = 24;
+
   for (const start of starts) {
     const center = tiles[hexToIndex(start, topology)]!;
     if (center.terrain !== "grassland" && center.terrain !== "plains") {
@@ -787,41 +1139,143 @@ function normalizeStartRegions(
       }
     }
 
-    const ring = hexSpiral(start, 2, topology);
-    let foodTiles = 0;
-    let shieldTiles = 0;
-    let hasFreshWater = false;
+    const ring = hexSpiral(start, 2, topology).filter(
+      (h) => !(h.col === start.col && h.row === start.row),
+    );
+    let metrics = getStartMetrics(start, tiles, topology);
 
+    // 1. Minimum food guarantee: >= 5 tiles with >= 2 food AND >= 24 total ring food
+    if (metrics.foodTiles < MIN_FOOD_TILES || metrics.totalFood < MIN_TOTAL_FOOD) {
+      const upgradeOrder: TerrainId[] = ["desert", "tundra", "swamp", "plains", "forest", "jungle"];
+      for (const fromTerrain of upgradeOrder) {
+        if (metrics.foodTiles >= MIN_FOOD_TILES && metrics.totalFood >= MIN_TOTAL_FOOD) break;
+        for (const h of ring) {
+          if (metrics.foodTiles >= MIN_FOOD_TILES && metrics.totalFood >= MIN_TOTAL_FOOD) break;
+          const t = tiles[hexToIndex(h, topology)]!;
+          if (t.terrain !== fromTerrain || t.resource !== null) continue;
+          t.terrain = "grassland";
+          metrics = getStartMetrics(start, tiles, topology);
+        }
+      }
+      // If still short on total food, place a food-weighted resource on an open tile
+      if (metrics.totalFood < MIN_TOTAL_FOOD) {
+        for (const h of ring) {
+          if (metrics.totalFood >= MIN_TOTAL_FOOD) break;
+          const t = tiles[hexToIndex(h, topology)]!;
+          if (t.resource || t.terrain === "deep_ocean" || t.terrain === "inaccessible") continue;
+          if (addDiverseTerrainResource(t, metrics.usedResources, rng, true)) {
+            metrics = getStartMetrics(start, tiles, topology);
+          }
+        }
+      }
+    }
+
+    // 2. Non-coastal starts should have 2-3 hills within 2-ring range
+    if (!metrics.isCoastal && metrics.hillCount < 2) {
+      const targetHills = rng.chance(0.45) ? 3 : 2;
+      const hillCandidates = [...ring].filter((h) => {
+        const t = tiles[hexToIndex(h, topology)]!;
+        return !t.resource && (t.terrain === "plains" || t.terrain === "desert" || t.terrain === "tundra" || t.terrain === "grassland");
+      });
+      // Prefer converting non-2-food tiles (plains/desert/tundra) before grassland
+      hillCandidates.sort((a, b) => {
+        const ta = tiles[hexToIndex(a, topology)]!;
+        const tb = tiles[hexToIndex(b, topology)]!;
+        return TERRAINS[ta.terrain].baseYield.food - TERRAINS[tb.terrain].baseYield.food;
+      });
+      for (const h of hillCandidates) {
+        if (metrics.hillCount >= targetHills) break;
+        const t = tiles[hexToIndex(h, topology)]!;
+        const foodLoss = TERRAINS[t.terrain].baseYield.food - TERRAINS.hills.baseYield.food;
+        if (metrics.totalFood - foodLoss < MIN_TOTAL_FOOD) continue;
+        if (TERRAINS[t.terrain].baseYield.food >= 2 && metrics.foodTiles - 1 < MIN_FOOD_TILES) continue;
+        t.terrain = "hills";
+        metrics = getStartMetrics(start, tiles, topology);
+      }
+    }
+
+    // 3. Ensure at least 2 distinct resources in the start's 2-ring for variety
+    if (metrics.usedResources.size < 2) {
+      const resCandidates = [...ring].filter((h) => {
+        const t = tiles[hexToIndex(h, topology)]!;
+        return !t.resource && t.terrain !== "deep_ocean" && t.terrain !== "inaccessible";
+      });
+      for (let j = resCandidates.length - 1; j > 0; j--) {
+        const k = Math.floor(rng.next() * (j + 1));
+        const tmp = resCandidates[j]!;
+        resCandidates[j] = resCandidates[k]!;
+        resCandidates[k] = tmp;
+      }
+      for (const h of resCandidates) {
+        if (metrics.usedResources.size >= 2) break;
+        addDiverseTerrainResource(tiles[hexToIndex(h, topology)]!, metrics.usedResources, rng);
+      }
+    }
+  }
+}
+
+function evaluateMapViability(
+  tiles: readonly TileState[],
+  starts: readonly HexCoord[],
+  topology: MapTopology,
+): { viable: boolean; score: number } {
+  let landCount = 0;
+  for (const t of tiles) {
+    if (!TERRAINS[t.terrain].isWater) landCount++;
+  }
+  const minRanges = landCount >= 300 ? 3 : landCount >= 120 ? 2 : 1;
+  const mountainRanges = findConnectedComponents(tiles, topology, (t) => t.terrain === "mountains").filter(
+    (c) => c.length >= 2,
+  ).length;
+  const maxForestBlob = findConnectedComponents(tiles, topology, (t) => WOODED_TERRAINS.has(t.terrain)).reduce(
+    (mx, c) => Math.max(mx, c.length),
+    0,
+  );
+
+  let startPenalties = 0;
+  for (const s of starts) {
+    const m = getStartMetrics(s, tiles, topology);
+    if (m.foodTiles < 5) startPenalties += (5 - m.foodTiles) * 4;
+    if (m.totalFood < 24) startPenalties += (24 - m.totalFood) * 2;
+    if (!m.isCoastal && m.hillCount < 2) startPenalties += (2 - m.hillCount) * 5;
+  }
+
+  const mountainOk = mountainRanges >= minRanges;
+  const forestOk = maxForestBlob <= 12;
+  const startsOk = startPenalties === 0;
+  const score =
+    (mountainOk ? 30 : mountainRanges * 10) +
+    (forestOk ? 20 : Math.max(0, 20 - (maxForestBlob - 12))) -
+    startPenalties;
+
+  return { viable: mountainOk && forestOk && startsOk, score };
+}
+
+function normalizeStartRegions(
+  starts: readonly HexCoord[],
+  tiles: TileState[],
+  topology: MapTopology,
+  mode: "balanced" | "legendary",
+  rng: SeededRng,
+): void {
+  // Pass 1: Guarantee freshwater access on balanced/legendary starts
+  for (const start of starts) {
+    const center = tiles[hexToIndex(start, topology)]!;
+    const ring = hexSpiral(start, 2, topology);
+    let hasFreshWater = false;
     for (const h of ring) {
       const t = tiles[hexToIndex(h, topology)]!;
-      const def = TERRAINS[t.terrain];
-      if (def.baseYield.food >= 2) foodTiles++;
-      if (def.baseYield.shields >= 1 && !def.isWater && t.terrain !== "mountains") shieldTiles++;
-      if (t.extras.has("river") || t.terrain === "lake") hasFreshWater = true;
-    }
-
-    // Lightly improve inner ring if unusually barren
-    const innerRing = hexNeighbors(start, topology);
-    for (const h of innerRing) {
-      const t = tiles[hexToIndex(h, topology)]!;
-      if (foodTiles < 3 && (t.terrain === "desert" || t.terrain === "tundra" || t.terrain === "swamp")) {
-        t.terrain = "grassland";
-        t.resource = null;
-        foodTiles++;
-      }
-      if (shieldTiles < 3 && t.terrain === "grassland" && !t.resource) {
-        t.terrain = "hills";
-        shieldTiles++;
+      if (t.extras.has("river") || t.terrain === "lake") {
+        hasFreshWater = true;
+        break;
       }
     }
-
-    // Guarantee freshwater access on dry balanced starts
     if (!hasFreshWater) {
       center.extras.add("river");
     }
   }
 
-  // Pass 2: Equalize weak starts via bonus resources (and boost all starts on Legendary)
+  // Pass 2: Equalize weak starts via diverse bonus resources (and boost all starts on Legendary)
   const scores = starts.map((s) => scoreStartLocation(s, tiles, topology));
   const bestScore = Math.max(...scores);
   const targetFloor = Math.round(bestScore * 0.88);
@@ -832,6 +1286,7 @@ function normalizeStartRegions(
     const ring = hexSpiral(start, 2, topology).filter(
       (h) => !(h.col === start.col && h.row === start.row),
     );
+    const usedResources = getStartMetrics(start, tiles, topology).usedResources;
     let resCount = ring.filter((h) => tiles[hexToIndex(h, topology)]!.resource !== null).length;
 
     // Shuffle ring candidates deterministically
@@ -852,7 +1307,7 @@ function normalizeStartRegions(
       const curScore = scoreStartLocation(start, tiles, topology);
       if (resCount >= minResources && curScore >= targetFloor) break;
       if (added >= maxAdd) break;
-      if (addBestTerrainResource(tiles[hexToIndex(h, topology)]!, rng)) {
+      if (addDiverseTerrainResource(tiles[hexToIndex(h, topology)]!, usedResources, rng)) {
         resCount++;
         added++;
       }

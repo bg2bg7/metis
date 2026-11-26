@@ -1,6 +1,16 @@
 import { describe, expect, it } from "bun:test";
 import { analyzeMap, createGameState, exportMapPpm, hashGameState, renderMapAscii, type GameConfig } from "@arete/engine";
-import { hexDistance, hexNeighbors, hexToIndex, MAP_SIZE_PRESETS, TERRAINS } from "@arete/shared";
+import {
+  hexDistance,
+  hexNeighbors,
+  hexSpiral,
+  hexToIndex,
+  MAP_SCRIPT_IDS,
+  MAP_SIZE_PRESETS,
+  RESOURCES,
+  TERRAINS,
+  type ResourceId,
+} from "@arete/shared";
 
 const PLAYERS_4 = [
   { id: 1, name: "Rome", isBot: true },
@@ -81,9 +91,9 @@ describe("Milestone 9 — Modern 4-Stage Mapgen (Pangaea & Lakes)", () => {
     expect(highReport.landPct).toBeLessThan(lowReport.landPct);
     expect(highReport.lakePct).toBeGreaterThan(5);
     expect(highReport.deepOceanPct).toBe(0);
-    // Verify Lakes produces healthy hills, forests, and generous resources
+    // Verify Lakes produces healthy hills, forests (distributed in sculpted groves), and generous resources
     expect(lowReport.terrainCounts.hills).toBeGreaterThanOrEqual(80);
-    expect(lowReport.terrainCounts.forest).toBeGreaterThanOrEqual(120);
+    expect(lowReport.terrainCounts.forest).toBeGreaterThanOrEqual(85);
     expect(lowReport.resourceCount).toBeGreaterThanOrEqual(150);
   });
 
@@ -164,5 +174,91 @@ describe("Milestone 9 — Modern 4-Stage Mapgen (Pangaea & Lakes)", () => {
 
     const ppm = exportMapPpm(state, 2);
     expect(ppm.startsWith("P3\n48 32\n255\n")).toBe(true);
+  });
+
+  it("enforces forest blob caps, mountain ranges, non-coastal hills, minimum start food, and cross-seed resource diversity across all 5 scripts", () => {
+    const countComponents = (
+      state: ReturnType<typeof createGameState>,
+      pred: (t: (typeof state.tiles)[number]) => boolean,
+    ): number[] => {
+      const visited = new Uint8Array(state.tiles.length);
+      const sizes: number[] = [];
+      for (let i = 0; i < state.tiles.length; i++) {
+        if (visited[i] || !pred(state.tiles[i]!)) continue;
+        let sz = 0;
+        const q = [i];
+        visited[i] = 1;
+        while (q.length > 0) {
+          const cur = q.pop()!;
+          sz++;
+          for (const n of hexNeighbors(state.tiles[cur]!, state.topology)) {
+            const ni = hexToIndex(n, state.topology);
+            if (!visited[ni] && pred(state.tiles[ni]!)) {
+              visited[ni] = 1;
+              q.push(ni);
+            }
+          }
+        }
+        sizes.push(sz);
+      }
+      return sizes;
+    };
+
+    for (const script of MAP_SCRIPT_IDS) {
+      const state = createGameState(
+        makeConfig({ seed: 2026, mapGen: { script, startBalance: "standard" } }),
+        PLAYERS_4,
+      );
+
+      // 1. No excessively large forest/jungle clusters
+      const woodSizes = countComponents(state, (t) => t.terrain === "forest" || t.terrain === "jungle");
+      const maxWood = woodSizes.reduce((m, s) => Math.max(m, s), 0);
+      expect(maxWood).toBeLessThanOrEqual(12);
+
+      // 2. At least one mountain range (cluster >= 2) exists on every script
+      const mtnRanges = countComponents(state, (t) => t.terrain === "mountains").filter((s) => s >= 2);
+      expect(mtnRanges.length).toBeGreaterThanOrEqual(1);
+
+      // 3. Every start satisfies minimum food and non-coastal starts have >= 2 hills
+      for (const pid of state.playerOrder) {
+        const u = [...state.units.values()].find((unit) => unit.ownerId === pid)!;
+        const ring = hexSpiral({ col: u.col, row: u.row }, 2, state.topology);
+        let foodTiles = 0;
+        let totalFood = 0;
+        let hills = 0;
+        let coastal = false;
+        for (const h of ring) {
+          const t = state.tiles[hexToIndex(h, state.topology)]!;
+          const def = TERRAINS[t.terrain];
+          if (t.terrain === "ocean" || t.terrain === "deep_ocean") coastal = true;
+          if (t.terrain === "hills") hills++;
+          const food = def.baseYield.food + (t.resource ? RESOURCES[t.resource].bonus.food : 0);
+          if (food >= 2) foodTiles++;
+          totalFood += food;
+        }
+        expect(foodTiles).toBeGreaterThanOrEqual(5);
+        expect(totalFood).toBeGreaterThanOrEqual(24);
+        if (!coastal) {
+          expect(hills).toBeGreaterThanOrEqual(2);
+        }
+      }
+    }
+
+    // 4. Cross-seed start resource diversity across 8 generated maps
+    const seenStartResources = new Set<ResourceId>();
+    for (let s = 1; s <= 8; s++) {
+      const state = createGameState(
+        makeConfig({ seed: 3000 + s * 17, mapGen: { script: "pangaea", startBalance: "standard" } }),
+        PLAYERS_4,
+      );
+      for (const pid of state.playerOrder) {
+        const u = [...state.units.values()].find((unit) => unit.ownerId === pid)!;
+        for (const h of hexSpiral({ col: u.col, row: u.row }, 2, state.topology)) {
+          const r = state.tiles[hexToIndex(h, state.topology)]!.resource;
+          if (r) seenStartResources.add(r);
+        }
+      }
+    }
+    expect(seenStartResources.size).toBeGreaterThanOrEqual(6);
   });
 });

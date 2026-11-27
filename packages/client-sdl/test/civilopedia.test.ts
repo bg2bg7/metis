@@ -208,4 +208,40 @@ describe("Milestone 14 — Civilopedia State, Headless SDL3 Rendering & Modal St
     atlas.destroy();
     sdl.destroy();
   });
+
+  test("section headers and detail text advance a shared vertical cursor without overlapping", () => {
+    const lib = dlopen("libSDL3.so.0", {
+      SDL_SetHint: { args: [FFIType.cstring, FFIType.cstring], returns: FFIType.bool },
+    });
+    lib.symbols.SDL_SetHint(Buffer.from("SDL_VIDEO_DRIVER\0"), Buffer.from("dummy\0"));
+    lib.symbols.SDL_SetHint(Buffer.from("SDL_RENDER_DRIVER\0"), Buffer.from("software\0"));
+
+    const assetsRoot = resolve(import.meta.dir, "../../../assets/hexemplio");
+    const sdl = Sdl3Context.create("Arete Civilopedia Cursor Test", 1180, 760, null);
+    const atlas = new HexemplioAtlas(sdl, assetsRoot);
+    const renderer = new ClientRenderer(sdl, atlas);
+    try {
+      const pedia = new CivilopediaState();
+      pedia.openTo({ category: "governments", id: "monarchy" });
+      const drawn: Array<{ text: string; y: number }> = [];
+      const spyDrawText = ((text: string, _x: number, y: number) => {
+        drawn.push({ text, y });
+      }) as Parameters<typeof renderer.civilopediaModal.render>[3];
+
+      renderer.civilopediaModal.render(pedia, 1180, 760, spyDrawText, null);
+
+      const header = drawn.find((d) => d.text === "ECONOMIC & CIVIC RULES");
+      const reqTech = drawn.find((d) => d.text === "Requires Tech:");
+      const maxRate = drawn.find((d) => d.text.startsWith("Max Rate:"));
+      expect(header).toBeDefined();
+      expect(reqTech).toBeDefined();
+      expect(maxRate).toBeDefined();
+      expect(reqTech!.y).toBeGreaterThanOrEqual(header!.y + 20);
+      expect(maxRate!.y).toBeGreaterThanOrEqual(reqTech!.y + 24);
+    } finally {
+      renderer.destroy();
+      atlas.destroy();
+      sdl.destroy();
+    }
+  });
 });

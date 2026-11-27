@@ -39,9 +39,13 @@ export function isAutoWorkerCapable(unit: UnitState): boolean {
 interface AutomationThreatCache {
   readonly enemyWithin1: ReadonlySet<number>;
   readonly enemyWithin2: ReadonlySet<number>;
+  readonly enemyZocTiles: ReadonlySet<number>;
   readonly foreignUnitTiles: ReadonlySet<number>;
   readonly foreignCityTiles: ReadonlySet<number>;
   readonly friendlyPortTiles: ReadonlySet<number>;
+  readonly friendlyUnitTiles: ReadonlySet<number>;
+  readonly friendlyEscortTiles: ReadonlySet<number>;
+  readonly visibleHostileCoords: readonly HexCoord[];
   readonly allCityTiles: ReadonlySet<number>;
 }
 
@@ -164,21 +168,40 @@ function buildThreatCache(state: GameState, player: PlayerState): AutomationThre
   const topo = state.topology;
   const enemyWithin1 = new Set<number>();
   const enemyWithin2 = new Set<number>();
+  const enemyZocTiles = new Set<number>();
   const foreignUnitTiles = new Set<number>();
   const foreignCityTiles = new Set<number>();
   const friendlyPortTiles = new Set<number>();
+  const friendlyUnitTiles = new Set<number>();
+  const friendlyEscortTiles = new Set<number>();
+  const visibleHostileCoords: HexCoord[] = [];
   const allCityTiles = new Set<number>();
 
   for (const other of state.units.values()) {
-    if (other.ownerId === player.id) continue;
     const idx = hexToIndex(other, topo);
+    if (other.ownerId === player.id) {
+      friendlyUnitTiles.add(idx);
+      const oDef = UNIT_TYPES[other.type];
+      if (!oDef.canFoundCity && !oDef.canWorkTiles && (oDef.attack > 0 || oDef.defense >= 1)) {
+        friendlyEscortTiles.add(idx);
+      }
+      continue;
+    }
     if (player.vision.levels[idx] !== 2) continue;
+    const isForeignNonAllied = hasNonAlliedForeignUnitsAt(state, other, player.id);
+    if (isForeignNonAllied) {
+      foreignUnitTiles.add(idx);
+      const oDef = UNIT_TYPES[other.type];
+      if (isLandClass(oDef.unitClass) && oDef.attack > 0 && !oDef.canFoundCity && !oDef.canWorkTiles) {
+        for (const nb of hexNeighbors(other, topo)) {
+          enemyZocTiles.add(hexToIndex(nb, topo));
+        }
+      }
+    }
     if (canAttackPlayer(state, player.id, other.ownerId)) {
+      visibleHostileCoords.push({ col: other.col, row: other.row });
       for (const h of hexSpiral(other, 1, topo)) enemyWithin1.add(hexToIndex(h, topo));
       for (const h of hexSpiral(other, 2, topo)) enemyWithin2.add(hexToIndex(h, topo));
-    }
-    if (hasNonAlliedForeignUnitsAt(state, other, player.id)) {
-      foreignUnitTiles.add(idx);
     }
   }
 
@@ -192,7 +215,94 @@ function buildThreatCache(state: GameState, player: PlayerState): AutomationThre
     }
   }
 
-  return { enemyWithin1, enemyWithin2, foreignUnitTiles, foreignCityTiles, friendlyPortTiles, allCityTiles };
+  return {
+    enemyWithin1,
+    enemyWithin2,
+    enemyZocTiles,
+    foreignUnitTiles,
+    foreignCityTiles,
+    friendlyPortTiles,
+    friendlyUnitTiles,
+    friendlyEscortTiles,
+    visibleHostileCoords,
+    allCityTiles,
+  };
+}
+
+function isAutoStepBlockedByZoc(
+  unit: UnitState,
+  fromIdx: number,
+  toIdx: number,
+  cache: AutomationThreatCache,
+): boolean {
+  const uDef = UNIT_TYPES[unit.type];
+  if (!isLandClass(uDef.unitClass) || uDef.igZoc) return false;
+  if (cache.friendlyPortTiles.has(fromIdx) || cache.friendlyPortTiles.has(toIdx) || cache.friendlyUnitTiles.has(toIdx)) {
+    return false;
+  }
+  return cache.enemyZocTiles.has(fromIdx) && cache.enemyZocTiles.has(toIdx);
+}
+
+/**
+ * Returns true if an automated worker is unescorted outside a friendly city and
+ * threatened by a visible hostile unit or barbarian within 2 hexes.
+ */
+export function isAutomatedWorkerThreatened(
+  state: GameState,
+  unit: UnitState,
+  turnCtx?: AutomationTurnContext,
+): boolean {
+  const player = state.players.get(unit.ownerId);
+  if (!player || !player.alive) return false;
+  const cache = turnCtx?.threatCache ?? buildThreatCache(state, player);
+  const startIdx = hexToIndex(unit, state.topology);
+  if (cache.friendlyPortTiles.has(startIdx) || cache.friendlyEscortTiles.has(startIdx)) {
+    return false;
+  }
+  return cache.enemyWithin2.has(startIdx);
+}
+
+function planWorkerFlee(
+  state: GameState,
+  player: PlayerState,
+  unit: UnitState,
+  cache: AutomationThreatCache,
+): AutoPlanResult | null {
+  const topo = state.topology;
+  const startIdx = hexToIndex(unit, topo);
+  const here: HexCoord = { col: unit.col, row: unit.row };
+
+  let bestNb: HexCoord | null = null;
+  let bestScore = -Infinity;
+
+  for (const nb of hexNeighbors(here, topo)) {
+    const nIdx = hexToIndex(nb, topo);
+    if (!isExploredTilePassable(state, player, unit, nb, cache, false)) continue;
+    if (isAutoStepBlockedByZoc(unit, startIdx, nIdx, cache)) continue;
+
+    let minHostileDist = 10;
+    for (const h of cache.visibleHostileCoords) {
+      const d = hexDistance(nb, h, topo);
+      if (d < minHostileDist) minHostileDist = d;
+    }
+
+    let score = minHostileDist * 18;
+    if (cache.friendlyPortTiles.has(nIdx)) score += 120;
+    if (cache.friendlyEscortTiles.has(nIdx)) score += 65;
+    if (cache.enemyWithin1.has(nIdx)) score -= 90;
+    else if (cache.enemyWithin2.has(nIdx)) score -= 25;
+    const extras = getKnownExtras(state, player, nIdx);
+    if (extras.includes("road") || extras.includes("railroad") || extras.includes("maglev")) {
+      score += 5;
+    }
+
+    if (score > bestScore) {
+      bestScore = score;
+      bestNb = nb;
+    }
+  }
+
+  return bestNb ? { path: [bestNb] } : null;
 }
 
 function tileHasKnownExtra(state: GameState, player: PlayerState, idx: number, extra: TileExtraId): boolean {
@@ -407,6 +517,7 @@ export function planAutoExplore(
       if (closed[nIdx] === 1) continue;
       if (cache.enemyWithin1.has(nIdx)) continue;
       if (!isExploredTilePassable(state, player, unit, n, cache, hasLighthouse)) continue;
+      if (isAutoStepBlockedByZoc(unit, curIdx, nIdx, cache)) continue;
       const nextCost = minCost + stepMoveCost(state, player, unit, curIdx, nIdx);
       if (nextCost > MAX_COST) continue;
       if (nextCost < distArr[nIdx]!) {
@@ -782,7 +893,9 @@ export function planAutoWorker(
   const totalTiles = topo.width * topo.height;
   const startIdx = hexToIndex(unit, topo);
   const cache = turnCtx?.threatCache ?? buildThreatCache(state, player);
-  if (cache.enemyWithin1.has(startIdx)) return null;
+  if (!cache.friendlyPortTiles.has(startIdx) && !cache.friendlyEscortTiles.has(startIdx) && cache.enemyWithin2.has(startIdx)) {
+    return planWorkerFlee(state, player, unit, cache);
+  }
 
   let wCache = turnCtx?.workerCache;
   if (!wCache) {
@@ -875,6 +988,7 @@ export function planAutoWorker(
       if (closed[nIdx] === 1) continue;
       if (cache.enemyWithin1.has(nIdx)) continue;
       if (!isExploredTilePassable(state, player, unit, n, cache, false)) continue;
+      if (isAutoStepBlockedByZoc(unit, curIdx, nIdx, cache)) continue;
       const nextCost = minCost + stepMoveCost(state, player, unit, curIdx, nIdx);
       if (nextCost > MAX_COST) continue;
       if (nextCost < distArr[nIdx]!) {
@@ -1044,7 +1158,9 @@ export function planAutoConnect(
   const totalTiles = topo.width * topo.height;
   const startIdx = hexToIndex(unit, topo);
   const cache = turnCtx?.threatCache ?? buildThreatCache(state, player);
-  if (cache.enemyWithin1.has(startIdx)) return null;
+  if (!cache.friendlyPortTiles.has(startIdx) && !cache.friendlyEscortTiles.has(startIdx) && cache.enemyWithin2.has(startIdx)) {
+    return planWorkerFlee(state, player, unit, cache);
+  }
 
   let wCache = turnCtx?.workerCache;
   if (!wCache) {
@@ -1126,6 +1242,7 @@ export function planAutoConnect(
       if (closed[nIdx] === 1) continue;
       if (cache.enemyWithin1.has(nIdx)) continue;
       if (!isExploredTilePassable(state, player, unit, n, cache, false)) continue;
+      if (isAutoStepBlockedByZoc(unit, curIdx, nIdx, cache)) continue;
       const nextCost = minCost + stepMoveCost(state, player, unit, curIdx, nIdx);
       if (nextCost > MAX_COST) continue;
       if (nextCost < distArr[nIdx]!) {

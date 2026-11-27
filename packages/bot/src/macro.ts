@@ -1075,10 +1075,12 @@ export function planCivilianAndAutomationUnits(
   const plannedCitySites: HexCoord[] = view.cities.map((c) => ({ col: c.col, row: c.row }));
   const enemySet = new Set(enemyUnits.map((e) => hexToIndex(e, view.topology)));
   const ownCityIdxSet = new Set(ownCities.map((c) => hexToIndex(c, view.topology)));
-  // Enemy Zone of Control (ZoC): tiles occupied by or adjacent to visible hostile combat units
+  const ownUnitIdxSet = new Set(ownUnits.map((u) => hexToIndex(u, view.topology)));
+  // Enemy Zone of Control (ZoC): tiles occupied by or adjacent to visible hostile land combat units
   const enemyZocSet = new Set<number>();
   for (const e of enemyUnits) {
-    if (UNIT_TYPES[e.type].attack <= 0) continue;
+    const eDef = UNIT_TYPES[e.type];
+    if (!isLandClass(eDef.unitClass) || eDef.attack <= 0 || eDef.canFoundCity || eDef.canWorkTiles) continue;
     const eIdx = hexToIndex(e, view.topology);
     enemyZocSet.add(eIdx);
     for (const nb of hexNeighbors(e, view.topology)) {
@@ -1088,6 +1090,17 @@ export function planCivilianAndAutomationUnits(
 
   const pathSafe = (unit: UnitView, goal: HexCoord): HexCoord[] | null => {
     const goalIdx = hexToIndex(goal, view.topology);
+    const uDef = UNIT_TYPES[unit.type];
+    const enforceZocStep = isLandClass(uDef.unitClass) && !uDef.igZoc;
+    const canStepZoc = enforceZocStep
+      ? (fromIdx: number, toIdx: number): boolean => {
+          if (ownCityIdxSet.has(fromIdx) || ownCityIdxSet.has(toIdx) || ownUnitIdxSet.has(toIdx)) {
+            return true;
+          }
+          return !(enemyZocSet.has(fromIdx) && enemyZocSet.has(toIdx));
+        }
+      : undefined;
+
     // First try a ZoC-safe route avoiding tiles adjacent to hostile combat units (friendly cities remain enterable)
     const zocPath = findHexPath(
       { col: unit.col, row: unit.row },
@@ -1101,6 +1114,7 @@ export function planCivilianAndAutomationUnits(
         return { terrain: t.terrain, extras: t.extras, blocked };
       },
       120,
+      canStepZoc ? { canStep: canStepZoc } : undefined,
     );
     const path =
       zocPath ??
@@ -1114,6 +1128,7 @@ export function planCivilianAndAutomationUnits(
           return { terrain: t.terrain, extras: t.extras, blocked: idx !== goalIdx && enemySet.has(idx) };
         },
         120,
+        canStepZoc ? { canStep: canStepZoc } : undefined,
       );
     if (!path || path.length === 0) return null;
     return path.slice(0, Math.max(1, UNIT_TYPES[unit.type].moveRate));
@@ -1142,8 +1157,19 @@ export function planCivilianAndAutomationUnits(
 
     // 1. Workers & Engineers -> Escorted Fortresses, Auto-Connect, Auto-Worker, or Disband surplus
     if (def.canWorkTiles && !def.canFoundCity) {
-      if (adjEnemy && unit.movesLeft > 0) {
-        // Emergency flee toward nearest own city
+      const hereIdx = hexToIndex(here, view.topology);
+      const hasEscortHere = ownUnits.some(
+        (o) =>
+          o.id !== unit.id &&
+          o.col === here.col &&
+          o.row === here.row &&
+          !UNIT_TYPES[o.type].canFoundCity &&
+          !UNIT_TYPES[o.type].canWorkTiles &&
+          (UNIT_TYPES[o.type].attack > 0 || UNIT_TYPES[o.type].defense >= 1),
+      );
+      const enemyNear2 = enemyUnits.some((e) => hexDistance(here, e, view.topology) <= 2);
+      if (!ownCityIdxSet.has(hereIdx) && !hasEscortHere && enemyNear2 && unit.movesLeft > 0) {
+        // Emergency flee toward nearest own city (via ZoC-safe path)
         const safeCity = [...ownCities].sort(
           (a, b) => hexDistance(here, a, view.topology) - hexDistance(here, b, view.topology),
         )[0];

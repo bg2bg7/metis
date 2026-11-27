@@ -58,6 +58,7 @@ import {
 } from "./actions";
 import {
   createAutomationTurnContext,
+  isAutomatedWorkerThreatened,
   isAutoWorkerCapable,
   planAutoConnect,
   planAutoExplore,
@@ -379,10 +380,15 @@ export function resolveTurn(
           continue;
         }
         if ((autoMode === "worker" || autoMode === "connect") && unit.workerTask !== null) {
-          unit.standingOrder = { path: [], autoMode };
-          const rMap = autoMode === "connect" ? reservedConnectByPlayer : reservedWorkerByPlayer;
-          getReserved(rMap, unit.ownerId).add(hexToIndex(unit, state.topology));
-          continue;
+          if (isAutomatedWorkerThreatened(state, unit, getAutoCtx(unit.ownerId))) {
+            // Abandon in-progress task to flee from nearby hostile unit / barbarian
+            unit.workerTask = null;
+          } else {
+            unit.standingOrder = { path: [], autoMode };
+            const rMap = autoMode === "connect" ? reservedConnectByPlayer : reservedWorkerByPlayer;
+            getReserved(rMap, unit.ownerId).add(hexToIndex(unit, state.topology));
+            continue;
+          }
         }
         const planned =
           autoMode === "explore"
@@ -422,10 +428,15 @@ export function resolveTurn(
       if (unit.standingOrder.autoMode) {
         const autoMode = unit.standingOrder.autoMode;
         if ((autoMode === "worker" || autoMode === "connect") && unit.workerTask !== null) {
-          // Keep worker automation armed while finishing current tile improvement
-          const rMap = autoMode === "connect" ? reservedConnectByPlayer : reservedWorkerByPlayer;
-          getReserved(rMap, unit.ownerId).add(hexToIndex(unit, state.topology));
-          continue;
+          if (isAutomatedWorkerThreatened(state, unit, getAutoCtx(unit.ownerId))) {
+            // Abandon in-progress task to flee from nearby hostile unit / barbarian while keeping autoMode armed
+            unit.workerTask = null;
+          } else {
+            // Keep worker automation armed while finishing current tile improvement
+            const rMap = autoMode === "connect" ? reservedConnectByPlayer : reservedWorkerByPlayer;
+            getReserved(rMap, unit.ownerId).add(hexToIndex(unit, state.topology));
+            continue;
+          }
         }
         const planned =
           autoMode === "explore"

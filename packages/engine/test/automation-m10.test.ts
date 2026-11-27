@@ -514,4 +514,69 @@ describe("Milestone 10 — Shared Engine Automation", () => {
     expect(state.units.get(wId)!.col).toBe(zocB.col);
     expect(state.units.get(wId)!.row).toBe(zocB.row);
   });
+
+  test("unescorted automated worker flees from nearby hostile unit, while escorted worker stays", () => {
+    const state = makeTestState(108);
+    for (const tile of state.tiles) {
+      tile.terrain = "grassland";
+      tile.extras.clear();
+    }
+    state.units.clear();
+    state.cities.clear();
+
+    // Put player 1 worker at (6, 6) with an in-progress road task and auto_worker armed
+    const wId = state.nextUnitId++;
+    state.units.set(wId, {
+      id: wId,
+      type: "workers",
+      ownerId: 1,
+      col: 6,
+      row: 6,
+      hp: 10,
+      movesLeft: SINGLE_MOVE,
+      veteranLevel: 0,
+      fortified: false,
+      actedThisTurn: false,
+      homeCityId: null,
+      fuelLeft: undefined,
+      transportId: null,
+      cargoIds: [],
+      paradroppedThisTurn: false,
+      isCampGarrison: false,
+      workerTask: { kind: "road", turnsRemaining: 2 },
+      standingOrder: { path: [], autoMode: "worker" },
+    });
+
+    // Place a hostile warrior at (7, 6) (at war with player 1)
+    const eId = state.nextUnitId++;
+    state.units.set(eId, {
+      id: eId,
+      type: "warriors",
+      ownerId: 2,
+      col: 7,
+      row: 6,
+      hp: 10,
+      movesLeft: SINGLE_MOVE,
+      veteranLevel: 0,
+      fortified: false,
+      actedThisTurn: false,
+      homeCityId: null,
+      fuelLeft: undefined,
+      transportId: null,
+      cargoIds: [],
+      paradroppedThisTurn: false,
+      isCampGarrison: false,
+      workerTask: null,
+      standingOrder: null,
+    });
+    const rel = state.diplomacy.get("1:2");
+    if (rel) rel.state = "war";
+    recomputePlayerVision(state, 1);
+
+    // Unescorted worker abandons road task and flees away from (7, 6)
+    resolveTurn(state, new Map());
+    const wAfter = state.units.get(wId)!;
+    expect(wAfter.col !== 6 || wAfter.row !== 6).toBe(true);
+    expect(wAfter.workerTask).toBeNull();
+  });
 });

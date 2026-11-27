@@ -226,6 +226,7 @@ describe("Milestone 17 — Player Convenience, Audio Controls & Hotkey Architect
       showNationalBorders: false,
       showMinimap: false,
       transparentPlanningArrows: true,
+      showMovementTrails: false,
       soundEnabled: false,
       soundVolume: 0.35,
       uiScale: 1.25,

@@ -8,6 +8,7 @@ export const DEFAULT_CLIENT_OPTIONS: Readonly<ClientOptions> = {
   showNationalBorders: true,
   showMinimap: true,
   transparentPlanningArrows: false,
+  showMovementTrails: true,
   soundEnabled: true,
   soundVolume: 0.8,
   uiScale: 1.0,
@@ -57,6 +58,10 @@ export function loadClientConfig(explicitPath?: string): ClientOptions {
         typeof raw.transparentPlanningArrows === "boolean"
           ? raw.transparentPlanningArrows
           : defaults.transparentPlanningArrows,
+      showMovementTrails:
+        typeof raw.showMovementTrails === "boolean"
+          ? raw.showMovementTrails
+          : defaults.showMovementTrails,
       soundEnabled:
         typeof raw.soundEnabled === "boolean" ? raw.soundEnabled : defaults.soundEnabled,
       soundVolume:
@@ -83,6 +88,7 @@ export function saveClientConfig(options: Readonly<ClientOptions>, explicitPath?
       showNationalBorders: Boolean(options.showNationalBorders),
       showMinimap: Boolean(options.showMinimap),
       transparentPlanningArrows: Boolean(options.transparentPlanningArrows),
+      showMovementTrails: Boolean(options.showMovementTrails),
       soundEnabled: Boolean(options.soundEnabled),
       soundVolume: clampSoundVolume(options.soundVolume),
       uiScale: clampUiScale(options.uiScale),

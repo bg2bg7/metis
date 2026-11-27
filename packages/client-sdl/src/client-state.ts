@@ -1,3 +1,4 @@
+import { buildMovementTrails, type UnitMovementTrail } from "./movement-trails";
 import {
   CITY_GOVERNOR_FOCUSES,
   findHexPath,
@@ -80,6 +81,7 @@ export interface ClientOptions {
   showNationalBorders: boolean;
   showMinimap: boolean;
   transparentPlanningArrows: boolean;
+  showMovementTrails: boolean;
   soundEnabled: boolean;
   soundVolume: number;
   uiScale: number;
@@ -168,6 +170,7 @@ export class ClientController {
     showNationalBorders: true,
     showMinimap: true,
     transparentPlanningArrows: false,
+    showMovementTrails: true,
     soundEnabled: true,
     soundVolume: 0.8,
     uiScale: 1.0,
@@ -175,6 +178,7 @@ export class ClientController {
   };
   eventLog: EventLogEntry[] = [];
   recentMapMarkers: MapEventMarker[] = [];
+  recentMovementTrails: readonly UnitMovementTrail[] = [];
   private nextEventLogId = 1;
   eventFeedExpanded = false;
   eventFeedScroll = 0;
@@ -330,6 +334,7 @@ export class ClientController {
         this.draft.reset(msg.view.turn);
         this.committed = false;
         this.readyPlayerIds = [];
+        this.recentMovementTrails = [];
         this.refreshPreview();
         this.statusMessage = `Turn ${msg.view.turn} — Plan orders, then press [Enter] to commit.`;
         if (!this.notifiedFirstView) {
@@ -356,6 +361,7 @@ export class ClientController {
           this.openCityModalId = null;
         }
         this.recentMapMarkers = [];
+        this.recentMovementTrails = buildMovementTrails(msg.events, msg.view);
         const playedSfx = new Set<SoundEffectId>();
         const cueSfx = (sfx: SoundEffectId) => {
           if (!playedSfx.has(sfx)) {
@@ -926,6 +932,12 @@ export class ClientController {
     this.statusMessage = `Planning arrows: ${this.options.transparentPlanningArrows ? "Transparent" : "Opaque"}`;
   }
 
+  toggleMovementTrails(): void {
+    this.options.showMovementTrails = !this.options.showMovementTrails;
+    this.onOptionsChange?.(this.options);
+    this.statusMessage = `Movement trails: ${this.options.showMovementTrails ? "ON" : "OFF"}`;
+  }
+
   toggleSound(): void {
     this.options.soundEnabled = !this.options.soundEnabled;
     this.onSoundEnabledChange?.(this.options.soundEnabled);
@@ -983,6 +995,9 @@ export class ClientController {
     if (typeof opts.showMinimap === "boolean") this.options.showMinimap = opts.showMinimap;
     if (typeof opts.transparentPlanningArrows === "boolean") {
       this.options.transparentPlanningArrows = opts.transparentPlanningArrows;
+    }
+    if (typeof opts.showMovementTrails === "boolean") {
+      this.options.showMovementTrails = opts.showMovementTrails;
     }
     if (typeof opts.soundEnabled === "boolean") {
       this.options.soundEnabled = opts.soundEnabled;

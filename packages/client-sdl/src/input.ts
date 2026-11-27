@@ -333,6 +333,7 @@ export class InputHandler {
           else if (hit?.kind === "toggle_national_borders") controller.toggleNationalBorders();
           else if (hit?.kind === "toggle_minimap") controller.toggleMinimap();
           else if (hit?.kind === "toggle_transparent_arrows") controller.toggleTransparentPlanningArrows();
+          else if (hit?.kind === "toggle_movement_trails") controller.toggleMovementTrails();
           else if (hit?.kind === "toggle_fullscreen") controller.toggleFullscreen();
           else if (hit?.kind === "adjust_ui_scale") controller.adjustUiScale(hit.delta);
           else if (hit?.kind === "set_ui_scale") controller.setUiScale(hit.scale);

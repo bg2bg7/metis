@@ -31,6 +31,7 @@ import {
   type NationId,
 } from "@arete/shared";
 import type { DrawTextFn } from "./city-modal";
+import { buildMovementTrails, type UnitMovementTrail } from "./movement-trails";
 import { EmpireModalState, type EmpireModalRenderer } from "./empire-modal";
 import type { EventFeedRenderer, EventLogEntry } from "./event-feed";
 import type { Camera } from "./hex-projection";
@@ -269,6 +270,7 @@ export class TournamentController {
   eventFeedExpanded = true;
   eventFeedScroll = 0;
 
+  private lastTurnEvents: readonly GameEvent[] = [];
   private nextEventId = 1;
   private lastStepAtMs = 0;
   private draggingMap = false;
@@ -339,6 +341,10 @@ export class TournamentController {
       return buildPlayerView(this.state, this.pov);
     }
     return buildObserverView(this.state, undefined, this.observerFogOfWar);
+  }
+
+  getRecentMovementTrails(view: PlayerView = this.getCurrentView()): readonly UnitMovementTrail[] {
+    return buildMovementTrails(this.lastTurnEvents, view);
   }
 
   getAvailablePovs(): TournamentPov[] {
@@ -431,6 +437,7 @@ export class TournamentController {
 
     const turnNumber = this.state.turn;
     const { events } = resolveTurn(this.state, turnOrders);
+    this.lastTurnEvents = events;
     this.recorder.recordTurn(turnNumber, turnOrders, this.state);
 
     for (const ev of events) {

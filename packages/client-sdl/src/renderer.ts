@@ -475,6 +475,7 @@ export class ClientRenderer {
         showNationalBorders: true,
         showMinimap: true,
         transparentPlanningArrows: false,
+        showMovementTrails: true,
         soundEnabled: false,
         soundVolume: 0.8,
         uiScale: scale,
@@ -492,6 +493,7 @@ export class ClientRenderer {
       spyModal: null,
       investigatedCity: null,
       recentMapMarkers: [],
+      recentMovementTrails: [],
       hoveredHex: null,
       hoverPath: [],
       hoverOdds: null,
@@ -534,6 +536,7 @@ export class ClientRenderer {
         showNationalBorders: true,
         showMinimap: true,
         transparentPlanningArrows: false,
+        showMovementTrails: true,
         soundEnabled: false,
         soundVolume: 0.8,
         uiScale: scale,
@@ -551,6 +554,7 @@ export class ClientRenderer {
       spyModal: null,
       investigatedCity: null,
       recentMapMarkers: [],
+      recentMovementTrails: tournament.getRecentMovementTrails(view),
       hoveredHex: null,
       hoverPath: [],
       hoverOdds: null,
@@ -845,6 +849,67 @@ export class ClientRenderer {
     }
   }
 
+  private drawMovementTrailSegment(
+    x1: number,
+    y1: number,
+    x2: number,
+    y2: number,
+    color: readonly [number, number, number, number],
+    outline: readonly [number, number, number, number],
+  ): void {
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const len = Math.hypot(dx, dy);
+    if (len < 4) return;
+    const ux = dx / len;
+    const uy = dy / len;
+    const px = -uy;
+    const py = ux;
+
+    // 1. Dashed trail shaft along the segment
+    const dashLen = 6;
+    const gapLen = 5;
+    const step = dashLen + gapLen;
+    for (let d = 2; d < len - 4; d += step) {
+      const dEnd = Math.min(len - 3, d + dashLen);
+      const ax = x1 + ux * d;
+      const ay = y1 + uy * d;
+      const bx = x1 + ux * dEnd;
+      const by = y1 + uy * dEnd;
+
+      this.sdl.setDrawColor(outline[0], outline[1], outline[2], outline[3]);
+      for (let o = -1.6; o <= 1.6; o += 0.8) {
+        this.sdl.drawLine(ax + px * o, ay + py * o, bx + px * o, by + py * o);
+      }
+      this.sdl.setDrawColor(color[0], color[1], color[2], color[3]);
+      for (let o = -0.8; o <= 0.8; o += 0.8) {
+        this.sdl.drawLine(ax + px * o, ay + py * o, bx + px * o, by + py * o);
+      }
+    }
+
+    // 2. Directional chevron pointing toward (x2, y2) at 60% along the segment
+    const tipDist = len * 0.62;
+    const tipX = x1 + ux * tipDist;
+    const tipY = y1 + uy * tipDist;
+    const armBack = Math.min(7.5, len * 0.22);
+    const armSpread = armBack * 0.78;
+    const leftX = tipX - ux * armBack + px * armSpread;
+    const leftY = tipY - uy * armBack + py * armSpread;
+    const rightX = tipX - ux * armBack - px * armSpread;
+    const rightY = tipY - uy * armBack - py * armSpread;
+
+    this.sdl.setDrawColor(outline[0], outline[1], outline[2], outline[3]);
+    for (let o = -1.5; o <= 1.5; o += 0.75) {
+      this.sdl.drawLine(leftX + ux * o, leftY + uy * o, tipX + ux * o, tipY + uy * o);
+      this.sdl.drawLine(rightX + ux * o, rightY + uy * o, tipX + ux * o, tipY + uy * o);
+    }
+    this.sdl.setDrawColor(color[0], color[1], color[2], color[3]);
+    for (let o = -0.7; o <= 0.7; o += 0.7) {
+      this.sdl.drawLine(leftX + ux * o, leftY + uy * o, tipX + ux * o, tipY + uy * o);
+      this.sdl.drawLine(rightX + ux * o, rightY + uy * o, tipX + ux * o, tipY + uy * o);
+    }
+  }
+
   private drawHexOutline(
     sx: number,
     sy: number,
@@ -985,7 +1050,41 @@ export class ClientRenderer {
       }
     }
 
-    // Pass 3: Queued WeGo planning paths/actions + ghost destination previews + hover path
+    // Pass 3: Previous-turn trailing movement icons + queued WeGo planning paths/actions + hover path
+    if (controller.options.showMovementTrails && controller.recentMovementTrails?.length > 0) {
+      for (const trail of controller.recentMovementTrails) {
+        if (trail.steps.length < 2) continue;
+        const [nr, ng, nb] = playerColor(trail.ownerId, view);
+        const tr = Math.min(255, Math.round(nr * 0.78 + 48));
+        const tg = Math.min(255, Math.round(ng * 0.78 + 48));
+        const tb = Math.min(255, Math.round(nb * 0.78 + 48));
+        const trailColor: readonly [number, number, number, number] = [tr, tg, tb, 145];
+        const trailOutline: readonly [number, number, number, number] = [12, 16, 24, 115];
+
+        for (let i = 0; i < trail.steps.length - 1; i++) {
+          const from = trail.steps[i]!;
+          const to = trail.steps[i + 1]!;
+          const c1 = hexToWorldCenter(from);
+          const c2 = hexToWorldCenter(to);
+          const c2x = unwrapSegmentEndX(c1.x, c2.x, mapPixelW, topology.wrapX);
+          for (const shift of wrapShifts) {
+            const x1 = (c1.x + shift - camera.x) * z;
+            const y1 = (c1.y - camera.y) * z;
+            const x2 = (c2x + shift - camera.x) * z;
+            const y2 = (c2.y - camera.y) * z;
+            if (Math.max(x1, x2) < -24 || Math.min(x1, x2) > camera.viewportW + 24) continue;
+            this.drawMovementTrailSegment(x1, y1, x2, y2, trailColor, trailOutline);
+            if (i === 0) {
+              this.sdl.setDrawColor(trailOutline[0], trailOutline[1], trailOutline[2], trailOutline[3]);
+              this.sdl.fillRect(x1 - 3, y1 - 3, 6, 6);
+              this.sdl.setDrawColor(trailColor[0], trailColor[1], trailColor[2], trailColor[3]);
+              this.sdl.fillRect(x1 - 2, y1 - 2, 4, 4);
+            }
+          }
+        }
+      }
+    }
+
     const unitPlans = controller.getUnitPlans();
     const unitById = new Map<number, UnitView>();
     for (const u of view.units) {

@@ -155,15 +155,26 @@ export function planTaxRates(
     targetLux = Math.min(maxRate, 20);
   }
 
-  let targetTax = 30;
-  if (view.self.gold + view.self.netGoldPerTurn < 10) {
-    targetTax = Math.min(maxRate, 60);
-  } else if (view.self.netGoldPerTurn < 0 && view.self.gold < 80) {
-    targetTax = Math.min(maxRate, 50);
-  } else if (view.self.gold < 150 && view.self.netGoldPerTurn < 5) {
-    targetTax = Math.min(maxRate, 40);
-  } else if (view.self.gold >= 300 && view.self.netGoldPerTurn >= 10) {
-    targetTax = Math.min(maxRate, 20);
+  // Damp luxury shifts to +/-10%/turn unless multiple cities are in disorder
+  if (disorderedCities < 2) {
+    targetLux = Math.max(view.self.luxuryRate - 10, Math.min(view.self.luxuryRate + 10, targetLux));
+  }
+
+  // Stateful hysteresis tax controller (+/-10% step per turn with deadband)
+  const curTax = view.self.taxRate;
+  const gold = view.self.gold;
+  const net = view.self.netGoldPerTurn;
+  let targetTax = curTax;
+  if (gold + net < 0) {
+    targetTax = Math.min(maxRate, curTax + 20);
+  } else if (gold + net < 15 || (net < 0 && gold < 100) || (gold < 60 && net < 2)) {
+    targetTax = Math.min(maxRate, curTax + 10);
+  } else if (
+    (curTax >= 30 && gold >= 160 && net >= 15) ||
+    (curTax >= 20 && gold >= 240 && net >= 10) ||
+    (curTax >= 10 && gold >= 360 && net >= 14)
+  ) {
+    targetTax = Math.max(0, curTax - 10);
   }
   targetTax = Math.min(maxRate, Math.max(0, targetTax));
 

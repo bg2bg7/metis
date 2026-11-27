@@ -28,6 +28,7 @@ import {
   isLandClass,
   isSeaClass,
   MAX_TRADE_ROUTES_PER_CITY,
+  TERRAIN_TRANSFORMS,
   TERRAINS,
   UNIT_TYPES,
   type BuildingId,
@@ -423,6 +424,25 @@ export function scoreCitySiteDynamic(
         const mineSet = new Set<TileExtraId>(roadSet);
         mineSet.add("mine");
         projVal = Math.max(projVal, evalExtras(mineSet));
+      }
+      // Project terrain clearing potential (e.g., draining Swamp -> Grassland, clearing Jungle -> Grassland)
+      // discounted for worker clearing labor (less discount once Explosives/Engineers halve work time)
+      const clearSpec = TERRAIN_TRANSFORMS[t.terrain];
+      if (clearSpec.clearResult && clearSpec.clearTurns > 0 && !t.resource && !tDef.canIrrigate && !tDef.canMine) {
+        const clearedTerrain = clearSpec.clearResult;
+        const clearedDef = TERRAINS[clearedTerrain];
+        const clearDiscount = known.has("explosives") ? 0.9 : 0.72;
+        const evalCleared = (ex: Set<TileExtraId>) => {
+          const y = computeTileYield({ ...simTileRaw, terrain: clearedTerrain, extras: ex }, gov, false, projOpts);
+          return (y.food * 3.2 + y.shields * 2.5 + y.trade * 1.4) * clearDiscount;
+        };
+        projVal = Math.max(projVal, evalCleared(roadSet));
+        if (clearedDef.canIrrigate) {
+          const irrSet = new Set<TileExtraId>(roadSet);
+          irrSet.add("irrigation");
+          if (knowsRefrig) irrSet.add("farmland");
+          projVal = Math.max(projVal, evalCleared(irrSet));
+        }
       }
     } else {
       const yProj = computeTileYield(simTileRaw, gov, isCenter, projOpts);
@@ -989,29 +1009,37 @@ export function planDynamicTaxRates(
         ? Math.min(maxRate, view.self.luxuryRate)
         : Math.max(0, view.self.luxuryRate - 10);
   }
-  // Cap luxury rate at 30% during normal operation so science/tax aren't starved
+  // Cap luxury rate at 30% during normal operation and damp non-emergency shifts to +/-10%/turn
   if (disordered < 2) {
     targetLux = Math.min(targetLux, 30);
+    targetLux = Math.max(view.self.luxuryRate - 10, Math.min(view.self.luxuryRate + 10, targetLux));
   }
 
-  // Push science as close to gov.maxRatePct as treasury sustainability allows
-  // (Once all techs are researched, shift surplus science into tax to fund Space Race / upgrades)
+  // Stateful hysteresis tax controller (deadband + max +/-10%/turn step) to prevent sawtooth science graphs.
+  // Starts from current `taxRate` and only steps up/down when treasury crosses clear low/high watermarks.
   const allTechsResearched = view.self.knownTechs.length >= 87;
-  let targetTax = 20;
+  const curTax = view.self.taxRate;
+  const gold = view.self.gold;
+  const net = view.self.netGoldPerTurn;
+  let targetTax = curTax;
   if (allTechsResearched) {
     targetTax = Math.max(40, maxRate - targetLux);
-  } else if (view.self.gold + view.self.netGoldPerTurn < 20) {
-    targetTax = Math.min(maxRate, 60);
-  } else if (view.self.netGoldPerTurn < 0 && view.self.gold < 100) {
-    targetTax = Math.min(maxRate, 50);
-  } else if (view.self.netGoldPerTurn < 0 && view.self.gold < 180) {
-    targetTax = Math.min(maxRate, 40);
-  } else if (view.self.netGoldPerTurn < 5 && view.self.gold < 150) {
-    targetTax = Math.min(maxRate, 30);
-  } else if (view.self.gold >= 350 && view.self.netGoldPerTurn >= 10) {
-    targetTax = 0;
-  } else if (view.self.gold >= 200 && view.self.netGoldPerTurn >= 5) {
-    targetTax = Math.min(maxRate, 10);
+  } else if (gold + net < 0) {
+    // Immediate bankruptcy emergency: allow up to +20% jump
+    targetTax = Math.min(maxRate, curTax + 20);
+  } else if (
+    gold + net < 20 ||
+    (net < 0 && gold < 120) ||
+    (net < -6 && gold < 240) ||
+    (gold < 60 && net < 2)
+  ) {
+    targetTax = Math.min(maxRate, curTax + 10);
+  } else if (
+    (curTax >= 30 && gold >= 160 && net >= 18) ||
+    (curTax >= 20 && gold >= 220 && net >= 10) ||
+    (curTax >= 10 && gold >= 360 && net >= 14)
+  ) {
+    targetTax = Math.max(0, curTax - 10);
   }
 
   targetTax = Math.min(maxRate, Math.max(0, targetTax));

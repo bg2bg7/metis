@@ -1050,4 +1050,79 @@ describe("Milestone 13 — Strategic AI Pass 2 (Multi-Front, Naval Deficit & Lea
     const settlerOrder = navDraft.toTurnOrders().units.find((o) => o.unitId === settlerId);
     expect((settlerOrder?.path?.length ?? 0) >= 1).toBe(true);
   });
+
+  test("planDynamicTaxRates uses hysteresis deadband and +/-10% stepping without oscillating", () => {
+    const state = createGameState(
+      { seed: 710, width: 20, height: 14, wrapX: true, wrapY: false, turnMode: "wego", maxTurns: 100, barbarians: false },
+      [
+        { id: 1, name: "P1", isBot: true },
+        { id: 2, name: "P2", isBot: true },
+      ],
+    );
+    const settler = [...state.units.values()].find((u) => u.ownerId === 1 && u.type === "settlers")!;
+    execFoundCity(state, 1, settler.id, "Capital", []);
+    // Remove away military units so Republic has zero unhappy citizens and isolates tax hysteresis
+    for (const u of [...state.units.values()]) {
+      if (u.ownerId === 1) state.units.delete(u.id);
+    }
+    const p1 = state.players.get(1)!;
+    p1.government = "republic";
+    p1.taxRate = 20;
+    p1.luxuryRate = 0;
+    p1.scienceRate = 80;
+    p1.gold = 110;
+    recomputePlayerVision(state, 1);
+    const baseView = buildPlayerView(state, 1);
+    const ownCities = baseView.cities.filter((c) => c.ownerId === 1);
+
+    // 1. Mild deficit at gold=110: steps tax up by only +10% (20 -> 30, never 20 -> 40)
+    const deficitView = { ...baseView, self: { ...baseView.self, gold: 110, netGoldPerTurn: -2, taxRate: 20, luxuryRate: 0, scienceRate: 80 } };
+    const d1 = new OrderDraft(1);
+    planDynamicTaxRates(d1, deficitView, ownCities);
+    const r1 = d1.toTurnOrders().empire?.taxRates;
+    expect(r1).toBeDefined();
+    expect(r1!.tax).toBe(30);
+    expect(Math.abs(r1!.luxury - 0)).toBeLessThanOrEqual(10);
+
+    // 2. Next turn at tax=30 with moderate surplus (+8/t, gold=118): stays steady in deadband (no snap back to 20!)
+    const steadyView = {
+      ...baseView,
+      self: { ...baseView.self, gold: 118, netGoldPerTurn: 8, taxRate: r1!.tax, luxuryRate: r1!.luxury, scienceRate: r1!.science },
+    };
+    const d2 = new OrderDraft(2);
+    planDynamicTaxRates(d2, steadyView, ownCities);
+    expect(d2.toTurnOrders().empire?.taxRates).toBeUndefined();
+  });
+
+  test("scoreCitySiteDynamic accounts for Swamp/Jungle terrain-clearing potential (higher with Engineers)", () => {
+    const state = createGameState(
+      { seed: 711, width: 20, height: 14, wrapX: true, wrapY: false, turnMode: "wego", maxTurns: 100, barbarians: false },
+      [
+        { id: 1, name: "P1", isBot: true },
+        { id: 2, name: "P2", isBot: true },
+      ],
+    );
+    state.units.clear();
+    state.cities.clear();
+    for (const t of state.tiles) {
+      t.terrain = "swamp";
+      t.extras.clear();
+      t.resource = null;
+      t.ownerId = null;
+    }
+    // Single grassland founding tile surrounded by swamp
+    const site = { col: 10, row: 7 };
+    state.tiles[site.row * 20 + site.col]!.terrain = "grassland";
+    const p1 = state.players.get(1)!;
+    p1.vision.levels.fill(2);
+
+    const earlyScore = scoreCitySiteDynamic(buildPlayerView(state, 1), site, []);
+    expect(earlyScore).toBeGreaterThanOrEqual(20);
+
+    // Unlocking Explosives (Engineers) + Railroad makes swampy land even more attractive to colonize & drain
+    p1.knownTechs.add("explosives");
+    p1.knownTechs.add("railroad");
+    const lateScore = scoreCitySiteDynamic(buildPlayerView(state, 1), site, []);
+    expect(lateScore).toBeGreaterThan(earlyScore + 10);
+  });
 });

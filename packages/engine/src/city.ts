@@ -964,7 +964,7 @@ export function processCityTurn(
     if (gov.revolutionUnhappyTurns > 0 && city.disorderTurns >= gov.revolutionUnhappyTurns) {
       owner.government = "anarchy";
       owner.targetGovernment = null;
-      owner.anarchyTurnsLeft = state.rng.nextInt(1, 3);
+      owner.anarchyTurnsLeft = 1;
       events.push({ type: "government_changed", playerId: owner.id, government: "anarchy" });
     }
 

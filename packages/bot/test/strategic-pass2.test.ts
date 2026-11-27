@@ -16,6 +16,7 @@ import {
   planHomeCityRebalancing,
   runLeaderBenchmark,
   scoreBuildingForCity,
+  scoreGovernmentForEmpire,
   StrategicAgent,
   UnitGroupManager,
   updateWarPlan,
@@ -527,5 +528,98 @@ describe("Milestone 13 — Strategic AI Pass 2 (Multi-Front, Naval Deficit & Lea
       "core",
     );
     expect(role).toBe("raider");
+  });
+
+  test("scoreGovernmentForEmpire organically favors Communism for wide wartime empires and Democracy/Federation for compact peaceful empires", () => {
+    const state = createGameState(
+      { seed: 141, width: 36, height: 24, wrapX: true, wrapY: false, turnMode: "wego", maxTurns: 100, barbarians: false },
+      [
+        { id: 1, name: "P1", isBot: true },
+        { id: 2, name: "P2", isBot: true },
+      ],
+    );
+    for (const t of state.tiles) {
+      t.terrain = "grassland";
+      t.extras.clear();
+    }
+    const p1 = state.players.get(1)!;
+    p1.knownTechs.add("trade");
+    p1.knownTechs.add("the_republic");
+    p1.knownTechs.add("communism");
+    p1.knownTechs.add("democracy");
+    p1.knownTechs.add("economics");
+    p1.knownTechs.add("theology");
+
+    // Create 12 spread-out cities with 1-gold buildings and 45 military units
+    state.cities.clear();
+    state.units.clear();
+    for (let i = 0; i < 12; i++) {
+      const cid = state.nextCityId++;
+      state.cities.set(cid, {
+        id: cid,
+        name: `C${i}`,
+        ownerId: 1,
+        col: (i * 3) % 36,
+        row: 4 + (i % 3) * 6,
+        size: 6,
+        foodStock: 0,
+        shieldStock: 0,
+        production: { kind: "unit", id: "riflemen" },
+        buildQueue: [],
+        buildings: new Set(i === 0 ? ["palace", "temple", "library", "marketplace", "courthouse", "cathedral"] : ["temple", "library", "marketplace", "courthouse", "cathedral"]),
+        workedTileIndices: [0],
+        manualWorkers: false,
+        governorFocus: "balanced",
+        specialists: { entertainer: 0, taxman: 0, scientist: 0 },
+        disorderTurns: 0,
+        celebrating: false,
+        inDisorder: false,
+        boughtThisTurn: false,
+        culture: 0,
+        cultureTargetTileIdx: null,
+        tradeRoutes: [],
+      });
+    }
+    for (let i = 0; i < 45; i++) {
+      const uid = state.nextUnitId++;
+      state.units.set(uid, {
+        id: uid,
+        type: "riflemen",
+        ownerId: 1,
+        col: 0,
+        row: 4,
+        hp: 20,
+        movesLeft: 3,
+        veteranLevel: 0,
+        fortified: false,
+        actedThisTurn: false,
+        homeCityId: 1,
+        fuelLeft: undefined,
+        transportId: null,
+        cargoIds: [],
+        paradroppedThisTurn: false,
+        isCampGarrison: false,
+        workerTask: null,
+        standingOrder: null,
+      });
+    }
+    recomputePlayerVision(state, 1);
+    const view = buildPlayerView(state, 1);
+    const ownCities = view.cities.filter((c) => c.ownerId === 1);
+    const ownUnits = view.units.filter((u) => u.ownerId === 1);
+
+    // Wide wartime empire: Communism beats Democracy and Republic organically
+    const commWar = scoreGovernmentForEmpire("communism", view, ownCities, ownUnits, 2, null);
+    const demWar = scoreGovernmentForEmpire("democracy", view, ownCities, ownUnits, 2, null);
+    const repWar = scoreGovernmentForEmpire("republic", view, ownCities, ownUnits, 2, null);
+    expect(commWar).toBeGreaterThan(demWar);
+    expect(commWar).toBeGreaterThan(repWar);
+
+    // Compact peaceful empire (first 4 cities, 6 units): Democracy/Federation beat Communism
+    const compactCities = ownCities.slice(0, 4);
+    const compactUnits = ownUnits.slice(0, 6);
+    const commPeace = scoreGovernmentForEmpire("communism", view, compactCities, compactUnits, 0, null);
+    const demPeace = scoreGovernmentForEmpire("democracy", view, compactCities, compactUnits, 0, null);
+    expect(demPeace).toBeGreaterThan(commPeace);
   });
 });

@@ -663,10 +663,19 @@ export function scoreGovernmentForEmpire(
     }
     avgSciMult = sumMult / ownCities.length;
   }
-  const tradeWeightPerPop = warIntensity >= 2 ? 6.8 : 9.4;
+  // 1. Tile trade bonus & celebration trade bonus (scaled to realistic ~62% trade-bearing worked tiles)
+  const tradeBearingPop = totalPop * 0.65;
+  const tradeWeightPerPop = warIntensity >= 2 ? 3.8 : warIntensity === 1 ? 4.8 : 6.2;
+  const celebrateFrac =
+    g.celebrateTradeBonus && avgSize >= 3
+      ? g.tileTradeBonus > 0
+        ? 0.2
+        : g.bonusLuxuryPerCity >= 3
+          ? 0.72
+          : 0.32
+      : 0;
   const tradeBonusGain =
-    g.tileTradeBonus * totalPop * tradeWeightPerPop * avgSciMult +
-    (g.celebrateTradeBonus && avgSize >= 3 ? cityCount * 6.5 : 0);
+    (g.tileTradeBonus + celebrateFrac) * tradeBearingPop * tradeWeightPerPop * avgSciMult;
 
   // 2. Corruption & Waste across empire cities
   const capital = ownCities.find((c) => c.ownDetails?.buildings.includes("palace")) ?? ownCities[0];
@@ -679,6 +688,7 @@ export function scoreGovernmentForEmpire(
   }
   const hasCorp = view.self.knownTechs.includes("the_corporation");
   const hasTrade = view.self.knownTechs.includes("trade");
+  const hasTheology = view.self.knownTechs.includes("theology");
   const corrPct = Math.min(
     90,
     g.baseCorruptionPct + avgDist * (hasCorp ? g.corruptionDistPctAfterCorp : g.corruptionDistPctBeforeCorp),
@@ -687,30 +697,56 @@ export function scoreGovernmentForEmpire(
     90,
     g.baseWastePct + avgDist * (hasTrade ? g.wasteDistPctAfterTrade : g.wasteDistPctBeforeTrade),
   );
-  const efficiencyGain = (100 - corrPct) * totalPop * 0.14 + (100 - wastePct) * totalPop * 0.12;
+  const efficiencyGain = (100 - corrPct) * totalPop * 0.16 + (100 - wastePct) * totalPop * 0.15;
 
   // 3. Unit upkeep
   const totalFree = g.freeUnits * cityCount;
   const paidUnits = Math.max(0, ownUnits.length - totalFree);
-  const upkeepCost = paidUnits * g.unitUpkeepFactor * (g.unitUpkeepType === "gold" ? 2.4 : 2.8);
+  const upkeepCost = paidUnits * g.unitUpkeepFactor * (g.unitUpkeepType === "gold" ? 3.0 : 3.6);
 
-  // 4. War weariness vs martial law
-  const warWearinessCost = warIntensity > 0 ? g.warUnhappyPerUnit * Math.max(0, milUnits - g.freeAggressiveUnits * cityCount) * (3.5 + warIntensity * 2.5) : 0;
-  const senatePenalty = warIntensity > 0 && g.hasSenate ? 14 * warIntensity : 0;
-  const martialLawValue = g.martialLawMax * g.martialLawEach * cityCount * (warIntensity > 0 ? 2.2 : 0.45);
+  // 4. War weariness, revolution stability risk & martial law
+  const warWearinessCost =
+    warIntensity > 0
+      ? g.warUnhappyPerUnit * Math.max(0, milUnits - g.freeAggressiveUnits * cityCount) * (5.5 + warIntensity * 3.5)
+      : 0;
+  const revInstabilityPenalty =
+    warIntensity > 0 && g.revolutionUnhappyTurns > 0 ? warIntensity * cityCount * 2.2 : 0;
+  const senatePenalty = warIntensity > 0 && g.hasSenate ? 16 * warIntensity : 0;
+  const martialLawValue = g.martialLawMax * g.martialLawEach * cityCount * (warIntensity > 0 ? 3.0 : 0.7);
 
   // 5. Empire size unhappiness
   const empireUnhappy =
     g.empireSizeBase > 0 && cityCount > g.empireSizeBase
-      ? ((cityCount - g.empireSizeBase) / Math.max(1, g.empireSizeStep)) * cityCount * 2.2
+      ? ((cityCount - g.empireSizeBase) / Math.max(1, g.empireSizeStep)) * cityCount * 2.6
       : 0;
 
-  // 6. Rate cap, science modifier, free building upkeep, luxury/content bonuses
-  const rateFlexibility = (g.maxRatePct - 60) * (1.4 + Math.min(3.0, totalPop * 0.04));
-  const scienceMod = (g.scienceBonusPct / 100) * Math.max(10, view.self.sciencePerTurn) * 2.2;
-  const freeBldgUpkeep = g.buildingUpkeepFreeUpTo >= 1 ? cityCount * 3.5 : 0;
-  const happyBonus = (g.bonusContentCitizens * 3.2 + g.bonusLuxuryPerCity * 1.8) * cityCount;
-  const vetBonus = (g.landVeteranBonusPct / 100) * (warIntensity > 0 ? 18 : 6);
+  // 6. Rate cap, science modifier, actual free building upkeep (Communism), Tithes (Fundamentalism), luxury/content bonuses
+  const rateFlexibility = (g.maxRatePct - 60) * (1.2 + Math.min(2.6, totalPop * 0.035));
+  const scienceMod = (g.scienceBonusPct / 100) * Math.max(10, view.self.sciencePerTurn) * 2.0;
+
+  let freeBldgGoldSaved = 0;
+  let tithesGoldGain = 0;
+  for (const c of ownCities) {
+    const bList = c.ownDetails?.buildings ?? [];
+    for (const bId of bList) {
+      const bDef = BUILDINGS[bId];
+      if (g.happinessToGold && bDef.contentCitizens > 0) {
+        const extraTheo = bId === "cathedral" && hasTheology ? 1 : 0;
+        tithesGoldGain += bDef.upkeep + bDef.contentCitizens + extraTheo;
+      } else if (g.buildingUpkeepFreeUpTo >= 1 && bDef.upkeep > 0 && bDef.upkeep <= g.buildingUpkeepFreeUpTo) {
+        freeBldgGoldSaved += bDef.upkeep;
+      }
+    }
+  }
+  const freeBldgUpkeep =
+    freeBldgGoldSaved > 0
+      ? freeBldgGoldSaved * 3.2
+      : g.buildingUpkeepFreeUpTo >= 1
+        ? cityCount * 4.5
+        : 0;
+  const tithesValue = tithesGoldGain * 3.2;
+  const happyBonus = (g.bonusContentCitizens * 3.2 + g.bonusLuxuryPerCity * 2.4) * cityCount;
+  const vetBonus = (g.landVeteranBonusPct / 100) * (warIntensity > 0 ? 20 : 6);
 
   // 7. Leader preferredGovStyle ruleset-derived bias (zero hardcoded gov IDs)
   let styleBias = 0;
@@ -737,12 +773,14 @@ export function scoreGovernmentForEmpire(
     rateFlexibility +
     scienceMod +
     freeBldgUpkeep +
+    tithesValue +
     happyBonus +
     vetBonus +
     styleBias -
     outputPenaltyCost -
     upkeepCost -
     warWearinessCost -
+    revInstabilityPenalty -
     senatePenalty -
     empireUnhappy
   );
@@ -1056,8 +1094,9 @@ export function pickBestGovernmentSwitch(
   const hasStatueOfLiberty = view.builtWonders.some(
     (w) => w.id === "statue_of_liberty" && w.ownerId === view.self.id,
   );
-  // Require a clear margin to justify 1–3 turns of Anarchy (capped so large empires aren't permanently locked in Monarchy)
-  const switchMargin = hasStatueOfLiberty ? 8 : Math.min(52, Math.max(18, ownCities.length * 4));
+  // Require a clear margin to justify 1–3 turns of Anarchy (higher during active war to prevent skirmish thrashing)
+  const baseMargin = hasStatueOfLiberty ? 8 : Math.min(52, Math.max(18, ownCities.length * 4));
+  const switchMargin = !hasStatueOfLiberty && warIntensity > 0 ? Math.round(baseMargin * 1.25) : baseMargin;
 
   let bestGov: Exclude<GovernmentId, "anarchy"> | null = null;
   let bestScore = curScore + switchMargin;

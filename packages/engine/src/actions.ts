@@ -1358,7 +1358,7 @@ export function execStartRevolution(
   }
   player.government = "anarchy";
   player.targetGovernment = targetGovernment;
-  player.anarchyTurnsLeft = state.rng.nextInt(1, 3);
+  player.anarchyTurnsLeft = 1;
   events.push({ type: "government_changed", playerId, government: "anarchy" });
   return { ok: true };
 }

@@ -266,6 +266,7 @@ describe("All 9 Governments & Full civ2civ3 City Economy", () => {
     // Anarchy rejects rate changes
     expect(execStartRevolution(state, 1, "tribal", []).ok).toBe(true);
     expect(state.players.get(1)!.government).toBe("anarchy");
+    expect(state.players.get(1)!.anarchyTurnsLeft).toBe(1);
     expect(execSetTaxRates(state, 1, 50, 0, 50).ok).toBe(false);
   });
 

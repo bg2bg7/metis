@@ -414,184 +414,32 @@ function applyClimateWave(
 }
 
 // ============================================================================
-// City Disasters & Plague
+// City Disasters & Plague (Removed to reduce RNG)
 // ============================================================================
 
 /**
- * Returns plague risk in tenths of a percent (0..1000) for `city`.
- * Per civ2civ3: cities with size > 4 risk plague, increased by pollution & trade routes,
- * reduced by Aqueduct (+30%), Sewer System (+30%), Medicine (+30%), Cure for Cancer (+10%).
+ * Plague and random city disasters have been removed to minimize RNG.
+ * Kept as a zero-risk stub for interface compatibility.
  */
 export function computeCityPlagueRiskPct(
-  state: GameState,
-  city: CityState,
-  owner: PlayerState,
+  _state: GameState,
+  _city: CityState,
+  _owner: PlayerState,
 ): number {
-  if (city.size < PLAGUE_MIN_CITY_SIZE) return 0;
-
-  let pollutedCount = 0;
-  for (const h of hexSpiral(city, 2, state.topology)) {
-    const t = state.tiles[hexToIndex(h, state.topology)]!;
-    if (t.extras.has("pollution") || t.extras.has("fallout")) pollutedCount++;
-  }
-
-  // Base illness in permille: grows with size above 4, +pollution, +trade routes
-  const baseIllness = (city.size - 4) * 12 + pollutedCount * (PLAGUE_POLLUTION_FACTOR / 5) + city.tradeRoutes.length * (PLAGUE_TRADE_INFECTION_PCT / 10);
-
-  let healthPct = 0;
-  if (
-    city.buildings.has("aqueduct") ||
-    city.buildings.has("aqueduct_river") ||
-    city.buildings.has("aqueduct_lake")
-  ) {
-    healthPct += 30;
-  }
-  if (city.buildings.has("sewer_system")) healthPct += 30;
-  if (owner.knownTechs.has("medicine")) healthPct += MEDICINE_HEALTH_PCT;
-  if (hasActiveWonder(state, owner.id, "cure_for_cancer")) healthPct += 10;
-
-  const effective = Math.floor((baseIllness * Math.max(0, 100 - healthPct)) / 100);
-  return Math.max(0, Math.min(1000, effective));
+  return 0;
 }
 
+/**
+ * Plague and random city disasters have been removed to minimize RNG.
+ * Kept as a no-op stub for interface compatibility.
+ */
 export function processCityDisastersAndPlague(
-  state: GameState,
-  city: CityState,
-  owner: PlayerState,
-  events: GameEvent[],
+  _state: GameState,
+  _city: CityState,
+  _owner: PlayerState,
+  _events: GameEvent[],
 ): void {
-  if (state.config.disasters === false) return;
-  const freq = state.config.disasterFrequency ?? DISASTER_BASE_FREQUENCY;
-  if (freq <= 0) return;
-
-  const centerTile = state.tiles[hexToIndex(city, state.topology)]!;
-  const coord: HexCoord = { col: city.col, row: city.row };
-
-  // 1. Plague check (in permille, scaled by disasterFrequency / 10)
-  const plagueRisk = computeCityPlagueRiskPct(state, city, owner);
-  if (plagueRisk > 0) {
-    const scaledPlague = Math.min(1000, Math.floor((plagueRisk * freq) / DISASTER_BASE_FREQUENCY));
-    if (state.rng.nextInt(1, 1000) <= scaledPlague) {
-      if (city.size > 1) {
-        city.size -= 1;
-        while (city.workedTileIndices.length > city.size) city.workedTileIndices.pop();
-      }
-      events.push({
-        type: "city_disaster",
-        cityId: city.id,
-        ownerId: owner.id,
-        coord,
-        kind: "plague",
-        detail: `Plague struck ${city.name}! Population reduced to ${city.size}.`,
-      });
-    }
-  }
-
-  // 2. The 5 named civ2civ3 city disasters
-  // Freeciv formula: prob = (disaster.frequency * game.disasters) / 1_000_000;
-  // each disaster has frequency = 10 -> (10 * freq) / 1_000_000
-  const rollDisaster = (): boolean => state.rng.nextInt(1, 1_000_000) <= 10 * freq;
-
-  // Earthquake: city on Hills -> EmptyProdStock
-  if (centerTile.terrain === "hills" && rollDisaster()) {
-    city.shieldStock = 0;
-    events.push({
-      type: "city_disaster",
-      cityId: city.id,
-      ownerId: owner.id,
-      coord,
-      kind: "earthquake",
-      detail: `Earthquake in ${city.name} destroyed production stock!`,
-    });
-  }
-
-  // Flood: River adjacent -> EmptyFoodStock
-  const adjRiver =
-    centerTile.extras.has("river") ||
-    hexNeighbors(city, state.topology).some((n) => state.tiles[hexToIndex(n, state.topology)]!.extras.has("river"));
-  if (adjRiver && rollDisaster()) {
-    city.foodStock = 0;
-    events.push({
-      type: "city_disaster",
-      cityId: city.id,
-      ownerId: owner.id,
-      coord,
-      kind: "flood",
-      detail: `Flood in ${city.name} emptied food stock!`,
-    });
-  }
-
-  // Fire: size >= 9 -> DestroyBuilding (random non-wonder improvement)
-  if (city.size >= 9 && rollDisaster()) {
-    const destroyable = [...city.buildings]
-      .filter((bId) => {
-        const bDef = BUILDINGS[bId];
-        return bDef.genus === "improvement";
-      })
-      .sort();
-    if (destroyable.length > 0) {
-      const lost = destroyable[state.rng.nextInt(0, destroyable.length - 1)]!;
-      city.buildings.delete(lost);
-      events.push({
-        type: "city_disaster",
-        cityId: city.id,
-        ownerId: owner.id,
-        coord,
-        kind: "fire",
-        detail: `Fire in ${city.name} destroyed ${BUILDINGS[lost].name}!`,
-      });
-    }
-  }
-
-  // Industrial Accident: Mfg. Plant -> ReducePopulation + Pollution
-  if (city.buildings.has("mfg_plant") && rollDisaster()) {
-    if (city.size > 1) {
-      city.size -= 1;
-      while (city.workedTileIndices.length > city.size) city.workedTileIndices.pop();
-    }
-    const ring = hexNeighbors(city, state.topology);
-    const valid = ring
-      .map((h) => state.tiles[hexToIndex(h, state.topology)]!)
-      .filter((t) => t.terrain !== "deep_ocean" && t.terrain !== "lake");
-    if (valid.length > 0) {
-      const target = valid[state.rng.nextInt(0, valid.length - 1)]!;
-      target.extras.add("pollution");
-      events.push({ type: "tile_polluted", coord: { col: target.col, row: target.row }, extra: "pollution" });
-    }
-    events.push({
-      type: "city_disaster",
-      cityId: city.id,
-      ownerId: owner.id,
-      coord,
-      kind: "industrial_accident",
-      detail: `Industrial accident in ${city.name} reduced population and polluted nearby land!`,
-    });
-  }
-
-  // Nuclear Accident: Nuclear Plant -> ReducePopulation + Fallout
-  if (city.buildings.has("nuclear_plant") && rollDisaster()) {
-    if (city.size > 1) {
-      city.size -= 1;
-      while (city.workedTileIndices.length > city.size) city.workedTileIndices.pop();
-    }
-    const ring = hexNeighbors(city, state.topology);
-    const valid = ring
-      .map((h) => state.tiles[hexToIndex(h, state.topology)]!)
-      .filter((t) => !TERRAINS[t.terrain].isWater);
-    if (valid.length > 0) {
-      const target = valid[state.rng.nextInt(0, valid.length - 1)]!;
-      target.extras.add("fallout");
-      events.push({ type: "tile_polluted", coord: { col: target.col, row: target.row }, extra: "fallout" });
-    }
-    events.push({
-      type: "city_disaster",
-      cityId: city.id,
-      ownerId: owner.id,
-      coord,
-      kind: "nuclear_accident",
-      detail: `Nuclear meltdown in ${city.name} reduced population and caused fallout!`,
-    });
-  }
+  // Intentionally disabled (zero random city disasters / plague)
 }
 
 // ============================================================================
@@ -636,36 +484,50 @@ export function ensureBarbarianPlayer(state: GameState): PlayerState {
   return barb;
 }
 
-function collectWorldKnownTechs(state: GameState): { allTechs: Set<string>; maxKnownCount: number } {
-  const allTechs = new Set<string>();
+function collectWorldKnownTechs(state: GameState): {
+  commonTechs: Set<string>;
+  maxKnownCount: number;
+} {
+  const counts = new Map<string, number>();
+  let aliveNormal = 0;
   let maxKnownCount = 0;
   for (const pid of state.playerOrder) {
     const p = state.players.get(pid);
     if (!p || !p.alive || p.isBarbarian) continue;
+    aliveNormal++;
     if (p.knownTechs.size > maxKnownCount) maxKnownCount = p.knownTechs.size;
-    for (const t of p.knownTechs) allTechs.add(t);
+    for (const t of p.knownTechs) {
+      counts.set(t, (counts.get(t) ?? 0) + 1);
+    }
   }
-  return { allTechs, maxKnownCount };
+  // Require at least half of alive civilizations (min 2 when >= 2 alive) to know a tech
+  // before barbarians upgrade to it, so one tech-rushing civ doesn't unleash Legions/Knights early.
+  const threshold = aliveNormal >= 2 ? Math.max(2, Math.ceil(aliveNormal / 2)) : 1;
+  const commonTechs = new Set<string>();
+  for (const [tech, cnt] of counts) {
+    if (cnt >= threshold) commonTechs.add(tech);
+  }
+  return { commonTechs, maxKnownCount };
 }
 
 function chooseBarbarianUnitType(state: GameState): UnitTypeId {
-  const { allTechs } = collectWorldKnownTechs(state);
-  if (allTechs.has("conscription")) return "riflemen";
-  if (allTechs.has("gunpowder")) return "musketeers";
-  if (allTechs.has("chivalry")) return "knights";
-  if (allTechs.has("iron_working")) return "legion";
-  if (allTechs.has("horseback_riding")) return "horsemen";
-  if (allTechs.has("warrior_code")) return "archers";
+  const { commonTechs } = collectWorldKnownTechs(state);
+  if (commonTechs.has("conscription")) return "riflemen";
+  if (commonTechs.has("gunpowder")) return "musketeers";
+  if (commonTechs.has("chivalry")) return "knights";
+  if (commonTechs.has("iron_working")) return "legion";
+  if (commonTechs.has("horseback_riding")) return "horsemen";
+  if (commonTechs.has("warrior_code")) return "archers";
   return "warriors";
 }
 
 function chooseBarbarianGarrisonType(state: GameState): UnitTypeId {
-  const { allTechs } = collectWorldKnownTechs(state);
-  if (allTechs.has("conscription")) return "riflemen";
-  if (allTechs.has("gunpowder")) return "musketeers";
-  if (allTechs.has("feudalism")) return "pikemen";
-  if (allTechs.has("iron_working")) return "legion";
-  if (allTechs.has("bronze_working")) return "phalanx";
+  const { commonTechs } = collectWorldKnownTechs(state);
+  if (commonTechs.has("conscription")) return "riflemen";
+  if (commonTechs.has("gunpowder")) return "musketeers";
+  if (commonTechs.has("feudalism")) return "pikemen";
+  if (commonTechs.has("iron_working")) return "legion";
+  if (commonTechs.has("bronze_working")) return "phalanx";
   return "warriors";
 }
 
@@ -998,7 +860,7 @@ export function processBarbarianTurn(state: GameState, events: GameEvent[]): voi
     let activeNonAnimalBarbs = [...state.units.values()].filter(
       (u) => u.ownerId === BARBARIAN_PLAYER_ID && !UNIT_TYPES[u.type].isAnimal,
     ).length;
-    const maxBarbs = Math.max(8, maxCamps * tuning.maxUnitsPerCamp);
+    const maxBarbs = Math.max(4, maxCamps * tuning.maxUnitsPerCamp);
 
     for (const camp of campTiles) {
       if (state.turn < (camp.campNextSpawnTurn ?? state.turn + 1)) continue;
@@ -1070,7 +932,7 @@ export function processBarbarianTurn(state: GameState, events: GameEvent[]): voi
     for (let stepIdx = 0; stepIdx < maxSteps; stepIdx++) {
       if (!state.units.has(unit.id) || unit.movesLeft <= 0) break;
 
-      const searchRange = isAnimal ? 6 : 10;
+      const searchRange = isAnimal ? 5 : 7;
       let bestTarget: HexCoord | null = null;
       let bestDist = searchRange + 1;
 

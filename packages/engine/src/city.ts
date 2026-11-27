@@ -33,9 +33,7 @@ import type {
 } from "./state";
 import {
   addSpaceshipPart,
-  computeCityPlagueRiskPct,
   computeCityPollution,
-  processCityDisastersAndPlague,
   processCityPollution,
 } from "./world-systems";
 import {
@@ -853,7 +851,7 @@ export function evaluateCity(state: GameState, city: CityState): CitySummary {
   const inDisorder = unhappy > happy;
   const celebrating = !inDisorder && city.size >= 3 && unhappy === 0 && happy >= Math.ceil(city.size / 2);
   const pollution = computeCityPollution(state, city, owner, shields);
-  const plagueRiskPct = computeCityPlagueRiskPct(state, city, owner);
+  const plagueRiskPct = 0;
 
   return {
     foodOutput: food,
@@ -1143,9 +1141,8 @@ export function processCityTurn(
   }
   city.firstProductionTurn = completedProduction;
 
-  // City pollution & civ2civ3 city disasters / plague
+  // City pollution
   processCityPollution(state, city, summary.pollution, events);
-  processCityDisastersAndPlague(state, city, owner, events);
 
   return events;
 }

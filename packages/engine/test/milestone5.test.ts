@@ -370,8 +370,7 @@ describe("Milestone 5 — Barbarian Camps, Barbarians & City Disasters", () => {
     expect(events.some((e) => e.type === "barbarian_ransom" && e.gold === BARBARIAN_RANSOM_GOLD)).toBe(true);
   });
 
-  test("City Disasters & Plague respect civ2civ3 health reductions and GameConfig toggle", () => {
-    // High disasterFrequency to guarantee deterministic trigger in test
+  test("City Disasters & Plague are disabled to eliminate random city RNG", () => {
     const state = createTwoPlayerState({
       barbarians: false,
       disasters: true,
@@ -391,37 +390,14 @@ describe("Milestone 5 — Barbarian Camps, Barbarians & City Disasters", () => {
     centerTile.terrain = "hills";
     centerTile.extras.add("river");
 
-    // Verify health reductions lower plague risk
-    const riskBefore = computeCityPlagueRiskPct(state, city, p1);
-    expect(riskBefore).toBeGreaterThan(0);
-    city.buildings.add("aqueduct");
-    city.buildings.add("sewer_system");
-    p1.knownTechs.add("medicine");
-    const riskAfter = computeCityPlagueRiskPct(state, city, p1);
-    expect(riskAfter).toBeLessThan(riskBefore);
+    expect(computeCityPlagueRiskPct(state, city, p1)).toBe(0);
 
     const events: GameEvent[] = [];
     processCityDisastersAndPlague(state, city, p1, events);
-    // Fire may have destroyed nuclear_plant before nuclear_accident checked; re-add to test nuclear_accident too
-    if (!city.buildings.has("nuclear_plant")) {
-      city.buildings.add("nuclear_plant");
-      processCityDisastersAndPlague(state, city, p1, events);
-    }
-    const kinds = new Set(events.filter((e) => e.type === "city_disaster").map((e) => e.kind));
-    expect(kinds.has("earthquake")).toBe(true);
-    expect(kinds.has("flood")).toBe(true);
-    expect(kinds.has("fire")).toBe(true);
-    expect(kinds.has("industrial_accident")).toBe(true);
-    expect(kinds.has("nuclear_accident")).toBe(true);
-
-    // Disabled config produces zero disasters
-    const offState = createTwoPlayerState({ disasters: false, disasterFrequency: 100000 });
-    const offCityId = foundFirstCityFor(offState, 1);
-    const offCity = offState.cities.get(offCityId)!;
-    offCity.size = 12;
-    const offEvents: GameEvent[] = [];
-    processCityDisastersAndPlague(offState, offCity, offState.players.get(1)!, offEvents);
-    expect(offEvents.length).toBe(0);
+    expect(events.filter((e) => e.type === "city_disaster").length).toBe(0);
+    expect(city.size).toBe(10);
+    expect(city.shieldStock).toBe(50);
+    expect(city.foodStock).toBe(40);
   });
 
   test("All Milestone 5 systems preserve bit-identical determinism via hashGameState()", () => {

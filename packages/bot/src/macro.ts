@@ -552,7 +552,7 @@ export function chooseCityProductionDynamic(
   }
 
   // 2. Frontier city under immediate enemy threat (or early barbarian/animal pressure) builds defender
-  const immediateThreat = enemyUnits.some((e) => hexDistance(city, e, view.topology) <= 3);
+  const immediateThreat = enemyUnits.some((e) => hexDistance(city, e, view.topology) <= 4);
   if (immediateThreat && garrisonHere.length < 2) {
     return { kind: "unit", id: bestDefender };
   }
@@ -891,16 +891,23 @@ export function planEconomySpending(
 ): void {
   let budgetGold = view.self.gold;
 
-  // 1. Emergency defender rush-buy for threatened undefended cities
+  // 1. Emergency defender rush-buy for threatened undefended (or heavily besieged) cities
   for (const city of ownCities) {
     if (!city.ownDetails || city.ownDetails.boughtThisTurn || city.ownDetails.summary.inDisorder) continue;
     const prod = city.ownDetails.production;
     if (prod.kind !== "unit") continue;
-    const enemyNear = enemyUnits.some((e) => hexDistance(city, e, view.topology) <= 3);
+    const nearbyEnemies = enemyUnits.filter((e) => hexDistance(city, e, view.topology) <= 3).length;
     const garrison = ownUnits.filter(
-      (u) => u.col === city.col && u.row === city.row && UNIT_TYPES[u.type].defense >= 1,
+      (u) =>
+        u.col === city.col &&
+        u.row === city.row &&
+        UNIT_TYPES[u.type].defense >= 1 &&
+        !UNIT_TYPES[u.type].canFoundCity &&
+        !UNIT_TYPES[u.type].canWorkTiles,
     ).length;
-    if (!enemyNear || garrison > 0) continue;
+    const needsEmergencyBuy =
+      (nearbyEnemies >= 1 && garrison === 0) || (nearbyEnemies >= 2 && garrison < 2);
+    if (!needsEmergencyBuy) continue;
 
     const cost = getRushBuyCost(
       Math.max(0, getEffectiveUnitBuildCost(prod.id, view.self.nationId) - city.ownDetails.shieldStock),
@@ -970,20 +977,47 @@ export function planCivilianAndAutomationUnits(
 ): void {
   const plannedCitySites: HexCoord[] = view.cities.map((c) => ({ col: c.col, row: c.row }));
   const enemySet = new Set(enemyUnits.map((e) => hexToIndex(e, view.topology)));
+  const ownCityIdxSet = new Set(ownCities.map((c) => hexToIndex(c, view.topology)));
+  // Enemy Zone of Control (ZoC): tiles occupied by or adjacent to visible hostile combat units
+  const enemyZocSet = new Set<number>();
+  for (const e of enemyUnits) {
+    if (UNIT_TYPES[e.type].attack <= 0) continue;
+    const eIdx = hexToIndex(e, view.topology);
+    enemyZocSet.add(eIdx);
+    for (const nb of hexNeighbors(e, view.topology)) {
+      enemyZocSet.add(hexToIndex(nb, view.topology));
+    }
+  }
 
   const pathSafe = (unit: UnitView, goal: HexCoord): HexCoord[] | null => {
     const goalIdx = hexToIndex(goal, view.topology);
-    const path = findHexPath(
+    // First try a ZoC-safe route avoiding tiles adjacent to hostile combat units (friendly cities remain enterable)
+    const zocPath = findHexPath(
       { col: unit.col, row: unit.row },
       goal,
       unit.type,
       view.topology,
       (idx) => {
         const t: TileView = view.tiles[idx]!;
-        return { terrain: t.terrain, extras: t.extras, blocked: idx !== goalIdx && enemySet.has(idx) };
+        const blocked =
+          idx !== goalIdx && (enemySet.has(idx) || (enemyZocSet.has(idx) && !ownCityIdxSet.has(idx)));
+        return { terrain: t.terrain, extras: t.extras, blocked };
       },
       120,
     );
+    const path =
+      zocPath ??
+      findHexPath(
+        { col: unit.col, row: unit.row },
+        goal,
+        unit.type,
+        view.topology,
+        (idx) => {
+          const t: TileView = view.tiles[idx]!;
+          return { terrain: t.terrain, extras: t.extras, blocked: idx !== goalIdx && enemySet.has(idx) };
+        },
+        120,
+      );
     if (!path || path.length === 0) return null;
     return path.slice(0, Math.max(1, UNIT_TYPES[unit.type].moveRate));
   };

@@ -13,6 +13,7 @@ import {
   planDynamicTaxRates,
   runLeaderBenchmark,
   scoreBuildingForCity,
+  StrategicAgent,
   UnitGroupManager,
   updateWarPlan,
   type ValuationContext,
@@ -206,5 +207,131 @@ describe("Milestone 13 — Strategic AI Pass 2 (Multi-Front, Naval Deficit & Lea
       self: { ...view.self, luxuryRate: 20, scienceRate: 60 },
     };
     expect(chooseCityGovernorFocus(viewWithLux, cityView, "core", "develop")).toBe("balanced");
+  });
+
+  test("StrategicAgent keeps warriors for Homeland Defense rather than sending all combat units on auto_explore", () => {
+    const state = createGameState(
+      { seed: 88, width: 32, height: 22, wrapX: true, wrapY: false, turnMode: "wego", maxTurns: 100 },
+      [
+        { id: 1, name: "P1", isBot: true },
+        { id: 2, name: "P2", isBot: true },
+      ],
+    );
+    const events: GameEvent[] = [];
+    const settlers = [...state.units.values()].filter((u) => u.ownerId === 1 && u.type === "settlers");
+    execFoundCity(state, 1, settlers[0]!.id, undefined, events);
+    const view = buildPlayerView(state, 1);
+
+    const agent = new StrategicAgent("P1");
+    const orders = agent.decideTurn(view, []);
+    const warriorIds = new Set(
+      view.units.filter((u) => u.ownerId === 1 && u.type === "warriors").map((u) => u.id),
+    );
+    const warriorAutoExplore = orders.units.filter(
+      (o) => warriorIds.has(o.unitId) && o.action?.kind === "auto_explore",
+    );
+    // With 1 city and 2 starting warriors, combat units should stay for garrison/defense instead of auto_explore
+    expect(warriorAutoExplore.length).toBe(0);
+  });
+
+  test("UnitGroupManager routes retreating wounded units around enemy Zone of Control (ZoC)", () => {
+    const state = createGameState(
+      { seed: 91, width: 20, height: 14, wrapX: true, wrapY: false, turnMode: "wego", maxTurns: 100 },
+      [
+        { id: 1, name: "P1", isBot: true },
+        { id: 2, name: "P2", isBot: true },
+      ],
+    );
+    // Flatten tiles to grassland for clean deterministic ZoC pathing
+    for (const t of state.tiles) {
+      t.terrain = "grassland";
+      t.extras.clear();
+    }
+    const p1Units = [...state.units.values()].filter((u) => u.ownerId === 1);
+    for (const u of p1Units) state.units.delete(u.id);
+    const p2Units = [...state.units.values()].filter((u) => u.ownerId === 2);
+    for (const u of p2Units) state.units.delete(u.id);
+
+    // Place P1 capital at (5, 7), wounded warrior at (9, 7), and hostile barbarian at (7, 7) directly between them
+    const settlerId = state.nextUnitId++;
+    state.units.set(settlerId, {
+      id: settlerId,
+      type: "settlers",
+      ownerId: 1,
+      col: 5,
+      row: 7,
+      hp: 20,
+      movesLeft: 3,
+      veteranLevel: 0,
+      fortified: false,
+      actedThisTurn: false,
+      homeCityId: null,
+      workerTask: null,
+    });
+    execFoundCity(state, 1, settlerId, undefined, []);
+
+    const woundedId = state.nextUnitId++;
+    state.units.set(woundedId, {
+      id: woundedId,
+      type: "warriors",
+      ownerId: 1,
+      col: 9,
+      row: 7,
+      hp: 3, // < 45% of 10 HP -> must retreat to capital
+      movesLeft: 3,
+      veteranLevel: 0,
+      fortified: false,
+      actedThisTurn: false,
+      homeCityId: null,
+      workerTask: null,
+    });
+
+    const enemyId = state.nextUnitId++;
+    state.units.set(enemyId, {
+      id: enemyId,
+      type: "legion",
+      ownerId: 2,
+      col: 7,
+      row: 7,
+      hp: 10,
+      movesLeft: 3,
+      veteranLevel: 0,
+      fortified: false,
+      actedThisTurn: false,
+      homeCityId: null,
+      workerTask: null,
+    });
+    setDiplomaticRelation(state, 1, 2, "war", 0);
+
+    // Reveal the corridor so P1 sees the enemy Legion
+    const p1 = state.players.get(1)!;
+    p1.vision.levels.fill(2);
+
+    const view = buildPlayerView(state, 1);
+    const ownCities = view.cities.filter((c) => c.ownerId === 1);
+    const ownUnits = view.units.filter((u) => u.ownerId === 1);
+    const enemyUnits = view.units.filter((u) => u.ownerId === 2);
+    const landmasses = computeKnownLandmasses(view);
+
+    const gm = new UnitGroupManager();
+    const draft = new OrderDraft(view.turn);
+    gm.executeMilitaryGroups(
+      draft,
+      view,
+      landmasses,
+      ownCities,
+      new Map([[ownCities[0]!.id, "core"]]),
+      ownUnits,
+      enemyUnits,
+      [],
+      null,
+      new Set(),
+    );
+    const order = draft.toTurnOrders().units.find((o) => o.unitId === woundedId);
+    expect(order?.path?.length).toBeGreaterThan(0);
+    const firstStep = order!.path![0]!;
+    // First step must NOT enter enemy ZoC (distance 1 from enemy at 7,7)
+    const distToEnemy = Math.max(Math.abs(firstStep.col - 7), Math.abs(firstStep.row - 7));
+    expect(distToEnemy).toBeGreaterThan(1);
   });
 });

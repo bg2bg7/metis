@@ -583,15 +583,12 @@ export function scoreBuildingForCity(
     value += sum.netTrade * 1.4;
   }
 
-  // 10. Pollution / Plague mitigation
+  // 10. Pollution mitigation
   if (def.pollutionPopPct && def.pollutionPopPct < 0 && sum.pollution > 5) {
     value += sum.pollution * 1.6;
   }
   if (def.pollutionProdPct && def.pollutionProdPct < 0 && sum.pollution > 5) {
     value += sum.pollution * 1.6;
-  }
-  if (def.healthPct && def.healthPct > 0 && sum.plagueRiskPct > 30) {
-    value += (sum.plagueRiskPct / 100) * 14;
   }
 
   // 11. Culture

@@ -253,7 +253,7 @@ export class StrategicAgent implements PlayerAgent {
     }
 
     // 11. Designate dedicated explorer units (delegated to engine `auto_explore`)
-    const explorerIds = this.selectDedicatedExplorers(view, ownCities, ownUnits, unknownFraction);
+    const explorerIds = this.selectDedicatedExplorers(view, ownCities, ownUnits, enemyUnits, unknownFraction);
 
     // 12. Economic Spending: emergency rush-buys, unit upgrades, surplus infrastructure rush-buy
     const orderedUnits = new Set<number>();
@@ -285,14 +285,8 @@ export class StrategicAgent implements PlayerAgent {
     );
     for (const id of milOrdered) orderedUnits.add(id);
 
-    // 15. Any remaining idle land units with moves left: delegate to engine `auto_explore` if map still unknown
-    for (const unit of ownUnits) {
-      if (orderedUnits.has(unit.id) || unit.transportId !== null || unit.workerTask) continue;
-      const uDef = UNIT_TYPES[unit.type];
-      if (isLandClass(uDef.unitClass) && unknownFraction > 0.12 && unit.standingOrder?.autoMode !== "explore") {
-        draft.setUnitOrder({ unitId: unit.id, action: { kind: "auto_explore" } });
-      }
-    }
+    // 15. Only dedicated explorers use `auto_explore` — idle combat units stay in UnitGroupManager's Homeland Reserve
+    //     rather than wandering into the fog and dying to barbarians.
 
     return draft.toTurnOrders();
   }
@@ -301,11 +295,11 @@ export class StrategicAgent implements PlayerAgent {
     view: PlayerView,
     ownCities: readonly { col: number; row: number }[],
     ownUnits: readonly { id: number; type: keyof typeof UNIT_TYPES; col: number; row: number; transportId: number | null; standingOrder?: { autoMode?: string } | null }[],
+    enemyUnits: readonly { col: number; row: number }[],
     unknownFraction: number,
   ): Set<number> {
     const result = new Set<number>();
     if (unknownFraction <= 0.08) return result;
-    const maxExplorers = unknownFraction > 0.5 ? 2 : 1;
 
     // 1. Always assign dedicated scout/igTer units (Explorer) first
     for (const u of ownUnits) {
@@ -316,23 +310,35 @@ export class StrategicAgent implements PlayerAgent {
       }
     }
 
-    // 2. If still below target, recruit an already-exploring or spare non-garrison fast/cheap land unit
-    if (result.size < maxExplorers) {
+    // 2. Only recruit at most 1 non-scout combat unit to explore — and NEVER if any city is
+    //    undefended or our empire lacks enough combat units to garrison its cities + keep a reserve.
+    const isLandCombat = (u: { type: keyof typeof UNIT_TYPES; transportId: number | null }) => {
+      if (u.transportId !== null) return false;
+      const def = UNIT_TYPES[u.type];
+      return isLandClass(def.unitClass) && def.defense >= 1 && !def.canFoundCity && !def.canWorkTiles && def.bombardRate === 0;
+    };
+    const totalCombat = ownUnits.filter(isLandCombat).length;
+    const anyCityUndefended = ownCities.some(
+      (c) => !ownUnits.some((u) => u.col === c.col && u.row === c.row && isLandCombat(u)),
+    );
+
+    if (result.size === 0 && !anyCityUndefended && totalCombat >= ownCities.length + 2) {
       const candidates = ownUnits
         .filter((u) => {
-          if (result.has(u.id) || u.transportId !== null) return false;
-          const def = UNIT_TYPES[u.type];
-          if (!isLandClass(def.unitClass) || def.canFoundCity || def.canWorkTiles || def.bombardRate > 0) return false;
+          if (result.has(u.id) || !isLandCombat(u)) return false;
+          // Don't send a unit exploring if a visible hostile is nearby
+          if (enemyUnits.some((e) => {
+            const dc = Math.abs(u.col - e.col);
+            const dr = Math.abs(u.row - e.row);
+            return dc + dr <= 5;
+          })) {
+            return false;
+          }
           // Don't pull the sole garrison out of an owned city
           const inCity = ownCities.some((c) => c.col === u.col && c.row === u.row);
           if (inCity) {
             const defendersHere = ownUnits.filter(
-              (o) =>
-                o.col === u.col &&
-                o.row === u.row &&
-                UNIT_TYPES[o.type].defense >= 1 &&
-                !UNIT_TYPES[o.type].canFoundCity &&
-                !UNIT_TYPES[o.type].canWorkTiles,
+              (o) => o.col === u.col && o.row === u.row && isLandCombat(o),
             ).length;
             if (defendersHere <= 1) return false;
           }
@@ -345,9 +351,9 @@ export class StrategicAgent implements PlayerAgent {
           return UNIT_TYPES[b.type].moveRate - UNIT_TYPES[a.type].moveRate || a.id - b.id;
         });
 
-      for (const c of candidates) {
-        if (result.size >= maxExplorers) break;
-        result.add(c.id);
+      const pick = candidates[0];
+      if (pick) {
+        result.add(pick.id);
       }
     }
 

@@ -13,8 +13,8 @@ export const BARBARIAN_RANSOM_GOLD = 150;
 export const ANIMAL_SPAWN_START_TURN = 2;
 export const ANIMAL_SPAWN_END_TURN = 17;
 export const BARBARIAN_CAMP_START_TURN = 18;
-export const BARBARIAN_CAMP_MIN_SPACING = 5;
-export const BARBARIAN_CAMP_MIN_CITY_DIST = 4;
+export const BARBARIAN_CAMP_MIN_SPACING = 7;
+export const BARBARIAN_CAMP_MIN_CITY_DIST = 6;
 
 export interface BarbarianDifficultyTuning {
   readonly animalDensityDivisor: number;
@@ -26,25 +26,25 @@ export interface BarbarianDifficultyTuning {
 export function getBarbarianDifficultyTuning(difficulty: DifficultyId = "prince"): BarbarianDifficultyTuning {
   if (difficulty === "chieftain") {
     return {
-      animalDensityDivisor: 38,
-      campDensityDivisor: 85,
-      campSpawnInterval: 9,
+      animalDensityDivisor: 60,
+      campDensityDivisor: 140,
+      campSpawnInterval: 14,
       maxUnitsPerCamp: 2,
     };
   }
   if (difficulty === "monarch" || difficulty === "emperor") {
     return {
-      animalDensityDivisor: 26,
-      campDensityDivisor: 60,
-      campSpawnInterval: 6,
-      maxUnitsPerCamp: 3,
+      animalDensityDivisor: 36,
+      campDensityDivisor: 90,
+      campSpawnInterval: 9,
+      maxUnitsPerCamp: 2,
     };
   }
   return {
-    animalDensityDivisor: 28,
-    campDensityDivisor: 65,
-    campSpawnInterval: 7,
-    maxUnitsPerCamp: 3,
+    animalDensityDivisor: 45,
+    campDensityDivisor: 110,
+    campSpawnInterval: 11,
+    maxUnitsPerCamp: 2,
   };
 }
 

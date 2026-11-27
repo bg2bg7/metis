@@ -1,5 +1,4 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import {
   DEFAULT_DIFFICULTY,
@@ -31,6 +30,7 @@ import {
   type WorldShapeId,
 } from "@metis/shared";
 import type { ClientOptions } from "./client-state";
+import { isHeadlessDummy, userConfigDir } from "./platform";
 
 export const DEFAULT_CLIENT_OPTIONS: Readonly<ClientOptions> = {
   showTileBorders: false,
@@ -56,13 +56,7 @@ export function clampUiScale(scale: number): number {
 }
 
 export function resolveClientConfigPath(): string {
-  const xdg = process.env.XDG_CONFIG_HOME?.trim();
-  const base = xdg && xdg.length > 0 ? xdg : join(homedir(), ".config");
-  return join(base, "metis", "client.json");
-}
-
-function isHeadlessDummy(): boolean {
-  return process.env.SDL_VIDEO_DRIVER === "dummy" || process.env.SDL_AUDIODRIVER === "dummy";
+  return join(userConfigDir(), "client.json");
 }
 
 export function loadClientConfig(explicitPath?: string): ClientOptions {
@@ -221,9 +215,7 @@ export const DEFAULT_WORLDGEN_PREFS: Readonly<WorldGenPrefs> = {
 };
 
 export function resolveSetupConfigPath(): string {
-  const xdg = process.env.XDG_CONFIG_HOME?.trim();
-  const base = xdg && xdg.length > 0 ? xdg : join(homedir(), ".config");
-  return join(base, "metis", "setup.json");
+  return join(userConfigDir(), "setup.json");
 }
 
 function pickOneOf<T extends string>(val: unknown, list: readonly T[], fallback: T): T {

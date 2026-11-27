@@ -1,5 +1,5 @@
-import { existsSync, readFileSync } from "node:fs";
-import { basename, resolve } from "node:path";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { basename, join } from "node:path";
 import {
   DEFAULT_MAPGEN_PARAMS,
   DIFFICULTY_PRESETS,
@@ -19,10 +19,13 @@ import { Camera } from "./hex-projection";
 import { InputHandler } from "./input";
 import { LobbyController, type LobbyLaunchAction } from "./lobby-screen";
 import { WorldGenController } from "./worldgen-screen";
+import { defaultSaveDir, fontPath, resourceRoot, userDataDir } from "./platform";
 import { ClientRenderer } from "./renderer";
 import { ReplayViewerController } from "./replay-viewer";
 import { SDLK_F11, Sdl3Context, type SdlEvent } from "./sdl3";
+import { runSelfTest } from "./selftest";
 import { TournamentController, type TournamentConfig } from "./tournament-mode";
+import { METIS_VERSION } from "./version";
 
 function getArg(name: string, fallback: string): string {
   const idx = process.argv.indexOf(`--${name}`);
@@ -31,19 +34,6 @@ function getArg(name: string, fallback: string): string {
 
 function hasFlag(name: string): boolean {
   return process.argv.includes(`--${name}`);
-}
-
-function findSystemFont(): string | null {
-  const candidates = [
-    "/usr/share/fonts/TTF/MesloLGS-NF-Regular.ttf",
-    "/usr/share/fonts/TTF/DejaVuSans.ttf",
-    "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-    "/usr/share/fonts/noto/NotoSans-Regular.ttf",
-  ];
-  for (const p of candidates) {
-    if (existsSync(p)) return p;
-  }
-  return null;
 }
 
 interface ActiveSession {
@@ -67,6 +57,7 @@ function launchSession(
   camera: Camera,
   audio: AudioManager,
   persistedOptions: Readonly<ClientOptions>,
+  saveDir: string,
 ): ActiveSession {
   let transport: ClientTransport;
   let hostedServer: MetisWsServer | null = null;
@@ -77,7 +68,7 @@ function launchSession(
     transport = new WebSocketClientTransport(action.url);
   } else if (action.kind === "load_save") {
     console.log(`[Metis Client] Loading saved game from ${action.path}...`);
-    const loaded = loadRoomFromSaveFile(action.path, { saveDir: "saves" });
+    const loaded = loadRoomFromSaveFile(action.path, { saveDir });
     localRoom = loaded.room;
 
     const humanPair = createMemoryTransportPair("human-1");
@@ -100,7 +91,7 @@ function launchSession(
     );
     hostedServer = startWebSocketServer(action.port, {
       minPlayers: action.totalPlayers,
-      saveDir: "saves",
+      saveDir,
       config: {
         seed: action.seed,
         width: action.width,
@@ -135,7 +126,7 @@ function launchSession(
     );
     localRoom = new GameRoom({
       minPlayers: 1 + action.bots,
-      saveDir: "saves",
+      saveDir,
       config: {
         seed: action.seed,
         width: action.width,
@@ -212,10 +203,27 @@ function launchReplay(path: string, camera: Camera): ReplayViewerController {
 }
 
 async function main(): Promise<void> {
+  if (hasFlag("version")) {
+    console.log(`Metis ${METIS_VERSION}`);
+    return;
+  }
+  if (hasFlag("selftest")) {
+    try {
+      const r = await runSelfTest();
+      console.log(
+        `SELFTEST_OK version=${METIS_VERSION} root=${resourceRoot()} sheets=${r.sheets} turn=${r.turn} hash=${r.hash}`,
+      );
+      process.exit(0);
+    } catch (err) {
+      console.error(`SELFTEST_FAIL ${err instanceof Error ? (err.stack ?? err.message) : String(err)}`);
+      process.exit(1);
+    }
+  }
   const connectUrl = getArg("connect", "");
   const loadPath = getArg("load", "");
   const replayPath = getArg("replay", "");
   const playerName = getArg("name", "Player");
+  const saveDir = getArg("save-dir", defaultSaveDir());
   const hasDirectLaunch =
     Boolean(connectUrl) || Boolean(loadPath) || Boolean(replayPath) || hasFlag("seed") || hasFlag("quick");
   const seed = Number(getArg("seed", "42"));
@@ -229,14 +237,21 @@ async function main(): Promise<void> {
     script: scriptArg,
   };
 
-  const assetsRoot = resolve(import.meta.dir, "../../../assets/hexemplio");
-  const soundsRoot = resolve(import.meta.dir, "../../../assets/sounds");
+  const root = resourceRoot();
+  const assetsRoot = join(root, "assets", "hexemplio");
+  const soundsRoot = join(root, "assets", "sounds");
   const clientOptions = loadClientConfig();
   const startFullscreen = !hasFlag("windowed") && clientOptions.fullscreen;
-  const sdl = Sdl3Context.create("Metis — Freeciv civ2civ3 (SDL3)", 1280, 800, findSystemFont(), {
-    fullscreen: startFullscreen,
-    uiScale: clientOptions.uiScale,
-  });
+  const sdl = Sdl3Context.create(
+    `Metis ${METIS_VERSION} — Freeciv civ2civ3`,
+    1280,
+    800,
+    fontPath(),
+    {
+      fullscreen: startFullscreen,
+      uiScale: clientOptions.uiScale,
+    },
+  );
   const winSize = sdl.getWindowSize();
   const atlas = new HexemplioAtlas(sdl, assetsRoot);
   const audio = AudioManager.create(soundsRoot);
@@ -315,7 +330,7 @@ async function main(): Promise<void> {
   if (replayPath) {
     replayViewer = launchReplay(replayPath, camera);
   } else if (loadPath) {
-    session = launchSession({ kind: "load_save", playerName, path: loadPath }, camera, audio, clientOptions);
+    session = launchSession({ kind: "load_save", playerName, path: loadPath }, camera, audio, clientOptions, saveDir);
     wireSessionCallbacks(session);
   } else if (hasFlag("tournament")) {
     const aiCount = Math.max(2, Math.min(8, hasFlag("bots") ? botCount : 4));
@@ -329,6 +344,7 @@ async function main(): Promise<void> {
       barbarians: true,
       difficulty: difficultyArg,
       slots: Array.from({ length: aiCount }, () => ({})),
+      saveDir,
     });
   } else if (hasFlag("worldgen")) {
     worldgen = new WorldGenController({
@@ -353,10 +369,10 @@ async function main(): Promise<void> {
           maxTurns: 250,
           barbarians: true,
         };
-    session = launchSession(initialAction, camera, audio, clientOptions);
+    session = launchSession(initialAction, camera, audio, clientOptions, saveDir);
     wireSessionCallbacks(session);
   } else {
-    lobby = new LobbyController();
+    lobby = new LobbyController(saveDir);
     if (hasFlag("name")) lobby.playerName = playerName;
     sdl.startTextInput();
   }
@@ -407,7 +423,7 @@ async function main(): Promise<void> {
       }
       if (tres.exitTournament) {
         tournament = null;
-        lobby = new LobbyController();
+        lobby = new LobbyController(saveDir);
         lobby.playerName = playerName;
         sdl.startTextInput();
       } else {
@@ -440,7 +456,7 @@ async function main(): Promise<void> {
       }
       if (res.exitReplay) {
         replayViewer = null;
-        lobby = new LobbyController();
+        lobby = new LobbyController(saveDir);
         lobby.playerName = playerName;
         lobby.navigate("replays");
         sdl.startTextInput();
@@ -472,11 +488,11 @@ async function main(): Promise<void> {
       if (wres.back) {
         const name = worldgen.playerName;
         worldgen = null;
-        lobby = new LobbyController();
+        lobby = new LobbyController(saveDir);
         lobby.playerName = name;
       } else if (wres.launch && wres.launch.kind !== "open_replay" && wres.launch.kind !== "start_tournament") {
         try {
-          session = launchSession(wres.launch, camera, audio, clientOptions);
+          session = launchSession(wres.launch, camera, audio, clientOptions, saveDir);
           wireSessionCallbacks(session);
           sdl.stopTextInput();
           worldgen = null;
@@ -551,9 +567,10 @@ async function main(): Promise<void> {
               barbarians: res.launch.barbarians,
               difficulty: res.launch.difficulty,
               slots: res.launch.slots,
+              saveDir,
             });
           } else {
-            session = launchSession(res.launch, camera, audio, clientOptions);
+            session = launchSession(res.launch, camera, audio, clientOptions, saveDir);
             wireSessionCallbacks(session);
           }
           sdl.stopTextInput();
@@ -601,7 +618,7 @@ async function main(): Promise<void> {
         const nextAction = { ...session.action, seed: nextSeed };
         session.transport.close();
         session.hostedServer?.stop();
-        session = launchSession(nextAction, camera, audio, currentOptions);
+        session = launchSession(nextAction, camera, audio, currentOptions, saveDir);
         wireSessionCallbacks(session);
         session.controller.statusMessage = `World regenerated (Seed: ${nextSeed})`;
         renderer.render(session.controller, camera);
@@ -610,7 +627,7 @@ async function main(): Promise<void> {
         session.transport.close();
         session.hostedServer?.stop();
         session = null;
-        lobby = new LobbyController();
+        lobby = new LobbyController(saveDir);
         lobby.playerName = playerName;
         sdl.startTextInput();
       } else {
@@ -626,6 +643,14 @@ async function main(): Promise<void> {
 if (import.meta.main) {
   main().catch((err) => {
     console.error("[Metis Client] Fatal error:", err);
+    try {
+      const logDir = join(userDataDir(), "logs");
+      mkdirSync(logDir, { recursive: true });
+      const detail = err instanceof Error ? (err.stack ?? err.message) : String(err);
+      writeFileSync(join(logDir, "crash.log"), `${new Date().toISOString()}\n${detail}\n`, { flag: "a" });
+    } catch {
+      // Never let crash logging mask the crash.
+    }
     process.exit(1);
   });
 }

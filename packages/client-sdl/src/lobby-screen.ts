@@ -46,6 +46,7 @@ import {
   type NewGamePrefs,
   type TournamentPrefs,
 } from "./client-config";
+import { defaultSaveDir } from "./platform";
 import { SDLK_BACKSPACE, SDLK_ESCAPE, SDLK_F1, SDLK_RETURN, type SdlEvent, type Sdl3Context } from "./sdl3";
 import { UI_THEME, wrapTextToWidth } from "./ui-theme";
 
@@ -176,7 +177,7 @@ interface HitBox {
 
 const MAX_TURN_PRESETS = [150, 250, 400, 1000] as const;
 
-export function scanSaveDirectory(dir = "saves"): DiscoveredSaveFile[] {
+export function scanSaveDirectory(dir = defaultSaveDir()): DiscoveredSaveFile[] {
   if (!existsSync(dir)) return [];
   try {
     const entries = readdirSync(dir);
@@ -241,7 +242,7 @@ export class LobbyController {
 
   // Load / Replay
   filePath = "";
-  saveDir = "saves";
+  saveDir = defaultSaveDir();
   discoveredFiles: DiscoveredSaveFile[] = [];
   statusMessage = "Select an option to begin.";
 
@@ -251,7 +252,7 @@ export class LobbyController {
   private newGamePrefs: NewGamePrefs;
   private tournamentPrefs: TournamentPrefs;
 
-  constructor(saveDir = "saves", prefsPath?: string) {
+  constructor(saveDir = defaultSaveDir(), prefsPath?: string) {
     this.saveDir = saveDir;
     this.prefsPath = prefsPath;
     const loaded = loadSetupPrefs(prefsPath);
@@ -1516,7 +1517,7 @@ export class LobbyRenderer {
         drawText,
       );
       y += 42;
-      drawText(`Discovered in ./${lobby.saveDir} (click to select):`, formX, y, 165, 190, 222);
+      drawText(`Discovered in ${lobby.saveDir} (click to select):`, formX, y, 165, 190, 222);
       y += 24;
       const visibleFiles = lobby.getFilteredFiles().slice(0, 7);
       if (visibleFiles.length === 0) {

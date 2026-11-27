@@ -162,6 +162,25 @@ export class HexemplioAtlas {
     return { tex, rect };
   }
 
+  /**
+   * Loads every sprite sheet referenced by the spec files. Used by `--selftest` to prove the
+   * packaged PNGs and `SDL3_image` actually work, without walking the map.
+   */
+  loadAllTextures(): { loaded: number; total: number } {
+    const paths = new Set<string>();
+    for (const rect of this.specs.values()) paths.add(rect.pngPath);
+    let loaded = 0;
+    for (const path of paths) {
+      if (!this.textures.has(path)) {
+        const tex = this.sdl.loadTexture(path);
+        if (!tex) continue;
+        this.textures.set(path, tex);
+      }
+      loaded++;
+    }
+    return { loaded, total: paths.size };
+  }
+
   destroy(): void {
     for (const tex of this.textures.values()) {
       this.sdl.destroyTexture(tex);

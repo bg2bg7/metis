@@ -1,6 +1,6 @@
 # PORTING.md — Shipping Metis on Linux, Windows and macOS
 
-Status: **plan only**. No code has been changed for this yet.
+Status: **implemented for Linux x64 (X11) and Windows x64 in the v0.1 alpha; macOS deferred.**
 
 ## 1. Decisions
 

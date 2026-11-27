@@ -1,4 +1,6 @@
 export * from "./spec-parser";
+export * from "./platform";
+export * from "./version";
 export * from "./hex-projection";
 export * from "./client-config";
 export * from "./client-state";

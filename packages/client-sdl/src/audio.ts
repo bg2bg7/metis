@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { dlopen, FFIType, type Pointer } from "bun:ffi";
+import { isHeadlessDummy, resolveLibPath } from "./platform";
 
 export type SoundEffectId =
   | "order"
@@ -38,6 +39,7 @@ const SOUND_FILES: Record<SoundEffectId, string> = {
 const SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK = 0xffffffff;
 
 interface MixSymbols {
+  MIX_Version: () => number;
   MIX_Init: () => boolean;
   MIX_Quit: () => void;
   MIX_CreateMixerDevice: (devid: number, spec: Pointer | null) => Pointer | null;
@@ -46,6 +48,63 @@ interface MixSymbols {
   MIX_DestroyAudio: (audio: Pointer) => void;
   MIX_PlayAudio: (mixer: Pointer, audio: Pointer) => boolean;
   MIX_SetMixerGain: (mixer: Pointer, gain: number) => boolean;
+}
+
+type MixLibrary = ReturnType<typeof dlopen>;
+
+/** `null` when SDL3_mixer is missing or unusable. The library handle is retained by the caller. */
+function loadMixerSymbols(): { readonly lib: MixLibrary; readonly sym: MixSymbols } | null {
+  try {
+    const lib = dlopen(resolveLibPath("SDL3_mixer"), {
+      MIX_Version: { args: [], returns: FFIType.i32 },
+      MIX_Init: { args: [], returns: FFIType.bool },
+      MIX_Quit: { args: [], returns: FFIType.void },
+      MIX_CreateMixerDevice: { args: [FFIType.u32, FFIType.ptr], returns: FFIType.ptr },
+      MIX_DestroyMixer: { args: [FFIType.ptr], returns: FFIType.void },
+      MIX_LoadAudio: { args: [FFIType.ptr, FFIType.cstring, FFIType.bool], returns: FFIType.ptr },
+      MIX_DestroyAudio: { args: [FFIType.ptr], returns: FFIType.void },
+      MIX_PlayAudio: { args: [FFIType.ptr, FFIType.ptr], returns: FFIType.bool },
+      MIX_SetMixerGain: { args: [FFIType.ptr, FFIType.f32], returns: FFIType.bool },
+    });
+    return { lib, sym: lib.symbols as unknown as MixSymbols };
+  } catch {
+    return null;
+  }
+}
+
+/** True when `libSDL3_mixer` loads and reports a version (no audio device is opened). */
+export function probeMixerLibrary(): boolean {
+  const loaded = loadMixerSymbols();
+  if (!loaded) return false;
+  try {
+    return loaded.sym.MIX_Version() !== 0;
+  } catch {
+    return false;
+  }
+}
+
+/** True when the mixer decodes `oggPath` (uses the dummy audio driver, plays nothing). */
+export function probeMixerOgg(oggPath: string): boolean {
+  const loaded = loadMixerSymbols();
+  if (!loaded) return false;
+  const { sym } = loaded;
+  let inited = false;
+  let mixer: Pointer | null = null;
+  try {
+    if (!sym.MIX_Init()) return false;
+    inited = true;
+    mixer = sym.MIX_CreateMixerDevice(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, null);
+    if (!mixer) return false;
+    const audio = sym.MIX_LoadAudio(mixer, cstr(oggPath), true);
+    if (!audio) return false;
+    sym.MIX_DestroyAudio(audio);
+    return true;
+  } catch {
+    return false;
+  } finally {
+    if (mixer) sym.MIX_DestroyMixer(mixer);
+    if (inited) sym.MIX_Quit();
+  }
 }
 
 function cstr(s: string): Uint8Array {
@@ -65,37 +124,32 @@ function clampGain(v: number): number {
 export class AudioManager {
   private readonly symbols: MixSymbols | null;
   private readonly mixer: Pointer | null;
+  /** Kept alive so the dlopen handle outlives the mixer. */
+  private readonly lib: MixLibrary | null;
   private readonly sounds = new Map<SoundEffectId, Pointer>();
   private enabled = true;
   private volume = 0.8;
   private destroyed = false;
 
-  private constructor(symbols: MixSymbols | null, mixer: Pointer | null) {
+  private constructor(symbols: MixSymbols | null, mixer: Pointer | null, lib: MixLibrary | null) {
     this.symbols = symbols;
     this.mixer = mixer;
+    this.lib = lib;
   }
 
   static createNoop(): AudioManager {
-    return new AudioManager(null, null);
+    return new AudioManager(null, null, null);
   }
 
   static create(soundsDir: string): AudioManager {
     // Skip opening audio hardware under headless test drivers
-    if (process.env.SDL_VIDEO_DRIVER === "dummy" || process.env.SDL_AUDIODRIVER === "dummy") {
+    if (isHeadlessDummy()) {
       return AudioManager.createNoop();
     }
+    const loaded = loadMixerSymbols();
+    if (!loaded) return AudioManager.createNoop();
+    const { lib, sym } = loaded;
     try {
-      const lib = dlopen("libSDL3_mixer.so.0", {
-        MIX_Init: { args: [], returns: FFIType.bool },
-        MIX_Quit: { args: [], returns: FFIType.void },
-        MIX_CreateMixerDevice: { args: [FFIType.u32, FFIType.ptr], returns: FFIType.ptr },
-        MIX_DestroyMixer: { args: [FFIType.ptr], returns: FFIType.void },
-        MIX_LoadAudio: { args: [FFIType.ptr, FFIType.cstring, FFIType.bool], returns: FFIType.ptr },
-        MIX_DestroyAudio: { args: [FFIType.ptr], returns: FFIType.void },
-        MIX_PlayAudio: { args: [FFIType.ptr, FFIType.ptr], returns: FFIType.bool },
-        MIX_SetMixerGain: { args: [FFIType.ptr, FFIType.f32], returns: FFIType.bool },
-      });
-      const sym = lib.symbols as unknown as MixSymbols;
       if (!sym.MIX_Init()) {
         return AudioManager.createNoop();
       }
@@ -104,7 +158,7 @@ export class AudioManager {
         sym.MIX_Quit();
         return AudioManager.createNoop();
       }
-      const mgr = new AudioManager(sym, mixer);
+      const mgr = new AudioManager(sym, mixer, lib);
       mgr.applyGain();
       const loadedByFile = new Map<string, Pointer>();
       for (const [id, file] of Object.entries(SOUND_FILES) as Array<[SoundEffectId, string]>) {

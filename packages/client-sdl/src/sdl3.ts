@@ -1,4 +1,5 @@
 import { CString, dlopen, FFIType, ptr, type Pointer } from "bun:ffi";
+import { resolveLibPath } from "./platform";
 
 export const SDL_INIT_VIDEO = 0x00000020;
 export const SDL_WINDOW_FULLSCREEN = 0x0000000000000001n;
@@ -85,9 +86,10 @@ export type SdlEvent =
   | { readonly type: "mouse_up"; readonly button: number; readonly x: number; readonly y: number }
   | { readonly type: "mouse_wheel"; readonly y: number; readonly mouseX: number; readonly mouseY: number };
 
-const sdlLib = dlopen("libSDL3.so.0", {
+const sdlLib = dlopen(resolveLibPath("SDL3"), {
   SDL_Init: { args: [FFIType.u32], returns: FFIType.bool },
   SDL_Quit: { args: [], returns: FFIType.void },
+  SDL_SetHint: { args: [FFIType.cstring, FFIType.cstring], returns: FFIType.bool },
   SDL_GetError: { args: [], returns: FFIType.cstring },
   SDL_CreateWindowAndRenderer: {
     args: [FFIType.cstring, FFIType.i32, FFIType.i32, FFIType.u64, FFIType.ptr, FFIType.ptr],
@@ -131,11 +133,11 @@ const sdlLib = dlopen("libSDL3.so.0", {
   SDL_StopTextInput: { args: [FFIType.ptr], returns: FFIType.bool },
 });
 
-const imgLib = dlopen("libSDL3_image.so.0", {
+const imgLib = dlopen(resolveLibPath("SDL3_image"), {
   IMG_LoadTexture: { args: [FFIType.ptr, FFIType.cstring], returns: FFIType.ptr },
 });
 
-const ttfLib = dlopen("libSDL3_ttf.so.0", {
+const ttfLib = dlopen(resolveLibPath("SDL3_ttf"), {
   TTF_Init: { args: [], returns: FFIType.bool },
   TTF_Quit: { args: [], returns: FFIType.void },
   TTF_OpenFont: { args: [FFIType.cstring, FFIType.f32], returns: FFIType.ptr },
@@ -163,6 +165,15 @@ const measureHBuf = new Int32Array(1);
 
 function cstr(s: string): Uint8Array {
   return Buffer.from(`${s}\0`, "utf8");
+}
+
+/**
+ * Overrides an SDL hint for this process. Needed by `--selftest`: SDL snapshots `SDL_*`
+ * environment variables when the library loads, which has already happened by the time the
+ * compiled binary parses its arguments.
+ */
+export function setSdlHint(name: string, value: string): void {
+  sdlLib.symbols.SDL_SetHint(cstr(name), cstr(value));
 }
 
 export function packColor(r: number, g: number, b: number, a = 255): number {

@@ -14,7 +14,8 @@
     "server": "bun run packages/server/src/cli.ts",
     "replay": "bun run packages/server/src/replay-cli.ts",
     "mapgen": "bun run packages/engine/src/mapgen-cli.ts",
-    "client": "bun run packages/client-sdl/src/cli.ts"
+    "client": "bun run packages/client-sdl/src/cli.ts",
+    "package": "bun run packages/client-sdl/scripts/build-release.ts"
   },
   "devDependencies": {
     "@types/bun": "latest",

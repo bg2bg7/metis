@@ -22,6 +22,7 @@ import { EmpireModalState, type EmpireModalRenderer } from "./empire-modal";
 import type { EventFeedRenderer, EventLogEntry } from "./event-feed";
 import type { Camera } from "./hex-projection";
 import { getMinimapRect, minimapPixelToHex } from "./minimap";
+import { defaultSaveDir } from "./platform";
 import {
   SDLK_A,
   SDLK_D,
@@ -274,7 +275,7 @@ export class TournamentController {
   ) {
     this.config = config;
     this.room = room;
-    this.saveDir = config.saveDir ?? "saves";
+    this.saveDir = config.saveDir ?? defaultSaveDir();
 
     const ready = Promise.withResolvers<void>();
     this.readyPromise = ready.promise;
@@ -342,7 +343,7 @@ export class TournamentController {
     const room = new GameRoom({
       config: gameConfig,
       minPlayers: slotCount,
-      saveDir: config.saveDir ?? "saves",
+      saveDir: config.saveDir ?? defaultSaveDir(),
       autoStartWhenAllReady: true,
     });
     const controller = new TournamentController(config, room, difficulty, slotCount);

@@ -510,6 +510,8 @@ export interface CityView {
   readonly col: number;
   readonly row: number;
   readonly size: number;
+  /** Publicly visible fortification indicator when the city tile is currently visible. */
+  readonly hasWalls?: boolean;
   /** Full internal details only included for the viewing player's own cities. */
   readonly ownDetails?: {
     readonly foodStock: number;

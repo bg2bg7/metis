@@ -1005,6 +1005,27 @@ function scoreTechDirect(
     else value += 12;
   }
 
+  // 5. Mechanics-only tech unlocks: Bridge Building enables roads/railroads across river tiles
+  if (techId === "bridge_building" && !known.has("bridge_building")) {
+    let unbridgedRiverTiles = 0;
+    const seen = new Set<number>();
+    for (const c of ownCities) {
+      const workable = c.ownDetails?.workableTileIndices ?? [];
+      for (const idx of workable) {
+        if (seen.has(idx)) continue;
+        seen.add(idx);
+        const t = view.tiles[idx];
+        if (!t?.extras?.includes("river")) continue;
+        if (!t.extras.includes("road") && !t.extras.includes("railroad") && !t.extras.includes("maglev")) {
+          unbridgedRiverTiles++;
+        }
+      }
+    }
+    if (unbridgedRiverTiles > 0) {
+      value += Math.min(48, unbridgedRiverTiles * 6) * infraFactor;
+    }
+  }
+
   return value;
 }
 

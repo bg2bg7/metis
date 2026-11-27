@@ -1007,19 +1007,33 @@ export function planEconomySpending(
     }
   }
 
-  // 3. Upgrade obsolete units stationed in owned cities with remaining treasury
+  // 3. Upgrade obsolete units stationed in owned cities, prioritized by combat-power ROI & front-line exposure
   const ownCitySet = new Set(ownCities.map((c) => hexToIndex(c, view.topology)));
   const upgradeReserve = atWar ? 35 : 60;
+  const upgradeCandidates: Array<{ unit: UnitView; cost: number; roi: number }> = [];
   for (const unit of ownUnits) {
     if (orderedUnits.has(unit.id) || unit.movesLeft <= 0 || unit.workerTask || unit.transportId !== null) continue;
     if (!ownCitySet.has(hexToIndex(unit, view.topology))) continue;
     const upgTarget = getUpgradeTarget(unit.type, known);
     if (!upgTarget) continue;
     const cost = getUnitUpgradeCost(unit.type, upgTarget, known.has("invention"));
-    if (budgetGold >= cost + upgradeReserve) {
-      draft.setUnitOrder({ unitId: unit.id, action: { kind: "upgrade" } });
-      orderedUnits.add(unit.id);
-      budgetGold -= cost;
+    if (cost <= 0) continue;
+    const curDef = UNIT_TYPES[unit.type];
+    const nextDef = UNIT_TYPES[upgTarget];
+    const curPow = Math.max(curDef.attack, curDef.defense) * Math.sqrt(Math.max(1, curDef.hitpoints * curDef.firepower));
+    const nextPow = Math.max(nextDef.attack, nextDef.defense) * Math.sqrt(Math.max(1, nextDef.hitpoints * nextDef.firepower));
+    const powerGain = Math.max(1, nextPow - curPow);
+    const nearEnemy = enemyUnits.some((e) => hexDistance(unit, e, view.topology) <= 6);
+    const frontMult = nearEnemy ? 1.6 : atWar ? 1.2 : 1.0;
+    const roi = (powerGain * frontMult) / cost;
+    upgradeCandidates.push({ unit, cost, roi });
+  }
+  upgradeCandidates.sort((a, b) => b.roi - a.roi || a.unit.id - b.unit.id);
+  for (const cand of upgradeCandidates) {
+    if (budgetGold >= cand.cost + upgradeReserve) {
+      draft.setUnitOrder({ unitId: cand.unit.id, action: { kind: "upgrade" } });
+      orderedUnits.add(cand.unit.id);
+      budgetGold -= cand.cost;
     }
   }
 }

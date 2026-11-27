@@ -1,5 +1,6 @@
 import {
   findHexPath,
+  getStepMoveCost,
   VETERAN_MULTIPLIERS,
   type CityView,
   type OrderDraft,
@@ -8,11 +9,13 @@ import {
   type UnitView,
 } from "@arete/engine";
 import {
+  BUILDINGS,
   FORTRESS_DEFENSE_BONUS_PCT,
   hexDistance,
   hexNeighbors,
   hexSpiral,
   hexToIndex,
+  isAirClass,
   isLandClass,
   isSeaClass,
   SINGLE_MOVE,
@@ -43,19 +46,32 @@ export function estimateViewCombatWinProb(
   const tile = view.tiles[hexToIndex(defender, view.topology)];
   const tDef = tile?.terrain ? TERRAINS[tile.terrain] : TERRAINS.grassland;
   const extras = tile?.extras ?? [];
-  const cityOnTile = view.cities.some((c) => c.col === defender.col && c.row === defender.row);
+  const cityOnTile = view.cities.find((c) => c.col === defender.col && c.row === defender.row) ?? null;
 
   let defPower = dDef.defense * 10 * dVet;
   if (isLandClass(dDef.unitClass)) {
     defPower *= 1 + tDef.defenseBonusPct / 100;
     if (extras.includes("river")) defPower *= 1.25;
     if (defender.fortified) defPower *= 1.5;
-    else if (cityOnTile) defPower *= 1.25;
+    else if (cityOnTile !== null) defPower *= 1.25;
   }
   if (extras.includes("fortress") || extras.includes("airbase")) {
     defPower *= 1 + FORTRESS_DEFENSE_BONUS_PCT / 100;
+  } else if (extras.includes("barb_camp")) {
+    defPower *= 1.25;
   }
   if (dDef.isPikemen && aDef.isMounted) defPower *= 2.0;
+  if (dDef.isAegis && isAirClass(aDef.unitClass)) defPower *= 5.0;
+  if (dDef.isFighter && isAirClass(aDef.unitClass)) defPower *= 2.0;
+
+  if (cityOnTile !== null && isLandClass(dDef.unitClass) && isLandClass(aDef.unitClass) && !aDef.igWall) {
+    const hasWalls =
+      Boolean(cityOnTile.hasWalls) ||
+      view.builtWonders.some((w) => w.id === "great_wall" && w.ownerId === cityOnTile.ownerId);
+    if (hasWalls) {
+      defPower *= 1 + BUILDINGS.city_walls.landDefenseBonusPct / 100;
+    }
+  }
 
   defPower = Math.max(1, defPower);
   const pHit = atkPower / (atkPower + defPower);
@@ -72,6 +88,61 @@ export function estimateViewCombatWinProb(
     }
   }
   return dp[aSteps]![dSteps]!;
+}
+
+/**
+ * Selects the strongest enemy defender on `coord` against `attacker` (fog-safe mirror of engine `selectBestDefender`).
+ */
+export function selectViewBestDefender(
+  view: PlayerView,
+  coord: HexCoord,
+  attacker: UnitView,
+  enemyUnits: readonly UnitView[],
+): UnitView | null {
+  let best: UnitView | null = null;
+  let lowestAttackerProb = Infinity;
+  for (const e of enemyUnits) {
+    if (e.col !== coord.col || e.row !== coord.row) continue;
+    const p = estimateViewCombatWinProb(view, attacker, e);
+    if (p < lowestAttackerProb || (p === lowestAttackerProb && best && e.hp > best.hp)) {
+      lowestAttackerProb = p;
+      best = e;
+    }
+  }
+  return best;
+}
+
+/**
+ * Slices a computed path to the exact prefix reachable within `unit.movesLeft` fragments
+ * using real `getStepMoveCost()` (unlocking full road/railroad/maglev movement range).
+ * When `mustLeaveMoves > 0`, stops before consuming all movement so a trailing action
+ * (e.g. attack or bombard) can execute on the same turn.
+ */
+export function slicePathByMoveBudget(
+  view: PlayerView,
+  unit: UnitView,
+  path: readonly HexCoord[],
+  mustLeaveMoves = 0,
+): { steps: HexCoord[]; movesLeftAfter: number } {
+  let rem = unit.movesLeft;
+  const steps: HexCoord[] = [];
+  let prevCoord: HexCoord = { col: unit.col, row: unit.row };
+
+  for (const next of path) {
+    if (rem <= mustLeaveMoves) break;
+    const fromTile = view.tiles[hexToIndex(prevCoord, view.topology)]!;
+    const toTile = view.tiles[hexToIndex(next, view.topology)]!;
+    const cost = getStepMoveCost(unit.type, fromTile, toTile);
+    if (!Number.isFinite(cost)) break;
+    const after = Math.max(0, rem - cost);
+    if (mustLeaveMoves > 0 && after <= 0) break;
+    steps.push(next);
+    rem = after;
+    prevCoord = next;
+    if (rem <= 0) break;
+  }
+
+  return { steps, movesLeftAfter: rem };
 }
 
 /**
@@ -447,8 +518,19 @@ export function planSiegeBombardments(
     (u) => !alreadyOrdered.has(u.id) && u.movesLeft > 0 && u.transportId === null && UNIT_TYPES[u.type].bombardRate > 0,
   );
 
+  const enemySet = new Set(enemyUnits.map((e) => hexToIndex(e, view.topology)));
+  const ownCitySet = new Set(view.cities.filter((c) => c.ownerId === view.self.id).map((c) => hexToIndex(c, view.topology)));
+  const ownUnitSet = new Set(ownUnits.map((u) => hexToIndex(u, view.topology)));
+  const enemyZoc = new Set<number>();
+  for (const e of enemyUnits) {
+    const eDef = UNIT_TYPES[e.type];
+    if (!isLandClass(eDef.unitClass) || eDef.attack <= 0 || eDef.canFoundCity || eDef.canWorkTiles) continue;
+    enemyZoc.add(hexToIndex(e, view.topology));
+    for (const nb of hexNeighbors(e, view.topology)) enemyZoc.add(hexToIndex(nb, view.topology));
+  }
+
   for (const siege of siegeUnits) {
-    // Prefer bombarding an adjacent enemy city garrison, else any adjacent enemy stack with highest HP
+    // 1. Prefer bombarding an adjacent enemy city garrison, else any adjacent enemy stack with highest HP
     const adjacentEnemies = enemyUnits.filter((e) => hexDistance(siege, e, view.topology) === 1);
     if (adjacentEnemies.length > 0) {
       adjacentEnemies.sort((a, b) => {
@@ -464,6 +546,65 @@ export function planSiegeBombardments(
       });
       alreadyOrdered.add(siege.id);
       bombardedTileIndices.add(hexToIndex(target, view.topology));
+      continue;
+    }
+
+    // 2. Move + Bombard in the same turn if an enemy stack/city is reachable with moves left to fire
+    const maxSearchDist = Math.min(6, UNIT_TYPES[siege.type].moveRate * 2 + 1);
+    const nearbyTargets = enemyUnits
+      .filter((e) => {
+        const d = hexDistance(siege, e, view.topology);
+        return d >= 2 && d <= maxSearchDist;
+      })
+      .sort((a, b) => {
+        const aInCity = enemyCities.some((c) => c.col === a.col && c.row === a.row) ? 1 : 0;
+        const bInCity = enemyCities.some((c) => c.col === b.col && c.row === b.row) ? 1 : 0;
+        if (bInCity !== aInCity) return bInCity - aInCity;
+        return hexDistance(siege, a, view.topology) - hexDistance(siege, b, view.topology) || b.hp - a.hp;
+      });
+
+    const canStepZoc = (fromIdx: number, toIdx: number): boolean => {
+      if (ownCitySet.has(fromIdx) || ownCitySet.has(toIdx) || ownUnitSet.has(toIdx)) return true;
+      return !(enemyZoc.has(fromIdx) && enemyZoc.has(toIdx));
+    };
+
+    for (const target of nearbyTargets.slice(0, 3)) {
+      let bestApproach: HexCoord[] | null = null;
+      for (const adj of hexNeighbors(target, view.topology)) {
+        const adjIdx = hexToIndex(adj, view.topology);
+        if (enemySet.has(adjIdx)) continue;
+        const t = view.tiles[adjIdx];
+        if (!t?.terrain || TERRAINS[t.terrain].isWater || TERRAINS[t.terrain].isImpassable) continue;
+        const fullPath = findHexPath(
+          { col: siege.col, row: siege.row },
+          adj,
+          siege.type,
+          view.topology,
+          (idx) => {
+            const tile = view.tiles[idx]!;
+            return { terrain: tile.terrain, extras: tile.extras, blocked: enemySet.has(idx) };
+          },
+          24,
+          { canStep: canStepZoc },
+        );
+        if (!fullPath || fullPath.length === 0) continue;
+        const sliced = slicePathByMoveBudget(view, siege, fullPath, 0.001);
+        if (sliced.steps.length === fullPath.length && sliced.movesLeftAfter > 0) {
+          if (!bestApproach || sliced.steps.length < bestApproach.length) {
+            bestApproach = sliced.steps;
+          }
+        }
+      }
+      if (bestApproach) {
+        draft.setUnitOrder({
+          unitId: siege.id,
+          path: bestApproach,
+          action: { kind: "bombard", target: { col: target.col, row: target.row } },
+        });
+        alreadyOrdered.add(siege.id);
+        bombardedTileIndices.add(hexToIndex(target, view.topology));
+        break;
+      }
     }
   }
 

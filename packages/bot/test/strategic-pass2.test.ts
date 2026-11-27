@@ -18,12 +18,19 @@ import {
   runLeaderBenchmark,
   scoreBuildingForCity,
   scoreGovernmentForEmpire,
+  scoreTech,
   StrategicAgent,
   UnitGroupManager,
   updateWarPlan,
   type ValuationContext,
 } from "../src/index";
-import { computeKnownLandmasses } from "../src/tactics";
+import {
+  computeKnownLandmasses,
+  estimateViewCombatWinProb,
+  planSiegeBombardments,
+  selectViewBestDefender,
+  slicePathByMoveBudget,
+} from "../src/tactics";
 
 describe("Milestone 13 — Strategic AI Pass 2 (Multi-Front, Naval Deficit & Leader Benchmark)", () => {
   test("multi-front WarPlanner prioritizes the war opponent threatening our cities closest", () => {
@@ -687,5 +694,176 @@ describe("Milestone 13 — Strategic AI Pass 2 (Multi-Front, Naval Deficit & Lea
 
     const disbands = draft.toTurnOrders().units.filter((o) => o.action?.kind === "disband");
     expect(disbands.length).toBe(1);
+  });
+
+  test("tactical pass: road fragment path slicing, City Walls odds, stack best-defender, and Move+Bombard", () => {
+    const state = createGameState(
+      { seed: 707, width: 24, height: 16, wrapX: true, wrapY: false, turnMode: "wego", maxTurns: 100, barbarians: false },
+      [
+        { id: 1, name: "P1", isBot: true },
+        { id: 2, name: "P2", isBot: true },
+      ],
+    );
+    state.units.clear();
+    state.cities.clear();
+    for (const t of state.tiles) {
+      t.terrain = "grassland";
+      t.extras.clear();
+      t.extras.add("road");
+      t.ownerId = null;
+    }
+    setDiplomaticRelation(state, 1, 2, "war", 0);
+
+    // 1. P1 Rifleman on roaded grassland (moveRate=2 -> 6 fragments -> 6 road hexes in 1 turn)
+    const rifleId = state.nextUnitId++;
+    state.units.set(rifleId, {
+      id: rifleId,
+      type: "riflemen",
+      ownerId: 1,
+      col: 4,
+      row: 6,
+      hp: 20,
+      movesLeft: 6,
+      veteranLevel: 0,
+      fortified: false,
+      actedThisTurn: false,
+      homeCityId: null,
+      workerTask: null,
+    });
+
+    // 2. P1 Catapult 2 hexes away from P2 Pikeman -> should Move+Bombard in 1 turn
+    const catId = state.nextUnitId++;
+    state.units.set(catId, {
+      id: catId,
+      type: "catapult",
+      ownerId: 1,
+      col: 8,
+      row: 6,
+      hp: 10,
+      movesLeft: 6,
+      veteranLevel: 0,
+      fortified: false,
+      actedThisTurn: false,
+      homeCityId: null,
+      workerTask: null,
+    });
+
+    // 3. P2 stack at (10, 6): Worker + fortified Pikeman
+    const p2WorkerId = state.nextUnitId++;
+    state.units.set(p2WorkerId, {
+      id: p2WorkerId,
+      type: "workers",
+      ownerId: 2,
+      col: 10,
+      row: 6,
+      hp: 10,
+      movesLeft: 6,
+      veteranLevel: 0,
+      fortified: false,
+      actedThisTurn: false,
+      homeCityId: null,
+      workerTask: null,
+    });
+    const p2PikeId = state.nextUnitId++;
+    state.units.set(p2PikeId, {
+      id: p2PikeId,
+      type: "pikemen",
+      ownerId: 2,
+      col: 10,
+      row: 6,
+      hp: 10,
+      movesLeft: 6,
+      veteranLevel: 0,
+      fortified: true,
+      actedThisTurn: false,
+      homeCityId: null,
+      workerTask: null,
+    });
+
+    recomputePlayerVision(state, 1);
+    const view = buildPlayerView(state, 1);
+    const rifle = view.units.find((u) => u.id === rifleId)!;
+    const p2Pike = view.units.find((u) => u.id === p2PikeId)!;
+
+    // Road fragment budget: 6-step road path fits completely in 1 turn (previously truncated to 2!)
+    const sixStepRoad = [
+      { col: 5, row: 6 },
+      { col: 6, row: 6 },
+      { col: 7, row: 6 },
+      { col: 8, row: 6 },
+      { col: 9, row: 6 },
+      { col: 10, row: 6 },
+    ];
+    const sliced = slicePathByMoveBudget(view, rifle, sixStepRoad, 0);
+    expect(sliced.steps.length).toBe(6);
+
+    // Stack best-defender: must select fortified Pikeman, NOT the stacked Worker
+    const enemyUnits = view.units.filter((u) => u.ownerId === 2);
+    const bestDef = selectViewBestDefender(view, { col: 10, row: 6 }, rifle, enemyUnits);
+    expect(bestDef?.id).toBe(p2PikeId);
+
+    // City Walls combat odds: walled enemy city reduces win probability significantly
+    const probNoWalls = estimateViewCombatWinProb(view, rifle, p2Pike);
+    const walledView = {
+      ...view,
+      cities: [
+        ...view.cities,
+        { id: 99, name: "Fort", ownerId: 2, col: 10, row: 6, size: 3, hasWalls: true },
+      ],
+    };
+    const probWalled = estimateViewCombatWinProb(walledView, rifle, p2Pike);
+    expect(probWalled).toBeLessThan(probNoWalls - 0.15);
+
+    // Move + Bombard: Catapult at (8, 6) moves adjacent to (10, 6) and bombards in the same turn
+    const draft = new OrderDraft(1);
+    const ordered = new Set<number>();
+    const ownUnits = view.units.filter((u) => u.ownerId === 1);
+    const bombarded = planSiegeBombardments(draft, view, ownUnits, enemyUnits, [], ordered);
+    expect(bombarded.size).toBe(1);
+    const catOrder = draft.toTurnOrders().units.find((o) => o.unitId === catId);
+    expect(catOrder?.action?.kind).toBe("bombard");
+    expect((catOrder?.path?.length ?? 0) >= 1).toBe(true);
+
+    // Bridge Building tech ROI scales with unbridged river tiles in our cities
+    const bbState = createGameState(
+      { seed: 708, width: 20, height: 14, wrapX: true, wrapY: false, turnMode: "wego", maxTurns: 100, barbarians: false },
+      [
+        { id: 1, name: "P1", isBot: true },
+        { id: 2, name: "P2", isBot: true },
+      ],
+    );
+    const settler = [...bbState.units.values()].find((u) => u.ownerId === 1 && u.type === "settlers")!;
+    for (const t of bbState.tiles) t.extras.delete("river");
+    execFoundCity(bbState, 1, settler.id, "Riverdale", []);
+    recomputePlayerVision(bbState, 1);
+    const dryView = buildPlayerView(bbState, 1);
+    const dryCities = dryView.cities.filter((c) => c.ownerId === 1);
+    const dryUnits = dryView.units.filter((u) => u.ownerId === 1);
+    const dryKnown = new Set(dryView.self.knownTechs);
+    const baseCtx: ValuationContext = {
+      posture: "develop",
+      warIntensity: 0,
+      hasRemoteOverseasTargets: false,
+      expansionNeeded: false,
+      knownTechs: dryKnown,
+      builtWondersGlobal: new Set(),
+      ownWonders: new Set(),
+    };
+    const scoreDry = scoreTech("bridge_building", dryView, dryKnown, dryCities, dryUnits, baseCtx);
+    // Add unbridged rivers to workable tiles of P1's city
+    for (const idx of dryCities[0]!.ownDetails!.workableTileIndices) {
+      bbState.tiles[idx]!.extras.add("river");
+      bbState.tiles[idx]!.extras.delete("road");
+    }
+    const wetView = buildPlayerView(bbState, 1);
+    const scoreWet = scoreTech(
+      "bridge_building",
+      wetView,
+      dryKnown,
+      wetView.cities.filter((c) => c.ownerId === 1),
+      wetView.units.filter((u) => u.ownerId === 1),
+      baseCtx,
+    );
+    expect(scoreWet).toBeGreaterThan(scoreDry * 1.25);
   });
 });

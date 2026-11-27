@@ -21,7 +21,9 @@ import {
   estimateViewCombatWinProb,
   planNavalOperations,
   planSiegeBombardments,
+  selectViewBestDefender,
   shouldHoldForSiegeSupport,
+  slicePathByMoveBudget,
 } from "./tactics";
 import type { CityRole, UnitRole } from "./valuation";
 import type { WarPlan } from "./war-planner";
@@ -55,7 +57,8 @@ export interface MilitaryRoleDeficit {
 function buildEnemyZocSet(view: PlayerView, enemyUnits: readonly UnitView[]): Set<number> {
   const zoc = new Set<number>();
   for (const e of enemyUnits) {
-    if (UNIT_TYPES[e.type].attack <= 0) continue;
+    const eDef = UNIT_TYPES[e.type];
+    if (!isLandClass(eDef.unitClass) || eDef.attack <= 0 || eDef.canFoundCity || eDef.canWorkTiles) continue;
     zoc.add(hexToIndex(e, view.topology));
     for (const nb of hexNeighbors(e, view.topology)) {
       zoc.add(hexToIndex(nb, view.topology));
@@ -124,8 +127,67 @@ function pathLandToward(
     );
   }
   if (!path || path.length === 0) return null;
-  const maxSteps = Math.max(1, UNIT_TYPES[unit.type].moveRate);
-  return path.slice(0, maxSteps);
+  const sliced = slicePathByMoveBudget(view, unit, path, 0);
+  return sliced.steps.length > 0 ? sliced.steps : path.slice(0, 1);
+}
+
+/**
+ * Finds the shortest approach path to an adjacent hex of `target` that leaves `movesLeft > 0`
+ * so `unit` can Move + Attack on the same turn. Returns `[]` if already adjacent, or `null` if unreachable this turn.
+ */
+function findMoveAndAttackApproach(
+  view: PlayerView,
+  unit: UnitView,
+  target: HexCoord,
+  enemyUnits: readonly UnitView[],
+  zocOpts?: { readonly enemyZocSet?: ReadonlySet<number>; readonly ownCitySet?: ReadonlySet<number>; readonly ownUnitSet?: ReadonlySet<number> },
+): HexCoord[] | null {
+  if (unit.movesLeft <= 0) return null;
+  const dist = hexDistance(unit, target, view.topology);
+  if (dist === 1) return [];
+  const uDef = UNIT_TYPES[unit.type];
+  const maxReach = Math.min(8, uDef.moveRate * 2 + 2);
+  if (dist > maxReach) return null;
+
+  const enemySet = new Set(enemyUnits.map((e) => hexToIndex(e, view.topology)));
+  const zoc = zocOpts?.enemyZocSet ?? buildEnemyZocSet(view, enemyUnits);
+  const friendlyCities = zocOpts?.ownCitySet;
+  const friendlyUnits = zocOpts?.ownUnitSet;
+  const enforceZocStep = isLandClass(uDef.unitClass) && !uDef.igZoc;
+  const canStepZoc = enforceZocStep
+    ? (fromIdx: number, toIdx: number): boolean => {
+        if (friendlyCities?.has(fromIdx) || friendlyCities?.has(toIdx) || friendlyUnits?.has(toIdx)) return true;
+        return !(zoc.has(fromIdx) && zoc.has(toIdx));
+      }
+    : undefined;
+
+  let bestPath: HexCoord[] | null = null;
+  for (const adj of hexNeighbors(target, view.topology)) {
+    const adjIdx = hexToIndex(adj, view.topology);
+    if (enemySet.has(adjIdx)) continue;
+    const t = view.tiles[adjIdx];
+    if (!t?.terrain || TERRAINS[t.terrain].isWater || TERRAINS[t.terrain].isImpassable) continue;
+    const fullPath = findHexPath(
+      { col: unit.col, row: unit.row },
+      adj,
+      unit.type,
+      view.topology,
+      (idx) => {
+        const tile = view.tiles[idx]!;
+        return { terrain: tile.terrain, extras: tile.extras, blocked: enemySet.has(idx) };
+      },
+      24,
+      canStepZoc ? { canStep: canStepZoc } : undefined,
+    );
+    if (!fullPath || fullPath.length === 0) continue;
+    const sliced = slicePathByMoveBudget(view, unit, fullPath, 0.001);
+    if (sliced.steps.length === fullPath.length && sliced.movesLeftAfter > 0) {
+      if (!bestPath || sliced.steps.length < bestPath.length) {
+        bestPath = sliced.steps;
+      }
+    }
+  }
+  return bestPath;
 }
 
 /**
@@ -240,7 +302,8 @@ export class UnitGroupManager {
     const ownUnitMap = new Map(ownUnits.map((u) => [u.id, u]));
     const enemyZocSet = buildEnemyZocSet(view, enemyUnits);
     const ownCitySet = new Set(ownCities.map((c) => hexToIndex(c, view.topology)));
-    const zocOpts = { avoidEnemyZoc: true, enemyZocSet, ownCitySet } as const;
+    const ownUnitSet = new Set(ownUnits.filter((u) => u.transportId === null).map((u) => hexToIndex(u, view.topology)));
+    const zocOpts = { avoidEnemyZoc: true, enemyZocSet, ownCitySet, ownUnitSet } as const;
 
     // 1. Prune dead/missing units from existing groups
     for (const g of this.groups) {
@@ -454,6 +517,7 @@ export class UnitGroupManager {
         }
         if (!nearestThreat) continue;
 
+        const bestThreatDef = selectViewBestDefender(view, nearestThreat, unit, enemyUnits) ?? nearestThreat;
         if (bestDist === 1) {
           if (uDef.bombardRate > 0) {
             draft.setUnitOrder({
@@ -463,8 +527,8 @@ export class UnitGroupManager {
             ordered.add(unit.id);
             continue;
           }
-          const prob = estimateViewCombatWinProb(view, unit, nearestThreat);
-          if (prob >= 0.48 || nearestThreat.hp <= 4) {
+          const prob = estimateViewCombatWinProb(view, unit, bestThreatDef);
+          if (prob >= 0.48 || bestThreatDef.hp <= 4) {
             draft.setUnitOrder({
               unitId: unit.id,
               action: { kind: "attack", target: { col: nearestThreat.col, row: nearestThreat.row } },
@@ -477,7 +541,23 @@ export class UnitGroupManager {
           ordered.add(unit.id);
           continue;
         }
-        const path = pathLandToward(view, unit, { col: nearestThreat.col, row: nearestThreat.row }, enemyUnits);
+        // Try same-turn Move + Attack when threat is reachable with remaining moves and favorable odds
+        if (uDef.bombardRate === 0) {
+          const prob = estimateViewCombatWinProb(view, unit, bestThreatDef);
+          if (prob >= 0.5 || bestThreatDef.hp <= 4) {
+            const approach = findMoveAndAttackApproach(view, unit, nearestThreat, enemyUnits, zocOpts);
+            if (approach && approach.length > 0) {
+              draft.setUnitOrder({
+                unitId: unit.id,
+                path: approach,
+                action: { kind: "attack", target: { col: nearestThreat.col, row: nearestThreat.row } },
+              });
+              ordered.add(unit.id);
+              continue;
+            }
+          }
+        }
+        const path = pathLandToward(view, unit, { col: nearestThreat.col, row: nearestThreat.row }, enemyUnits, zocOpts);
         if (path && path.length > 0) {
           draft.setUnitOrder({ unitId: unit.id, path });
           ordered.add(unit.id);
@@ -619,8 +699,9 @@ export class UnitGroupManager {
         }
       }
 
-      // Check adjacent hostile first
-      const adjEnemy = enemyUnits.find((e) => hexDistance(u, e, view.topology) === 1);
+      // Check adjacent hostile first (stack-safe: evaluate against tile's best defender)
+      const adjEnemyRaw = enemyUnits.find((e) => hexDistance(u, e, view.topology) === 1);
+      const adjEnemy = adjEnemyRaw ? (selectViewBestDefender(view, adjEnemyRaw, u, enemyUnits) ?? adjEnemyRaw) : undefined;
       if (adjEnemy) {
         if (uDef.bombardRate > 0) {
           draft.setUnitOrder({
@@ -879,48 +960,103 @@ export class UnitGroupManager {
         }
       }
 
-      // Engage adjacent hostiles during active war
+      // Engage adjacent or Move+Attack reachable hostiles during active war (stack-safe: always evaluate against tile's best defender)
       if (group.state !== "forming") {
-        const adjEnemies = enemyUnits.filter((e) => hexDistance(unit, e, view.topology) === 1);
-        if (adjEnemies.length > 0) {
-          let bestEnemy: UnitView | null = null;
-          let bestProb = -1;
-          for (const e of adjEnemies) {
-            const p = estimateViewCombatWinProb(view, unit, e);
-            if (p > bestProb) {
-              bestProb = p;
-              bestEnemy = e;
+        // 1. Opportunistically walk into any adjacent undefended enemy city immediately
+        if (uDef.attack > 0 && !uDef.noCityCapture && uDef.bombardRate === 0) {
+          const emptyAdjCity = enemyCities.find(
+            (ec) =>
+              hexDistance(unit, ec, view.topology) === 1 &&
+              !enemyUnits.some((e) => e.col === ec.col && e.row === ec.row),
+          );
+          if (emptyAdjCity) {
+            draft.setUnitOrder({
+              unitId: unit.id,
+              path: [{ col: emptyAdjCity.col, row: emptyAdjCity.row }],
+            });
+            ordered.add(unit.id);
+            continue;
+          }
+        }
+
+        // 2. Evaluate unique adjacent enemy tiles against their actual best defender
+        const adjTileKeys = new Set<number>();
+        let bestEnemy: UnitView | null = null;
+        let bestProb = -1;
+        for (const e of enemyUnits) {
+          if (hexDistance(unit, e, view.topology) !== 1) continue;
+          const idx = hexToIndex(e, view.topology);
+          if (adjTileKeys.has(idx)) continue;
+          adjTileKeys.add(idx);
+          const tileBestDef = selectViewBestDefender(view, e, unit, enemyUnits) ?? e;
+          const p = estimateViewCombatWinProb(view, unit, tileBestDef);
+          if (p > bestProb) {
+            bestProb = p;
+            bestEnemy = tileBestDef;
+          }
+        }
+        if (bestEnemy) {
+          if (uDef.bombardRate > 0) {
+            draft.setUnitOrder({
+              unitId: unit.id,
+              action: { kind: "bombard", target: { col: bestEnemy.col, row: bestEnemy.row } },
+            });
+            ordered.add(unit.id);
+            continue;
+          }
+          if (shouldHoldForSiegeSupport(view, unit, bestEnemy, ownUnits, bombardedTiles)) {
+            draft.setUnitOrder({ unitId: unit.id, action: { kind: unit.fortified ? "skip" : "fortify" } });
+            ordered.add(unit.id);
+            continue;
+          }
+          if (bestProb >= 0.38 || bestEnemy.hp <= 4) {
+            draft.setUnitOrder({
+              unitId: unit.id,
+              action: { kind: "attack", target: { col: bestEnemy.col, row: bestEnemy.row } },
+            });
+            ordered.add(unit.id);
+            continue;
+          }
+        } else if (uDef.bombardRate === 0 && uDef.attack > 0) {
+          // 3. Same-turn Move + Attack against a reachable enemy stack/city with favorable odds
+          const maxRange = Math.min(6, uDef.moveRate * 2 + 1);
+          const candTileKeys = new Set<number>();
+          const candidates: Array<{ def: UnitView; prob: number; dist: number }> = [];
+          for (const e of enemyUnits) {
+            const d = hexDistance(unit, e, view.topology);
+            if (d < 2 || d > maxRange) continue;
+            const idx = hexToIndex(e, view.topology);
+            if (candTileKeys.has(idx)) continue;
+            candTileKeys.add(idx);
+            const tileBestDef = selectViewBestDefender(view, e, unit, enemyUnits) ?? e;
+            const p = estimateViewCombatWinProb(view, unit, tileBestDef);
+            if (p >= 0.45 || tileBestDef.hp <= 4) {
+              candidates.push({ def: tileBestDef, prob: p, dist: d });
             }
           }
-          if (bestEnemy) {
-            if (uDef.bombardRate > 0) {
+          candidates.sort((a, b) => b.prob - a.prob || a.dist - b.dist);
+          let struck = false;
+          for (const cand of candidates.slice(0, 3)) {
+            if (shouldHoldForSiegeSupport(view, unit, cand.def, ownUnits, bombardedTiles)) continue;
+            const approach = findMoveAndAttackApproach(view, unit, cand.def, enemyUnits, zocOpts);
+            if (approach && approach.length > 0) {
               draft.setUnitOrder({
                 unitId: unit.id,
-                action: { kind: "bombard", target: { col: bestEnemy.col, row: bestEnemy.row } },
+                path: approach,
+                action: { kind: "attack", target: { col: cand.def.col, row: cand.def.row } },
               });
               ordered.add(unit.id);
-              continue;
-            }
-            if (shouldHoldForSiegeSupport(view, unit, bestEnemy, ownUnits, bombardedTiles)) {
-              draft.setUnitOrder({ unitId: unit.id, action: { kind: unit.fortified ? "skip" : "fortify" } });
-              ordered.add(unit.id);
-              continue;
-            }
-            if (bestProb >= 0.38 || bestEnemy.hp <= 4) {
-              draft.setUnitOrder({
-                unitId: unit.id,
-                action: { kind: "attack", target: { col: bestEnemy.col, row: bestEnemy.row } },
-              });
-              ordered.add(unit.id);
-              continue;
+              struck = true;
+              break;
             }
           }
+          if (struck) continue;
         }
       }
 
       // Move toward rally point or war objective
       if (hexDistance(unit, dest, view.topology) > (group.state === "forming" ? 2 : 0)) {
-        const path = pathLandToward(view, unit, dest, enemyUnits);
+        const path = pathLandToward(view, unit, dest, enemyUnits, zocOpts);
         if (path && path.length > 0) {
           draft.setUnitOrder({ unitId: unit.id, path });
           ordered.add(unit.id);

@@ -325,6 +325,7 @@ export function buildPlayerView(state: GameState, playerId: number): PlayerView 
       col: city.col,
       row: city.row,
       size: city.size,
+      hasWalls: city.buildings.has("city_walls"),
       ownDetails: isOwn
         ? {
             foodStock: city.foodStock,

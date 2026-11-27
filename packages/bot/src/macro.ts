@@ -44,7 +44,9 @@ import {
   pickBestUnitForRole,
   scoreBuildingForCity,
   type CityRole,
+  type CityWaterProfile,
   type EmpirePosture,
+  type UnitRole,
   type ValuationContext,
   type VictoryGoal,
 } from "./valuation";
@@ -456,6 +458,47 @@ function countUnimprovedWorkedTiles(view: PlayerView, ownCities: readonly CityVi
   return count;
 }
 
+export interface CityProductionTurnCache {
+  readonly unimprovedWorkedTiles: number;
+  readonly highLandMap: boolean;
+  readonly ownBuiltSmallWonders: ReadonlySet<BuildingId>;
+  readonly waterProfileByCity: ReadonlyMap<number, CityWaterProfile>;
+  readonly bestUnitCache: Map<string, import("@arete/shared").UnitTypeId | null>;
+}
+
+/**
+ * Precomputes empire-wide production lookup data once per turn for `chooseCityProductionDynamic`,
+ * eliminating redundant per-city O(map) and O(buildings * neighbors) scans.
+ */
+export function buildCityProductionTurnCache(
+  view: PlayerView,
+  ownCities: readonly CityView[],
+): CityProductionTurnCache {
+  let knownTotal = 0;
+  let knownLand = 0;
+  for (const t of view.tiles) {
+    if (t.terrain) {
+      knownTotal++;
+      if (!TERRAINS[t.terrain].isWater) knownLand++;
+    }
+  }
+  const ownBuiltSmallWonders = new Set<BuildingId>();
+  const waterProfileByCity = new Map<number, CityWaterProfile>();
+  for (const c of ownCities) {
+    waterProfileByCity.set(c.id, getCityWaterProfile(view, c));
+    for (const bId of c.ownDetails?.buildings ?? []) {
+      if (BUILDINGS[bId].isSmallWonder) ownBuiltSmallWonders.add(bId);
+    }
+  }
+  return {
+    unimprovedWorkedTiles: countUnimprovedWorkedTiles(view, ownCities),
+    highLandMap: knownTotal > 0 && knownLand / knownTotal >= 0.65,
+    ownBuiltSmallWonders,
+    waterProfileByCity,
+    bestUnitCache: new Map(),
+  };
+}
+
 /**
  * Dynamically selects a city's production target using ruleset introspection (`valuation.ts`),
  * city role (`core` / `fringe` / `frontier` / `naval_hub`), empire posture, and military deficits.
@@ -476,14 +519,23 @@ export function chooseCityProductionDynamic(
   plannedExplorers: number,
   unknownFraction: number,
   openSitesAvailable: boolean,
+  turnCache?: CityProductionTurnCache,
 ): ProductionTarget {
   const details = city.ownDetails!;
   const gov = view.self.government;
-  const wp = getCityWaterProfile(view, city);
+  const wp = turnCache?.waterProfileByCity.get(city.id) ?? getCityWaterProfile(view, city);
   const unitOpts = { isCoastal: wp.hasWater, manhattanBuilt: view.manhattanProjectBuilt, nationId: view.self.nationId };
+  const pickUnitCached = (uRole: UnitRole) => {
+    if (!turnCache) return pickBestUnitForRole(uRole, ctx.knownTechs, gov, unitOpts);
+    const key = `${uRole}:${wp.hasWater ? 1 : 0}`;
+    if (turnCache.bestUnitCache.has(key)) return turnCache.bestUnitCache.get(key) ?? null;
+    const picked = pickBestUnitForRole(uRole, ctx.knownTechs, gov, unitOpts);
+    turnCache.bestUnitCache.set(key, picked);
+    return picked;
+  };
 
-  const bestDefender = pickBestUnitForRole("defender", ctx.knownTechs, gov, unitOpts) ?? "warriors";
-  const bestAttacker = pickBestUnitForRole("attacker", ctx.knownTechs, gov, unitOpts) ?? bestDefender;
+  const bestDefender = pickUnitCached("defender") ?? "warriors";
+  const bestAttacker = pickUnitCached("attacker") ?? bestDefender;
 
   // 1. Emergency local garrison if city has 0 defenders
   const garrisonHere = ownUnits.filter(
@@ -558,19 +610,24 @@ export function chooseCityProductionDynamic(
   }
 
   // 3. Expansion: Settlers (safe non-frontier cities keep expanding; faster cadence on high-land / Lakes maps)
-  const bestSettler = pickBestUnitForRole("settler", ctx.knownTechs, gov, unitOpts);
+  const bestSettler = pickUnitCached("settler");
   if (bestSettler && openSitesAvailable && !immediateThreat && role !== "frontier") {
     const popCost = UNIT_TYPES[bestSettler].popCost;
     const curSettlers = ownUnits.filter((u) => UNIT_TYPES[u.type].canFoundCity).length + plannedSettlers;
-    let knownTotal = 0;
-    let knownLand = 0;
-    for (const t of view.tiles) {
-      if (t.terrain) {
-        knownTotal++;
-        if (!TERRAINS[t.terrain].isWater) knownLand++;
+    let highLandMap: boolean;
+    if (turnCache) {
+      highLandMap = turnCache.highLandMap;
+    } else {
+      let knownTotal = 0;
+      let knownLand = 0;
+      for (const t of view.tiles) {
+        if (t.terrain) {
+          knownTotal++;
+          if (!TERRAINS[t.terrain].isWater) knownLand++;
+        }
       }
+      highLandMap = knownTotal > 0 && knownLand / knownTotal >= 0.65;
     }
-    const highLandMap = knownTotal > 0 && knownLand / knownTotal >= 0.65;
     const expBonus = (ctx.personality?.expansion ?? 50) >= 75 ? 1 : 0;
     const desiredSettlers =
       ownCities.length < 5
@@ -597,17 +654,17 @@ export function chooseCityProductionDynamic(
         (UNIT_TYPES[u.type].igTer && !UNIT_TYPES[u.type].canFoundCity && !UNIT_TYPES[u.type].canWorkTiles),
     ).length + plannedExplorers;
   if (curExplorers === 0 && unknownFraction > 0.5 && ownCities.length <= 3 && !immediateThreat && view.turn >= 8) {
-    const expUnit = pickBestUnitForRole("explorer", ctx.knownTechs, gov, unitOpts);
+    const expUnit = pickUnitCached("explorer");
     if (expUnit) return { kind: "unit", id: expUnit };
   }
 
   // 5. Workers / Engineers scaled dynamically to unimproved worked tiles
-  const bestWorker = pickBestUnitForRole("worker", ctx.knownTechs, gov, unitOpts);
+  const bestWorker = pickUnitCached("worker");
   if (bestWorker && !immediateThreat) {
     const curWorkers =
       ownUnits.filter((u) => UNIT_TYPES[u.type].canWorkTiles && !UNIT_TYPES[u.type].canFoundCity).length +
       plannedWorkers;
-    const unimproved = countUnimprovedWorkedTiles(view, ownCities);
+    const unimproved = turnCache ? turnCache.unimprovedWorkedTiles : countUnimprovedWorkedTiles(view, ownCities);
     const desiredWorkers = Math.min(
       Math.ceil(ownCities.length * 1.25),
       Math.max(ownCities.length, Math.ceil(unimproved / 3)),
@@ -630,6 +687,8 @@ export function chooseCityProductionDynamic(
       ctx,
       isTopProdCity,
       plannedWonders,
+      wp,
+      turnCache?.ownBuiltSmallWonders,
     );
     if (s > bestBuildingScore) {
       bestBuildingScore = s;
@@ -645,7 +704,7 @@ export function chooseCityProductionDynamic(
     neededMilRole &&
     (!atUnitCap || immediateThreat || role === "frontier" || neededMilRole === "transport")
   ) {
-    const uId = pickBestUnitForRole(neededMilRole, ctx.knownTechs, gov, unitOpts);
+    const uId = pickUnitCached(neededMilRole);
     if (uId) {
       milUnit = { kind: "unit", id: uId };
       const urgency =
@@ -676,9 +735,9 @@ export function chooseCityProductionDynamic(
     ctx.posture === "develop" &&
     details.tradeRoutes.length < MAX_TRADE_ROUTES_PER_CITY
   ) {
-    const tradeUnit = pickBestUnitForRole("trade", ctx.knownTechs, gov, unitOpts);
+    const tradeUnit = pickUnitCached("trade");
     const curTraders = ownUnits.filter((u) => UNIT_TYPES[u.type].canEstablishTradeRoute).length;
-    if (tradeUnit && curTraders < 2 && bestBuildingScore < 18 && milScore < 16) {
+    if (tradeUnit && curTraders < 2 && bestBuildingScore < 24 && milScore < 16) {
       return { kind: "unit", id: tradeUnit };
     }
   }
@@ -723,28 +782,31 @@ export function planDynamicTaxRates(
   let targetLux = 0;
   if (disordered >= 2) targetLux = Math.min(maxRate, 30);
   else if (disordered === 1) targetLux = Math.min(maxRate, 20);
-  else if (
+  else if (unhappyCities >= Math.ceil(ownCities.length * 0.6) && ownCities.length >= 3) {
+    targetLux = Math.min(maxRate, 10);
+  } else if (
     gov.celebrateTradeBonus &&
-    celebratable >= 2 &&
-    (view.self.gold >= 160 || (view.self.gold >= 80 && view.self.netGoldPerTurn >= 0))
+    unhappyCities === 0 &&
+    celebratable >= 3 &&
+    view.self.gold >= 160 &&
+    view.self.netGoldPerTurn >= 4
   ) {
     targetLux = Math.min(maxRate, 20);
-  } else if (unhappyCities >= Math.ceil(ownCities.length * 0.6) && ownCities.length >= 3) {
-    targetLux = Math.min(maxRate, 10);
   }
 
+  // Push science as close to gov.maxRatePct as treasury sustainability allows
   let targetTax = 20;
   if (view.self.gold + view.self.netGoldPerTurn < 15) {
     targetTax = Math.min(maxRate, 60);
-  } else if (view.self.netGoldPerTurn < 0 && view.self.gold < 90) {
+  } else if (view.self.netGoldPerTurn < 0 && view.self.gold < 75) {
     targetTax = Math.min(maxRate, 50);
-  } else if (view.self.netGoldPerTurn < 3 && view.self.gold < 150) {
+  } else if (view.self.netGoldPerTurn < 0 && view.self.gold < 140) {
     targetTax = Math.min(maxRate, 40);
-  } else if (view.self.gold < 200) {
+  } else if (view.self.netGoldPerTurn < 2 && view.self.gold < 110) {
     targetTax = Math.min(maxRate, 30);
-  } else if (view.self.gold >= 420 && view.self.netGoldPerTurn >= 8) {
+  } else if (view.self.gold >= 240 && view.self.netGoldPerTurn >= 2) {
     targetTax = 0;
-  } else if (view.self.gold >= 260 && view.self.netGoldPerTurn >= 5) {
+  } else if (view.self.gold >= 110 && view.self.netGoldPerTurn >= 0) {
     targetTax = Math.min(maxRate, 10);
   }
 

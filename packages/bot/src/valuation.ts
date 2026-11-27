@@ -267,10 +267,17 @@ export function pickBestUnitForRole(
   return bestId;
 }
 
+export interface CityWaterProfile {
+  readonly hasWater: boolean;
+  readonly hasOcean: boolean;
+  readonly hasRiver: boolean;
+  readonly hasLake: boolean;
+}
+
 export function getCityWaterProfile(
   view: PlayerView,
   city: CityView,
-): { hasWater: boolean; hasOcean: boolean; hasRiver: boolean; hasLake: boolean } {
+): CityWaterProfile {
   let hasWater = false;
   let hasOcean = false;
   let hasRiver = false;
@@ -299,26 +306,39 @@ export function canBuildBuildingInView(
   known: ReadonlySet<TechId>,
   bId: BuildingId,
   builtGlobal: ReadonlySet<BuildingId>,
+  waterProfile?: CityWaterProfile,
+  ownBuiltSmallWonders?: ReadonlySet<BuildingId>,
 ): boolean {
   const def = BUILDINGS[bId];
-  const ownBldgs = new Set(city.ownDetails?.buildings ?? []);
-  if (!def.isCapitalization && !def.isSpacePart && ownBldgs.has(bId)) return false;
+  const ownBldgs = city.ownDetails?.buildings ?? [];
+  if (!def.isCapitalization && !def.isSpacePart && ownBldgs.includes(bId)) return false;
   if (def.techReq && !known.has(def.techReq)) return false;
   if (def.obsoleteBy && known.has(def.obsoleteBy)) return false;
-  if (def.buildingReq && !ownBldgs.has(def.buildingReq)) return false;
-  if (def.requiredBuildings && !def.requiredBuildings.every((r) => ownBldgs.has(r))) return false;
+  if (def.buildingReq && !ownBldgs.includes(def.buildingReq)) return false;
+  if (def.requiredBuildings && !def.requiredBuildings.every((r) => ownBldgs.includes(r))) return false;
   if (def.isGreatWonder && builtGlobal.has(bId)) return false;
-  if (def.isSmallWonder && view.cities.some((c) => c.ownerId === view.self.id && c.ownDetails?.buildings.includes(bId))) {
-    return false;
+  if (def.isSmallWonder) {
+    if (ownBuiltSmallWonders) {
+      if (ownBuiltSmallWonders.has(bId)) return false;
+    } else if (view.cities.some((c) => c.ownerId === view.self.id && c.ownDetails?.buildings.includes(bId))) {
+      return false;
+    }
   }
   if (def.minCitySize && city.size < def.minCitySize) return false;
   if (def.isSpacePart && !builtGlobal.has("apollo_program")) return false;
 
-  const wp = getCityWaterProfile(view, city);
-  if (def.requiresAdjacentOcean && !wp.hasOcean) return false;
-  if (def.requiresAdjacentRiver && !wp.hasRiver) return false;
-  if (def.requiresAdjacentLake && !wp.hasLake) return false;
-  if (def.forbidsAdjacentRiverOrLake && (wp.hasRiver || wp.hasLake)) return false;
+  if (
+    def.requiresAdjacentOcean ||
+    def.requiresAdjacentRiver ||
+    def.requiresAdjacentLake ||
+    def.forbidsAdjacentRiverOrLake
+  ) {
+    const wp = waterProfile ?? getCityWaterProfile(view, city);
+    if (def.requiresAdjacentOcean && !wp.hasOcean) return false;
+    if (def.requiresAdjacentRiver && !wp.hasRiver) return false;
+    if (def.requiresAdjacentLake && !wp.hasLake) return false;
+    if (def.forbidsAdjacentRiverOrLake && (wp.hasRiver || wp.hasLake)) return false;
+  }
 
   return true;
 }
@@ -350,11 +370,13 @@ export function scoreBuildingForCity(
   ctx: ValuationContext,
   isTopProdCity: boolean,
   alreadyPlannedWonders: ReadonlySet<BuildingId>,
+  waterProfile?: CityWaterProfile,
+  ownBuiltSmallWonders?: ReadonlySet<BuildingId>,
 ): number {
   const details = city.ownDetails;
   if (!details) return 0;
   const def: BuildingDef = BUILDINGS[bId];
-  if (!canBuildBuildingInView(view, city, ctx.knownTechs, bId, ctx.builtWondersGlobal)) return 0;
+  if (!canBuildBuildingInView(view, city, ctx.knownTechs, bId, ctx.builtWondersGlobal, waterProfile, ownBuiltSmallWonders)) return 0;
   if (def.isCapitalization) {
     // Clean fallback when treasury is tight or nothing higher-priority is needed
     return view.self.netGoldPerTurn < 0 ? 6 : 2;
@@ -454,20 +476,25 @@ export function scoreBuildingForCity(
     value += netShieldGain * 9.5 * infraFactor;
   }
 
-  // 4. Science / Gold / Luxury multipliers (scaled by actual city net trade & rates, with early-game trade floor)
+  // 4. Science / Gold / Luxury multipliers (scaled by actual + projected city trade potential over building lifetime)
+  const projectedTrade = Math.max(sum.netTrade, Math.round(city.size * 1.65));
+  const sizeMaturity = Math.min(1, city.size / 3);
   if (def.scienceBonusPct > 0) {
-    const effectiveSci = Math.max(sum.scienceOutput, Math.max(2, Math.floor(sum.netTrade * 0.55)));
+    const sciShare = Math.max(0.55, view.self.scienceRate / 100);
+    const effectiveSci = Math.max(sum.scienceOutput, projectedTrade * sciShare);
     const gain = effectiveSci * (def.scienceBonusPct / 100);
-    value += gain * (role === "core" ? 9.5 : 6.0) * sciFactor;
+    const roleWeight = role === "core" ? 13.5 : role === "naval_hub" ? 10.5 : 8.5;
+    value += (12 * sizeMaturity + gain * roleWeight) * sciFactor;
   }
   if (def.goldBonusPct > 0) {
-    const effectiveGold = Math.max(sum.goldOutput, Math.max(1, Math.floor(sum.netTrade * 0.3)));
+    const taxShare = Math.max(0.25, view.self.taxRate / 100);
+    const effectiveGold = Math.max(sum.goldOutput, projectedTrade * taxShare);
     const gain = effectiveGold * (def.goldBonusPct / 100);
-    value += gain * (view.self.netGoldPerTurn < 10 ? 8.5 : 6.0) * infraFactor;
+    value += (6 * sizeMaturity + gain * (view.self.netGoldPerTurn < 12 ? 10.5 : 7.5)) * infraFactor;
   }
   if (def.luxuryBonusPct > 0) {
-    const gain = sum.luxuryOutput * (def.luxuryBonusPct / 100);
-    value += gain * (sum.unhappyCitizens > 0 ? 7.5 : 3.5);
+    const gain = Math.max(sum.luxuryOutput, projectedTrade * (view.self.luxuryRate / 100)) * (def.luxuryBonusPct / 100);
+    value += gain * (sum.unhappyCitizens > 0 ? 8.5 : 4.0);
   }
 
   // 5. Happiness & War Weariness
@@ -503,7 +530,7 @@ export function scoreBuildingForCity(
 
   // 8. City Defense (City Walls, Coastal Defense, SAM, SDI)
   if (def.landDefenseBonusPct > 0) {
-    const defWeight = role === "frontier" ? 34 : ctx.warIntensity > 0 ? 18 : 5;
+    const defWeight = role === "frontier" ? 30 : ctx.warIntensity > 0 ? 16 : 3;
     value += (def.landDefenseBonusPct / 100) * defWeight * aggFactor;
   }
   if (def.seaDefenseBonusPct && def.seaDefenseBonusPct > 0 && role === "naval_hub" && ctx.warIntensity > 0) {
@@ -577,15 +604,29 @@ export function scoreGovernmentForEmpire(
   const avgSize = totalPop / cityCount;
   const milUnits = ownUnits.filter((u) => UNIT_TYPES[u.type].attack > 0).length;
 
-  // 1. Tile output penalty vs trade bonus
+  // 1. Tile output penalty vs trade bonus (+1 trade/tile roughly doubles empire science & gold, amplified by science/gold buildings)
   const hasRailroad = view.self.knownTechs.includes("railroad");
   const hasPyramids = view.builtWonders.some((w) => w.id === "pyramids" && w.ownerId === view.self.id);
   const penaltyActive = g.outputPenaltyThreshold !== null && !hasRailroad && !hasPyramids;
   const outputPenaltyCost = penaltyActive
     ? totalPop * (g.outputPenaltyThreshold! <= 2 ? 3.2 : 1.4)
     : 0;
+  let avgSciMult = 1.0;
+  if (ownCities.length > 0) {
+    let sumMult = 0;
+    for (const c of ownCities) {
+      let m = 1.0;
+      for (const bId of c.ownDetails?.buildings ?? []) {
+        m += (BUILDINGS[bId].scienceBonusPct + BUILDINGS[bId].goldBonusPct) / 200;
+      }
+      sumMult += m;
+    }
+    avgSciMult = sumMult / ownCities.length;
+  }
+  const tradeWeightPerPop = warIntensity >= 2 ? 6.8 : 9.4;
   const tradeBonusGain =
-    g.tileTradeBonus * totalPop * 6.2 + (g.celebrateTradeBonus && avgSize >= 3 ? cityCount * 6.0 : 0);
+    g.tileTradeBonus * totalPop * tradeWeightPerPop * avgSciMult +
+    (g.celebrateTradeBonus && avgSize >= 3 ? cityCount * 6.5 : 0);
 
   // 2. Corruption & Waste across empire cities
   const capital = ownCities.find((c) => c.ownDetails?.buildings.includes("palace")) ?? ownCities[0];
@@ -625,7 +666,7 @@ export function scoreGovernmentForEmpire(
       : 0;
 
   // 6. Rate cap, science modifier, free building upkeep, luxury/content bonuses
-  const rateFlexibility = (g.maxRatePct - 60) * 1.4;
+  const rateFlexibility = (g.maxRatePct - 60) * (1.4 + Math.min(3.0, totalPop * 0.04));
   const scienceMod = (g.scienceBonusPct / 100) * Math.max(10, view.self.sciencePerTurn) * 2.2;
   const freeBldgUpkeep = g.buildingUpkeepFreeUpTo >= 1 ? cityCount * 3.5 : 0;
   const happyBonus = (g.bonusContentCitizens * 3.2 + g.bonusLuxuryPerCity * 1.8) * cityCount;
@@ -789,7 +830,7 @@ function scoreTechDirect(
       const nearCap = ownCities.some((c) => c.size >= bDef.sizeCapUnlock! - 3);
       value += (nearCap ? 64 : 28) * expFactor;
     }
-    if (bDef.scienceBonusPct > 0) value += (42 + bDef.scienceBonusPct * 0.48) * sciFactor;
+    if (bDef.scienceBonusPct > 0) value += (52 + bDef.scienceBonusPct * 0.65) * sciFactor;
     if (bDef.goldBonusPct > 0) value += (22 + bDef.goldBonusPct * 0.28) * infraFactor;
     if (bDef.shieldBonusPct && bDef.shieldBonusPct > 0) value += (34 + bDef.shieldBonusPct * 0.45) * infraFactor;
     if (bDef.contentCitizens > 0) value += 16 + bDef.contentCitizens * 8;
@@ -975,8 +1016,8 @@ export function pickBestGovernmentSwitch(
   const hasStatueOfLiberty = view.builtWonders.some(
     (w) => w.id === "statue_of_liberty" && w.ownerId === view.self.id,
   );
-  // Require a clear margin to justify 1–3 turns of Anarchy (smaller margin if Statue of Liberty makes it instant)
-  const switchMargin = hasStatueOfLiberty ? 8 : Math.max(22, ownCities.length * 6);
+  // Require a clear margin to justify 1–3 turns of Anarchy (capped so large empires aren't permanently locked in Monarchy)
+  const switchMargin = hasStatueOfLiberty ? 8 : Math.min(52, Math.max(18, ownCities.length * 4));
 
   let bestGov: Exclude<GovernmentId, "anarchy"> | null = null;
   let bestScore = curScore + switchMargin;

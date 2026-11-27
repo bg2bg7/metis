@@ -141,6 +141,8 @@ export function createEmptyVision(tileCount: number): PlayerVisionState {
   };
 }
 
+const EMPTY_TILE_EXTRAS_ARR: readonly import("@arete/shared").TileExtraId[] = [];
+
 /**
  * Recomputes a player's visibility grid from their live units and cities.
  * Previously visible tiles become fogged while preserving their last-seen snapshot.
@@ -183,7 +185,7 @@ export function recomputePlayerVision(state: GameState, playerId: number): void 
       memory.set(idx, {
         terrain: tile.terrain,
         resource: tile.resource,
-        extras: [...tile.extras],
+        extras: tile.extras.size === 0 ? EMPTY_TILE_EXTRAS_ARR : [...tile.extras],
         ownerId: tile.ownerId,
         citySummary: cityByTileIdx.get(idx) ?? null,
       });
@@ -260,7 +262,7 @@ export function buildPlayerView(state: GameState, playerId: number): PlayerView 
         visibility: "visible",
         terrain: tile.terrain,
         resource: tile.resource,
-        extras: [...tile.extras],
+        extras: tile.extras.size === 0 ? EMPTY_TILE_EXTRAS_ARR : [...tile.extras],
         ownerId: tile.ownerId,
       };
     } else {
@@ -271,7 +273,7 @@ export function buildPlayerView(state: GameState, playerId: number): PlayerView 
         visibility: "fogged",
         terrain: snap?.terrain ?? tile.terrain,
         resource: snap?.resource ?? null,
-        extras: snap?.extras ?? [],
+        extras: snap?.extras ?? EMPTY_TILE_EXTRAS_ARR,
         ownerId: snap?.ownerId ?? null,
       };
       if (snap?.citySummary && !seenCityIds.has(snap.citySummary.id)) {

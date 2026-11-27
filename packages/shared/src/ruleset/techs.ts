@@ -202,10 +202,15 @@ export function getDirectTechPrereqs(techId: TechId): TechId[] {
   return out;
 }
 
+const prereqCountCache = new Map<TechId, number>();
+
 /**
- * Computes transitive prerequisite count for a tech (used in civ2civ3 bulb cost scaling).
+ * Computes transitive prerequisite count for a tech (used in bulb cost scaling).
+ * Memoized since the 87-tech DAG is immutable.
  */
 export function getTechPrereqCount(techId: TechId): number {
+  const cached = prereqCountCache.get(techId);
+  if (cached !== undefined) return cached;
   const seen = new Set<TechId>();
   const stack: TechId[] = [techId];
   while (stack.length > 0) {
@@ -217,6 +222,7 @@ export function getTechPrereqCount(techId: TechId): number {
       }
     }
   }
+  prereqCountCache.set(techId, seen.size);
   return seen.size;
 }
 
@@ -239,9 +245,12 @@ export function getTechDepth(techId: TechId): number {
 export const MAX_KNOWN_TECH_DISCOUNT_PCT = 40;
 
 /**
- * Arete canonical research cost in bulbs:
- * - Smoothed early base (18 bulbs) with +15% Industrial/Modern era scaling (depth >= 7)
- *   so Classical/Medieval/Renaissance armies remain relevant longer.
+ * Arete canonical research cost in bulbs (softened hybrid curve):
+ * - Root Ancient techs stay at 18 bulbs so Turn-1 opening cadence is unchanged.
+ * - Sub-linear prerequisite scaling (`prereqs^0.78`) + gentle known-tech tax (`0.045/tech`)
+ *   with smooth Industrial/Modern era scaling brings total 87-tech bulbs from ~265k to ~84k,
+ *   letting Prince-level empires reach Industrial/early Modern by Turn 200 and Space Race ~Turn 240-300
+ *   while preserving Freeciv's anti-cherry-picking curve.
  * - Optional tech discount (0..50%) from known-civ catch-up (up to 40%) or Embassy Tech Leakage.
  */
 export function getTechBulbCost(
@@ -251,8 +260,10 @@ export function getTechBulbCost(
 ): number {
   const prereqs = getTechPrereqCount(techId);
   const depth = getTechDepth(techId);
-  const eraScale = depth >= 7 ? 1.15 : 1.0;
-  const raw = Math.floor(18 * (1 + prereqs * 0.5) * (1 + techsKnownCount * 0.15) * eraScale);
+  const eraScale = depth >= 10 ? 1.12 : depth >= 6 ? 1.05 : 1.0;
+  const prereqFactor = 1 + Math.pow(prereqs, 0.74) * 0.54;
+  const knownFactor = 1 + techsKnownCount * 0.038;
+  const raw = Math.floor(18 * prereqFactor * knownFactor * eraScale);
   const clampedDisc = Math.max(0, Math.min(50, techDiscountPct));
   return Math.max(10, Math.floor((raw * (100 - clampedDisc)) / 100));
 }

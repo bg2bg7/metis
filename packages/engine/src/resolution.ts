@@ -6,6 +6,7 @@ import {
   getNextTechForGoal,
   getTechBulbCost,
   hexDistance,
+  hexNeighbors,
   hexToIndex,
   isAirClass,
   isLandClass,
@@ -71,6 +72,7 @@ import {
 import { findCityAt } from "./combat";
 import {
   advanceDiplomacyTurn,
+  areAllied,
   canAttackPlayer,
   checkFirstContacts,
   getEmbassyTechLeakDiscount,
@@ -434,6 +436,57 @@ export function resolveTurn(
     }
   }
 
+  // Lightweight per-tile unit index for O(1) Phase 4 occupancy & adjacency checks
+  const unitsByTile = new Map<number, Set<number>>();
+  const indexUnit = (unitId: number, tileIdx: number) => {
+    let bucket = unitsByTile.get(tileIdx);
+    if (!bucket) {
+      bucket = new Set<number>();
+      unitsByTile.set(tileIdx, bucket);
+    }
+    bucket.add(unitId);
+  };
+  const unindexUnit = (unitId: number, tileIdx: number) => {
+    const bucket = unitsByTile.get(tileIdx);
+    if (bucket) {
+      bucket.delete(unitId);
+      if (bucket.size === 0) unitsByTile.delete(tileIdx);
+    }
+  };
+  for (const u of state.units.values()) {
+    indexUnit(u.id, hexToIndex(u, state.topology));
+  }
+  const hasEnemyAtIdx = (tileIdx: number, playerId: number): boolean => {
+    const bucket = unitsByTile.get(tileIdx);
+    if (!bucket) return false;
+    for (const uid of bucket) {
+      const other = state.units.get(uid);
+      if (!other) continue;
+      if (other.ownerId !== playerId && canAttackPlayer(state, playerId, other.ownerId)) {
+        return true;
+      }
+    }
+    return false;
+  };
+  const hasNonAlliedForeignAtIdx = (tileIdx: number, playerId: number): boolean => {
+    const bucket = unitsByTile.get(tileIdx);
+    if (!bucket) return false;
+    for (const uid of bucket) {
+      const other = state.units.get(uid);
+      if (!other) continue;
+      if (other.ownerId !== playerId && !areAllied(state, playerId, other.ownerId)) {
+        return true;
+      }
+    }
+    return false;
+  };
+  const hasAdjacentEnemyFast = (playerId: number, coord: HexCoord): boolean => {
+    for (const n of hexNeighbors(coord, state.topology)) {
+      if (hasEnemyAtIdx(hexToIndex(n, state.topology), playerId)) return true;
+    }
+    return false;
+  };
+
   let stepRounds = 0;
   while (stepRounds++ < 64) {
     const stepCandidates: number[] = [];
@@ -467,10 +520,24 @@ export function resolveTurn(
         continue;
       }
 
-      if (hasEnemyUnitsAt(state, nextHex, unit.ownerId)) {
+      const prevIdx = hexToIndex(unit, state.topology);
+      const nextIdx = hexToIndex(nextHex, state.topology);
+
+      if (hasEnemyAtIdx(nextIdx, unit.ownerId)) {
         const aDef = UNIT_TYPES[unit.type];
         if (aDef.attack > 0) {
           recordReject(unit.ownerId, execAttackUnit(state, unit.ownerId, unit.id, nextHex, events));
+          // Sync index for attacker (might have died or advanced into nextIdx) and any dead defenders
+          const attackerAfter = state.units.get(unit.id);
+          if (!attackerAfter) {
+            unindexUnit(unit.id, prevIdx);
+          } else {
+            const curIdx = hexToIndex(attackerAfter, state.topology);
+            if (curIdx !== prevIdx) {
+              unindexUnit(unit.id, prevIdx);
+              indexUnit(unit.id, curIdx);
+            }
+          }
           anyMovedOrFought = true;
         }
         q.path = [];
@@ -478,12 +545,13 @@ export function resolveTurn(
         continue;
       }
 
-      if (hasNonAlliedForeignUnitsAt(state, nextHex, unit.ownerId)) {
+      if (hasNonAlliedForeignAtIdx(nextIdx, unit.ownerId)) {
         q.path = [];
         q.interrupted = true;
         continue;
       }
 
+      const cargoSnapshot = unit.cargoIds ? [...unit.cargoIds] : null;
       const moveRes = execMoveUnit(state, unit.ownerId, unit.id, nextHex, events);
       if (!moveRes.ok) {
         recordReject(unit.ownerId, moveRes);
@@ -492,11 +560,22 @@ export function resolveTurn(
         continue;
       }
 
+      unindexUnit(unit.id, prevIdx);
+      if (state.units.has(unit.id)) {
+        indexUnit(unit.id, nextIdx);
+      }
+      if (cargoSnapshot) {
+        for (const cid of cargoSnapshot) {
+          unindexUnit(cid, prevIdx);
+          if (state.units.has(cid)) indexUnit(cid, nextIdx);
+        }
+      }
+
       anyMovedOrFought = true;
       q.path.shift();
 
       // Enemy sighting along a multi-turn goto interrupts remaining standing path after this turn
-      if (q.path.length > 0 && hasAdjacentEnemy(state, unit.ownerId, unit)) {
+      if (q.path.length > 0 && hasAdjacentEnemyFast(unit.ownerId, unit)) {
         q.interrupted = true;
       }
     }
@@ -509,7 +588,7 @@ export function resolveTurn(
     const unit = state.units.get(unitId);
     if (!unit) continue;
     if (q.autoMode) {
-      if (!q.interrupted && !hasAdjacentEnemy(state, unit.ownerId, unit)) {
+      if (!q.interrupted && !hasAdjacentEnemyFast(unit.ownerId, unit)) {
         unit.standingOrder = { path: [], autoMode: q.autoMode };
       } else {
         unit.standingOrder = null;

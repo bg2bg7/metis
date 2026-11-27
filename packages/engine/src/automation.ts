@@ -52,6 +52,7 @@ interface WorkerContextCache {
   readonly cityByTile: ReadonlyMap<number, CityState>;
   readonly corridorSet: ReadonlySet<number>;
   readonly candidateIndices: ReadonlySet<number>;
+  readonly taskByTile: Map<number, { task: WorkerTaskKind; score: number } | null>;
 }
 
 /**
@@ -62,6 +63,7 @@ export interface AutomationTurnContext {
   readonly threatCache: AutomationThreatCache;
   readonly hasLighthouse: boolean;
   readonly unknownCountByRadius: Map<number, Int8Array>;
+  hasUnknownTiles?: boolean;
   workerCache?: WorkerContextCache;
 }
 
@@ -310,6 +312,20 @@ export function planAutoExplore(
 
   const topo = state.topology;
   const totalTiles = topo.width * topo.height;
+  if (turnCtx) {
+    if (turnCtx.hasUnknownTiles === undefined) {
+      let anyUnknown = false;
+      const lvls = player.vision.levels;
+      for (let i = 0; i < totalTiles; i++) {
+        if (lvls[i] === 0) {
+          anyUnknown = true;
+          break;
+        }
+      }
+      turnCtx.hasUnknownTiles = anyUnknown;
+    }
+    if (!turnCtx.hasUnknownTiles) return null;
+  }
   const startIdx = hexToIndex(unit, topo);
   const cache = turnCtx?.threatCache ?? buildThreatCache(state, player);
   if (cache.enemyWithin1.has(startIdx)) return null;
@@ -546,7 +562,7 @@ function pickBestWorkerTask(
     }
   };
 
-  // 2. Road / Railroad / Maglev (evaluates both exact yield delta AND logistics value)
+  // 2. Road / Railroad / Maglev (evaluates both exact yield delta AND logistics/trade-network value)
   if (
     !extras.has("road") &&
     !extras.has("railroad") &&
@@ -557,7 +573,12 @@ function pickBestWorkerTask(
     nextExtras.add("road");
     const yieldDelta =
       (simulateTileScore(tile, terrain, nextExtras, player, owningCity, yieldOpts) - baseScore) * workedMult;
-    const logisticsBonus = isCorridor ? 3.8 : workedSet.has(idx) ? 1.6 : 0.7;
+    // Account for road trade synergy (enables Republic/Democracy +1 trade bonus on worked tiles)
+    const roadTradeSynergy =
+      workedSet.has(idx) && tDef.roadTradeBonus > 0
+        ? (player.knownTechs.has("the_republic") || player.knownTechs.has("democracy") ? 2.2 : 1.2)
+        : 0;
+    const logisticsBonus = (isCorridor ? 3.8 : workedSet.has(idx) ? 2.0 : 0.7) + roadTradeSynergy;
     consider("road", yieldDelta + logisticsBonus, Math.max(1, tDef.roadTurns));
   } else if (
     extras.has("road") &&
@@ -683,7 +704,15 @@ function buildWorkerContextCache(state: GameState, player: PlayerState): WorkerC
     }
   }
 
-  return { ownCities, workedSet, cityCenterSet, cityByTile, corridorSet, candidateIndices };
+  return {
+    ownCities,
+    workedSet,
+    cityCenterSet,
+    cityByTile,
+    corridorSet,
+    candidateIndices,
+    taskByTile: new Map(),
+  };
 }
 
 /**
@@ -752,16 +781,20 @@ export function planAutoWorker(
       !busyTileIndices.has(curIdx) &&
       !cache.enemyWithin2.has(curIdx)
     ) {
-      const picked = pickBestWorkerTask(
-        state,
-        player,
-        curCoord,
-        cityByTile.get(curIdx) ?? null,
-        workedSet,
-        corridorSet,
-        cityCenterSet.has(curIdx),
-        cache.allCityTiles,
-      );
+      let picked = wCache.taskByTile.get(curIdx);
+      if (picked === undefined) {
+        picked = pickBestWorkerTask(
+          state,
+          player,
+          curCoord,
+          cityByTile.get(curIdx) ?? null,
+          workedSet,
+          corridorSet,
+          cityCenterSet.has(curIdx),
+          cache.allCityTiles,
+        );
+        wCache.taskByTile.set(curIdx, picked);
+      }
       if (picked) {
         const score = picked.score - minCost * 7;
         if (score > bestScore || (score === bestScore && (bestIdx === null || curIdx < bestIdx))) {

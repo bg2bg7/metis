@@ -8,7 +8,7 @@ import {
   resolveCombat,
   type UnitState,
 } from "@arete/engine";
-import { hexToIndex, SINGLE_MOVE } from "@arete/shared";
+import { hexToIndex, SeededRng, SINGLE_MOVE } from "@arete/shared";
 
 function makeTestState(seed = 99) {
   const state = createGameState(
@@ -137,8 +137,11 @@ describe("civ2civ3 combat", () => {
 
     let wins = 0;
     const trials = 1500;
+    const baseState = makeTestState(1000);
     for (let i = 0; i < trials; i++) {
-      const s = makeTestState(1000 + i);
+      baseState.units.clear();
+      baseState.nextUnitId = 1;
+      const s = { ...baseState, rng: new SeededRng(1000 + i) };
       const a = addUnit(s, 1, "archers", 4, 4);
       const d = addUnit(s, 2, "phalanx", 5, 4);
       if (resolveCombat(s, a, d).attackerWon) wins++;

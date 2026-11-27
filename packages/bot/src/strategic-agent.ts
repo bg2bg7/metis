@@ -16,6 +16,7 @@ import {
   type TechId,
 } from "@arete/shared";
 import {
+  buildCityProductionTurnCache,
   chooseCityGovernorFocus,
   chooseCityProductionDynamic,
   chooseVictoryGoal,
@@ -143,10 +144,13 @@ export class StrategicAgent implements PlayerAgent {
       victoryGoal,
     };
 
-    // 5. Dynamic Tech Selection (zero hardcoded tech lists)
-    if (!view.self.currentResearch) {
+    // 5. Dynamic Tech Selection (zero hardcoded tech lists; re-pick whenever idle or right after completing a tech)
+    const justResearched = events.some(
+      (ev) => ev.type === "tech_researched" && ev.playerId === view.self.id,
+    );
+    if (!view.self.currentResearch || justResearched) {
       const pick = pickBestAvailableTech(view, known, ownCities, ownUnits, valuationCtx);
-      if (pick) {
+      if (pick && pick !== view.self.currentResearch) {
         draft.patchEmpireOrder({ research: pick });
       }
     }
@@ -196,6 +200,7 @@ export class StrategicAgent implements PlayerAgent {
           b.ownDetails!.summary.shieldSurplus - a.ownDetails!.summary.shieldSurplus || a.id - b.id,
       )[0];
 
+    const prodTurnCache = buildCityProductionTurnCache(view, ownCities);
     const plannedWonders = new Set<BuildingId>();
     let plannedSettlers = 0;
     let plannedWorkers = 0;
@@ -227,6 +232,7 @@ export class StrategicAgent implements PlayerAgent {
         plannedExplorers,
         unknownFraction,
         openSitesAvailable,
+        prodTurnCache,
       );
 
       if (desiredProd.kind === "building") {

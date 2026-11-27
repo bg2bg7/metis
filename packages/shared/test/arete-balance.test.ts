@@ -10,6 +10,7 @@ import {
   CULTURE_VICTORY_MIN_POINTS,
   evaluateSpaceship,
   getTechBulbCost,
+  getTechDepth,
   GOVERNMENT_ORDER,
   GOVERNMENTS,
   RESOURCES,
@@ -69,9 +70,17 @@ describe("Milestone 8 — Arete Canonical Ruleset & Balance Pass", () => {
     expect(BUILDINGS.harbor.buildCost).toBe(35);
     expect(BUILDINGS.offshore_platform.buildCost).toBe(100);
 
-    // Early root tech is smoothed (18 base), while deep Industrial/Modern techs get +15% scaling
+    // Early root tech is smoothed (18 base), while deep Modern techs scale smoothly on the hybrid curve
     expect(getTechBulbCost("alphabet", 0)).toBe(18);
     expect(getTechBulbCost("space_flight", 40)).toBeGreaterThan(getTechBulbCost("alphabet", 40) * 10);
+    // Cumulative 87-tech tree bulbs (in depth order) stay in the softened [30k, 85k] pacing band (vs. legacy 265k wall)
+    const byDepth = [...ALL_TECH_IDS].sort((a, b) => getTechDepth(a) - getTechDepth(b));
+    let cumBulbs = 0;
+    byDepth.forEach((id, idx) => {
+      cumBulbs += getTechBulbCost(id, idx);
+    });
+    expect(cumBulbs).toBeGreaterThan(30000);
+    expect(cumBulbs).toBeLessThan(85000);
   });
 
   test("applies Pillar 4 (Victory Conditions & World Systems) balance tweaks", () => {

@@ -1,15 +1,22 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import {
+  buildPlayerView,
   computePlayerScore,
+  createGameState,
+  evaluateCity,
   hashGameState,
+  resolveTurn,
   stringifyReplayLog,
   stringifySaveSnapshot,
+  type GameEvent,
   type GameReplayLog,
   type GameState,
+  type TurnOrders,
 } from "@arete/engine";
 import {
   DIFFICULTY_PRESETS,
+  getTechDepth,
   LEADERS,
   MAP_SIZE_PRESETS,
   resolveDifficultyId,
@@ -22,8 +29,8 @@ import {
 } from "@arete/shared";
 import { createMemoryTransportPair } from "@arete/protocol";
 import { GameRoom } from "@arete/server";
-import { HeuristicBot } from "./bot-client";
-import { StrategicBot } from "./strategic-agent";
+import { HeuristicAgent, HeuristicBot } from "./bot-client";
+import { StrategicAgent, StrategicBot } from "./strategic-agent";
 
 export type BotKind = "strategic" | "heuristic";
 
@@ -309,6 +316,206 @@ export async function runLeaderBenchmark(options: {
   });
 }
 
+export interface ProfileMilestoneSnapshot {
+  readonly turn: number;
+  readonly aliveCivs: number;
+  readonly leaderTechs: number;
+  readonly avgTechs: number;
+  readonly maxTechDepth: number;
+  readonly leaderSciencePerTurn: number;
+  readonly avgSciencePerTurn: number;
+  readonly totalCities: number;
+  readonly totalPop: number;
+  readonly totalUnits: number;
+  readonly totalLibraries: number;
+  readonly totalUniversities: number;
+  readonly totalWonders: number;
+  readonly governments: readonly string[];
+}
+
+export interface PerformanceProfileResult {
+  readonly script: MapScriptId;
+  readonly seed: number;
+  readonly difficulty: DifficultyId;
+  readonly botKind: BotKind;
+  readonly width: number;
+  readonly height: number;
+  readonly botCount: number;
+  readonly turnsCompleted: number;
+  readonly winnerName: string;
+  readonly stateHash: string;
+  readonly mapgenMs: number;
+  readonly buildPlayerViewMs: number;
+  readonly agentMs: number;
+  readonly resolveTurnMs: number;
+  readonly totalMs: number;
+  readonly msPerTurn: number;
+  readonly milestones: readonly ProfileMilestoneSnapshot[];
+}
+
+/**
+ * Runs a deterministic headless simulation with per-phase CPU instrumentation
+ * and milestone AI progression snapshots (default: Turns 50, 100, 150, 200).
+ */
+export function runPerformanceProfile(options: {
+  readonly seed: number;
+  readonly turns: number;
+  readonly botCount?: number;
+  readonly width?: number;
+  readonly height?: number;
+  readonly script?: MapScriptId;
+  readonly difficulty?: DifficultyId;
+  readonly botKind?: BotKind;
+  readonly milestoneTurns?: readonly number[];
+}): PerformanceProfileResult {
+  const botCount = options.botCount ?? 4;
+  const width = options.width ?? 40;
+  const height = options.height ?? 28;
+  const script = options.script ?? "pangaea";
+  const difficulty = options.difficulty ?? "prince";
+  const botKind = options.botKind ?? DIFFICULTY_PRESETS[difficulty].botBrain;
+  const milestoneSet = new Set(options.milestoneTurns ?? [50, 100, 150, 200]);
+
+  const tStart = performance.now();
+  const state = createGameState(
+    {
+      seed: options.seed,
+      width,
+      height,
+      wrapX: true,
+      wrapY: false,
+      turnMode: "wego",
+      maxTurns: options.turns,
+      difficulty,
+      mapGen: { script },
+    },
+    Array.from({ length: botCount }, (_, i) => ({ id: i + 1, name: `Bot-${i + 1}`, isBot: true })),
+  );
+  const mapgenMs = performance.now() - tStart;
+
+  const agents = new Map<number, StrategicAgent | HeuristicAgent>();
+  for (const pid of state.playerOrder) {
+    agents.set(pid, botKind === "heuristic" ? new HeuristicAgent(`Bot-${pid}`) : new StrategicAgent(`Bot-${pid}`));
+  }
+
+  let buildPlayerViewMs = 0;
+  let agentMs = 0;
+  let resolveTurnMs = 0;
+  let lastEvents: readonly GameEvent[] = [];
+  const milestones: ProfileMilestoneSnapshot[] = [];
+
+  const captureMilestone = (turnNum: number) => {
+    let aliveCivs = 0;
+    let leaderTechs = 0;
+    let sumTechs = 0;
+    let maxTechDepth = 0;
+    let leaderSci = 0;
+    let sumSci = 0;
+    let totalCities = 0;
+    let totalPop = 0;
+    let totalLibraries = 0;
+    let totalUniversities = 0;
+    const govs = new Set<string>();
+
+    for (const pid of state.playerOrder) {
+      const p = state.players.get(pid)!;
+      if (!p.alive) continue;
+      aliveCivs++;
+      const tCount = p.knownTechs.size;
+      sumTechs += tCount;
+      if (tCount > leaderTechs) leaderTechs = tCount;
+      for (const tid of p.knownTechs) {
+        const d = getTechDepth(tid);
+        if (d > maxTechDepth) maxTechDepth = d;
+      }
+      govs.add(p.government);
+      let pSci = 0;
+      for (const c of state.cities.values()) {
+        if (c.ownerId !== pid) continue;
+        totalCities++;
+        totalPop += c.size;
+        if (c.buildings.has("library")) totalLibraries++;
+        if (c.buildings.has("university")) totalUniversities++;
+        const ev = evaluateCity(state, c);
+        if (p.government !== "anarchy" && !ev.inDisorder) {
+          pSci += ev.scienceOutput;
+        }
+      }
+      sumSci += pSci;
+      if (pSci > leaderSci) leaderSci = pSci;
+    }
+
+    milestones.push({
+      turn: turnNum,
+      aliveCivs,
+      leaderTechs,
+      avgTechs: sumTechs / Math.max(1, aliveCivs),
+      maxTechDepth,
+      leaderSciencePerTurn: leaderSci,
+      avgSciencePerTurn: sumSci / Math.max(1, aliveCivs),
+      totalCities,
+      totalPop,
+      totalUnits: state.units.size,
+      totalLibraries,
+      totalUniversities,
+      totalWonders: state.builtWonders.size,
+      governments: [...govs].sort(),
+    });
+  };
+
+  for (let t = 0; t < options.turns && !state.gameOver; t++) {
+    const orders = new Map<number, TurnOrders>();
+    for (const pid of state.playerOrder) {
+      if (!state.players.get(pid)!.alive) continue;
+      const tv0 = performance.now();
+      const view = buildPlayerView(state, pid);
+      const tv1 = performance.now();
+      const ord = agents.get(pid)!.decideTurn(view, lastEvents);
+      const tv2 = performance.now();
+      buildPlayerViewMs += tv1 - tv0;
+      agentMs += tv2 - tv1;
+      orders.set(pid, ord);
+    }
+    const tr0 = performance.now();
+    lastEvents = resolveTurn(state, orders).events;
+    resolveTurnMs += performance.now() - tr0;
+
+    const completedTurn = state.turn - 1;
+    if (milestoneSet.has(completedTurn)) {
+      captureMilestone(completedTurn);
+    }
+  }
+
+  const turnsCompleted = state.turn - 1;
+  if (milestones.length === 0 || milestones[milestones.length - 1]!.turn !== turnsCompleted) {
+    captureMilestone(turnsCompleted);
+  }
+
+  const totalMs = performance.now() - tStart;
+  const winnerName =
+    state.winnerId !== null ? state.players.get(state.winnerId)?.name ?? `P${state.winnerId}` : "None";
+
+  return {
+    script,
+    seed: options.seed,
+    difficulty,
+    botKind,
+    width,
+    height,
+    botCount,
+    turnsCompleted,
+    winnerName,
+    stateHash: hashGameState(state),
+    mapgenMs,
+    buildPlayerViewMs,
+    agentMs,
+    resolveTurnMs,
+    totalMs,
+    msPerTurn: totalMs / Math.max(1, turnsCompleted),
+    milestones,
+  };
+}
+
 if (import.meta.main) {
   const getArg = (name: string, fallback: string): string => {
     const idx = process.argv.indexOf(`--${name}`);
@@ -322,7 +529,59 @@ if (import.meta.main) {
   const difficulty = resolveDifficultyId(getArg("difficulty", "prince"));
   const turns = Number(getArg("turns", "50"));
 
-  if (hasFlag("benchmark-leaders")) {
+  if (hasFlag("profile")) {
+    const seedsStr = getArg("seeds", "11,42");
+    const seeds = seedsStr
+      .split(",")
+      .map((s) => Number(s.trim()))
+      .filter((n) => Number.isFinite(n));
+    const bots = Number(getArg("bots", "4"));
+    const width = Number(getArg("width", "40"));
+    const height = Number(getArg("height", "28"));
+    const explicitBot = process.argv.includes("--bot");
+    const botKind = explicitBot
+      ? ((getArg("bot", "strategic") === "heuristic" ? "heuristic" : "strategic") as BotKind)
+      : DIFFICULTY_PRESETS[difficulty].botBrain;
+    const jsonOut = hasFlag("json");
+
+    const results: PerformanceProfileResult[] = [];
+    for (const seed of seeds) {
+      results.push(
+        runPerformanceProfile({
+          seed,
+          turns,
+          botCount: bots,
+          width,
+          height,
+          script,
+          difficulty,
+          botKind,
+        }),
+      );
+    }
+
+    if (jsonOut) {
+      console.log(JSON.stringify(results, null, 2));
+    } else {
+      console.log(`\n=== Arete AI & CPU Performance Profile ===`);
+      console.log(
+        `Map: ${script} (${width}x${height}) | Civs: ${bots} | Difficulty: ${difficulty} | AI: ${botKind} | Turns: ${turns} | Seeds: ${seeds.join(", ")}\n`,
+      );
+      for (const r of results) {
+        console.log(
+          `Seed ${r.seed} | Turns: ${r.turnsCompleted} | Winner: ${r.winnerName} | Hash: ${r.stateHash}`,
+        );
+        console.log(
+          `  CPU: total=${r.totalMs.toFixed(0)}ms (${r.msPerTurn.toFixed(2)}ms/t) | mapgen=${r.mapgenMs.toFixed(0)}ms | view=${r.buildPlayerViewMs.toFixed(0)}ms | agent=${r.agentMs.toFixed(0)}ms | resolve=${r.resolveTurnMs.toFixed(0)}ms`,
+        );
+        for (const m of r.milestones) {
+          console.log(
+            `    T${String(m.turn).padStart(3)}: techs=${String(m.leaderTechs).padStart(2)} (avg ${m.avgTechs.toFixed(1)}, d${m.maxTechDepth}) | sci=${m.leaderSciencePerTurn}/t (avg ${m.avgSciencePerTurn.toFixed(0)}) | cities=${m.totalCities} pop=${m.totalPop} units=${m.totalUnits} | lib=${m.totalLibraries} uni=${m.totalUniversities} wnd=${m.totalWonders} | gov=[${m.governments.join(",")}]`,
+          );
+        }
+      }
+    }
+  } else if (hasFlag("benchmark-leaders")) {
     const seedsStr = getArg("seeds", "11,22,33,44");
     const seeds = seedsStr
       .split(",")

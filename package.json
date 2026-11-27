@@ -10,6 +10,7 @@
     "test": "bun test",
     "typecheck": "tsc --noEmit",
     "sim": "bun run packages/bot/src/sim-runner.ts",
+    "bench": "bun run packages/bot/src/sim-runner.ts --profile --turns 200 --seeds 11,42 --bots 4",
     "server": "bun run packages/server/src/cli.ts",
     "replay": "bun run packages/server/src/replay-cli.ts",
     "mapgen": "bun run packages/engine/src/mapgen-cli.ts",

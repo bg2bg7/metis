@@ -344,11 +344,20 @@ export function assignCityWorkers(state: GameState, city: CityState): void {
     scientist: focus === "science" ? unassigned : 0,
   };
 
+  // Lazy summary cache invalidated only when workedTileIndices or specialists mutate
+  let cachedSummary: CitySummary | null = null;
+  const getSummary = (): CitySummary => {
+    if (!cachedSummary) {
+      cachedSummary = evaluateCity(state, city);
+    }
+    return cachedSummary;
+  };
+
   // 1. No-starve guard: swap lowest-food worked tile for higher-food unworked tile if starving
   if (remaining.length > 0 && chosen.length > 0) {
     let starveGuard = 0;
     while (starveGuard++ < chosen.length) {
-      const summary = evaluateCity(state, city);
+      const summary = getSummary();
       if (summary.foodSurplus >= 0) break;
 
       // Pick best unworked food tile
@@ -386,6 +395,7 @@ export function assignCityWorkers(state: GameState, city: CityState): void {
       remaining[bestRemIdx] = swappedOut;
       chosen.sort((a, b) => b.score - a.score || a.idx - b.idx);
       city.workedTileIndices = chosen.map((s) => s.idx);
+      cachedSummary = null;
     }
   }
 
@@ -408,7 +418,7 @@ export function assignCityWorkers(state: GameState, city: CityState): void {
 
     let specGuard = 0;
     while (specGuard++ < chosen.length && chosen.length > 0) {
-      const summary = evaluateCity(state, city);
+      const summary = getSummary();
       const weakest = chosen[chosen.length - 1]!;
       // Only replace a worked tile if removing it won't cause starvation and the specialist beats it
       if (summary.foodSurplus - weakest.yield.food < 0) break;
@@ -416,20 +426,23 @@ export function assignCityWorkers(state: GameState, city: CityState): void {
       chosen.pop();
       city.workedTileIndices = chosen.map((s) => s.idx);
       city.specialists[preferSpec] += 1;
+      cachedSummary = null;
     }
   }
 
   // 3. Prevent Civil Disorder automatically by converting lowest-yield workers (or non-entertainer specialists) into Entertainers
   let guard = 0;
   while (guard++ < city.size) {
-    const summary = evaluateCity(state, city);
+    const summary = getSummary();
     if (!summary.inDisorder) break;
     if (city.specialists.scientist > 0) {
       city.specialists.scientist -= 1;
       city.specialists.entertainer += 1;
+      cachedSummary = null;
     } else if (city.specialists.taxman > 0) {
       city.specialists.taxman -= 1;
       city.specialists.entertainer += 1;
+      cachedSummary = null;
     } else if (chosen.length > 0) {
       // Prefer converting the lowest-scoring worked tile that does not cause starvation
       let pickIdx = chosen.length - 1;
@@ -442,6 +455,7 @@ export function assignCityWorkers(state: GameState, city: CityState): void {
       chosen.splice(pickIdx, 1);
       city.workedTileIndices = chosen.map((s) => s.idx);
       city.specialists.entertainer += 1;
+      cachedSummary = null;
     } else {
       break;
     }
@@ -449,7 +463,7 @@ export function assignCityWorkers(state: GameState, city: CityState): void {
 
   // 4. Celebration solver: under "celebrate" focus (size >= 3), test up to 2 entertainers if it triggers celebration without starving
   if (focus === "celebrate" && city.size >= 3) {
-    const baseSummary = evaluateCity(state, city);
+    const baseSummary = getSummary();
     if (!baseSummary.celebrating && !baseSummary.inDisorder && city.workedTileIndices.length > 0) {
       const savedWorked = [...city.workedTileIndices];
       const savedSpec = { ...city.specialists };

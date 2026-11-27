@@ -1,6 +1,7 @@
 import type { CityView, PlayerView, UnitView } from "@arete/engine";
 import {
   BUILDINGS,
+  evaluateSpaceship,
   getAvailableTechs,
   getDirectTechPrereqs,
   getEffectiveBuildingBuildCost,
@@ -378,8 +379,16 @@ export function scoreBuildingForCity(
   const def: BuildingDef = BUILDINGS[bId];
   if (!canBuildBuildingInView(view, city, ctx.knownTechs, bId, ctx.builtWondersGlobal, waterProfile, ownBuiltSmallWonders)) return 0;
   if (def.isCapitalization) {
-    // Clean fallback when treasury is tight or nothing higher-priority is needed
-    return view.self.netGoldPerTurn < 0 ? 6 : 2;
+    // ROI of converting shields directly to gold (1:1) scales with shield surplus & treasury deficit
+    const goldPerTurn = Math.max(1, details.summary.shieldSurplus);
+    if (view.self.netGoldPerTurn < 0) {
+      const crisisBoost = view.self.gold < 40 ? 1.1 : 0.85;
+      return Math.min(32, 8 + goldPerTurn * crisisBoost);
+    }
+    if (view.self.gold < 80) {
+      return Math.min(16, 4 + goldPerTurn * 0.45);
+    }
+    return Math.min(9, 2 + goldPerTurn * 0.25);
   }
 
   const sum = details.summary;
@@ -401,25 +410,28 @@ export function scoreBuildingForCity(
   if (def.isSpacePart) {
     if (view.self.spaceship.launched) return 0;
     const ss = view.self.spaceship;
+    const evalSs = evaluateSpaceship(ss);
+    if (def.isSpacePart === "structural" && ss.structurals < Math.max(7, evalSs.requiredStructurals)) {
+      const urgent = ss.structurals < evalSs.requiredStructurals ? 420 : 320;
+      return urgent / Math.pow(turnsToBuild, 0.35);
+    }
     if (def.isSpacePart === "module" && (ss.habitation < 1 || ss.lifeSupport < 1 || ss.solarPanel < 1)) {
-      return 280 / Math.pow(turnsToBuild, 0.35);
+      return 450 / Math.pow(turnsToBuild, 0.35);
     }
     if (def.isSpacePart === "component" && (ss.propulsion < 2 || ss.fuel < 2)) {
-      return 250 / Math.pow(turnsToBuild, 0.35);
-    }
-    if (def.isSpacePart === "structural" && ss.structurals < 8) {
-      return 220 / Math.pow(turnsToBuild, 0.35);
+      return 380 / Math.pow(turnsToBuild, 0.35);
     }
     return 0;
   }
 
-  // Great / Small Wonders: only build in top production core city, not when threatened or already planned
+  // Great / Small Wonders: only build in top production core city (except Apollo Program, which any strong core city can take)
   if (def.isGreatWonder || def.isSmallWonder) {
     if (alreadyPlannedWonders.has(bId)) return 0;
-    if (!isTopProdCity || role === "fringe" || role === "frontier") return 0;
+    if (role === "fringe" || role === "frontier") return 0;
+    if (!isTopProdCity && (bId !== "apollo_program" || role !== "core" || sum.shieldSurplus < 6)) return 0;
     if (sum.inDisorder || sum.shieldSurplus < 4) return 0;
     const isContinuing = details.production.kind === "building" && details.production.id === bId;
-    const maxWonderTurns = bId === "apollo_program" ? 48 : 32;
+    const maxWonderTurns = bId === "apollo_program" ? 80 : 32;
     if (!isContinuing && turnsToBuild > maxWonderTurns) return 0;
     if (ctx.warIntensity >= 2 && !isContinuing && bId !== "apollo_program") return 0;
 
@@ -435,7 +447,7 @@ export function scoreBuildingForCity(
     if (def.healthPct && def.healthPct > 0) wonderValue += ownCities.length * 3;
     // Apollo Program unlocks Space Race
     if (bId === "apollo_program") {
-      wonderValue += ctx.victoryGoal === "space_race" ? 160 : 110;
+      wonderValue += ctx.victoryGoal === "space_race" ? 360 : 240;
     }
     // High-cost wonders that have special engine effects (Great Library, Leonardo's, Statue of Liberty, Hoover, etc.)
     if (wonderValue < 45 && def.isGreatWonder) {
@@ -443,7 +455,8 @@ export function scoreBuildingForCity(
     }
     if (isContinuing) wonderValue *= 1.35;
     wonderValue *= personalityFactor(ctx.personality?.wonderAffinity, 0.35);
-    return (wonderValue / Math.pow(Math.max(4, turnsToBuild), 0.55)) * (ctx.posture === "war" ? 0.6 : 1.0);
+    const warMult = ctx.posture === "war" && bId !== "apollo_program" ? 0.6 : 1.0;
+    return (wonderValue / Math.pow(Math.max(4, turnsToBuild), 0.55)) * warMult;
   }
 
   // Standard city improvements: compute direct economic/military value from BuildingDef fields
@@ -597,8 +610,9 @@ export function scoreBuildingForCity(
     value += def.culturePerTurn * cultMult;
   }
 
-  // Penalize upkeep when treasury is tight or city is a corrupt fringe city
-  const upkeepPenalty = effectiveUpkeep * (view.self.netGoldPerTurn < 5 ? 8.5 : 4.2);
+  // Penalize upkeep when treasury is tight, but don't crush gold-generating or high-value infra
+  const upkeepMult = view.self.netGoldPerTurn < 0 && view.self.gold < 50 ? 6.0 : 3.5;
+  const upkeepPenalty = effectiveUpkeep * (def.goldBonusPct > 0 ? upkeepMult * 0.5 : upkeepMult);
   const netValue = value - upkeepPenalty;
   if (netValue <= 4) return 0;
 

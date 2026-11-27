@@ -547,12 +547,14 @@ export function chooseCityProductionDynamic(
       !UNIT_TYPES[u.type].canFoundCity &&
       !UNIT_TYPES[u.type].canWorkTiles,
   );
-  if (garrisonHere.length === 0) {
+  const treasuryCrisis = view.self.netGoldPerTurn < 0 && view.self.gold < 60;
+  const immediateThreat = enemyUnits.some((e) => hexDistance(city, e, view.topology) <= 4);
+
+  if (garrisonHere.length === 0 && (!treasuryCrisis || immediateThreat)) {
     return { kind: "unit", id: bestDefender };
   }
 
   // 2. Frontier city under immediate enemy threat (or early barbarian/animal pressure) builds defender
-  const immediateThreat = enemyUnits.some((e) => hexDistance(city, e, view.topology) <= 4);
   if (immediateThreat && garrisonHere.length < 2) {
     return { kind: "unit", id: bestDefender };
   }
@@ -568,13 +570,18 @@ export function chooseCityProductionDynamic(
 
   // Compute sustainable empire unit cap so cities don't bankrupt the economy with unit spam
   const govDef = GOVERNMENTS[gov];
-  const perCityUnitAllowance =
-    ctx.posture === "war" || ctx.posture === "mobilize"
+  const isGoldUpkeep = govDef.unitUpkeepType === "gold";
+  const richTreasury = view.self.netGoldPerTurn >= ownCities.length * 2 && view.self.gold >= 150;
+  const perCityUnitAllowance = isGoldUpkeep
+    ? ctx.posture === "war" || ctx.posture === "mobilize"
+      ? govDef.freeUnits + (richTreasury ? 2 : 1)
+      : govDef.freeUnits + (richTreasury ? 1 : 0.5)
+    : ctx.posture === "war" || ctx.posture === "mobilize"
       ? govDef.freeUnits + 3
       : ctx.victoryGoal === "conquest"
         ? govDef.freeUnits + 2
         : govDef.freeUnits + 1;
-  const maxSustainableUnits = Math.max(8, ownCities.length * perCityUnitAllowance);
+  const maxSustainableUnits = Math.max(8, Math.floor(ownCities.length * perCityUnitAllowance));
   const atUnitCap = ownUnits.length >= maxSustainableUnits;
 
   // 2b. Production commitment inertia: avoid thrashing mid-build once >= 25% shields are invested,
@@ -696,13 +703,13 @@ export function chooseCityProductionDynamic(
     }
   }
 
-  // 7. Score needed military / trade / diplomat unit (suppressed when over sustainable unit cap unless frontier/transport)
+  // 7. Score needed military / trade / diplomat unit (suppressed when over sustainable unit cap or in treasury crisis)
   const neededMilRole = pickDeficitMilitaryRole(deficit, role);
   let milScore = 0;
   let milUnit: ProductionTarget | null = null;
   if (
     neededMilRole &&
-    (!atUnitCap || immediateThreat || role === "frontier" || neededMilRole === "transport")
+    ((!atUnitCap && !treasuryCrisis) || immediateThreat || neededMilRole === "transport")
   ) {
     const uId = pickUnitCached(neededMilRole);
     if (uId) {
@@ -753,9 +760,9 @@ export function chooseCityProductionDynamic(
     return { kind: "building", id: bestBuilding };
   }
 
-  // Fallback: prefer Capitalization when at unit cap (avoid bankrupting upkeep), else best attacker
+  // Fallback: prefer Capitalization when at unit cap or running a deficit (avoid bankrupting upkeep), else best attacker
   if (
-    atUnitCap &&
+    (atUnitCap || treasuryCrisis || view.self.netGoldPerTurn < 0 || !milUnit) &&
     canBuildBuildingInView(view, city, ctx.knownTechs, "capitalization", ctx.builtWondersGlobal)
   ) {
     return { kind: "building", id: "capitalization" };
@@ -778,7 +785,8 @@ export function planDynamicTaxRates(
   const disordered = ownCities.filter((c) => c.ownDetails?.summary.inDisorder).length;
   let totalEntertainers = 0;
   let effectiveUnhappyCities = 0;
-  let citiesRelyingOnLux = 0;
+  let citiesNeedingLux = 0;
+  let celebratingCities = 0;
   for (const c of ownCities) {
     const d = c.ownDetails;
     if (!d) continue;
@@ -787,14 +795,10 @@ export function planDynamicTaxRates(
     totalEntertainers += ent;
     if (d.summary.unhappyCitizens > 0 || ent > 0) {
       effectiveUnhappyCities++;
+      citiesNeedingLux++;
     }
-    const luxSteps = Math.floor(d.summary.luxuryOutput / 2);
-    if (
-      view.self.luxuryRate > 0 &&
-      luxSteps > 0 &&
-      (d.summary.celebrating || luxSteps > d.summary.happyCitizens || d.summary.unhappyCitizens > 0)
-    ) {
-      citiesRelyingOnLux++;
+    if (d.summary.celebrating) {
+      celebratingCities++;
     }
   }
   const celebratable = ownCities.filter((c) => c.size >= 3).length;
@@ -806,11 +810,11 @@ export function planDynamicTaxRates(
     targetLux = Math.min(maxRate, Math.max(view.self.luxuryRate + 10, 20));
   } else if (
     effectiveUnhappyCities >= Math.max(2, Math.ceil(ownCities.length * 0.4)) ||
-    totalEntertainers >= 2
+    totalEntertainers >= Math.max(2, Math.ceil(ownCities.length * 0.35))
   ) {
     targetLux = Math.min(maxRate, Math.max(view.self.luxuryRate + 10, 20));
   } else if (effectiveUnhappyCities >= 1) {
-    targetLux = Math.min(maxRate, Math.max(view.self.luxuryRate, 10));
+    targetLux = Math.min(maxRate, 10);
   } else if (
     gov.celebrateTradeBonus &&
     celebratable >= 3 &&
@@ -819,9 +823,18 @@ export function planDynamicTaxRates(
   ) {
     targetLux = Math.min(maxRate, 20);
   } else if (view.self.luxuryRate > 0) {
-    // Hold luxury rate while trade luxuries are actively keeping citizens content/celebrating;
-    // otherwise step down smoothly once Temples/Cathedrals take over.
-    targetLux = citiesRelyingOnLux > 0 ? Math.min(maxRate, view.self.luxuryRate) : Math.max(0, view.self.luxuryRate - 10);
+    // Only hold luxury rate if cities still have unhappiness/forced entertainers or we are celebrating with a healthy treasury;
+    // otherwise step down smoothly once Temples/Cathedrals/luxuries stabilize happiness.
+    const keepForCelebration =
+      gov.celebrateTradeBonus &&
+      celebratingCities >= 2 &&
+      view.self.gold >= 120 &&
+      view.self.netGoldPerTurn >= 0 &&
+      view.self.luxuryRate <= 20;
+    targetLux =
+      citiesNeedingLux > 0 || keepForCelebration
+        ? Math.min(maxRate, view.self.luxuryRate)
+        : Math.max(0, view.self.luxuryRate - 10);
   }
   // Cap luxury rate at 30% during normal operation so science/tax aren't starved
   if (disordered < 2) {
@@ -829,18 +842,22 @@ export function planDynamicTaxRates(
   }
 
   // Push science as close to gov.maxRatePct as treasury sustainability allows
+  // (Once all techs are researched, shift surplus science into tax to fund Space Race / upgrades)
+  const allTechsResearched = view.self.knownTechs.length >= 87;
   let targetTax = 20;
-  if (view.self.gold + view.self.netGoldPerTurn < 15) {
+  if (allTechsResearched) {
+    targetTax = Math.max(40, maxRate - targetLux);
+  } else if (view.self.gold + view.self.netGoldPerTurn < 20) {
     targetTax = Math.min(maxRate, 60);
-  } else if (view.self.netGoldPerTurn < 0 && view.self.gold < 75) {
+  } else if (view.self.netGoldPerTurn < 0 && view.self.gold < 100) {
     targetTax = Math.min(maxRate, 50);
-  } else if (view.self.netGoldPerTurn < 0 && view.self.gold < 140) {
+  } else if (view.self.netGoldPerTurn < 0 && view.self.gold < 180) {
     targetTax = Math.min(maxRate, 40);
-  } else if (view.self.netGoldPerTurn < 2 && view.self.gold < 110) {
+  } else if (view.self.netGoldPerTurn < 5 && view.self.gold < 150) {
     targetTax = Math.min(maxRate, 30);
-  } else if (view.self.gold >= 240 && view.self.netGoldPerTurn >= 2) {
+  } else if (view.self.gold >= 350 && view.self.netGoldPerTurn >= 10) {
     targetTax = 0;
-  } else if (view.self.gold >= 110 && view.self.netGoldPerTurn >= 0) {
+  } else if (view.self.gold >= 200 && view.self.netGoldPerTurn >= 5) {
     targetTax = Math.min(maxRate, 10);
   }
 
@@ -921,43 +938,72 @@ export function planEconomySpending(
     }
   }
 
-  // 2. Upgrade obsolete units stationed in owned cities
+  // 2. Rush-buy high-ROI buildings & space parts BEFORE non-urgent unit upgrades
+  //    (Avoid firstProductionTurn / 0-shield 2x cost penalty unless emergency)
+  const atWar = view.diplomacy.some((d) => d.state === "war");
+  const baseReserve = atWar ? 75 : 40;
+  const buildingCandidates: { city: CityView; cost: number; priority: number }[] = [];
+  for (const city of ownCities) {
+    if (!city.ownDetails || city.ownDetails.boughtThisTurn || city.ownDetails.summary.inDisorder) continue;
+    if (city.ownDetails.firstProductionTurn || city.ownDetails.shieldStock <= 0) continue;
+    const prod = city.ownDetails.production;
+    if (prod.kind !== "building") continue;
+    const def = BUILDINGS[prod.id];
+    if (def.isCapitalization) continue;
+    const isWonder = def.isGreatWonder || def.isSmallWonder;
+    if (isWonder && prod.id !== "apollo_program") continue;
+
+    const effCost = getEffectiveBuildingBuildCost(prod.id, view.self.nationId);
+    const rem = Math.max(0, effCost - city.ownDetails.shieldStock);
+    if (rem <= 0) continue;
+
+    const isSpaceOrApollo = Boolean(def.isSpacePart) || prod.id === "apollo_program";
+    const isHighLeverage =
+      isSpaceOrApollo ||
+      Boolean(def.sizeCapUnlock) ||
+      def.scienceBonusPct > 0 ||
+      def.goldBonusPct > 0 ||
+      def.growthFoodPct > 0 ||
+      (def.shieldBonusPct ?? 0) > 0 ||
+      (def.contentCitizens > 0 &&
+        (city.ownDetails.summary.unhappyCitizens > 0 || city.ownDetails.specialists.entertainer > 0));
+    const minFrac = isSpaceOrApollo ? 0.1 : isHighLeverage ? 0.15 : 0.35;
+    if (city.ownDetails.shieldStock < Math.floor(effCost * minFrac)) continue;
+
+    const cost = getRushBuyCost(
+      rem,
+      city.ownDetails.shieldStock,
+      isWonder ? "wonder" : "improvement",
+      false,
+    );
+    if (cost <= 0) continue;
+
+    // Priority: Space/Apollo > high-leverage economic/science/growth buildings > standard improvements
+    const turnsSaved = rem / Math.max(1, city.ownDetails.summary.shieldSurplus);
+    const priority = (isSpaceOrApollo ? 500 : isHighLeverage ? 120 : 40) + turnsSaved * 4 - cost * 0.05;
+    buildingCandidates.push({ city, cost, priority });
+  }
+  buildingCandidates.sort((a, b) => b.priority - a.priority || a.city.id - b.city.id);
+  for (const cand of buildingCandidates) {
+    if (budgetGold >= cand.cost + baseReserve) {
+      draft.patchCityOrder(cand.city.id, { buyProduction: true });
+      budgetGold -= cand.cost;
+    }
+  }
+
+  // 3. Upgrade obsolete units stationed in owned cities with remaining treasury
   const ownCitySet = new Set(ownCities.map((c) => hexToIndex(c, view.topology)));
+  const upgradeReserve = atWar ? 35 : 60;
   for (const unit of ownUnits) {
     if (orderedUnits.has(unit.id) || unit.movesLeft <= 0 || unit.workerTask || unit.transportId !== null) continue;
     if (!ownCitySet.has(hexToIndex(unit, view.topology))) continue;
     const upgTarget = getUpgradeTarget(unit.type, known);
     if (!upgTarget) continue;
     const cost = getUnitUpgradeCost(unit.type, upgTarget, known.has("invention"));
-    if (budgetGold >= cost + 50) {
+    if (budgetGold >= cost + upgradeReserve) {
       draft.setUnitOrder({ unitId: unit.id, action: { kind: "upgrade" } });
       orderedUnits.add(unit.id);
       budgetGold -= cost;
-    }
-  }
-
-  // 3. Surplus treasury rush-buy for high-progress non-wonder improvements
-  for (const city of ownCities) {
-    if (!city.ownDetails || city.ownDetails.boughtThisTurn || city.ownDetails.summary.inDisorder) continue;
-    const prod = city.ownDetails.production;
-    if (prod.kind === "building") {
-      const def = BUILDINGS[prod.id];
-      if (def.isCapitalization || def.isGreatWonder || def.isSmallWonder) continue;
-      const effCost = getEffectiveBuildingBuildCost(prod.id, view.self.nationId);
-      const isHighLeverage = Boolean(def.sizeCapUnlock) || def.scienceBonusPct > 0 || def.growthFoodPct > 0;
-      const minFrac = isHighLeverage ? 0.35 : 0.45;
-      const reserveGold = isHighLeverage ? 140 : 220;
-      if (city.ownDetails.shieldStock < Math.floor(effCost * minFrac)) continue;
-      const cost = getRushBuyCost(
-        Math.max(0, effCost - city.ownDetails.shieldStock),
-        city.ownDetails.shieldStock,
-        "improvement",
-        Boolean(city.ownDetails.firstProductionTurn),
-      );
-      if (cost > 0 && budgetGold >= cost + reserveGold) {
-        draft.patchCityOrder(city.id, { buyProduction: true });
-        budgetGold -= cost;
-      }
     }
   }
 }

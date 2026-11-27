@@ -596,7 +596,12 @@ export class ClientController {
   cancelSelectedUnitOrder(): void {
     if (!this.canEditOrders() || this.selectedUnitId === null) return;
     this.draft.clearUnitOrder(this.selectedUnitId, true);
-    this.onDraftMutated(`Cleared order for unit #${this.selectedUnitId}.`);
+    const cancelled = this.view?.units.find((u) => u.id === this.selectedUnitId);
+    this.onDraftMutated(
+      cancelled?.workerTask
+        ? `Cancelled ${cancelled.workerTask.kind} task for unit #${this.selectedUnitId}.`
+        : `Cleared order for unit #${this.selectedUnitId}.`,
+    );
   }
 
   undoLastOrder(): void {

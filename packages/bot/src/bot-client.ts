@@ -380,7 +380,11 @@ export class HeuristicAgent implements PlayerAgent {
           draft.setUnitOrder({ unitId: unit.id, action: { kind: "work_tile", task: "mine" } });
           return;
         }
-        if (!tDef.isWater && !extras.includes("road")) {
+        if (
+          !tDef.isWater &&
+          !extras.includes("road") &&
+          (!extras.includes("river") || [...view.self.knownTechs].includes("bridge_building"))
+        ) {
           draft.setUnitOrder({ unitId: unit.id, action: { kind: "work_tile", task: "road" } });
           return;
         }

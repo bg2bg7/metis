@@ -1746,7 +1746,7 @@ export class ClientRenderer {
         { maxWidth: Math.max(120, autoBtnX - 24), shrinkToFit: true },
       );
       this.drawText(
-        "Orders: [R-Click] Move/Attack  [Tab/W] Next  [B] Found  [F] Fortify  [I] Irrig  [M] Mine  [R] Road  [A] Auto  [Space] Skip  [?] Keys",
+        "Orders: [R-Click] Move/Attack  [Tab/W] Next  [B] Found  [F] Fortify  [I] Irrig  [M] Mine  [R] Road  [A] Auto  [Bksp] Cancel order  [Space] Skip  [?] Keys",
         14,
         by + 38,
         175,

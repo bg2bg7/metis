@@ -30,7 +30,7 @@ import {
   type TechId,
 } from "@arete/shared";
 import { getCultureExpandableTileIndices, recomputeBorders } from "./borders";
-import { destroyPlayerSpaceship, evaluateVictoryConditions, resolveGoodyHutEntry } from "./world-systems";
+import { destroyPlayerSpaceship, ensureCityCenterInfra, evaluateVictoryConditions, resolveGoodyHutEntry } from "./world-systems";
 import {
   assignCityWorkers,
   canFoundCityAt,
@@ -475,6 +475,7 @@ export function execFoundCity(
   };
   state.cities.set(city.id, city);
   state.units.delete(unit.id);
+  ensureCityCenterInfra(state);
   assignCityWorkers(state, city);
   recomputeBorders(state);
 
@@ -505,6 +506,9 @@ export function execWorkTile(
   if (task === "road") {
     if (tile.extras.has("road")) return { ok: false, reason: "Tile already has road" };
     if (tDef.isWater) return { ok: false, reason: "Cannot build road on water" };
+    if (tile.extras.has("river") && !player.knownTechs.has("bridge_building")) {
+      return { ok: false, reason: "Roads on river tiles require Bridge Building" };
+    }
     turns = tDef.roadTurns;
   } else if (task === "railroad") {
     if (tile.extras.has("railroad")) return { ok: false, reason: "Tile already has railroad" };

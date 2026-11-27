@@ -79,7 +79,7 @@ import type { TurnOrders, UnitOrder } from "./orders";
 import type { GameEvent, GameState, UnitAutoMode, UnitOrderAction } from "./state";
 import { recomputePlayerVision } from "./visibility";
 import { applyTurnStartWonderEffects, cityHasActiveBuilding, getEffectiveMoveRate } from "./wonders";
-import { execLaunchSpaceship, processBarbarianTurn, processClimateDegradation } from "./world-systems";
+import { ensureCityCenterInfra, execLaunchSpaceship, processBarbarianTurn, processClimateDegradation } from "./world-systems";
 
 export interface TurnResolutionResult {
   readonly events: readonly GameEvent[];
@@ -192,6 +192,7 @@ export function resolveTurn(
   }
 
   const alivePlayerIds = state.playerOrder.filter((pid) => state.players.get(pid)?.alive);
+  ensureCityCenterInfra(state);
 
   // =========================================================================
   // PHASE 1: Diplomacy & Empire/City Administration
@@ -350,6 +351,8 @@ export function resolveTurn(
     if (sub) {
       if (sub.order.clearStandingOrder) {
         unit.standingOrder = null;
+        // Cancelling also abandons any in-progress tile improvement (progress is lost)
+        unit.workerTask = null;
         continue;
       }
       unit.standingOrder = null;

@@ -1280,3 +1280,17 @@ export function evaluateVictoryConditions(state: GameState, events: GameEvent[])
     }
   }
 }
+
+/**
+ * civ2civ3: roads are always present on city centers (`AlwaysOnCityCenter`) and
+ * city-center roads auto-upgrade to railroads once the owner knows Railroad
+ * (`AutoOnCityCenter`). Idempotent; safe to call every turn.
+ */
+export function ensureCityCenterInfra(state: GameState): void {
+  for (const city of state.cities.values()) {
+    const tile = state.tiles[hexToIndex(city, state.topology)];
+    if (!tile || TERRAINS[tile.terrain].isWater) continue;
+    tile.extras.add("road");
+    if (state.players.get(city.ownerId)?.knownTechs.has("railroad")) tile.extras.add("railroad");
+  }
+}

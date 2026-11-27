@@ -553,7 +553,12 @@ function pickBestWorkerTask(
   };
 
   // 2. Road / Railroad / Maglev (evaluates both exact yield delta AND logistics value)
-  if (!extras.has("road") && !extras.has("railroad") && !extras.has("maglev")) {
+  if (
+    !extras.has("road") &&
+    !extras.has("railroad") &&
+    !extras.has("maglev") &&
+    (!extras.has("river") || player.knownTechs.has("bridge_building"))
+  ) {
     const nextExtras = new Set(extras);
     nextExtras.add("road");
     const yieldDelta =

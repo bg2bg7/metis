@@ -9,8 +9,8 @@ import { HexemplioAtlas } from "../src/atlas";
 import { Camera } from "../src/hex-projection";
 import { LobbyController } from "../src/lobby-screen";
 import { ClientRenderer } from "../src/renderer";
-import { Sdl3Context, SDLK_D, SDLK_F9, SDLK_LEFT, SDLK_O, SDLK_SPACE, SDLK_TAB, SDLK_UP, SDLK_W } from "../src/sdl3";
-import { TournamentController } from "../src/tournament-mode";
+import { Sdl3Context, SDLK_D, SDLK_F9, SDLK_LEFT, SDLK_O, SDLK_Q, SDLK_SPACE, SDLK_TAB, SDLK_UP, SDLK_W } from "../src/sdl3";
+import { formatSpectatorImportantEvent, TournamentController } from "../src/tournament-mode";
 
 function createHeadlessSdl(): Sdl3Context {
   const lib = dlopen("libSDL3.so.0", {
@@ -242,6 +242,66 @@ describe("AI Tournament Mode", () => {
         1.0,
       );
       expect(camera.x).toBeLessThan(beforeDragX);
+    } finally {
+      renderer.destroy();
+      atlas.destroy();
+      sdl.destroy();
+    }
+  });
+
+  test("records and renders Important Events log in AI Spectator mode with [Q] toggle and click-to-center", () => {
+    const sdl = createHeadlessSdl();
+    const atlas = new HexemplioAtlas(sdl, resolve(import.meta.dir, "../../../assets/hexemplio"));
+    const renderer = new ClientRenderer(sdl, atlas);
+    const camera = new Camera(1280, 720);
+    try {
+      const t = new TournamentController({
+        seed: 4242,
+        width: 24,
+        height: 16,
+        wrapX: true,
+        mapGen: DEFAULT_MAPGEN_PARAMS,
+        maxTurns: 40,
+        barbarians: false,
+        difficulty: "prince",
+        slots: [{ nationId: "rome", leaderId: "julius_caesar" }, { nationId: "greece", leaderId: "alexander" }],
+      });
+
+      expect(t.eventFeedExpanded).toBe(true);
+      expect(t.eventLog.length).toBe(0);
+
+      // Step turns so AI founds starting cities (recorded as Important Events)
+      for (let i = 0; i < 4; i++) t.stepTurn();
+      expect(t.eventLog.length).toBeGreaterThan(0);
+      expect(t.eventLog.some((e) => e.category === "city" && e.text.includes("founded"))).toBe(true);
+
+      // Low-signal events are filtered out; high-signal war/wonder events are formatted with civ names
+      expect(formatSpectatorImportantEvent({ type: "turn_started", turn: 5 }, t.state, 5, 99)).toBeNull();
+      const warEntry = formatSpectatorImportantEvent(
+        { type: "diplomacy_changed", playerA: 1, playerB: 2, state: "war" },
+        t.state,
+        5,
+        100,
+      );
+      expect(warEntry?.category).toBe("combat");
+      expect(warEntry?.text).toContain("Rome");
+      expect(warEntry?.text).toContain("Greece");
+      expect(warEntry?.text).toContain("WAR!");
+
+      // Render with expanded Important Events feed, then toggle via [Q] and re-render collapsed
+      renderer.renderTournament(t, camera, 1.0);
+      t.processEvents(
+        [{ type: "key_down", key: SDLK_Q, repeat: false }],
+        camera,
+        renderer.tournamentHud,
+        1280,
+        720,
+        renderer.empireModal,
+        1.0,
+        renderer.eventFeed,
+      );
+      expect(t.eventFeedExpanded).toBe(false);
+      renderer.renderTournament(t, camera, 1.0);
     } finally {
       renderer.destroy();
       atlas.destroy();

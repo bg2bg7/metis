@@ -370,6 +370,7 @@ export class EventFeedRenderer {
     viewportW: number,
     topBarH: number,
     drawText: DrawTextFn,
+    title = "Turn Events",
   ): void {
     this.hitBoxes = [];
     const sdl = this.sdl;
@@ -438,7 +439,7 @@ export class EventFeedRenderer {
     const hideW = Math.max(68, Math.ceil(measureText(drawText, "Hide [Q]", "small").w) + 14);
     const hideX = x + w - hideW - 6;
     const hideY = y + 4;
-    drawText(`Turn Events (${entries.length})`, x + 10, y, 250, 235, 175, "body", {
+    drawText(`${title} (${entries.length})`, x + 10, y, 250, 235, 175, "body", {
       maxWidth: Math.max(60, hideX - (x + 14)),
       centerHeight: 30,
       shrinkToFit: true,

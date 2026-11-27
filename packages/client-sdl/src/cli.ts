@@ -410,6 +410,7 @@ async function main(): Promise<void> {
         uiH,
         renderer.empireModal,
         scale,
+        renderer.eventFeed,
       );
       if (tres.quit) {
         cleanupAndExit();

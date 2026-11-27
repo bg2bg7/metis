@@ -18,8 +18,10 @@ import {
 import type { PlayerAgent } from "@arete/protocol";
 import {
   BARBARIAN_PLAYER_ID,
+  BUILDINGS,
   DEFAULT_DIFFICULTY,
   DIFFICULTY_PRESETS,
+  GOVERNMENTS,
   LEADERS,
   NATIONS,
   resolveDifficultyId,
@@ -30,6 +32,7 @@ import {
 } from "@arete/shared";
 import type { DrawTextFn } from "./city-modal";
 import { EmpireModalState, type EmpireModalRenderer } from "./empire-modal";
+import type { EventFeedRenderer, EventLogEntry } from "./event-feed";
 import type { Camera } from "./hex-projection";
 import { getMinimapRect, minimapPixelToHex } from "./minimap";
 import {
@@ -40,6 +43,7 @@ import {
   SDLK_F9,
   SDLK_N,
   SDLK_O,
+  SDLK_Q,
   SDLK_RIGHT,
   SDLK_S,
   SDLK_SPACE,
@@ -96,6 +100,149 @@ export const TOURNAMENT_TOP_BAR_H = 42;
 export const TOURNAMENT_BOTTOM_BAR_H = 74;
 
 const SPEEDS: readonly TournamentSpeed[] = [1, 2, 4, 0];
+const MAX_TOURNAMENT_EVENT_LOG = 200;
+
+function spectatorCivLabel(state: GameState, playerId: number): string {
+  if (playerId === BARBARIAN_PLAYER_ID) return "Barbarians";
+  const p = state.players.get(playerId);
+  if (!p) return `Civ ${playerId}`;
+  return p.nationId ? NATIONS[p.nationId].name : p.name;
+}
+
+/**
+ * Formats high-signal geopolitical & strategic events for AI Spectator mode.
+ * Filters out routine per-turn spam (unit movement, routine builds, minor combat)
+ * so spectators see headline milestones with full civ names and click-to-center coordinates.
+ */
+export function formatSpectatorImportantEvent(
+  ev: GameEvent,
+  state: GameState,
+  turn: number,
+  id: number,
+): EventLogEntry | null {
+  switch (ev.type) {
+    case "city_founded":
+      return {
+        id,
+        turn,
+        category: "city",
+        text: `${spectatorCivLabel(state, ev.ownerId)} founded ${ev.name}`,
+        coord: ev.coord,
+      };
+    case "city_captured": {
+      const city = state.cities.get(ev.cityId);
+      const cName = city?.name ?? `City #${ev.cityId}`;
+      return {
+        id,
+        turn,
+        category: "combat",
+        text: `${spectatorCivLabel(state, ev.newOwnerId)} captured ${cName} from ${spectatorCivLabel(state, ev.oldOwnerId)}!`,
+        ...(city ? { coord: { col: city.col, row: city.row } } : {}),
+      };
+    }
+    case "wonder_built": {
+      const city = state.cities.get(ev.cityId);
+      return {
+        id,
+        turn,
+        category: "city",
+        text: `${spectatorCivLabel(state, ev.ownerId)} built ${BUILDINGS[ev.buildingId].name}!`,
+        ...(city ? { coord: { col: city.col, row: city.row } } : {}),
+      };
+    }
+    case "first_contact":
+      return {
+        id,
+        turn,
+        category: "diplo",
+        text: `${spectatorCivLabel(state, ev.playerA)} met ${spectatorCivLabel(state, ev.playerB)}`,
+      };
+    case "diplomacy_changed": {
+      const a = spectatorCivLabel(state, ev.playerA);
+      const b = spectatorCivLabel(state, ev.playerB);
+      const label = ev.state === "war" ? "WAR!" : ev.state.replace(/_/g, " ").toUpperCase();
+      return {
+        id,
+        turn,
+        category: ev.state === "war" ? "combat" : "diplo",
+        text: `${a} & ${b}: ${label}`,
+      };
+    }
+    case "government_changed":
+      return {
+        id,
+        turn,
+        category: "info",
+        text: `${spectatorCivLabel(state, ev.playerId)} adopted ${GOVERNMENTS[ev.government].name}`,
+      };
+    case "nuke_detonated":
+      return {
+        id,
+        turn,
+        category: "combat",
+        text: ev.interceptedBySdi
+          ? "Nuclear missile intercepted by SDI!"
+          : `Nuclear strike! ${ev.destroyedUnitIds.length} units destroyed`,
+        coord: ev.coord,
+      };
+    case "spaceship_launched":
+      return {
+        id,
+        turn,
+        category: "world",
+        text: `${spectatorCivLabel(state, ev.playerId)} launched spaceship (ETA T${ev.arrivalTurn})!`,
+      };
+    case "player_eliminated":
+      return {
+        id,
+        turn,
+        category: "world",
+        text: `${spectatorCivLabel(state, ev.playerId)} has been eliminated!`,
+      };
+    case "city_disaster":
+      return {
+        id,
+        turn,
+        category: "world",
+        text: ev.detail,
+        coord: ev.coord,
+      };
+    case "global_warming":
+      return {
+        id,
+        turn,
+        category: "world",
+        text: `Global Warming! ${ev.changedTiles} tiles degraded`,
+      };
+    case "nuclear_winter":
+      return {
+        id,
+        turn,
+        category: "world",
+        text: `Nuclear Winter! ${ev.changedTiles} tiles cooled`,
+      };
+    case "barbarian_camp_cleared":
+      return {
+        id,
+        turn,
+        category: "world",
+        text: `${spectatorCivLabel(state, ev.playerId)} cleared Barbarian Camp (+${ev.gold}g)`,
+        coord: ev.coord,
+      };
+    case "game_over": {
+      const winner = ev.winnerId != null ? spectatorCivLabel(state, ev.winnerId) : "None";
+      const vType = ev.victoryType ? ev.victoryType.replace(/_/g, " ").toUpperCase() : "END";
+      return {
+        id,
+        turn,
+        category: "world",
+        text: `Game Over (${vType}) — Winner: ${winner}!`,
+      };
+    }
+    default:
+      return null;
+  }
+}
 
 /**
  * Live forward-only AI-only Tournament spectator controller.
@@ -118,7 +265,11 @@ export class TournamentController {
   playing = false;
   speed: TournamentSpeed = 1;
   statusMessage = "";
+  eventLog: EventLogEntry[] = [];
+  eventFeedExpanded = true;
+  eventFeedScroll = 0;
 
+  private nextEventId = 1;
   private lastStepAtMs = 0;
   private draggingMap = false;
   private draggingMinimap = false;
@@ -245,6 +396,18 @@ export class TournamentController {
     return this.speed === 0 ? "Max" : `${this.speed}x`;
   }
 
+  toggleEventFeed(): void {
+    this.eventFeedExpanded = !this.eventFeedExpanded;
+    if (this.eventFeedExpanded) {
+      this.eventFeedScroll = 0;
+    }
+  }
+
+  scrollEventFeed(delta: number): void {
+    const maxScroll = Math.max(0, this.eventLog.length - 1);
+    this.eventFeedScroll = Math.max(0, Math.min(maxScroll, this.eventFeedScroll + delta));
+  }
+
   /** Advances the live AI-only match by 1 full simultaneous WeGo turn. */
   stepTurn(): boolean {
     if (this.state.gameOver) {
@@ -267,8 +430,19 @@ export class TournamentController {
     }
 
     const turnNumber = this.state.turn;
-    resolveTurn(this.state, turnOrders);
+    const { events } = resolveTurn(this.state, turnOrders);
     this.recorder.recordTurn(turnNumber, turnOrders, this.state);
+
+    for (const ev of events) {
+      const entry = formatSpectatorImportantEvent(ev, this.state, turnNumber, this.nextEventId);
+      if (entry) {
+        this.nextEventId++;
+        this.eventLog.unshift(entry);
+        if (this.eventLog.length > MAX_TOURNAMENT_EVENT_LOG) {
+          this.eventLog.pop();
+        }
+      }
+    }
 
     if (this.state.gameOver) {
       this.playing = false;
@@ -349,6 +523,7 @@ export class TournamentController {
     uiH: number,
     empireModal?: EmpireModalRenderer,
     uiScale = 1.0,
+    eventFeed?: EventFeedRenderer,
   ): { quit: boolean; exitTournament: boolean } {
     const view = this.getCurrentView();
     const miniRect = getMinimapRect(uiW, uiH, TOURNAMENT_BOTTOM_BAR_H);
@@ -411,9 +586,15 @@ export class TournamentController {
             this.toggleOmniscient();
           } else if (ev.key === SDLK_F) {
             this.toggleObserverFog();
+          } else if (ev.key === SDLK_Q) {
+            this.toggleEventFeed();
           }
         }
       } else if (ev.type === "mouse_wheel") {
+        if (eventFeed && this.eventFeedExpanded && eventFeed.isInside(ev.mouseX, ev.mouseY)) {
+          this.scrollEventFeed(ev.y > 0 ? -1 : 1);
+          continue;
+        }
         camera.zoomAt(ev.y > 0 ? 1.12 : 0.89, camera.viewportW / 2, camera.viewportH / 2, view.topology);
       } else if (ev.type === "mouse_down" && ev.button === 1) {
         const hit = hud.hitTest(ev.x, ev.y);
@@ -421,6 +602,14 @@ export class TournamentController {
           const res = this.handleHit(hit);
           if (res.exit) return { quit: false, exitTournament: true };
           continue;
+        }
+        if (eventFeed) {
+          const feedHit = eventFeed.hitTest(ev.x, ev.y);
+          if (feedHit) {
+            if (feedHit.kind === "toggle") this.toggleEventFeed();
+            else if (feedHit.kind === "center") camera.centerOn(feedHit.coord, view.topology);
+            continue;
+          }
         }
         const miniHex = minimapPixelToHex(ev.x, ev.y, miniRect, view.topology);
         if (miniHex) {

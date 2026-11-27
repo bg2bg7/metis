@@ -63,6 +63,7 @@ import { StackPanelRenderer } from "./stack-panel";
 import { TechModalRenderer } from "./tech-modal";
 import {
   TOURNAMENT_BOTTOM_BAR_H,
+  TOURNAMENT_TOP_BAR_H,
   TournamentHudRenderer,
   type TournamentController,
 } from "./tournament-mode";
@@ -564,6 +565,15 @@ export class ClientRenderer {
     sdl.setRenderScale(scale);
     this.minimap.render(view, camera, TOURNAMENT_BOTTOM_BAR_H, this.drawText, uiW, uiH);
     this.tournamentHud.render(tournament, uiW, uiH, this.drawText);
+    this.eventFeed.render(
+      tournament.eventLog,
+      tournament.eventFeedExpanded,
+      tournament.eventFeedScroll,
+      uiW,
+      TOURNAMENT_TOP_BAR_H,
+      this.drawText,
+      "Important Events",
+    );
     if (tournament.empireModal.open) {
       this.empireModal.render(
         view,

@@ -49,7 +49,13 @@ export class ReplayRecorder {
   constructor(config: GameConfig, players: readonly PlayerSetup[], initialState: GameState) {
     this.createdAt = new Date().toISOString();
     this.config = { ...config };
-    this.players = players.map((p) => ({ id: p.id, name: p.name, isBot: p.isBot }));
+    this.players = players.map((p) => ({
+      id: p.id,
+      name: p.name,
+      isBot: p.isBot,
+      ...(p.nationId ? { nationId: p.nationId } : {}),
+      ...(p.leaderId ? { leaderId: p.leaderId } : {}),
+    }));
     this.initialStateHash = hashGameState(initialState);
   }
 
@@ -138,7 +144,13 @@ export function parseReplayLog(rawJson: string): GameReplayLog {
     version: REPLAY_FORMAT_VERSION,
     createdAt: typeof raw.createdAt === "string" ? raw.createdAt : new Date().toISOString(),
     config: { ...raw.config },
-    players: raw.players.map((p) => ({ id: p.id, name: p.name, isBot: p.isBot })),
+    players: raw.players.map((p) => ({
+      id: p.id,
+      name: p.name,
+      isBot: p.isBot,
+      ...(p.nationId ? { nationId: p.nationId } : {}),
+      ...(p.leaderId ? { leaderId: p.leaderId } : {}),
+    })),
     initialStateHash: raw.initialStateHash,
     turns: validatedTurns,
   };

@@ -44,6 +44,7 @@ import { UI_THEME, wrapTextToWidth } from "./ui-theme";
 export type MenuScreen =
   | "main_menu"
   | "new_game"
+  | "ai_tournament"
   | "multiplayer_host"
   | "multiplayer_join"
   | "load_game"
@@ -110,6 +111,18 @@ export type LobbyLaunchAction =
   | {
       readonly kind: "open_replay";
       readonly path: string;
+    }
+  | {
+      readonly kind: "start_tournament";
+      readonly seed: number;
+      readonly width: number;
+      readonly height: number;
+      readonly wrapX: boolean;
+      readonly mapGen: MapGenParams;
+      readonly maxTurns: number;
+      readonly barbarians: boolean;
+      readonly difficulty: DifficultyId;
+      readonly slots: readonly { readonly nationId?: NationId; readonly leaderId?: LeaderId }[];
     };
 
 export type LobbyHit =
@@ -137,6 +150,9 @@ export type LobbyHit =
   | { readonly kind: "cycle_leader"; readonly delta: number }
   | { readonly kind: "bots_delta"; readonly delta: number }
   | { readonly kind: "total_players_delta"; readonly delta: number }
+  | { readonly kind: "tournament_players_delta"; readonly delta: number }
+  | { readonly kind: "tournament_slot_nation"; readonly slot: number; readonly delta: number }
+  | { readonly kind: "tournament_slot_leader"; readonly slot: number; readonly delta: number }
   | { readonly kind: "select_file"; readonly path: string }
   | { readonly kind: "refresh_files" }
   | { readonly kind: "launch" };
@@ -200,6 +216,13 @@ export class LobbyController {
   difficulty: DifficultyId = DEFAULT_DIFFICULTY;
   maxTurns = 250;
   barbarians = true;
+
+  // AI Tournament
+  tournamentPlayers = 4;
+  tournamentSlots: Array<{ nationId: NationId | null; leaderId: LeaderId | null }> = Array.from(
+    { length: 8 },
+    () => ({ nationId: null, leaderId: null }),
+  );
 
   // Multiplayer
   hostPortText = "7777";
@@ -426,6 +449,25 @@ export class LobbyController {
       };
     }
 
+    if (this.screen === "ai_tournament") {
+      const slots = this.tournamentSlots.slice(0, this.tournamentPlayers).map((s) => ({
+        ...(s.nationId ? { nationId: s.nationId } : {}),
+        ...(s.leaderId ? { leaderId: s.leaderId } : {}),
+      }));
+      return {
+        kind: "start_tournament",
+        seed,
+        width: dims.width,
+        height: dims.height,
+        wrapX: dims.wrapX,
+        mapGen,
+        maxTurns: this.maxTurns,
+        barbarians: this.barbarians,
+        difficulty: this.difficulty,
+        slots,
+      };
+    }
+
     if (this.screen === "multiplayer_host") {
       const port = Number.parseInt(this.hostPortText, 10);
       if (!Number.isInteger(port) || port < 1024 || port > 65535) {
@@ -542,6 +584,30 @@ export class LobbyController {
       case "total_players_delta":
         this.adjustTotalPlayers(hit.delta);
         return { quit: false, launch: null };
+      case "tournament_players_delta":
+        this.tournamentPlayers = Math.max(2, Math.min(8, this.tournamentPlayers + hit.delta));
+        return { quit: false, launch: null };
+      case "tournament_slot_nation": {
+        const slot = this.tournamentSlots[hit.slot];
+        if (slot) {
+          const opts: Array<NationId | null> = [null, ...NATION_IDS];
+          const idx = opts.indexOf(slot.nationId);
+          slot.nationId = opts[(idx + hit.delta + opts.length) % opts.length] ?? null;
+          slot.leaderId = slot.nationId ? (getLeadersForNation(slot.nationId)[0]?.id ?? null) : null;
+        }
+        return { quit: false, launch: null };
+      }
+      case "tournament_slot_leader": {
+        const slot = this.tournamentSlots[hit.slot];
+        if (slot && slot.nationId) {
+          const leaders = getLeadersForNation(slot.nationId).map((l) => l.id);
+          if (leaders.length > 0) {
+            const idx = slot.leaderId ? Math.max(0, leaders.indexOf(slot.leaderId)) : 0;
+            slot.leaderId = leaders[(idx + hit.delta + leaders.length) % leaders.length] ?? leaders[0]!;
+          }
+        }
+        return { quit: false, launch: null };
+      }
       case "select_file":
         this.filePath = hit.path;
         return { quit: false, launch: null };
@@ -932,6 +998,7 @@ export class LobbyRenderer {
 
     const items: Array<{ label: string; hit: LobbyHit; primary?: boolean; danger?: boolean }> = [
       { label: "New Game", hit: { kind: "nav", screen: "new_game" }, primary: true },
+      { label: "AI Tournament (Spectate)", hit: { kind: "nav", screen: "ai_tournament" } },
       { label: "Multiplayer (Host / Join)", hit: { kind: "nav", screen: "multiplayer_host" } },
       { label: "Load Saved Game", hit: { kind: "nav", screen: "load_game" } },
       { label: "Replay Viewer", hit: { kind: "nav", screen: "replays" } },
@@ -942,7 +1009,7 @@ export class LobbyRenderer {
 
     const bx = cx + 44;
     const bw = cardW - 88;
-    let by = cy + 108;
+    let by = cy + 102;
     for (const item of items) {
       const bg: [number, number, number] = item.primary
         ? [42, 104, 68]
@@ -954,8 +1021,8 @@ export class LobbyRenderer {
         : item.danger
           ? [210, 115, 122]
           : [98, 132, 184];
-      this.drawBtn(bx, by, bw, 42, item.label, bg, border, item.hit, drawText, 20);
-      by += 52;
+      this.drawBtn(bx, by, bw, 38, item.label, bg, border, item.hit, drawText, 20);
+      by += 46;
     }
 
     drawText(lobby.statusMessage, cx + 32, cy + cardH - 34, 175, 195, 220);
@@ -980,7 +1047,10 @@ export class LobbyRenderer {
       return;
     }
 
-    const isWide = lobby.screen === "new_game" || lobby.screen === "multiplayer_host";
+    const isWide =
+      lobby.screen === "new_game" ||
+      lobby.screen === "ai_tournament" ||
+      lobby.screen === "multiplayer_host";
     const cardW = Math.min(isWide ? 940 : 720, viewportW - 36);
     const cardH = Math.min(isWide ? 560 : 480, viewportH - 36);
     const cx = Math.floor((viewportW - cardW) / 2);
@@ -995,11 +1065,13 @@ export class LobbyRenderer {
     const title =
       lobby.screen === "new_game"
         ? "New Game Setup"
-        : lobby.screen === "multiplayer_host" || lobby.screen === "multiplayer_join"
-          ? "Multiplayer"
-          : lobby.screen === "replays"
-            ? "Replay Viewer"
-            : "Load Saved Game";
+        : lobby.screen === "ai_tournament"
+          ? "AI Tournament Setup"
+          : lobby.screen === "multiplayer_host" || lobby.screen === "multiplayer_join"
+            ? "Multiplayer"
+            : lobby.screen === "replays"
+              ? "Replay Viewer"
+              : "Load Saved Game";
     drawText(`ARETE — ${title}`, cx + 22, cy + 16, 250, 235, 165);
 
     this.drawBtn(
@@ -1133,6 +1205,70 @@ export class LobbyRenderer {
 
       // Right column: Map Generation
       this.renderMapGenPanel(lobby, rightX, contentY, rightW, drawText);
+    } else if (lobby.screen === "ai_tournament") {
+      const leftX = cx + 24;
+      const leftW = Math.floor((cardW - 76) * 0.45);
+      const rightX = leftX + leftW + 28;
+      const rightW = cardW - 48 - leftW - 28;
+
+      sdl.setDrawColor(52, 68, 96, 255);
+      sdl.drawLine(leftX + leftW + 14, contentY, leftX + leftW + 14, cy + cardH - 76);
+
+      let y = contentY;
+      drawText("TOURNAMENT ROSTER", leftX, y, 250, 225, 150);
+      y += 24;
+
+      drawText("AI Civs:", leftX, y + 4, 190, 208, 232);
+      this.drawBtn(leftX + 92, y, 28, 24, "-", [48, 58, 78], [130, 155, 195], { kind: "tournament_players_delta", delta: -1 }, drawText, 10);
+      drawText(`${lobby.tournamentPlayers}`, leftX + 128, y + 4, 240, 245, 255);
+      this.drawBtn(leftX + 150, y, 28, 24, "+", [48, 58, 78], [130, 155, 195], { kind: "tournament_players_delta", delta: 1 }, drawText, 10);
+
+      const diffPreset = DIFFICULTY_PRESETS[lobby.difficulty];
+      this.drawBtn(leftX + 190, y, 24, 24, "<", [48, 58, 78], [130, 155, 195], { kind: "cycle_difficulty", delta: -1 }, drawText, 8);
+      drawText(diffPreset.name, leftX + 218, y + 4, 250, 225, 130, "small", { maxWidth: Math.max(40, leftW - 246), align: "center" });
+      this.drawBtn(leftX + leftW - 24, y, 24, 24, ">", [48, 58, 78], [130, 155, 195], { kind: "cycle_difficulty", delta: 1 }, drawText, 8);
+      y += 30;
+
+      this.drawBtn(leftX, y, Math.floor(leftW * 0.48), 24, `Turns: ${lobby.maxTurns}`, [42, 54, 76], [115, 145, 195], { kind: "cycle_max_turns" }, drawText, 8);
+      this.drawBtn(
+        leftX + Math.floor(leftW * 0.52),
+        y,
+        Math.floor(leftW * 0.48),
+        24,
+        `Barbarians: ${lobby.barbarians ? "On" : "Off"}`,
+        lobby.barbarians ? [42, 86, 76] : [58, 38, 46],
+        lobby.barbarians ? [115, 224, 178] : [185, 110, 120],
+        { kind: "toggle_barbarians" },
+        drawText,
+        8,
+      );
+      y += 32;
+
+      // Per-slot Nation / Leader pickers
+      for (let i = 0; i < lobby.tournamentPlayers; i++) {
+        const slot = lobby.tournamentSlots[i]!;
+        const natLabel = slot.nationId ? NATIONS[slot.nationId].name : "Random";
+        const ldrLabel = slot.leaderId ? LEADERS[slot.leaderId].name : "Random";
+        drawText(`AI ${i + 1}:`, leftX, y + 4, 175, 195, 220, "small");
+        const nx = leftX + 42;
+        const nw = Math.floor((leftW - 48) * 0.5);
+        this.drawBtn(nx, y, 22, 22, "<", [42, 52, 74], [110, 140, 185], { kind: "tournament_slot_nation", slot: i, delta: -1 }, drawText, 6);
+        drawText(natLabel, nx + 24, y + 4, 235, 242, 255, "small", { maxWidth: Math.max(24, nw - 48), align: "center", shrinkToFit: true });
+        this.drawBtn(nx + nw - 22, y, 22, 22, ">", [42, 52, 74], [110, 140, 185], { kind: "tournament_slot_nation", slot: i, delta: 1 }, drawText, 6);
+
+        const lx = nx + nw + 6;
+        const lw = leftW - 48 - nw;
+        if (slot.nationId) {
+          this.drawBtn(lx, y, 22, 22, "<", [42, 52, 74], [110, 140, 185], { kind: "tournament_slot_leader", slot: i, delta: -1 }, drawText, 6);
+          drawText(ldrLabel, lx + 24, y + 4, 245, 225, 150, "small", { maxWidth: Math.max(24, lw - 48), align: "center", shrinkToFit: true });
+          this.drawBtn(lx + lw - 22, y, 22, 22, ">", [42, 52, 74], [110, 140, 185], { kind: "tournament_slot_leader", slot: i, delta: 1 }, drawText, 6);
+        } else {
+          drawText("Random Leader", lx + 4, y + 4, 140, 158, 184, "small", { maxWidth: lw, align: "center" });
+        }
+        y += 28;
+      }
+
+      this.renderMapGenPanel(lobby, rightX, contentY, rightW, drawText);
     } else if (lobby.screen === "multiplayer_host" || lobby.screen === "multiplayer_join") {
       // Sub-mode tabs (Host vs Join)
       const tabW = 180;
@@ -1257,13 +1393,15 @@ export class LobbyRenderer {
     const launchLabel =
       lobby.screen === "new_game"
         ? "Start Game [Enter]"
-        : lobby.screen === "multiplayer_host"
-          ? "Host & Join Server [Enter]"
-          : lobby.screen === "multiplayer_join"
-            ? "Connect to Server [Enter]"
-            : lobby.screen === "replays" || lobby.filePath.endsWith(".arete-replay.json")
-              ? "Open Replay Viewer [Enter]"
-              : "Load Saved Game [Enter]";
+        : lobby.screen === "ai_tournament"
+          ? "Start Tournament [Enter]"
+          : lobby.screen === "multiplayer_host"
+            ? "Host & Join Server [Enter]"
+            : lobby.screen === "multiplayer_join"
+              ? "Connect to Server [Enter]"
+              : lobby.screen === "replays" || lobby.filePath.endsWith(".arete-replay.json")
+                ? "Open Replay Viewer [Enter]"
+                : "Load Saved Game [Enter]";
     this.drawBtn(
       cx + cardW - 262,
       cy + cardH - 54,

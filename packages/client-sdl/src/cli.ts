@@ -22,6 +22,7 @@ import { WorldGenController } from "./worldgen-screen";
 import { ClientRenderer } from "./renderer";
 import { ReplayViewerController } from "./replay-viewer";
 import { SDLK_F11, Sdl3Context, type SdlEvent } from "./sdl3";
+import { TournamentController, type TournamentConfig } from "./tournament-mode";
 
 function getArg(name: string, fallback: string): string {
   const idx = process.argv.indexOf(`--${name}`);
@@ -62,7 +63,7 @@ function rollDifferentSeed(previousSeed: number): number {
 }
 
 function launchSession(
-  action: Exclude<LobbyLaunchAction, { readonly kind: "open_replay" }>,
+  action: Exclude<LobbyLaunchAction, { readonly kind: "open_replay" } | { readonly kind: "start_tournament" }>,
   camera: Camera,
   audio: AudioManager,
   persistedOptions: Readonly<ClientOptions>,
@@ -275,11 +276,20 @@ async function main(): Promise<void> {
 
   let session: ActiveSession | null = null;
   let replayViewer: ReplayViewerController | null = null;
+  let tournament: TournamentController | null = null;
   let lobby: LobbyController | null = null;
   let worldgen: WorldGenController | null = null;
   const lobbyCivilopedia = new CivilopediaState();
   let returnToMenuRequested = false;
   let regenerateRequested = false;
+
+  const launchTournament = (cfg: TournamentConfig): TournamentController => {
+    const t = new TournamentController(cfg);
+    const v = t.getCurrentView();
+    const firstUnit = v.units.find((u) => u.ownerId === v.self.id) ?? v.units[0];
+    if (firstUnit) camera.centerOn({ col: firstUnit.col, row: firstUnit.row }, v.topology);
+    return t;
+  };
 
   const wireSessionCallbacks = (s: ActiveSession) => {
     s.controller.onReturnToMainMenu = () => {
@@ -315,6 +325,19 @@ async function main(): Promise<void> {
   } else if (loadPath) {
     session = launchSession({ kind: "load_save", playerName, path: loadPath }, camera, audio, clientOptions);
     wireSessionCallbacks(session);
+  } else if (hasFlag("tournament")) {
+    const aiCount = Math.max(2, Math.min(8, hasFlag("bots") ? botCount : 4));
+    tournament = launchTournament({
+      seed,
+      width,
+      height,
+      wrapX: true,
+      mapGen: directMapGen,
+      maxTurns: 250,
+      barbarians: true,
+      difficulty: difficultyArg,
+      slots: Array.from({ length: aiCount }, () => ({})),
+    });
   } else if (hasFlag("worldgen")) {
     worldgen = new WorldGenController({
       playerName,
@@ -324,7 +347,7 @@ async function main(): Promise<void> {
     });
     sdl.startTextInput();
   } else if (hasDirectLaunch) {
-    const initialAction: Exclude<LobbyLaunchAction, { readonly kind: "open_replay" }> = connectUrl
+    const initialAction: Exclude<LobbyLaunchAction, { readonly kind: "open_replay" } | { readonly kind: "start_tournament" }> = connectUrl
       ? { kind: "join_server", playerName, url: connectUrl }
       : {
           kind: "start_local",
@@ -361,6 +384,44 @@ async function main(): Promise<void> {
   const loop = () => {
     if (!running) return;
     const events = sdl.pollEvents();
+
+    if (tournament) {
+      for (const ev of events) {
+        if (ev.type === "key_down" && !ev.repeat && ev.key === SDLK_F11) {
+          clientOptions.fullscreen = !clientOptions.fullscreen;
+          sdl.setFullscreen(clientOptions.fullscreen);
+          saveClientConfig(clientOptions);
+          const sz = sdl.getWindowSize();
+          camera.resize(sz.w, sz.h);
+        }
+      }
+      tournament.tick();
+      const scale = Math.max(0.75, Math.min(2.0, clientOptions.uiScale));
+      const uiW = Math.floor(camera.viewportW / scale);
+      const uiH = Math.floor(camera.viewportH / scale);
+      const tres = tournament.processEvents(
+        scaleEvents(events, scale),
+        camera,
+        renderer.tournamentHud,
+        uiW,
+        uiH,
+        renderer.empireModal,
+      );
+      if (tres.quit) {
+        cleanupAndExit();
+        return;
+      }
+      if (tres.exitTournament) {
+        tournament = null;
+        lobby = new LobbyController();
+        lobby.playerName = playerName;
+        sdl.startTextInput();
+      } else {
+        renderer.renderTournament(tournament, camera, clientOptions.uiScale);
+      }
+      setTimeout(loop, 16);
+      return;
+    }
 
     if (replayViewer) {
       for (const ev of events) {
@@ -419,7 +480,7 @@ async function main(): Promise<void> {
         worldgen = null;
         lobby = new LobbyController();
         lobby.playerName = name;
-      } else if (wres.launch && wres.launch.kind !== "open_replay") {
+      } else if (wres.launch && wres.launch.kind !== "open_replay" && wres.launch.kind !== "start_tournament") {
         try {
           session = launchSession(wres.launch, camera, audio, clientOptions);
           wireSessionCallbacks(session);
@@ -488,6 +549,18 @@ async function main(): Promise<void> {
         try {
           if (res.launch.kind === "open_replay") {
             replayViewer = launchReplay(res.launch.path, camera);
+          } else if (res.launch.kind === "start_tournament") {
+            tournament = launchTournament({
+              seed: res.launch.seed,
+              width: res.launch.width,
+              height: res.launch.height,
+              wrapX: res.launch.wrapX,
+              mapGen: res.launch.mapGen,
+              maxTurns: res.launch.maxTurns,
+              barbarians: res.launch.barbarians,
+              difficulty: res.launch.difficulty,
+              slots: res.launch.slots,
+            });
           } else {
             session = launchSession(res.launch, camera, audio, clientOptions);
             wireSessionCallbacks(session);

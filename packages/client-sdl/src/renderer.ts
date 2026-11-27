@@ -62,6 +62,11 @@ import { SpyModalRenderer } from "./spy-modal";
 import { StackPanelRenderer } from "./stack-panel";
 import { TechModalRenderer } from "./tech-modal";
 import {
+  TOURNAMENT_BOTTOM_BAR_H,
+  TournamentHudRenderer,
+  type TournamentController,
+} from "./tournament-mode";
+import {
   drawPillBadge,
   drawTooltipBox,
   fitTextToWidth,
@@ -392,6 +397,7 @@ export class ClientRenderer {
   readonly lobbyRenderer: LobbyRenderer;
   readonly worldGenRenderer: WorldGenRenderer;
   readonly replayHud: ReplayHudRenderer;
+  readonly tournamentHud: TournamentHudRenderer;
   hudButtons: HudButtonRect[] = [];
 
   constructor(sdl: Sdl3Context, atlas: HexemplioAtlas) {
@@ -413,6 +419,7 @@ export class ClientRenderer {
     this.lobbyRenderer = new LobbyRenderer(sdl);
     this.worldGenRenderer = new WorldGenRenderer(sdl, atlas);
     this.replayHud = new ReplayHudRenderer(sdl);
+    this.tournamentHud = new TournamentHudRenderer(sdl);
   }
 
   clearTextCache(): void {
@@ -506,6 +513,65 @@ export class ClientRenderer {
         uiH,
         this.drawText,
         replay.pov === "observer",
+      );
+    }
+    sdl.setRenderScale(1.0);
+    sdl.present();
+  }
+
+  renderTournament(tournament: TournamentController, camera: Camera, uiScale = 1.0): void {
+    const sdl = this.sdl;
+    sdl.setRenderScale(1.0);
+    sdl.setDrawColor(14, 18, 26, 255);
+    sdl.clear();
+
+    const view = tournament.getCurrentView();
+    const scale = Math.max(0.75, Math.min(2.0, uiScale));
+    const readOnlyController = {
+      options: {
+        showTileBorders: false,
+        showNationalBorders: true,
+        showMinimap: true,
+        transparentPlanningArrows: false,
+        soundEnabled: false,
+        soundVolume: 0.8,
+        uiScale: scale,
+        fullscreen: false,
+      },
+      selectedUnitId: null,
+      selectedCityId: null,
+      openCityModalId: null,
+      techModalOpen: false,
+      optionsModalOpen: false,
+      keybindsModalOpen: false,
+      govModalOpen: false,
+      diploModalOpen: false,
+      spaceModalOpen: false,
+      spyModal: null,
+      investigatedCity: null,
+      recentMapMarkers: [],
+      hoveredHex: null,
+      hoverPath: [],
+      hoverOdds: null,
+      getUnitPlans: () => new Map(),
+      getSelectedUnit: () => null,
+    } as unknown as ClientController;
+
+    this.renderMap(view, readOnlyController, camera);
+
+    const uiW = Math.floor(camera.viewportW / scale);
+    const uiH = Math.floor(camera.viewportH / scale);
+    sdl.setRenderScale(scale);
+    this.minimap.render(view, camera, TOURNAMENT_BOTTOM_BAR_H, this.drawText, uiW, uiH);
+    this.tournamentHud.render(tournament, uiW, uiH, this.drawText);
+    if (tournament.empireModal.open) {
+      this.empireModal.render(
+        view,
+        tournament.empireModal,
+        uiW,
+        uiH,
+        this.drawText,
+        tournament.pov === "observer",
       );
     }
     sdl.setRenderScale(1.0);

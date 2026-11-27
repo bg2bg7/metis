@@ -19,12 +19,12 @@ import {
   type UnitOrder,
   type UnitView,
   type WorkerTaskKind,
-} from "@arete/engine";
+} from "@metis/engine";
 import {
   PROTOCOL_VERSION,
   type ClientTransport,
   type ServerMessage,
-} from "@arete/protocol";
+} from "@metis/protocol";
 import {
   BUILDINGS,
   getAvailableTechs,
@@ -48,7 +48,7 @@ import {
   type SpecialistId,
   type TechId,
   type UnitTypeId,
-} from "@arete/shared";
+} from "@metis/shared";
 import type { SoundEffectId } from "./audio";
 import { CivilopediaState } from "./civilopedia-modal";
 import { EmpireModalState, type EmpireModalTab } from "./empire-modal";

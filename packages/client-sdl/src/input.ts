@@ -1,4 +1,4 @@
-import { canResearchTech } from "@arete/shared";
+import { canResearchTech } from "@metis/shared";
 import type { CityModalRenderer } from "./city-modal";
 import type { CivilopediaModalRenderer } from "./civilopedia-modal";
 import type { ClientController } from "./client-state";

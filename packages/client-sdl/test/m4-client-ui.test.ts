@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import { dlopen, FFIType } from "bun:ffi";
-import { ALL_UNIT_IDS } from "@arete/shared";
-import { createMemoryTransportPair } from "@arete/protocol";
-import { GameRoom } from "@arete/server";
+import { ALL_UNIT_IDS } from "@metis/shared";
+import { createMemoryTransportPair } from "@metis/protocol";
+import { GameRoom } from "@metis/server";
 import { HexemplioAtlas, UNIT_TAG } from "../src/atlas";
 import { ClientController } from "../src/client-state";
 import { Camera } from "../src/hex-projection";
@@ -23,7 +23,7 @@ describe("Milestone 4 SDL3 Client Assets, Extras, Rush-Buy & Spy Modal", () => {
   test("resolves all 57 unit sprites and all new Hexemplio extra sprites without missing tags", () => {
     setDummyHints();
     const assetsRoot = resolve(import.meta.dir, "../../../assets/hexemplio");
-    const sdl = Sdl3Context.create("Arete M4 Test", 1024, 768, null);
+    const sdl = Sdl3Context.create("Metis M4 Test", 1024, 768, null);
     const atlas = new HexemplioAtlas(sdl, assetsRoot);
 
     try {
@@ -57,7 +57,7 @@ describe("Milestone 4 SDL3 Client Assets, Extras, Rush-Buy & Spy Modal", () => {
   test("renders City Modal with Rush-Buy button and Spy Modal action picker headlessly", async () => {
     setDummyHints();
     const assetsRoot = resolve(import.meta.dir, "../../../assets/hexemplio");
-    const sdl = Sdl3Context.create("Arete M4 UI Test", 1280, 800, null);
+    const sdl = Sdl3Context.create("Metis M4 UI Test", 1280, 800, null);
     const atlas = new HexemplioAtlas(sdl, assetsRoot);
     const renderer = new ClientRenderer(sdl, atlas);
     const camera = new Camera(1280, 800);

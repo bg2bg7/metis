@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import { dlopen, FFIType } from "bun:ffi";
-import { ReplayRecorder } from "@arete/engine";
-import { createMemoryTransportPair } from "@arete/protocol";
-import { GameRoom } from "@arete/server";
+import { ReplayRecorder } from "@metis/engine";
+import { createMemoryTransportPair } from "@metis/protocol";
+import { GameRoom } from "@metis/server";
 import { HexemplioAtlas } from "../src/atlas";
 import { ClientController } from "../src/client-state";
 import { classifyUnitRole, EmpireModalState, GRAPH_METRICS } from "../src/empire-modal";
@@ -56,7 +56,7 @@ describe("Milestone 15 — Empire Advisors, Demographics & Graphs SDL3 Modal", (
     lib.symbols.SDL_SetHint(Buffer.from("SDL_RENDER_DRIVER\0"), Buffer.from("software\0"));
 
     const assetsRoot = resolve(import.meta.dir, "../../../assets/hexemplio");
-    const sdl = Sdl3Context.create("Arete M15 Empire Modal Test", 1180, 760, null);
+    const sdl = Sdl3Context.create("Metis M15 Empire Modal Test", 1180, 760, null);
     const atlas = new HexemplioAtlas(sdl, assetsRoot);
     const renderer = new ClientRenderer(sdl, atlas);
     const camera = new Camera(1180, 760);

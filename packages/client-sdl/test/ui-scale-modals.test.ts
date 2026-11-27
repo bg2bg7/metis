@@ -3,8 +3,8 @@ import { dlopen, FFIType } from "bun:ffi";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { createMemoryTransportPair } from "@arete/protocol";
-import { GameRoom } from "@arete/server";
+import { createMemoryTransportPair } from "@metis/protocol";
+import { GameRoom } from "@metis/server";
 import {
   Camera,
   clampUiScale,
@@ -65,7 +65,7 @@ describe("Responsive High-Res Modals, UI Scale Slider, Default Fullscreen & Unit
     expect(clampUiScale(1.37)).toBe(1.35);
     expect(matchKeybind(SDLK_F11, false, false)).toBe("toggle_fullscreen");
 
-    const dir = mkdtempSync(join(tmpdir(), "arete-uiscale-"));
+    const dir = mkdtempSync(join(tmpdir(), "metis-uiscale-"));
     tempDirs.push(dir);
     const cfgPath = join(dir, "client.json");
     const custom: ClientOptions = {

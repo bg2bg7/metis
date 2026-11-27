@@ -1,4 +1,4 @@
-import type { ResourceId, TerrainId, UnitTypeId } from "@arete/shared";
+import type { ResourceId, TerrainId, UnitTypeId } from "@metis/shared";
 import type { Pointer } from "bun:ffi";
 import type { Sdl3Context } from "./sdl3";
 import { loadHexemplioSpecs, type SpriteRect } from "./spec-parser";

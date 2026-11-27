@@ -1,5 +1,5 @@
-import type { EffectiveUnitPlan, UnitView } from "@arete/engine";
-import { SINGLE_MOVE, UNIT_TYPES } from "@arete/shared";
+import type { EffectiveUnitPlan, UnitView } from "@metis/engine";
+import { SINGLE_MOVE, UNIT_TYPES } from "@metis/shared";
 import type { DrawTextFn } from "./city-modal";
 import { getUnitStatusTag } from "./renderer";
 import type { Sdl3Context } from "./sdl3";

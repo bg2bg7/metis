@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { hexToIndex, SINGLE_MOVE } from "@arete/shared";
+import { hexToIndex, SINGLE_MOVE } from "@metis/shared";
 import { createEmptyTurnOrders, createGameState, resolveTurn, type TurnOrders } from "../src/index";
 
 function makeMoveActState() {

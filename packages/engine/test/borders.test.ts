@@ -13,8 +13,8 @@ import {
   OrderDraft,
   recomputeBorders,
   resolveTurn,
-} from "@arete/engine";
-import { hexDistance, hexSpiral, hexToIndex } from "@arete/shared";
+} from "@metis/engine";
+import { hexDistance, hexSpiral, hexToIndex } from "@metis/shared";
 
 function makeState(seed = 11) {
   return createGameState(

@@ -28,7 +28,7 @@ import {
   type GovernmentId,
   type HexCoord,
   type TechId,
-} from "@arete/shared";
+} from "@metis/shared";
 import { getCultureExpandableTileIndices, recomputeBorders } from "./borders";
 import { destroyPlayerSpaceship, ensureCityCenterInfra, evaluateVictoryConditions, resolveBarbarianCampCapture } from "./world-systems";
 import {

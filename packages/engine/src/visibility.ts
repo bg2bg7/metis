@@ -10,7 +10,7 @@ import {
   type HexCoord,
   type MapTopology,
   type TerrainId,
-} from "@arete/shared";
+} from "@metis/shared";
 import { computeDemographics, projectTurnHistoryForPlayer } from "./analytics";
 import { getCultureExpandableTileIndices, getNextCultureTileThreshold } from "./borders";
 import { evaluateCity, getWorkableTileIndices } from "./city";
@@ -141,7 +141,7 @@ export function createEmptyVision(tileCount: number): PlayerVisionState {
   };
 }
 
-const EMPTY_TILE_EXTRAS_ARR: readonly import("@arete/shared").TileExtraId[] = [];
+const EMPTY_TILE_EXTRAS_ARR: readonly import("@metis/shared").TileExtraId[] = [];
 
 /**
  * Recomputes a player's visibility grid from their live units and cities.

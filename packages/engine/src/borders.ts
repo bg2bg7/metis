@@ -8,7 +8,7 @@ import {
   RESOURCES,
   TERRAINS,
   UNIT_TYPES,
-} from "@arete/shared";
+} from "@metis/shared";
 import type { CityState, GameState } from "./state";
 
 const CULTURE_CLAIM_RADIUS = 2;

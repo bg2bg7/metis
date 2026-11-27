@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import { dlopen, FFIType } from "bun:ffi";
-import { createMemoryTransportPair } from "@arete/protocol";
-import { GameRoom } from "@arete/server";
-import { CIVILOPEDIA_CATEGORIES, listCivilopediaItems } from "@arete/shared";
+import { createMemoryTransportPair } from "@metis/protocol";
+import { GameRoom } from "@metis/server";
+import { CIVILOPEDIA_CATEGORIES, listCivilopediaItems } from "@metis/shared";
 import { HexemplioAtlas } from "../src/atlas";
 import { CivilopediaState } from "../src/civilopedia-modal";
 import { ClientController } from "../src/client-state";
@@ -66,7 +66,7 @@ describe("Milestone 14 — Civilopedia State, Headless SDL3 Rendering & Modal St
     lib.symbols.SDL_SetHint(Buffer.from("SDL_RENDER_DRIVER\0"), Buffer.from("software\0"));
 
     const assetsRoot = resolve(import.meta.dir, "../../../assets/hexemplio");
-    const sdl = Sdl3Context.create("Arete M14 Civilopedia Test", 1180, 760, null);
+    const sdl = Sdl3Context.create("Metis M14 Civilopedia Test", 1180, 760, null);
     const atlas = new HexemplioAtlas(sdl, assetsRoot);
     const renderer = new ClientRenderer(sdl, atlas);
     const camera = new Camera(1180, 760);
@@ -217,7 +217,7 @@ describe("Milestone 14 — Civilopedia State, Headless SDL3 Rendering & Modal St
     lib.symbols.SDL_SetHint(Buffer.from("SDL_RENDER_DRIVER\0"), Buffer.from("software\0"));
 
     const assetsRoot = resolve(import.meta.dir, "../../../assets/hexemplio");
-    const sdl = Sdl3Context.create("Arete Civilopedia Cursor Test", 1180, 760, null);
+    const sdl = Sdl3Context.create("Metis Civilopedia Cursor Test", 1180, 760, null);
     const atlas = new HexemplioAtlas(sdl, assetsRoot);
     const renderer = new ClientRenderer(sdl, atlas);
     try {

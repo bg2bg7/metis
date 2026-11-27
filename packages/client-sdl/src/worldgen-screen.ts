@@ -29,14 +29,14 @@ import {
   type TerrainId,
   type WorldAgeId,
   type WorldShapeId,
-} from "@arete/shared";
+} from "@metis/shared";
 import {
   generateWorldPreview,
   WORLDGEN_TERRAIN_ORDER,
   type GameConfig,
   type WorldGenStageSnapshot,
   type WorldPreview,
-} from "@arete/engine";
+} from "@metis/engine";
 import {
   TERRAIN_LAYER0_TAG,
   TERRAIN_LAYER1_TAG,

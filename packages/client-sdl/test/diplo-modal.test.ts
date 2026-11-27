@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import { dlopen, FFIType } from "bun:ffi";
-import { buildPlayerView, mutateDirectedDiploMemory, setDiplomaticRelation } from "@arete/engine";
-import { createMemoryTransportPair } from "@arete/protocol";
-import { GameRoom } from "@arete/server";
+import { buildPlayerView, mutateDirectedDiploMemory, setDiplomaticRelation } from "@metis/engine";
+import { createMemoryTransportPair } from "@metis/protocol";
+import { GameRoom } from "@metis/server";
 import { HexemplioAtlas } from "../src/atlas";
 import { ClientController } from "../src/client-state";
 import { Camera } from "../src/hex-projection";
@@ -19,7 +19,7 @@ describe("Milestone 12 SDL3 UI — Master-Detail Diplomacy Modal & Leader Dialog
     lib.symbols.SDL_SetHint(Buffer.from("SDL_RENDER_DRIVER\0"), Buffer.from("software\0"));
 
     const assetsRoot = resolve(import.meta.dir, "../../../assets/hexemplio");
-    const sdl = Sdl3Context.create("Arete M12 Diplo Test", 1024, 680, null);
+    const sdl = Sdl3Context.create("Metis M12 Diplo Test", 1024, 680, null);
     const atlas = new HexemplioAtlas(sdl, assetsRoot);
     const renderer = new ClientRenderer(sdl, atlas);
     const camera = new Camera(1024, 680);

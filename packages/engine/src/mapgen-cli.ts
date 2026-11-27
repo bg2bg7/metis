@@ -12,7 +12,7 @@ import {
   type StartBalanceId,
   type TemperatureId,
   type WorldAgeId,
-} from "@arete/shared";
+} from "@metis/shared";
 import { createGameState } from "./mapgen";
 import { analyzeMap, exportMapPpm, renderMapAscii, type MapAuditReport } from "./mapgen/inspect";
 import type { GameConfig } from "./state";
@@ -82,7 +82,7 @@ if (auditCount > 0) {
   const max = (fn: (r: (typeof reports)[number]) => number) =>
     Math.max(...reports.map(fn)).toFixed(1);
 
-  console.log(`\n=== Arete Mapgen Multi-Seed Audit (${auditCount} seeds: ${seed}..${seed + auditCount - 1}) ===`);
+  console.log(`\n=== Metis Mapgen Multi-Seed Audit (${auditCount} seeds: ${seed}..${seed + auditCount - 1}) ===`);
   console.log(
     `Script: ${mapGen.script} | Size: ${width}x${height} | Players: ${playersCount} | Age: ${mapGen.worldAge} | Temp: ${mapGen.temperature} | Rain: ${mapGen.rainfall} | Sea: ${mapGen.seaLevel} | Res: ${mapGen.resources} | Starts: ${mapGen.startBalance}`,
   );
@@ -102,7 +102,7 @@ if (auditCount > 0) {
   const report = analyzeMap(state);
 
   console.log(
-    `\n=== Arete Mapgen Inspector | script=${mapGen.script} seed=${seed} size=${report.width}x${report.height} (${elapsedMs}ms) ===`,
+    `\n=== Metis Mapgen Inspector | script=${mapGen.script} seed=${seed} size=${report.width}x${report.height} (${elapsedMs}ms) ===`,
   );
   console.log(
     `Presets: age=${mapGen.worldAge} temp=${mapGen.temperature} rain=${mapGen.rainfall} sea=${mapGen.seaLevel} res=${mapGen.resources} starts=${mapGen.startBalance}\n`,

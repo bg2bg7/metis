@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { analyzeMap, createGameState, hashGameState } from "../src/index";
-import { hexToIndex, MAP_SCRIPT_IDS } from "@arete/shared";
+import { hexToIndex, MAP_SCRIPT_IDS } from "@metis/shared";
 
 const PLAYERS_4 = [
   { id: 1, name: "P1", isBot: true },

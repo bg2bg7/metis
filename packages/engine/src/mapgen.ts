@@ -11,7 +11,7 @@ import {
   type LeaderId,
   type MapTopology,
   type NationId,
-} from "@arete/shared";
+} from "@metis/shared";
 import { recordTurnSnapshot } from "./analytics";
 import { checkFirstContacts } from "./diplomacy";
 import { generateMap } from "./mapgen/pipeline";

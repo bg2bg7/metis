@@ -1,4 +1,4 @@
-import { hexNeighbors, hexToIndex } from "@arete/shared";
+import { hexNeighbors, hexToIndex } from "@metis/shared";
 import { GradientNoise3D, quantile } from "../noise";
 import type { ElevationFieldResult, MapScript, MapScriptContext } from "./index";
 

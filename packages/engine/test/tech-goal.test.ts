@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { buildPlayerView, createEmptyTurnOrders, createGameState, OrderDraft, resolveTurn } from "@arete/engine";
+import { buildPlayerView, createEmptyTurnOrders, createGameState, OrderDraft, resolveTurn } from "@metis/engine";
 
 describe("engine-backed Tech Goal pathing", () => {
   it("sets a locked goal, auto-selects a root prereq, and auto-advances until goal is reached", () => {

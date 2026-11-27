@@ -18,7 +18,7 @@ import {
   serializeGameState,
   type TurnOrders,
 } from "../src";
-import { hexNeighbors, hexSpiral, hexToIndex, SINGLE_MOVE } from "@arete/shared";
+import { hexNeighbors, hexSpiral, hexToIndex, SINGLE_MOVE } from "@metis/shared";
 
 function makeTestState(seed = 101) {
   const state = createGameState(

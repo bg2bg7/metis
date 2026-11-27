@@ -9,7 +9,7 @@ import {
   SINGLE_MOVE,
   UNIT_TYPES,
   type TechId,
-} from "@arete/shared";
+} from "@metis/shared";
 import {
   addSpaceshipPart,
   buildPlayerView,

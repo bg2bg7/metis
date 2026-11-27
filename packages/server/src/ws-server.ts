@@ -5,7 +5,7 @@ import {
   type MessageHandler,
   type ServerClientConnection,
   type ServerMessage,
-} from "@arete/protocol";
+} from "@metis/protocol";
 import type { ServerWebSocket } from "bun";
 import { GameRoom, type RoomOptions } from "./room";
 
@@ -15,7 +15,7 @@ interface WsData {
   onClose: CloseHandler | null;
 }
 
-export interface AreteWsServer {
+export interface MetisWsServer {
   readonly port: number;
   readonly url: string;
   readonly httpUrl: string;
@@ -23,7 +23,7 @@ export interface AreteWsServer {
   stop(): void;
 }
 
-export function startWebSocketServer(port: number, roomOptions: RoomOptions): AreteWsServer {
+export function startWebSocketServer(port: number, roomOptions: RoomOptions): MetisWsServer {
   const room = new GameRoom(roomOptions);
   let nextConnId = 1;
 
@@ -87,7 +87,7 @@ export function startWebSocketServer(port: number, roomOptions: RoomOptions): Ar
       }
 
       return new Response(
-        "Arete Game Server (WS: /ws | HTTP: POST /save, POST /load, GET /replay)",
+        "Metis Game Server (WS: /ws | HTTP: POST /save, POST /load, GET /replay)",
         { status: 200 },
       );
     },

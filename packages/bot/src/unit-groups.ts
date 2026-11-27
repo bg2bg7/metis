@@ -5,7 +5,7 @@ import {
   type PlayerView,
   type TileView,
   type UnitView,
-} from "@arete/engine";
+} from "@metis/engine";
 import {
   hexDistance,
   hexNeighbors,
@@ -16,7 +16,7 @@ import {
   TERRAINS,
   UNIT_TYPES,
   type HexCoord,
-} from "@arete/shared";
+} from "@metis/shared";
 import {
   estimateViewCombatWinProb,
   planNavalOperations,

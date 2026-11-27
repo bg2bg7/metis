@@ -1,4 +1,4 @@
-import type { CityView, PlayerView, UnitView } from "@arete/engine";
+import type { CityView, PlayerView, UnitView } from "@metis/engine";
 import {
   hexDistance,
   hexNeighbors,
@@ -9,7 +9,7 @@ import {
   type AttitudeTier,
   type HexCoord,
   type LeaderPersonality,
-} from "@arete/shared";
+} from "@metis/shared";
 
 import type { VictoryGoal } from "./valuation";
 

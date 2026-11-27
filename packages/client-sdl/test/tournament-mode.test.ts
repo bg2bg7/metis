@@ -3,8 +3,8 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { dlopen, FFIType } from "bun:ffi";
-import { parseReplayLog, verifyReplayLog } from "@arete/engine";
-import { BARBARIAN_PLAYER_ID, DEFAULT_MAPGEN_PARAMS } from "@arete/shared";
+import { parseReplayLog, verifyReplayLog } from "@metis/engine";
+import { BARBARIAN_PLAYER_ID, DEFAULT_MAPGEN_PARAMS } from "@metis/shared";
 import { HexemplioAtlas } from "../src/atlas";
 import { Camera } from "../src/hex-projection";
 import { LobbyController } from "../src/lobby-screen";
@@ -18,7 +18,7 @@ function createHeadlessSdl(): Sdl3Context {
   });
   lib.symbols.SDL_SetHint(Buffer.from("SDL_VIDEO_DRIVER\0"), Buffer.from("dummy\0"));
   lib.symbols.SDL_SetHint(Buffer.from("SDL_RENDER_DRIVER\0"), Buffer.from("software\0"));
-  return Sdl3Context.create("Arete Tournament Headless Test", 1280, 720, null);
+  return Sdl3Context.create("Metis Tournament Headless Test", 1280, 720, null);
 }
 
 describe("AI Tournament Mode", () => {
@@ -49,7 +49,7 @@ describe("AI Tournament Mode", () => {
   });
 
   test("TournamentController starts in Civ 1 fog-of-war POV, switches POVs + Omniscient, steps AI turns, and saves hash-verified replay", () => {
-    const tmpDir = mkdtempSync(join(tmpdir(), "arete-tourn-"));
+    const tmpDir = mkdtempSync(join(tmpdir(), "metis-tourn-"));
     try {
       const t = new TournamentController({
         seed: 7777,

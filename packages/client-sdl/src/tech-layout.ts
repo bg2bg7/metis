@@ -4,7 +4,7 @@ import {
   getTechDepth,
   TECHS,
   type TechId,
-} from "@arete/shared";
+} from "@metis/shared";
 
 export const TECH_NODE_W = 148;
 export const TECH_NODE_H = 42;

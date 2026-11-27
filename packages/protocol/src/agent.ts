@@ -1,5 +1,5 @@
-import type { GameEvent, PlayerView, TurnOrders } from "@arete/engine";
-import type { LeaderId, NationId } from "@arete/shared";
+import type { GameEvent, PlayerView, TurnOrders } from "@metis/engine";
+import type { LeaderId, NationId } from "@metis/shared";
 import { PROTOCOL_VERSION, type ServerMessage } from "./messages";
 import type { ClientTransport } from "./transport";
 

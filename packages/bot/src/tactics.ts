@@ -7,7 +7,7 @@ import {
   type PlayerView,
   type TileView,
   type UnitView,
-} from "@arete/engine";
+} from "@metis/engine";
 import {
   BUILDINGS,
   FORTRESS_DEFENSE_BONUS_PCT,
@@ -22,7 +22,7 @@ import {
   TERRAINS,
   UNIT_TYPES,
   type HexCoord,
-} from "@arete/shared";
+} from "@metis/shared";
 import { ownsWonder } from "./strategy";
 
 /**

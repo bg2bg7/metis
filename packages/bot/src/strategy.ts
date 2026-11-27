@@ -4,7 +4,7 @@ import type {
   PlayerView,
   ProductionTarget,
   UnitView,
-} from "@arete/engine";
+} from "@metis/engine";
 import {
   BUILDINGS,
   getRushBuyCost,
@@ -18,7 +18,7 @@ import {
   type GovernmentId,
   type TechId,
   type UnitTypeId,
-} from "@arete/shared";
+} from "@metis/shared";
 
 /** Curated high-impact Great & Small Wonders prioritized by HeuristicAgent. */
 export const WONDER_PRIORITY: readonly BuildingId[] = [

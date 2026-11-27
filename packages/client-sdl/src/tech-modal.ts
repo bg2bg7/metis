@@ -1,4 +1,4 @@
-import type { PlayerView } from "@arete/engine";
+import type { PlayerView } from "@metis/engine";
 import {
   BUILDINGS,
   canResearchTech,
@@ -12,7 +12,7 @@ import {
   UNIT_TYPES,
   type CivilopediaRef,
   type TechId,
-} from "@arete/shared";
+} from "@metis/shared";
 import type { DrawTextFn } from "./city-modal";
 import type { ClientController } from "./client-state";
 import type { Sdl3Context } from "./sdl3";

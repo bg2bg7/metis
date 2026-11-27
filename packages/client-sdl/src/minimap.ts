@@ -1,4 +1,4 @@
-import type { PlayerView } from "@arete/engine";
+import type { PlayerView } from "@metis/engine";
 import {
   axialToOffset,
   hexToIndex,
@@ -10,7 +10,7 @@ import {
   type HexCoord,
   type MapTopology,
   type TerrainId,
-} from "@arete/shared";
+} from "@metis/shared";
 import type { DrawTextFn } from "./city-modal";
 import { HEX_COL_STEP, HEX_ROW_STEP, worldToHex, type Camera } from "./hex-projection";
 import type { Sdl3Context } from "./sdl3";

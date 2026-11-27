@@ -1,4 +1,4 @@
-import { UNIT_TYPES } from "@arete/shared";
+import { UNIT_TYPES } from "@metis/shared";
 import { evaluateCity } from "./city";
 import { areAllied, getDiplomaticRelation, hasEmbassy, hasSharedVision } from "./diplomacy";
 import type { GameState } from "./state";

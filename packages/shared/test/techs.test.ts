@@ -9,7 +9,7 @@ import {
   getTechUnlocks,
   TECHS,
   type TechId,
-} from "@arete/shared";
+} from "@metis/shared";
 
 describe("complete Freeciv 3.2 civ2civ3 technology tree", () => {
   it("contains all 87 civ2civ3 technologies in a valid acyclic DAG", () => {

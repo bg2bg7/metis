@@ -1,5 +1,5 @@
-import type { GameEvent, PlayerView, UnitView } from "@arete/engine";
-import type { HexCoord } from "@arete/shared";
+import type { GameEvent, PlayerView, UnitView } from "@metis/engine";
+import type { HexCoord } from "@metis/shared";
 
 export interface UnitMovementTrail {
   readonly unitId: number;

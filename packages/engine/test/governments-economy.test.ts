@@ -15,8 +15,8 @@ import {
   resolveTurn,
   type CityState,
   type GameState,
-} from "@arete/engine";
-import { hexToIndex } from "@arete/shared";
+} from "@metis/engine";
+import { hexToIndex } from "@metis/shared";
 
 function makeEcoState(seed = 42): GameState {
   const state = createGameState(

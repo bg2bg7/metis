@@ -10,7 +10,7 @@ import {
   type GameConfig,
   type TurnOrders,
 } from "../src";
-import { hexNeighbors, hexToIndex } from "@arete/shared";
+import { hexNeighbors, hexToIndex } from "@metis/shared";
 
 const BASE_CONFIG: GameConfig = {
   seed: 101,

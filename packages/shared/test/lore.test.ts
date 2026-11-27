@@ -22,7 +22,7 @@ import {
   UNIT_TYPES,
 } from "../src/index";
 
-describe("Milestone 14 — Structured Lore & Civilopedia Index (@arete/shared)", () => {
+describe("Milestone 14 — Structured Lore & Civilopedia Index (@metis/shared)", () => {
   test("provides 100% lore coverage across all 284 ruleset entities with non-empty tagline and history", () => {
     const checks: Array<{
       name: string;

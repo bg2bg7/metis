@@ -1,8 +1,8 @@
 import { describe, expect, it } from "bun:test";
-import { HeuristicBot } from "@arete/bot";
-import { ClientController } from "@arete/client-sdl";
-import { createMemoryTransportPair } from "@arete/protocol";
-import { GameRoom } from "@arete/server";
+import { HeuristicBot } from "@metis/bot";
+import { ClientController } from "@metis/client-sdl";
+import { createMemoryTransportPair } from "@metis/protocol";
+import { GameRoom } from "@metis/server";
 
 async function flushMicrotasks(rounds = 10): Promise<void> {
   for (let i = 0; i < rounds; i++) {

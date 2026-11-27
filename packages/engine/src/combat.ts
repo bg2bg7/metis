@@ -12,7 +12,7 @@ import {
   TERRAINS,
   UNIT_TYPES,
   type HexCoord,
-} from "@arete/shared";
+} from "@metis/shared";
 import type { CityState, GameEvent, GameState, UnitState } from "./state";
 import { hasActiveWonder } from "./wonders";
 
@@ -51,7 +51,7 @@ export function getDefensePower(
     }
   }
 
-  // Field fortify (+50%) or inside a city (+25% in Arete so cities without walls aren't overly brick-walled)
+  // Field fortify (+50%) or inside a city (+25% in Metis so cities without walls aren't overly brick-walled)
   if (isLandClass(uDef.unitClass)) {
     if (defender.fortified) {
       power *= 1.5;

@@ -6,7 +6,7 @@ import {
   type CityView,
   type PlayerView,
   type ProductionTarget,
-} from "@arete/engine";
+} from "@metis/engine";
 import {
   BUILDINGS,
   getBuildingProductionDiscountPct,
@@ -21,7 +21,7 @@ import {
   type HexCoord,
   type NationId,
   type SpecialistId,
-} from "@arete/shared";
+} from "@metis/shared";
 import {
   HexemplioAtlas,
   RESOURCE_TAG,

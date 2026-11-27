@@ -12,8 +12,8 @@ import {
   stringifySaveSnapshot,
   type GameConfig,
   type TurnOrders,
-} from "@arete/engine";
-import { createMemoryTransportPair } from "@arete/protocol";
+} from "@metis/engine";
+import { createMemoryTransportPair } from "@metis/protocol";
 import { HexemplioAtlas } from "../src/atlas";
 import { ClientController } from "../src/client-state";
 import { Camera } from "../src/hex-projection";
@@ -36,12 +36,12 @@ function createHeadlessSdl(): Sdl3Context {
   });
   sdl.symbols.SDL_SetHint(Buffer.from("SDL_VIDEO_DRIVER\0"), Buffer.from("dummy\0"));
   sdl.symbols.SDL_SetHint(Buffer.from("SDL_RENDER_DRIVER\0"), Buffer.from("software\0"));
-  return Sdl3Context.create("Arete Headless M7 Test", 1024, 700, null);
+  return Sdl3Context.create("Metis Headless M7 Test", 1024, 700, null);
 }
 
 describe("Milestone 7 — Client Lobby Load/Replay, Options Save & SDL3 Replay Viewer", () => {
   test("LobbyController Load / Replay tab discovers saves & replays and emits launch actions", () => {
-    const dir = mkdtempSync(join(tmpdir(), "arete-lobby-m7-"));
+    const dir = mkdtempSync(join(tmpdir(), "metis-lobby-m7-"));
     tempDirs.push(dir);
 
     const cfg: GameConfig = {
@@ -59,18 +59,18 @@ describe("Milestone 7 — Client Lobby Load/Replay, Options Save & SDL3 Replay V
     ];
     const state = createGameState(cfg, players);
     const recorder = new ReplayRecorder(cfg, players, state);
-    writeFileSync(join(dir, "match1.arete-save.json"), stringifySaveSnapshot(state), "utf8");
-    writeFileSync(join(dir, "match1.arete-replay.json"), stringifyReplayLog(recorder.toReplayLog()), "utf8");
+    writeFileSync(join(dir, "match1.metis-save.json"), stringifySaveSnapshot(state), "utf8");
+    writeFileSync(join(dir, "match1.metis-replay.json"), stringifyReplayLog(recorder.toReplayLog()), "utf8");
 
     const lobby = new LobbyController(dir);
     lobby.setTab("load");
     expect(lobby.discoveredFiles.length).toBe(2);
 
-    lobby.handleHit({ kind: "select_file", path: join(dir, "match1.arete-replay.json") });
+    lobby.handleHit({ kind: "select_file", path: join(dir, "match1.metis-replay.json") });
     const replayLaunch = lobby.buildLaunchAction();
     expect(replayLaunch?.kind).toBe("open_replay");
 
-    lobby.handleHit({ kind: "select_file", path: join(dir, "match1.arete-save.json") });
+    lobby.handleHit({ kind: "select_file", path: join(dir, "match1.metis-save.json") });
     const saveLaunch = lobby.buildLaunchAction();
     expect(saveLaunch?.kind).toBe("load_save");
   });
@@ -85,7 +85,7 @@ describe("Milestone 7 — Client Lobby Load/Replay, Options Save & SDL3 Replay V
     let savedCalled = false;
     controller.onSaveGame = () => {
       savedCalled = true;
-      return "saves/test.arete-save.json";
+      return "saves/test.metis-save.json";
     };
 
     try {
@@ -94,7 +94,7 @@ describe("Milestone 7 — Client Lobby Load/Replay, Options Save & SDL3 Replay V
       expect(saveBox).toBeDefined();
       expect(controller.requestSaveGame()).toBe(true);
       expect(savedCalled).toBe(true);
-      expect(controller.statusMessage).toContain("saves/test.arete-save.json");
+      expect(controller.statusMessage).toContain("saves/test.metis-save.json");
     } finally {
       renderer.destroy();
       atlas.destroy();
@@ -127,7 +127,7 @@ describe("Milestone 7 — Client Lobby Load/Replay, Options Save & SDL3 Replay V
       recorder.recordTurn(t, orders, state);
     }
 
-    const viewer = new ReplayViewerController(recorder.toReplayLog(), "test.arete-replay.json");
+    const viewer = new ReplayViewerController(recorder.toReplayLog(), "test.metis-replay.json");
     expect(viewer.pov).toBe("observer");
     expect(viewer.session.getStepIndex()).toBe(0);
     expect(viewer.session.isHashValid()).toBe(true);

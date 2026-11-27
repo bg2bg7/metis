@@ -12,7 +12,7 @@ import {
   setDiplomaticRelation,
 } from "../src/index";
 
-describe("Milestone 15 — Turn-History Telemetry, Demographics & Fog-Safe Graphs (@arete/engine)", () => {
+describe("Milestone 15 — Turn-History Telemetry, Demographics & Fog-Safe Graphs (@metis/engine)", () => {
   test("records Turn 1 and per-turn snapshots deterministically and round-trips through save/load", () => {
     const config = {
       seed: 150,

@@ -38,7 +38,7 @@ import {
   type TerrainId,
   type TraitId,
   type UnitTypeId,
-} from "@arete/shared";
+} from "@metis/shared";
 import {
   HexemplioAtlas,
   RESOURCE_TAG,

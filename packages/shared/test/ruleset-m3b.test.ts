@@ -6,7 +6,7 @@ import {
   getTechUnlocks,
   MAX_TRADE_ROUTES_PER_CITY,
   UNIT_TYPES,
-} from "@arete/shared";
+} from "@metis/shared";
 
 describe("Phase 3B civ2civ3 ruleset tables (Caravan, Freight, Diplomacy)", () => {
   it("defines Caravan and Freight with exact civ2civ3 stats and Explorer embassy capability", () => {

@@ -4,7 +4,7 @@ import {
   ReplaySession,
   type GameReplayLog,
   type PlayerView,
-} from "@arete/engine";
+} from "@metis/engine";
 import type { DrawTextFn } from "./city-modal";
 import { EmpireModalState, type EmpireModalRenderer } from "./empire-modal";
 import type { Camera } from "./hex-projection";

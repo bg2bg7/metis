@@ -9,8 +9,8 @@ import {
   setDiplomaticRelation,
   type GameState,
   type UnitState,
-} from "@arete/engine";
-import { SINGLE_MOVE, UNIT_TYPES } from "@arete/shared";
+} from "@metis/engine";
+import { SINGLE_MOVE, UNIT_TYPES } from "@metis/shared";
 
 function makeFlatWeGoState(seed = 123): GameState {
   const state = createGameState(

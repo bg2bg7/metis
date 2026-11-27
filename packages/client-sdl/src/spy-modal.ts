@@ -1,5 +1,5 @@
-import type { DiplomatActionKind, InvestigatedCityReport, PlayerView } from "@arete/engine";
-import { BUILDINGS, UNIT_TYPES } from "@arete/shared";
+import type { DiplomatActionKind, InvestigatedCityReport, PlayerView } from "@metis/engine";
+import { BUILDINGS, UNIT_TYPES } from "@metis/shared";
 import type { DrawTextFn } from "./city-modal";
 import type { SpyModalTarget } from "./client-state";
 import type { Sdl3Context } from "./sdl3";

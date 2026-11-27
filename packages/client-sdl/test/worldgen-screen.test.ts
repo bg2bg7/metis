@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import { dlopen, FFIType } from "bun:ffi";
-import { createGameState, WORLDGEN_TERRAIN_ORDER } from "@arete/engine";
+import { createGameState, WORLDGEN_TERRAIN_ORDER } from "@metis/engine";
 import { HexemplioAtlas } from "../src/atlas";
 import { LobbyController } from "../src/lobby-screen";
 import { ClientRenderer } from "../src/renderer";
@@ -21,7 +21,7 @@ function createHeadlessSdl(): Sdl3Context {
   });
   lib.symbols.SDL_SetHint(Buffer.from("SDL_VIDEO_DRIVER\0"), Buffer.from("dummy\0"));
   lib.symbols.SDL_SetHint(Buffer.from("SDL_RENDER_DRIVER\0"), Buffer.from("software\0"));
-  return Sdl3Context.create("Arete WorldGen Headless Test", 1280, 800, null);
+  return Sdl3Context.create("Metis WorldGen Headless Test", 1280, 800, null);
 }
 
 describe("World Generator screen", () => {

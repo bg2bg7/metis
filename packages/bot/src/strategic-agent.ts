@@ -3,8 +3,8 @@ import {
   type GameEvent,
   type PlayerView,
   type TurnOrders,
-} from "@arete/engine";
-import { AgentClient, type ClientTransport, type PlayerAgent } from "@arete/protocol";
+} from "@metis/engine";
+import { AgentClient, type ClientTransport, type PlayerAgent } from "@metis/protocol";
 import {
   isLandClass,
   LEADERS,
@@ -14,7 +14,7 @@ import {
   type LeaderId,
   type NationId,
   type TechId,
-} from "@arete/shared";
+} from "@metis/shared";
 import {
   buildCityProductionTurnCache,
   chooseCityGovernorFocus,
@@ -46,9 +46,9 @@ import { assessNeighbors, updateWarPlan } from "./war-planner";
 
 /**
  * Competent, ruleset-driven, strictly fog-of-war-respecting WeGo AI (`PlayerAgent`).
- * - Relies on shared `@arete/engine` automation (`CityGovernorFocus`, `auto_worker`, `auto_explore`)
+ * - Relies on shared `@metis/engine` automation (`CityGovernorFocus`, `auto_worker`, `auto_explore`)
  * - Owns macro "nation as organism" reasoning (posture, Core/Fringe/Frontier/Naval city roles)
- * - Uses zero hardcoded balance lists (all tech/building/wonder/unit/gov choices introspect `@arete/shared`)
+ * - Uses zero hardcoded balance lists (all tech/building/wonder/unit/gov choices introspect `@metis/shared`)
  * - Maintains persistent fog-safe `StrategicMemory`, `WarPlan`, and combined-arms `UnitGroup`s
  * - Strictly deterministic (zero `Math.random()`)
  */

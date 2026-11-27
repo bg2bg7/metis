@@ -7,8 +7,8 @@ import {
   predictCombatOdds,
   resolveCombat,
   type UnitState,
-} from "@arete/engine";
-import { hexToIndex, SeededRng, SINGLE_MOVE } from "@arete/shared";
+} from "@metis/engine";
+import { hexToIndex, SeededRng, SINGLE_MOVE } from "@metis/shared";
 
 function makeTestState(seed = 99) {
   const state = createGameState(

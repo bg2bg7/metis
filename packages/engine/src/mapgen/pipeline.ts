@@ -15,7 +15,7 @@ import {
   type MapTopology,
   type ResourceId,
   type TerrainId,
-} from "@arete/shared";
+} from "@metis/shared";
 import type { GameConfig, TileState } from "../state";
 import { GradientNoise3D } from "./noise";
 import { getMapScript } from "./scripts/index";

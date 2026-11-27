@@ -20,7 +20,7 @@ import {
   type GovernmentId,
   type HexCoord,
   type YieldTriplet,
-} from "@arete/shared";
+} from "@metis/shared";
 import { processCityCultureExpansion, recomputeBorders } from "./borders";
 import type {
   CityEconomySummary,

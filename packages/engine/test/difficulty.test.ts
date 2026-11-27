@@ -8,7 +8,7 @@ import {
   serializeGameState,
   type GameEvent,
 } from "../src/index";
-import { DIFFICULTY_IDS, DIFFICULTY_PRESETS } from "@arete/shared";
+import { DIFFICULTY_IDS, DIFFICULTY_PRESETS } from "@metis/shared";
 
 describe("Milestone 13 — AI Difficulty Tiers (Chieftain, Prince, Monarch, Emperor)", () => {
   test("presets define all 4 tiers with transparent scaling and botBrain selection", () => {

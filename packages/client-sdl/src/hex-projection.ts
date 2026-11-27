@@ -7,7 +7,7 @@ import {
   wrapCoord,
   type HexCoord,
   type MapTopology,
-} from "@arete/shared";
+} from "@metis/shared";
 
 /**
  * Exact flat-top Hexemplio iso-hex sprite geometry measured from `terrain.png`:

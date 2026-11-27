@@ -10,7 +10,7 @@ import {
   type TerrainId,
   type TileExtraId,
   type VictoryType,
-} from "@arete/shared";
+} from "@metis/shared";
 import type { TurnHistoryRecord } from "./analytics";
 import {
   hashGameState,
@@ -102,7 +102,7 @@ export interface SerializedCity {
 }
 
 export interface GameSaveSnapshot {
-  readonly format: "arete-save";
+  readonly format: "metis-save";
   readonly version: number;
   readonly savedAt: string;
   readonly stateHash: string;
@@ -287,7 +287,7 @@ export function serializeGameState(state: GameState, savedAt = new Date().toISOS
     .map(([id, info]) => [id, { cityId: info.cityId, ownerId: info.ownerId }]);
 
   return {
-    format: "arete-save",
+    format: "metis-save",
     version: SAVE_FORMAT_VERSION,
     savedAt,
     stateHash: hashGameState(state),
@@ -330,8 +330,8 @@ export function deserializeGameState(raw: unknown): GameState {
     throw new Error("Invalid save snapshot: expected object");
   }
   const snap = raw as Partial<GameSaveSnapshot>;
-  if (snap.format !== "arete-save") {
-    throw new Error(`Invalid save format: expected "arete-save", got ${String(snap.format)}`);
+  if (snap.format !== "metis-save") {
+    throw new Error(`Invalid save format: expected "metis-save", got ${String(snap.format)}`);
   }
   if (snap.version !== SAVE_FORMAT_VERSION) {
     throw new Error(`Unsupported save version: expected ${SAVE_FORMAT_VERSION}, got ${String(snap.version)}`);

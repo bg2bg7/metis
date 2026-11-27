@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { hexToIndex, type TerrainId } from "@arete/shared";
+import { hexToIndex, type TerrainId } from "@metis/shared";
 import { createGameState, getTileVisibility, hasLineOfSight, recomputePlayerVision } from "../src/index";
 
 function makeFlatTestState(width = 16, height = 12) {

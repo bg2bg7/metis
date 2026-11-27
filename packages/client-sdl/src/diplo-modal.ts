@@ -1,4 +1,4 @@
-import type { DiplomaticState, PlayerView, TreatyClause } from "@arete/engine";
+import type { DiplomaticState, PlayerView, TreatyClause } from "@metis/engine";
 import {
   ATTITUDE_TIER_COLORS,
   ATTITUDE_TIER_LABELS,
@@ -10,7 +10,7 @@ import {
   TRAITS,
   type CivilopediaRef,
   type DialogueTrigger,
-} from "@arete/shared";
+} from "@metis/shared";
 import type { Sdl3Context } from "./sdl3";
 import { drawModalFrame, measureText, wrapTextToWidth, type DrawTextFn } from "./ui-theme";
 

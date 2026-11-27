@@ -19,7 +19,7 @@ import {
   getRushBuyCost,
   NATIONS,
   UNIT_TYPES,
-} from "@arete/shared";
+} from "@metis/shared";
 
 describe("Milestone 11 — Engine Nation Traits, Effective Costs & City Naming", () => {
   test("assigns distinct deterministic nations when omitted and respects explicit nation/leader selection", () => {

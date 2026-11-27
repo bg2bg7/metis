@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { hashGameState, parseReplayLog, ReplaySession, verifyReplayLog } from "@arete/engine";
+import { hashGameState, parseReplayLog, ReplaySession, verifyReplayLog } from "@metis/engine";
 
 function getArg(name: string, fallback: string): string {
   const idx = process.argv.indexOf(`--${name}`);
@@ -11,14 +11,14 @@ function main(): void {
   const inspectTurnStr = getArg("turn", "");
 
   if (!filePath) {
-    console.error("Usage: bun run replay --file <path.arete-replay.json> [--turn <N>]");
+    console.error("Usage: bun run replay --file <path.metis-replay.json> [--turn <N>]");
     process.exit(1);
   }
 
   const raw = readFileSync(filePath, "utf8");
   const log = parseReplayLog(raw);
 
-  console.log(`=== Arete Deterministic Replay Verifier ===`);
+  console.log(`=== Metis Deterministic Replay Verifier ===`);
   console.log(
     `File: ${filePath} | Seed: ${log.config.seed} | Map: ${log.config.width}x${log.config.height} | Players: ${log.players.length} | Turns: ${log.turns.length}`,
   );

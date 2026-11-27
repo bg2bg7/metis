@@ -1,5 +1,5 @@
-import type { PlayerView } from "@arete/engine";
-import { GOVERNMENT_ORDER, GOVERNMENTS, TECHS, type CivilopediaRef, type GovernmentId } from "@arete/shared";
+import type { PlayerView } from "@metis/engine";
+import { GOVERNMENT_ORDER, GOVERNMENTS, TECHS, type CivilopediaRef, type GovernmentId } from "@metis/shared";
 import type { DrawTextFn } from "./city-modal";
 import type { Sdl3Context } from "./sdl3";
 import { drawModalFrame } from "./ui-theme";

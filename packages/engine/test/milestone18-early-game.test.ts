@@ -10,7 +10,7 @@ import {
   TERRAINS,
   UNIT_TYPES,
   type TechId,
-} from "@arete/shared";
+} from "@metis/shared";
 import {
   createGameState,
   deserializeGameState,

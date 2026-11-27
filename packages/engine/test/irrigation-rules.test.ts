@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { hexNeighbors, hexToIndex, SINGLE_MOVE } from "@arete/shared";
+import { hexNeighbors, hexToIndex, SINGLE_MOVE } from "@metis/shared";
 import { createGameState, execWorkTile } from "../src/index";
 
 function setup() {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { createEmptyTurnOrders, createGameState, resolveTurn } from "@arete/engine";
+import { createEmptyTurnOrders, createGameState, resolveTurn } from "@metis/engine";
 
 describe("WeGo turn state machine", () => {
   const players = [

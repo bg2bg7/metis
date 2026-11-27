@@ -245,7 +245,7 @@ export function getTechDepth(techId: TechId): number {
 export const MAX_KNOWN_TECH_DISCOUNT_PCT = 40;
 
 /**
- * Arete canonical research cost in bulbs (softened hybrid curve):
+ * Metis canonical research cost in bulbs (softened hybrid curve):
  * - Root Ancient techs stay at 18 bulbs so Turn-1 opening cadence is unchanged.
  * - Sub-linear prerequisite scaling (`prereqs^0.78`) + gentle known-tech tax (`0.045/tech`)
  *   with smooth Industrial/Modern era scaling brings total 87-tech bulbs from ~265k to ~84k,

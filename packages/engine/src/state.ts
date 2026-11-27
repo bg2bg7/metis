@@ -15,8 +15,8 @@ import type {
   TileExtraId,
   UnitTypeId,
   VictoryType,
-} from "@arete/shared";
-import { resolveMapGenParams, SeededRng } from "@arete/shared";
+} from "@metis/shared";
+import { resolveMapGenParams, SeededRng } from "@metis/shared";
 import type { DemographicsRow, TurnHistoryRecord, TurnHistoryView } from "./analytics";
 
 export interface SpaceshipState {

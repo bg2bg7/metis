@@ -8,7 +8,7 @@ import {
   recomputePlayerVision,
   setDiplomaticRelation,
   type GameEvent,
-} from "@arete/engine";
+} from "@metis/engine";
 import {
   chooseCityGovernorFocus,
   chooseCityProductionDynamic,

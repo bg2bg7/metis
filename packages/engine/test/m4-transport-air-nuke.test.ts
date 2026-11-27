@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { hexToIndex, SINGLE_MOVE, UNIT_TYPES } from "@arete/shared";
+import { hexToIndex, SINGLE_MOVE, UNIT_TYPES } from "@metis/shared";
 import {
   createEmptyTurnOrders,
   createGameState,

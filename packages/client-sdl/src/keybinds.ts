@@ -120,7 +120,7 @@ export interface KeybindEntry {
 }
 
 /**
- * Canonical Civ-inspired hotkey layout for Arete's SDL3 client.
+ * Canonical Civ-inspired hotkey layout for Metis's SDL3 client.
  * Camera panning uses Arrow Keys + Mouse Drag, freeing W/A/S/D for unit commands.
  */
 export const DEFAULT_KEYBINDS: readonly KeybindEntry[] = [

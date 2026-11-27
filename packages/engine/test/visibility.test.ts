@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
-import { buildPlayerView, createGameState, OrderDraft, resolveTurn } from "@arete/engine";
-import { hexDistance, hexNeighbors, hexToIndex, TERRAINS } from "@arete/shared";
+import { buildPlayerView, createGameState, OrderDraft, resolveTurn } from "@metis/engine";
+import { hexDistance, hexNeighbors, hexToIndex, TERRAINS } from "@metis/shared";
 
 describe("fog of war & PlayerView isolation", () => {
   it("never leaks hidden enemy units or unexplored tiles in PlayerView", () => {

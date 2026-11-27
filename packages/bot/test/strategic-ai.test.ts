@@ -6,8 +6,8 @@ import {
   OrderDraft,
   resolveTurn,
   type TurnOrders,
-} from "@arete/engine";
-import { UNIT_TYPES, type TechId } from "@arete/shared";
+} from "@metis/engine";
+import { UNIT_TYPES, type TechId } from "@metis/shared";
 import {
   chooseCityGovernorFocus,
   chooseCityProductionDynamic,

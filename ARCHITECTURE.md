@@ -7,16 +7,16 @@
 
 ## 1. Monorepo Package Dependency DAG
 
-Arete is a Bun workspace monorepo with 6 packages. Dependencies MUST strictly follow this acyclic graph (no upward or circular imports):
+Metis is a Bun workspace monorepo with 6 packages. Dependencies MUST strictly follow this acyclic graph (no upward or circular imports):
 
 ```mermaid
 flowchart TD
-  SHARED["@arete/shared<br/>Hex math, SeededRng, hardcoded civ2civ3 tables"]
-  ENGINE["@arete/engine<br/>Authoritative deterministic simulation"]
-  PROTO["@arete/protocol<br/>Wire messages & Transport abstraction"]
-  SERVER["@arete/server<br/>GameRoom & Bun.serve WebSocket server"]
-  BOT["@arete/bot<br/>Fog-respecting StrategicAgent, HeuristicBot & A/B sim runner"]
-  CLIENT["@arete/client-sdl<br/>Native SDL3 + Hexemplio client (bun:ffi)"]
+  SHARED["@metis/shared<br/>Hex math, SeededRng, hardcoded civ2civ3 tables"]
+  ENGINE["@metis/engine<br/>Authoritative deterministic simulation"]
+  PROTO["@metis/protocol<br/>Wire messages & Transport abstraction"]
+  SERVER["@metis/server<br/>GameRoom & Bun.serve WebSocket server"]
+  BOT["@metis/bot<br/>Fog-respecting StrategicAgent, HeuristicBot & A/B sim runner"]
+  CLIENT["@metis/client-sdl<br/>Native SDL3 + Hexemplio client (bun:ffi)"]
 
   ENGINE --> SHARED
   PROTO --> SHARED
@@ -36,19 +36,19 @@ flowchart TD
 ```
 
 ### Boundary Rules
-- `@arete/shared`: **Zero** internal or external runtime dependencies. Pure data and math.
-- `@arete/engine`: **Zero** networking, filesystem, or SDL dependencies. Pure state transitions (`resolveTurn`), fog-safe planning (`OrderDraft`, `previewTurnOrders`), and fog projection (`buildPlayerView`).
-- `@arete/protocol`: Defines the sole contract (`ClientMessage`, `ServerMessage`, `ClientTransport`, `ServerClientConnection`, `PlayerAgent`, `AgentClient`) between server and all clients (human, bot, or external script).
-- `@arete/server`: Owns the authoritative `GameState` inside `GameRoom`. Keeps `GameState` frozen during planning, treats all clients identically via `submit_orders`, and only emits fog-filtered `PlayerView` and visible `GameEvent[]` after simultaneous turn resolution.
-- `@arete/bot`: Connects via `ClientTransport` (`MemoryTransportPair` for sims/tests, `WebSocketClientTransport` for live games). Must **never** import or inspect server `GameState`.
-- `@arete/client-sdl`: Native SDL3 frontend via `bun:ffi`. Connects via `ClientTransport` (either an in-process `GameRoom` + bots for local quick-play, or WebSocket via `--connect`).
+- `@metis/shared`: **Zero** internal or external runtime dependencies. Pure data and math.
+- `@metis/engine`: **Zero** networking, filesystem, or SDL dependencies. Pure state transitions (`resolveTurn`), fog-safe planning (`OrderDraft`, `previewTurnOrders`), and fog projection (`buildPlayerView`).
+- `@metis/protocol`: Defines the sole contract (`ClientMessage`, `ServerMessage`, `ClientTransport`, `ServerClientConnection`, `PlayerAgent`, `AgentClient`) between server and all clients (human, bot, or external script).
+- `@metis/server`: Owns the authoritative `GameState` inside `GameRoom`. Keeps `GameState` frozen during planning, treats all clients identically via `submit_orders`, and only emits fog-filtered `PlayerView` and visible `GameEvent[]` after simultaneous turn resolution.
+- `@metis/bot`: Connects via `ClientTransport` (`MemoryTransportPair` for sims/tests, `WebSocketClientTransport` for live games). Must **never** import or inspect server `GameState`.
+- `@metis/client-sdl`: Native SDL3 frontend via `bun:ffi`. Connects via `ClientTransport` (either an in-process `GameRoom` + bots for local quick-play, or WebSocket via `--connect`).
 
 ---
 
 ## 2. Directory & File Inventory
 
 ```text
-arete/
+metis/
 ├── AGENTS.md                       # Protected agent instructions
 ├── ARCHITECTURE.md                 # Protected architecture & invariants (this file)
 ├── ROADMAP.md                      # Protected milestone roadmap to full civ2civ3
@@ -98,8 +98,8 @@ arete/
     │   ├── automation.ts           # Deterministic fog-safe coordinated Auto-Explore & ruleset-driven Auto-Worker planners
     │   ├── world-systems.ts        # Space Race, All 5 Victory Modes, Pollution/Climate, Wild Animals, Barbarian Camps & Disasters
     │   ├── resolution.ts           # Deterministic 7-phase WeGo resolveTurn() with interleaved movement + Phase 6b Barbarians
-    │   ├── serialization.ts        # Versioned .arete-save.json full-state serialization & hash integrity verification
-    │   └── replay.ts               # Versioned .arete-replay.json ReplayRecorder, verifyReplayLog() & keyframed ReplaySession
+    │   ├── serialization.ts        # Versioned .metis-save.json full-state serialization & hash integrity verification
+    │   └── replay.ts               # Versioned .metis-replay.json ReplayRecorder, verifyReplayLog() & keyframed ReplaySession
     ├── protocol/src/
     │   ├── messages.ts             # PROTOCOL_VERSION (v2), submit_orders/turn_ready_update messages & parsers
     │   ├── transport.ts            # ClientTransport, MemoryTransportPair, WebSocketClientTransport
@@ -153,7 +153,7 @@ arete/
 ## 3. Strict Structural Invariants
 
 ### 3.1 Determinism & State Hashing
-- **Rule**: Given identical `GameConfig` (including `seed`) and identical `TurnOrders` per turn, `@arete/engine` MUST produce bit-identical states.
+- **Rule**: Given identical `GameConfig` (including `seed`) and identical `TurnOrders` per turn, `@metis/engine` MUST produce bit-identical states.
 - **Implementation**:
   - All randomness uses `state.rng` (`SeededRng`). `Math.random()` is forbidden in `shared/` and `engine/`.
   - All entity iterations that affect simulation order (cities, units, players, combat targets) MUST sort by numeric `id` before mutating state or consuming `rng`.
@@ -192,7 +192,7 @@ arete/
 - **`Escape` Semantics**: `Escape` closes the currently open modal, or calls `controller.clearSelection()` (clearing `selectedUnitId`, `selectedCityId`, `hoverPath`, `hoverOdds`). `Escape` MUST NEVER quit the application.
 
 ### 3.6 WeGo Simultaneous Turn Resolution
-- `@arete/engine` uses a Dominions-style **WeGo** turn model (`turnMode: "wego"`) as its sole turn system:
+- `@metis/engine` uses a Dominions-style **WeGo** turn model (`turnMode: "wego"`) as its sole turn system:
   - **Frozen Planning Phase**: `GameState` never mutates during planning. Human clients, AI bots, and external scripts all receive the same fog-filtered `PlayerView` and construct serializable `TurnOrders` (via `OrderDraft` or raw JSON), freely undoing, revising, or resetting their turn before committing (`submit_orders { turn, orders, ready }`).
   - **Zero Mid-Turn Information Leakage**: No action reveals fog of war or enemy positions until between-turn resolution; local UI previews use `previewTurnOrders(view, orders)` strictly on `PlayerView`.
   - **7-Phase Deterministic Resolution (`resolveTurn`)**: Once all alive players commit, the server resolves turns in order: (1) Diplomacy & Empire/City Admin → (2) Rush-Buy & Unit Upgrades → (3) Embarkation (`load`) → (4) Interleaved step-by-step Movement & Combat with seeded `state.rng` shuffle per step and persistent multi-turn `standingOrder` paths → (5) Tactical/Special Actions → (6) City Founding, Worker Tasks & Fortify → (7) City Growth, fair simultaneous Great Wonder tie-breaking, Upkeep, Research, Healing, Borders, Vision, and `turn += 1`.
@@ -200,5 +200,5 @@ arete/
 
 ### 3.7 Nation Production Traits & Two-Bot AI Architecture
 - **Nation Production Traits Only**: Each Nation has 2 Traits (`packages/shared/src/ruleset/nations.ts`) that strictly reduce production `buildCost` via `getEffectiveUnitBuildCost()` and `getEffectiveBuildingBuildCost()`. Traits MUST NEVER modify tile yields (`computeTileYield()`).
-- **`StrategicBot` / `StrategicAgent` (Primary AI — ROI Calculator & Strategic Planner)**: `StrategicAgent` (`@arete/bot`) is the main AI priority. It must operate as a ruleset-driven ROI calculator and strategic planner—deriving unit roles, building/wonder ROI, government economic simulation, tech DAG valuation, and victory planning directly from `@arete/shared` ruleset mechanics and effective build costs so balance tuning propagates automatically without hardcoded priority tables or ad-hoc `weight X if Y` heuristic hacks.
+- **`StrategicBot` / `StrategicAgent` (Primary AI — ROI Calculator & Strategic Planner)**: `StrategicAgent` (`@metis/bot`) is the main AI priority. It must operate as a ruleset-driven ROI calculator and strategic planner—deriving unit roles, building/wonder ROI, government economic simulation, tech DAG valuation, and victory planning directly from `@metis/shared` ruleset mechanics and effective build costs so balance tuning propagates automatically without hardcoded priority tables or ad-hoc `weight X if Y` heuristic hacks.
 - **`HeuristicBot` / `HeuristicAgent` (Heuristic / Benchmark AI)**: Retained for A/B benchmarking and baseline comparison; unlike `StrategicBot`, `HeuristicBot` may be tuned with explicit heuristics (`weight X if Y`) for better play.

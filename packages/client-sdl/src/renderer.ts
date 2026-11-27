@@ -6,7 +6,7 @@ import type {
   UnitOrderAction,
   UnitView,
   WorkerTaskKind,
-} from "@arete/engine";
+} from "@metis/engine";
 import {
   BUILDINGS,
   GOVERNMENTS,
@@ -18,7 +18,7 @@ import {
   TERRAINS,
   UNIT_TYPES,
   wrapCoord,
-} from "@arete/shared";
+} from "@metis/shared";
 import type { Pointer } from "bun:ffi";
 import {
   HexemplioAtlas,
@@ -326,12 +326,12 @@ export type HexemplioDir = (typeof HEXEMPLIO_DIR_ORDER)[number];
 /**
  * Computes the 6-direction Freeciv Hexemplio iso-hex connection bitmask for a flat-top `odd-q` tile.
  * Verified pixel-centroid mapping from `assets/hexemplio/hexemplio/rivers.png`:
- *   Arete N  (0) -> Hexemplio `nw`
- *   Arete NE (1) -> Hexemplio `n`
- *   Arete SE (2) -> Hexemplio `e`
- *   Arete S  (3) -> Hexemplio `se`
- *   Arete SW (4) -> Hexemplio `s`
- *   Arete NW (5) -> Hexemplio `w`
+ *   Metis N  (0) -> Hexemplio `nw`
+ *   Metis NE (1) -> Hexemplio `n`
+ *   Metis SE (2) -> Hexemplio `e`
+ *   Metis S  (3) -> Hexemplio `se`
+ *   Metis SW (4) -> Hexemplio `s`
+ *   Metis NW (5) -> Hexemplio `w`
  */
 export function computeHexConnectionMask(
   view: PlayerView,

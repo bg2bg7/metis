@@ -19,7 +19,7 @@ import {
   UNIT_TYPES,
   type BuildingId,
   type TechId,
-} from "@arete/shared";
+} from "@metis/shared";
 import { recomputeBorders } from "./borders";
 import { assignCityWorkers, evaluateCity } from "./city";
 import { cancelTradeRoutesBetween, mutateDirectedDiploMemory, setDiplomaticRelation } from "./diplomacy";

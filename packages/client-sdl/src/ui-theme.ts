@@ -135,7 +135,7 @@ export interface ButtonStyle {
 }
 
 /**
- * Unified "Imperial Slate & Gold" visual theme for Arete's native SDL3 client (Milestone 16).
+ * Unified "Imperial Slate & Gold" visual theme for Metis's native SDL3 client (Milestone 16).
  */
 export const UI_THEME = {
   backdrop: [6, 9, 15, 206] as Rgba,

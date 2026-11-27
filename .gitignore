@@ -6,5 +6,5 @@ build/
 *.log
 .DS_Store
 coverage/
-saves/*.arete-save.json
-saves/*.arete-replay.json
+saves/*.metis-save.json
+saves/*.metis-replay.json

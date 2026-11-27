@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
-import { resolveDifficultyId, resolveMapScriptId } from "@arete/shared";
-import { deserializeGameState, hashGameState, type GameState } from "@arete/engine";
+import { resolveDifficultyId, resolveMapScriptId } from "@metis/shared";
+import { deserializeGameState, hashGameState, type GameState } from "@metis/engine";
 import { startWebSocketServer } from "./ws-server";
 
 function getArg(name: string, fallback: string): string {
@@ -24,7 +24,7 @@ if (loadPath) {
   const raw = readFileSync(loadPath, "utf8");
   initialState = deserializeGameState(JSON.parse(raw));
   console.log(
-    `[Arete Server] Loaded save ${loadPath} (turn=${initialState.turn}, players=${initialState.playerOrder.length}, hash=${hashGameState(initialState)})`,
+    `[Metis Server] Loaded save ${loadPath} (turn=${initialState.turn}, players=${initialState.playerOrder.length}, hash=${hashGameState(initialState)})`,
   );
 }
 
@@ -46,10 +46,10 @@ const srv = startWebSocketServer(port, {
   initialState,
   saveDir,
   onGameOver(state) {
-    console.log(`[Arete Server] Game over on turn ${state.turn}! Winner: ${state.winnerId ?? "None"}`);
+    console.log(`[Metis Server] Game over on turn ${state.turn}! Winner: ${state.winnerId ?? "None"}`);
   },
 });
 
 console.log(
-  `[Arete Server] Listening on ${srv.url} (HTTP: ${srv.httpUrl}/save, /load, /replay | mode=wego, seed=${initialState ? initialState.config.seed : seed}, players=${initialState ? initialState.playerOrder.length : minPlayers})`,
+  `[Metis Server] Listening on ${srv.url} (HTTP: ${srv.httpUrl}/save, /load, /replay | mode=wego, seed=${initialState ? initialState.config.seed : seed}, players=${initialState ? initialState.playerOrder.length : minPlayers})`,
 );

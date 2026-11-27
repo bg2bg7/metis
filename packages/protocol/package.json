@@ -1,5 +1,5 @@
 {
-  "name": "@arete/protocol",
+  "name": "@metis/protocol",
   "version": "0.1.0",
   "private": true,
   "license": "AGPL-3.0-or-later",
@@ -8,7 +8,7 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@arete/engine": "workspace:*",
-    "@arete/shared": "workspace:*"
+    "@metis/engine": "workspace:*",
+    "@metis/shared": "workspace:*"
   }
 }

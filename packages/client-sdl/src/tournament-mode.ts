@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { HeuristicAgent, StrategicAgent } from "@arete/bot";
+import { HeuristicAgent, StrategicAgent } from "@metis/bot";
 import {
   buildObserverView,
   buildPlayerView,
@@ -14,8 +14,8 @@ import {
   type PlayerSetup,
   type PlayerView,
   type TurnOrders,
-} from "@arete/engine";
-import type { PlayerAgent } from "@arete/protocol";
+} from "@metis/engine";
+import type { PlayerAgent } from "@metis/protocol";
 import {
   BARBARIAN_PLAYER_ID,
   BUILDINGS,
@@ -29,7 +29,7 @@ import {
   type LeaderId,
   type MapGenParams,
   type NationId,
-} from "@arete/shared";
+} from "@metis/shared";
 import type { DrawTextFn } from "./city-modal";
 import { buildMovementTrails, type UnitMovementTrail } from "./movement-trails";
 import { EmpireModalState, type EmpireModalRenderer } from "./empire-modal";
@@ -250,7 +250,7 @@ export function formatSpectatorImportantEvent(
  * - Every AI agent receives strictly fog-of-war-filtered `PlayerView` via `buildPlayerView()`.
  * - Starts spectating in Civ 1's fog-of-war POV with instant switching between any AI civ
  *   and an optional Omniscient (No Fog) view.
- * - Records every turn via `ReplayRecorder` for optional `.arete-replay.json` export.
+ * - Records every turn via `ReplayRecorder` for optional `.metis-replay.json` export.
  */
 export class TournamentController {
   readonly state: GameState;
@@ -477,7 +477,7 @@ export class TournamentController {
 
   saveReplay(dir = this.saveDir): string {
     mkdirSync(dir, { recursive: true });
-    const filename = `tournament-${this.state.config.seed}-t${this.state.turn}.arete-replay.json`;
+    const filename = `tournament-${this.state.config.seed}-t${this.state.turn}.metis-replay.json`;
     const path = join(dir, filename);
     const json = stringifyReplayLog(this.recorder.toReplayLog());
     writeFileSync(path, json, "utf8");

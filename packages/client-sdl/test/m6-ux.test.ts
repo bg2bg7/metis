@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import { dlopen, FFIType } from "bun:ffi";
-import { createMemoryTransportPair } from "@arete/protocol";
-import { GameRoom } from "@arete/server";
+import { createMemoryTransportPair } from "@metis/protocol";
+import { GameRoom } from "@metis/server";
 import { HexemplioAtlas } from "../src/atlas";
 import { AudioManager } from "../src/audio";
 import { ClientController } from "../src/client-state";
@@ -104,7 +104,7 @@ describe("Milestone 6 — Client UX & Modernization", () => {
     lib.symbols.SDL_SetHint(Buffer.from("SDL_RENDER_DRIVER\0"), Buffer.from("software\0"));
 
     const assetsRoot = resolve(import.meta.dir, "../../../assets/hexemplio");
-    const sdl = Sdl3Context.create("Arete M6 Test", 1280, 800, null);
+    const sdl = Sdl3Context.create("Metis M6 Test", 1280, 800, null);
     const atlas = new HexemplioAtlas(sdl, assetsRoot);
     const renderer = new ClientRenderer(sdl, atlas);
     const camera = new Camera(1280, 800);

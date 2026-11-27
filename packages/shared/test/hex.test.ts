@@ -8,7 +8,7 @@ import {
   offsetToAxial,
   wrapCoord,
   type MapTopology,
-} from "@arete/shared";
+} from "@metis/shared";
 
 const TOPO: MapTopology = { width: 20, height: 14, wrapX: true, wrapY: false };
 

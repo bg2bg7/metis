@@ -17,15 +17,15 @@ import {
   type GameSaveSnapshot,
   type GameState,
   type TurnOrders,
-} from "@arete/engine";
+} from "@metis/engine";
 import {
   PROTOCOL_VERSION,
   type ClientMessage,
   type LobbyPlayerSummary,
   type ServerClientConnection,
-} from "@arete/protocol";
+} from "@metis/protocol";
 
-import type { LeaderId, NationId } from "@arete/shared";
+import type { LeaderId, NationId } from "@metis/shared";
 
 interface ConnectedSlot {
   readonly playerId: number;
@@ -113,14 +113,14 @@ export class GameRoom {
     const dir = this.options.saveDir ?? "saves";
     mkdirSync(dir, { recursive: true });
     const base = sanitizeFileBase(
-      fileBaseName?.trim() || `arete-turn-${this.state.turn}-${Date.now()}`,
+      fileBaseName?.trim() || `metis-turn-${this.state.turn}-${Date.now()}`,
     );
-    const savePath = join(dir, `${base}.arete-save.json`);
+    const savePath = join(dir, `${base}.metis-save.json`);
     writeFileSync(savePath, stringifySaveSnapshot(this.state), "utf8");
 
     let replayPath: string | null = null;
     if (this.replayRecorder) {
-      replayPath = join(dir, `${base}.arete-replay.json`);
+      replayPath = join(dir, `${base}.metis-replay.json`);
       writeFileSync(replayPath, stringifyReplayLog(this.replayRecorder.toReplayLog()), "utf8");
     }
 

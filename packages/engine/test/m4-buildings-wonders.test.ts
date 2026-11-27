@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { SINGLE_MOVE, UNIT_TYPES } from "@arete/shared";
+import { SINGLE_MOVE, UNIT_TYPES } from "@metis/shared";
 import {
   assignCityWorkers,
   createEmptyTurnOrders,

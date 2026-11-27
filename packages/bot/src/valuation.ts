@@ -1,4 +1,4 @@
-import type { CityView, PlayerView, UnitView } from "@arete/engine";
+import type { CityView, PlayerView, UnitView } from "@metis/engine";
 import {
   BUILDINGS,
   evaluateSpaceship,
@@ -28,7 +28,7 @@ import {
   type TechId,
   type UnitTypeDef,
   type UnitTypeId,
-} from "@arete/shared";
+} from "@metis/shared";
 
 export type UnitRole =
   | "attacker"

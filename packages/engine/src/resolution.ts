@@ -17,7 +17,7 @@ import {
   type BuildingId,
   type HexCoord,
   type SeededRng,
-} from "@arete/shared";
+} from "@metis/shared";
 import { recordTurnSnapshot } from "./analytics";
 import {
   checkEliminationAndVictory,

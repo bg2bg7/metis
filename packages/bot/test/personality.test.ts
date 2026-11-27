@@ -6,8 +6,8 @@ import {
   OrderDraft,
   setDiplomaticRelation,
   type GameEvent,
-} from "@arete/engine";
-import { LEADERS, type BuildingId, type TechId } from "@arete/shared";
+} from "@metis/engine";
+import { LEADERS, type BuildingId, type TechId } from "@metis/shared";
 import {
   assessNeighbors,
   planSmartDiplomacy,

@@ -9,8 +9,8 @@ import {
   verifyReplayLog,
   type GameReplayLog,
   type GameSaveSnapshot,
-} from "@arete/engine";
-import { createMemoryTransportPair, PROTOCOL_VERSION, type ServerMessage } from "@arete/protocol";
+} from "@metis/engine";
+import { createMemoryTransportPair, PROTOCOL_VERSION, type ServerMessage } from "@metis/protocol";
 import { GameRoom, startWebSocketServer } from "../src";
 
 const tempDirs: string[] = [];
@@ -24,7 +24,7 @@ afterEach(() => {
 
 describe("Milestone 7 — Server Save / Load & Replay Endpoints", () => {
   test("HTTP POST /save, POST /load, GET /replay and /save chat command", async () => {
-    const saveDir = mkdtempSync(join(tmpdir(), "arete-srv-test-"));
+    const saveDir = mkdtempSync(join(tmpdir(), "metis-srv-test-"));
     tempDirs.push(saveDir);
 
     const srv = startWebSocketServer(0, {
@@ -71,7 +71,7 @@ describe("Milestone 7 — Server Save / Load & Replay Endpoints", () => {
       const saveRes = await fetch(`${srv.httpUrl}/save`, { method: "POST" });
       expect(saveRes.status).toBe(200);
       const snap = (await saveRes.json()) as GameSaveSnapshot;
-      expect(snap.format).toBe("arete-save");
+      expect(snap.format).toBe("metis-save");
       expect(snap.turn).toBe(3);
       expect(snap.stateHash).toBe(hashGameState(srv.room.getState()!));
 
@@ -79,7 +79,7 @@ describe("Milestone 7 — Server Save / Load & Replay Endpoints", () => {
       const repRes = await fetch(`${srv.httpUrl}/replay`);
       expect(repRes.status).toBe(200);
       const replay = (await repRes.json()) as GameReplayLog;
-      expect(replay.format).toBe("arete-replay");
+      expect(replay.format).toBe("metis-replay");
       expect(replay.turns.length).toBe(2);
       const check = verifyReplayLog(replay);
       expect(check.valid).toBe(true);
@@ -87,8 +87,8 @@ describe("Milestone 7 — Server Save / Load & Replay Endpoints", () => {
       // 3. In-game `/save quick` chat command writes files to saveDir
       p1.client.send({ type: "chat", text: "/save quick" });
       await new Promise((r) => setTimeout(r, 10));
-      expect(existsSync(join(saveDir, "quick.arete-save.json"))).toBe(true);
-      expect(existsSync(join(saveDir, "quick.arete-replay.json"))).toBe(true);
+      expect(existsSync(join(saveDir, "quick.metis-save.json"))).toBe(true);
+      expect(existsSync(join(saveDir, "quick.metis-replay.json"))).toBe(true);
       expect(p1Msgs.some((m) => m.type === "chat" && m.text.includes("Saved Turn 3"))).toBe(true);
 
       // 4. Advance 1 more turn, then POST /load to rewind back to Turn 3 snapshot

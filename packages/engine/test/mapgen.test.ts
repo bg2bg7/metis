@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { analyzeMap, createGameState, exportMapPpm, hashGameState, renderMapAscii, type GameConfig } from "@arete/engine";
+import { analyzeMap, createGameState, exportMapPpm, hashGameState, renderMapAscii, type GameConfig } from "@metis/engine";
 import {
   hexDistance,
   hexNeighbors,
@@ -10,7 +10,7 @@ import {
   RESOURCES,
   TERRAINS,
   type ResourceId,
-} from "@arete/shared";
+} from "@metis/shared";
 
 const PLAYERS_4 = [
   { id: 1, name: "Rome", isBot: true },

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { hexToIndex, SINGLE_MOVE } from "@arete/shared";
+import { hexToIndex, SINGLE_MOVE } from "@metis/shared";
 import {
   computeTileYield,
   createEmptyTurnOrders,

@@ -1,5 +1,5 @@
 /**
- * Hardcoded Arete Nations, Production Traits & Leaders (Milestone 11).
+ * Hardcoded Metis Nations, Production Traits & Leaders (Milestone 11).
  *
  * Design principles:
  * - Each Nation has exactly 2 Traits.

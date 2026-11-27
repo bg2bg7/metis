@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
-import { buildTechTreeLayout } from "@arete/client-sdl";
-import { ALL_TECH_IDS } from "@arete/shared";
+import { buildTechTreeLayout } from "@metis/client-sdl";
+import { ALL_TECH_IDS } from "@metis/shared";
 
 describe("top-to-bottom Tech Tree DAG layout", () => {
   it("places all 87 techs with parents strictly above children and zero overlapping cards", () => {

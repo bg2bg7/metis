@@ -1,4 +1,4 @@
-import type { SeededRng } from "@arete/shared";
+import type { SeededRng } from "@metis/shared";
 
 /**
  * Deterministic 3D Perlin-style gradient noise built solely from `SeededRng`.

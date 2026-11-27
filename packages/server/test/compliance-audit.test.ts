@@ -10,9 +10,9 @@ import {
   type GameConfig,
   type GameEvent,
   type GameState,
-} from "@arete/engine";
-import { parseClientMessage, PROTOCOL_VERSION } from "@arete/protocol";
-import { StrategicAgent } from "@arete/bot";
+} from "@metis/engine";
+import { parseClientMessage, PROTOCOL_VERSION } from "@metis/protocol";
+import { StrategicAgent } from "@metis/bot";
 import { GameRoom } from "../src/room";
 
 const REPO_ROOT = resolve(import.meta.dir, "../../..");
@@ -36,14 +36,14 @@ describe("Pre-1.0 Codebase Compliance & Performance Guardrails", () => {
   it("enforces the monorepo package dependency DAG and manifest declarations", () => {
     const allowedDeps: Record<string, readonly string[]> = {
       shared: [],
-      engine: ["@arete/shared"],
-      protocol: ["@arete/shared", "@arete/engine"],
-      server: ["@arete/shared", "@arete/engine", "@arete/protocol"],
-      bot: ["@arete/shared", "@arete/engine", "@arete/protocol", "@arete/server"],
-      "client-sdl": ["@arete/shared", "@arete/engine", "@arete/protocol", "@arete/server", "@arete/bot"],
+      engine: ["@metis/shared"],
+      protocol: ["@metis/shared", "@metis/engine"],
+      server: ["@metis/shared", "@metis/engine", "@metis/protocol"],
+      bot: ["@metis/shared", "@metis/engine", "@metis/protocol", "@metis/server"],
+      "client-sdl": ["@metis/shared", "@metis/engine", "@metis/protocol", "@metis/server", "@metis/bot"],
     };
 
-    const importRe = /from\s+["'](@arete\/[a-z-]+)["']|import\(["'](@arete\/[a-z-]+)["']\)/g;
+    const importRe = /from\s+["'](@metis\/[a-z-]+)["']|import\(["'](@metis\/[a-z-]+)["']\)/g;
 
     for (const [pkg, allowed] of Object.entries(allowedDeps)) {
       const pkgJsonPath = join(PACKAGES_DIR, pkg, "package.json");

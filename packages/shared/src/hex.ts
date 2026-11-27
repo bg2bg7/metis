@@ -219,7 +219,7 @@ export function hexNeighbors(c: HexCoord, topology: MapTopology): HexCoord[] {
  * Returns all unique valid hexes within `radius` steps of `center` (inclusive),
  * ordered outward by ring (center first).
  *
- * For radius = 2 (Arete's hex city radius), returns up to 19 tiles (1 + 6 + 12).
+ * For radius = 2 (Metis's hex city radius), returns up to 19 tiles (1 + 6 + 12).
  */
 export function hexSpiral(center: HexCoord, radius: number, topology: MapTopology): HexCoord[] {
   const start = wrapCoord(center, topology);

@@ -14,7 +14,7 @@ import {
   type GovernmentId,
   type HexCoord,
   type TechId,
-} from "@arete/shared";
+} from "@metis/shared";
 import {
   CITY_GOVERNOR_FOCUSES,
   type CityGovernorFocus,
@@ -745,7 +745,7 @@ interface DraftSnapshot {
 
 /**
  * Headless, undoable builder for `TurnOrders`.
- * Shared by `@arete/client-sdl`, `@arete/bot`, and external scripts.
+ * Shared by `@metis/client-sdl`, `@metis/bot`, and external scripts.
  */
 export class OrderDraft {
   private turn: number;

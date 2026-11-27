@@ -2,10 +2,10 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { GameEvent, PlayerView } from "@arete/engine";
-import { createMemoryTransportPair } from "@arete/protocol";
-import { GameRoom } from "@arete/server";
-import { DEFAULT_MAPGEN_PARAMS, hexNeighbors, hexToIndex } from "@arete/shared";
+import type { GameEvent, PlayerView } from "@metis/engine";
+import { createMemoryTransportPair } from "@metis/protocol";
+import { GameRoom } from "@metis/server";
+import { DEFAULT_MAPGEN_PARAMS, hexNeighbors, hexToIndex } from "@metis/shared";
 import { DEFAULT_CLIENT_OPTIONS, loadClientConfig, saveClientConfig } from "../src/client-config";
 import { ClientController } from "../src/client-state";
 import { buildMovementTrails } from "../src/movement-trails";
@@ -272,7 +272,7 @@ describe("Trailing movement icons", () => {
   });
 
   test("client-config persists showMovementTrails", () => {
-    const dir = mkdtempSync(join(tmpdir(), "arete-trail-cfg-"));
+    const dir = mkdtempSync(join(tmpdir(), "metis-trail-cfg-"));
     try {
       const cfgPath = join(dir, "client.json");
       saveClientConfig({ ...DEFAULT_CLIENT_OPTIONS, showMovementTrails: false }, cfgPath);

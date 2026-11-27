@@ -1,5 +1,5 @@
-import type { PlayerView } from "@arete/engine";
-import { CULTURE_VICTORY_MIN_POINTS, SPACESHIP_LIMITS } from "@arete/shared";
+import type { PlayerView } from "@metis/engine";
+import { CULTURE_VICTORY_MIN_POINTS, SPACESHIP_LIMITS } from "@metis/shared";
 import type { DrawTextFn } from "./city-modal";
 import type { ClientController } from "./client-state";
 import type { Sdl3Context } from "./sdl3";

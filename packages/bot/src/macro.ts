@@ -11,7 +11,7 @@ import {
   type TileView,
   type TileYieldOptions,
   type UnitView,
-} from "@arete/engine";
+} from "@metis/engine";
 import {
   BUILDINGS,
   getEffectiveBuildingBuildCost,
@@ -36,7 +36,7 @@ import {
   type LeaderPersonality,
   type TechId,
   type TileExtraId,
-} from "@arete/shared";
+} from "@metis/shared";
 import { slicePathByMoveBudget } from "./tactics";
 import { pickDeficitMilitaryRole, type MilitaryRoleDeficit } from "./unit-groups";
 import {
@@ -320,7 +320,7 @@ export function chooseCityGovernorFocus(
   return "balanced";
 }
 
-const EMPTY_TILE_EXTRAS = new Set<import("@arete/shared").TileExtraId>();
+const EMPTY_TILE_EXTRAS = new Set<import("@metis/shared").TileExtraId>();
 
 /**
  * Evaluates a candidate city site using `computeTileYield()` over the 19-tile city radius,
@@ -610,7 +610,7 @@ export interface CityProductionTurnCache {
   readonly highLandMap: boolean;
   readonly ownBuiltSmallWonders: ReadonlySet<BuildingId>;
   readonly waterProfileByCity: ReadonlyMap<number, CityWaterProfile>;
-  readonly bestUnitCache: Map<string, import("@arete/shared").UnitTypeId | null>;
+  readonly bestUnitCache: Map<string, import("@metis/shared").UnitTypeId | null>;
 }
 
 /**

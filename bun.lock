@@ -3,60 +3,74 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "arete",
+      "name": "metis",
       "devDependencies": {
         "@types/bun": "latest",
         "typescript": "^5.7.0",
       },
     },
     "packages/bot": {
-      "name": "@arete/bot",
+      "name": "@metis/bot",
       "version": "0.1.0",
       "dependencies": {
-        "@arete/engine": "workspace:*",
-        "@arete/protocol": "workspace:*",
-        "@arete/shared": "workspace:*",
+        "@metis/engine": "workspace:*",
+        "@metis/protocol": "workspace:*",
+        "@metis/server": "workspace:*",
+        "@metis/shared": "workspace:*",
+      },
+    },
+    "packages/client-sdl": {
+      "name": "@metis/client-sdl",
+      "version": "0.1.0",
+      "dependencies": {
+        "@metis/bot": "workspace:*",
+        "@metis/engine": "workspace:*",
+        "@metis/protocol": "workspace:*",
+        "@metis/server": "workspace:*",
+        "@metis/shared": "workspace:*",
       },
     },
     "packages/engine": {
-      "name": "@arete/engine",
+      "name": "@metis/engine",
       "version": "0.1.0",
       "dependencies": {
-        "@arete/shared": "workspace:*",
+        "@metis/shared": "workspace:*",
       },
     },
     "packages/protocol": {
-      "name": "@arete/protocol",
+      "name": "@metis/protocol",
       "version": "0.1.0",
       "dependencies": {
-        "@arete/engine": "workspace:*",
-        "@arete/shared": "workspace:*",
+        "@metis/engine": "workspace:*",
+        "@metis/shared": "workspace:*",
       },
     },
     "packages/server": {
-      "name": "@arete/server",
+      "name": "@metis/server",
       "version": "0.1.0",
       "dependencies": {
-        "@arete/engine": "workspace:*",
-        "@arete/protocol": "workspace:*",
-        "@arete/shared": "workspace:*",
+        "@metis/engine": "workspace:*",
+        "@metis/protocol": "workspace:*",
+        "@metis/shared": "workspace:*",
       },
     },
     "packages/shared": {
-      "name": "@arete/shared",
+      "name": "@metis/shared",
       "version": "0.1.0",
     },
   },
   "packages": {
-    "@arete/bot": ["@arete/bot@workspace:packages/bot"],
+    "@metis/bot": ["@metis/bot@workspace:packages/bot"],
 
-    "@arete/engine": ["@arete/engine@workspace:packages/engine"],
+    "@metis/client-sdl": ["@metis/client-sdl@workspace:packages/client-sdl"],
 
-    "@arete/protocol": ["@arete/protocol@workspace:packages/protocol"],
+    "@metis/engine": ["@metis/engine@workspace:packages/engine"],
 
-    "@arete/server": ["@arete/server@workspace:packages/server"],
+    "@metis/protocol": ["@metis/protocol@workspace:packages/protocol"],
 
-    "@arete/shared": ["@arete/shared@workspace:packages/shared"],
+    "@metis/server": ["@metis/server@workspace:packages/server"],
+
+    "@metis/shared": ["@metis/shared@workspace:packages/shared"],
 
     "@types/bun": ["@types/bun@1.4.5", "", { "dependencies": { "bun-types": "1.4.5" } }, "sha512-DpgwNI9z0L1S0gtb45QLCWgwCUcMLnsHYMJHQvpNj7erGiCGBvpggltAIeARrtobNMKMuy0UP7i56tKKgwFs/Q=="],
 

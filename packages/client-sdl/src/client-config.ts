@@ -29,7 +29,7 @@ import {
   type TemperatureId,
   type WorldAgeId,
   type WorldShapeId,
-} from "@arete/shared";
+} from "@metis/shared";
 import type { ClientOptions } from "./client-state";
 
 export const DEFAULT_CLIENT_OPTIONS: Readonly<ClientOptions> = {
@@ -58,7 +58,7 @@ export function clampUiScale(scale: number): number {
 export function resolveClientConfigPath(): string {
   const xdg = process.env.XDG_CONFIG_HOME?.trim();
   const base = xdg && xdg.length > 0 ? xdg : join(homedir(), ".config");
-  return join(base, "arete", "client.json");
+  return join(base, "metis", "client.json");
 }
 
 function isHeadlessDummy(): boolean {
@@ -223,7 +223,7 @@ export const DEFAULT_WORLDGEN_PREFS: Readonly<WorldGenPrefs> = {
 export function resolveSetupConfigPath(): string {
   const xdg = process.env.XDG_CONFIG_HOME?.trim();
   const base = xdg && xdg.length > 0 ? xdg : join(homedir(), ".config");
-  return join(base, "arete", "setup.json");
+  return join(base, "metis", "setup.json");
 }
 
 function pickOneOf<T extends string>(val: unknown, list: readonly T[], fallback: T): T {

@@ -1,14 +1,14 @@
 import { describe, expect, it } from "bun:test";
 import { resolve } from "node:path";
 import { dlopen, FFIType } from "bun:ffi";
-import { buildPlayerView, createGameState } from "@arete/engine";
-import { hexToIndex } from "@arete/shared";
+import { buildPlayerView, createGameState } from "@metis/engine";
+import { hexToIndex } from "@metis/shared";
 import { HexemplioAtlas } from "../src/atlas";
 import { ClientController } from "../src/client-state";
 import { Camera } from "../src/hex-projection";
 import { ClientRenderer, computeHexConnectionMask } from "../src/renderer";
 import { Sdl3Context } from "../src/sdl3";
-import { createMemoryTransportPair } from "@arete/protocol";
+import { createMemoryTransportPair } from "@metis/protocol";
 
 const sdlHintLib = dlopen("libSDL3.so.0", {
   SDL_SetHint: { args: [FFIType.cstring, FFIType.cstring], returns: FFIType.bool },

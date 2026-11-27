@@ -3,8 +3,8 @@ import { dlopen, FFIType } from "bun:ffi";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { createMemoryTransportPair } from "@arete/protocol";
-import { GameRoom } from "@arete/server";
+import { createMemoryTransportPair } from "@metis/protocol";
+import { GameRoom } from "@metis/server";
 import {
   AudioManager,
   Camera,
@@ -216,7 +216,7 @@ describe("Milestone 17 — Player Convenience, Audio Controls & Hotkey Architect
     expect(audio.isEnabled()).toBe(false);
     audio.destroy();
 
-    const dir = mkdtempSync(join(tmpdir(), "arete-cfg-"));
+    const dir = mkdtempSync(join(tmpdir(), "metis-cfg-"));
     tempDirs.push(dir);
     const cfgPath = join(dir, "client.json");
     expect(loadClientConfig(cfgPath)).toEqual(DEFAULT_CLIENT_OPTIONS);

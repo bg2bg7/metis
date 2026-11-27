@@ -1,9 +1,9 @@
 import { describe, expect, it } from "bun:test";
 import { resolve } from "node:path";
 import { dlopen, FFIType } from "bun:ffi";
-import { setDiplomaticRelation } from "@arete/engine";
-import { createMemoryTransportPair } from "@arete/protocol";
-import { GameRoom } from "@arete/server";
+import { setDiplomaticRelation } from "@metis/engine";
+import { createMemoryTransportPair } from "@metis/protocol";
+import { GameRoom } from "@metis/server";
 import { HexemplioAtlas, UNIT_TAG } from "../src/atlas";
 import { ClientController } from "../src/client-state";
 import { Camera } from "../src/hex-projection";

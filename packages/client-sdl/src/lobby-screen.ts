@@ -36,7 +36,7 @@ import {
   type TemperatureId,
   type WorldAgeId,
   type WorldShapeId,
-} from "@arete/shared";
+} from "@metis/shared";
 import type { DrawTextFn } from "./city-modal";
 import {
   DEFAULT_NEW_GAME_PREFS,
@@ -182,9 +182,9 @@ export function scanSaveDirectory(dir = "saves"): DiscoveredSaveFile[] {
     const entries = readdirSync(dir);
     const results: DiscoveredSaveFile[] = [];
     for (const name of entries) {
-      if (name.endsWith(".arete-save.json")) {
+      if (name.endsWith(".metis-save.json")) {
         results.push({ name, path: join(dir, name), kind: "save" });
-      } else if (name.endsWith(".arete-replay.json")) {
+      } else if (name.endsWith(".metis-replay.json")) {
         results.push({ name, path: join(dir, name), kind: "replay" });
       }
     }
@@ -411,8 +411,8 @@ export class LobbyController {
             : screen === "multiplayer_join"
               ? "Enter a WebSocket server URL to join."
               : screen === "replays"
-                ? "Choose a deterministic .arete-replay.json log."
-                : "Choose a saved .arete-save.json game.";
+                ? "Choose a deterministic .metis-replay.json log."
+                : "Choose a saved .metis-save.json game.";
   }
 
   /** Legacy tab setter for backwards compatibility. */
@@ -624,10 +624,10 @@ export class LobbyController {
     if (this.screen === "load_game" || this.screen === "replays") {
       const path = this.filePath.trim();
       if (!path) {
-        this.statusMessage = "Enter or select a .arete-save.json or .arete-replay.json file.";
+        this.statusMessage = "Enter or select a .metis-save.json or .metis-replay.json file.";
         return null;
       }
-      if (this.screen === "replays" || path.endsWith(".arete-replay.json")) {
+      if (this.screen === "replays" || path.endsWith(".metis-replay.json")) {
         return { kind: "open_replay", path };
       }
       return { kind: "load_save", playerName: name, path };
@@ -1224,7 +1224,7 @@ export class LobbyRenderer {
             : lobby.screen === "replays"
               ? "Replay Viewer"
               : "Load Saved Game";
-    drawText(`ARETE — ${title}`, cx + 22, cy + 16, 250, 235, 165);
+    drawText(`METIS — ${title}`, cx + 22, cy + 16, 250, 235, 165);
 
     this.drawBtn(
       cx + cardW - 164,
@@ -1566,7 +1566,7 @@ export class LobbyRenderer {
             ? "Host & Join Server [Enter]"
             : lobby.screen === "multiplayer_join"
               ? "Connect to Server [Enter]"
-              : lobby.screen === "replays" || lobby.filePath.endsWith(".arete-replay.json")
+              : lobby.screen === "replays" || lobby.filePath.endsWith(".metis-replay.json")
                 ? "Open Replay Viewer [Enter]"
                 : "Load Saved Game [Enter]";
     this.drawBtn(

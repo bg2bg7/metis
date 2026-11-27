@@ -7,7 +7,7 @@ import {
   TERRAIN_LAYER0_TAG,
   TERRAIN_LAYER1_TAG,
   UNIT_TAG,
-} from "@arete/client-sdl";
+} from "@metis/client-sdl";
 
 const ASSETS_ROOT = resolve(import.meta.dir, "../../../assets/hexemplio");
 

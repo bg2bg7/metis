@@ -8,8 +8,8 @@ import {
   type TileView,
   type TurnOrders,
   type UnitView,
-} from "@arete/engine";
-import { AgentClient, type ClientTransport, type PlayerAgent } from "@arete/protocol";
+} from "@metis/engine";
+import { AgentClient, type ClientTransport, type PlayerAgent } from "@metis/protocol";
 import {
   getAvailableTechs,
   getUnitUpgradeCost,
@@ -26,7 +26,7 @@ import {
   type BuildingId,
   type HexCoord,
   type TechId,
-} from "@arete/shared";
+} from "@metis/shared";
 import {
   chooseNavalProduction,
   maybeRushBuyCity,

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
-import { HeuristicAgent, HeuristicBot, runHeadlessSimulation } from "@arete/bot";
-import { createEmptyTurnOrders, hashGameState, OrderDraft } from "@arete/engine";
+import { HeuristicAgent, HeuristicBot, runHeadlessSimulation } from "@metis/bot";
+import { createEmptyTurnOrders, hashGameState, OrderDraft } from "@metis/engine";
 import {
   AgentClient,
   createMemoryTransportPair,
@@ -8,8 +8,8 @@ import {
   WebSocketClientTransport,
   type PlayerAgent,
   type ServerMessage,
-} from "@arete/protocol";
-import { GameRoom, startWebSocketServer } from "@arete/server";
+} from "@metis/protocol";
+import { GameRoom, startWebSocketServer } from "@metis/server";
 
 describe("server & bot WeGo integration", () => {
   it("runs a 30-turn headless WeGo bot-vs-bot simulation deterministically over MemoryTransport", async () => {

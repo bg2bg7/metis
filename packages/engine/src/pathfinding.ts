@@ -15,7 +15,7 @@ import {
   type TerrainId,
   type TileExtraId,
   type UnitTypeId,
-} from "@arete/shared";
+} from "@metis/shared";
 
 export interface PathTileInfo {
   readonly terrain?: TerrainId;
@@ -70,7 +70,7 @@ export function getStepMoveCost(
   if (isLandClass(uDef.unitClass)) {
     if (tDef.isWater) return Number.POSITIVE_INFINITY;
 
-    // Arete balance: Maglev-to-maglev costs 1/9 move (1/3 fragment) — fast strategic rail without infinite WeGo teleportation
+    // Metis balance: Maglev-to-maglev costs 1/9 move (1/3 fragment) — fast strategic rail without infinite WeGo teleportation
     if (hasExtra(fromTile.extras, "maglev") && hasExtra(toTile.extras, "maglev")) {
       return SINGLE_MOVE / 9;
     }

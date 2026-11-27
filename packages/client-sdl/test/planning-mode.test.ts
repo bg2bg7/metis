@@ -1,9 +1,9 @@
 import { describe, expect, it } from "bun:test";
 import { dlopen, FFIType } from "bun:ffi";
 import { resolve } from "node:path";
-import { hexNeighbors, hexToIndex, SINGLE_MOVE } from "@arete/shared";
-import { createMemoryTransportPair } from "@arete/protocol";
-import { GameRoom } from "@arete/server";
+import { hexNeighbors, hexToIndex, SINGLE_MOVE } from "@metis/shared";
+import { createMemoryTransportPair } from "@metis/protocol";
+import { GameRoom } from "@metis/server";
 import {
   Camera,
   ClientController,

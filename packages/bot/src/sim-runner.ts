@@ -13,7 +13,7 @@ import {
   type GameReplayLog,
   type GameState,
   type TurnOrders,
-} from "@arete/engine";
+} from "@metis/engine";
 import {
   DIFFICULTY_PRESETS,
   getTechDepth,
@@ -26,9 +26,9 @@ import {
   type MapGenParams,
   type MapScriptId,
   type NationId,
-} from "@arete/shared";
-import { createMemoryTransportPair } from "@arete/protocol";
-import { GameRoom } from "@arete/server";
+} from "@metis/shared";
+import { createMemoryTransportPair } from "@metis/protocol";
+import { GameRoom } from "@metis/server";
 import { HeuristicAgent, HeuristicBot } from "./bot-client";
 import { StrategicAgent, StrategicBot } from "./strategic-agent";
 
@@ -563,7 +563,7 @@ if (import.meta.main) {
     if (jsonOut) {
       console.log(JSON.stringify(results, null, 2));
     } else {
-      console.log(`\n=== Arete AI & CPU Performance Profile ===`);
+      console.log(`\n=== Metis AI & CPU Performance Profile ===`);
       console.log(
         `Map: ${script} (${width}x${height}) | Civs: ${bots} | Difficulty: ${difficulty} | AI: ${botKind} | Turns: ${turns} | Seeds: ${seeds.join(", ")}\n`,
       );
@@ -594,7 +594,7 @@ if (import.meta.main) {
       scripts: benchmarkScripts,
     });
     const elapsedMs = (performance.now() - t0).toFixed(1);
-    console.log(`\n=== Arete Leader Personality Benchmark ===`);
+    console.log(`\n=== Metis Leader Personality Benchmark ===`);
     console.log(
       `Maps: ${benchmarkScripts.join(", ")} | Size: ${DEFAULT_BENCHMARK_SIZE.label} | Civs: ${DEFAULT_BENCHMARK_CIVS} | Turns: ${turns} | Seeds: ${seeds.join(", ")} | Time: ${elapsedMs}ms\n`,
     );
@@ -616,7 +616,7 @@ if (import.meta.main) {
       scripts: benchmarkScripts,
     });
     const elapsedMs = (performance.now() - t0).toFixed(1);
-    console.log(`\n=== Arete AI A/B Benchmark (StrategicBot vs. HeuristicBot) ===`);
+    console.log(`\n=== Metis AI A/B Benchmark (StrategicBot vs. HeuristicBot) ===`);
     console.log(
       `Maps: ${benchmarkScripts.join(", ")} | Size: ${DEFAULT_BENCHMARK_SIZE.label} | Civs: ${DEFAULT_BENCHMARK_CIVS} (3v3) | Turns: ${turns} | Seeds: ${seeds.join(", ")} | Time: ${elapsedMs}ms\n`,
     );
@@ -655,7 +655,7 @@ if (import.meta.main) {
     });
     const elapsedMs = (performance.now() - t0).toFixed(1);
 
-    console.log(`\n=== Arete Headless WeGo Simulation Complete ===`);
+    console.log(`\n=== Metis Headless WeGo Simulation Complete ===`);
     console.log(`Seed: ${seed} | Map: ${script} | Difficulty: ${difficulty} | AI: ${botKind} | Turns: ${finalState.turn - 1} | Time: ${elapsedMs}ms`);
     console.log(`Final State Hash: ${hashGameState(finalState)} | Winner: Player ${finalState.winnerId ?? "None"}\n`);
 

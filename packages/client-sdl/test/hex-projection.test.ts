@@ -11,8 +11,8 @@ import {
   unwrapSegmentEnd,
   unwrapSegmentEndX,
   worldToHex,
-} from "@arete/client-sdl";
-import { hexNeighbors, type MapTopology } from "@arete/shared";
+} from "@metis/client-sdl";
+import { hexNeighbors, type MapTopology } from "@metis/shared";
 
 const TOPO: MapTopology = { width: 24, height: 16, wrapX: true, wrapY: false };
 

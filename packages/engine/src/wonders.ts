@@ -15,7 +15,7 @@ import {
   type BuildingId,
   type TechId,
   type UnitTypeId,
-} from "@arete/shared";
+} from "@metis/shared";
 import { getDiplomaticRelation } from "./diplomacy";
 import type { CityState, GameEvent, GameState, PlayerState } from "./state";
 

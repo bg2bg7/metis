@@ -1,9 +1,9 @@
 import { describe, expect, it } from "bun:test";
 import { resolve } from "node:path";
 import { dlopen, FFIType, ptr } from "bun:ffi";
-import { createMemoryTransportPair } from "@arete/protocol";
-import { GameRoom } from "@arete/server";
-import { Camera, ClientController, HexemplioAtlas, HEX_TILE_H, HEX_TILE_W, hexToWorldTopLeft } from "@arete/client-sdl";
+import { createMemoryTransportPair } from "@metis/protocol";
+import { GameRoom } from "@metis/server";
+import { Camera, ClientController, HexemplioAtlas, HEX_TILE_H, HEX_TILE_W, hexToWorldTopLeft } from "@metis/client-sdl";
 import { ClientRenderer } from "../src/renderer";
 import { Sdl3Context } from "../src/sdl3";
 

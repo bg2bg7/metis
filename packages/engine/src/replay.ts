@@ -15,7 +15,7 @@ export interface ReplayTurnEntry {
 }
 
 export interface GameReplayLog {
-  readonly format: "arete-replay";
+  readonly format: "metis-replay";
   readonly version: number;
   readonly createdAt: string;
   readonly config: GameConfig;
@@ -72,7 +72,7 @@ export class ReplayRecorder {
 
   toReplayLog(): GameReplayLog {
     return {
-      format: "arete-replay",
+      format: "metis-replay",
       version: REPLAY_FORMAT_VERSION,
       createdAt: this.createdAt,
       config: { ...this.config },
@@ -96,8 +96,8 @@ export function parseReplayLog(rawJson: string): GameReplayLog {
   if (!raw || typeof raw !== "object") {
     throw new Error("Invalid replay file: expected JSON object");
   }
-  if (raw.format !== "arete-replay") {
-    throw new Error(`Invalid replay format: expected "arete-replay", got ${String(raw.format)}`);
+  if (raw.format !== "metis-replay") {
+    throw new Error(`Invalid replay format: expected "metis-replay", got ${String(raw.format)}`);
   }
   if (raw.version !== REPLAY_FORMAT_VERSION) {
     throw new Error(`Unsupported replay version: expected ${REPLAY_FORMAT_VERSION}, got ${String(raw.version)}`);
@@ -140,7 +140,7 @@ export function parseReplayLog(rawJson: string): GameReplayLog {
   }
 
   return {
-    format: "arete-replay",
+    format: "metis-replay",
     version: REPLAY_FORMAT_VERSION,
     createdAt: typeof raw.createdAt === "string" ? raw.createdAt : new Date().toISOString(),
     config: { ...raw.config },

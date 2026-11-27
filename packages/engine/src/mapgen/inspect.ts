@@ -6,7 +6,7 @@ import {
   type MapGenParams,
   type MapTopology,
   type TerrainId,
-} from "@arete/shared";
+} from "@metis/shared";
 import type { GameConfig, GameState, TileState } from "../state";
 import { scoreStartLocation } from "./pipeline";
 

@@ -7,8 +7,8 @@ import {
   parseTurnOrders,
   previewTurnOrders,
   validateTurnOrders,
-} from "@arete/engine";
-import { hexNeighbors } from "@arete/shared";
+} from "@metis/engine";
+import { hexNeighbors } from "@metis/shared";
 
 describe("WeGo TurnOrders, OrderDraft & Fog-Safe PlanningPreview", () => {
   it("serializes and parses TurnOrders cleanly through JSON round-trip and rejects malformed payloads", () => {

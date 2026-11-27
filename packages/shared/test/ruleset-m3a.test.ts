@@ -8,7 +8,7 @@ import {
   GOVERNMENTS,
   getTechUnlocks,
   SPECIALISTS,
-} from "@arete/shared";
+} from "@metis/shared";
 
 describe("Phase 3A civ2civ3 ruleset tables", () => {
   it("defines all 9 civ2civ3 governments with verified parameters", () => {

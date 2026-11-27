@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { SeededRng, type MapTopology } from "@arete/shared";
+import { SeededRng, type MapTopology } from "@metis/shared";
 import {
   createGameState,
   generateWorldPreview,

@@ -33,7 +33,7 @@ import {
   type TerrainId,
   type TileExtraId,
   type UnitTypeId,
-} from "@arete/shared";
+} from "@metis/shared";
 import { findCityAt, resolveCombat, selectBestDefender } from "./combat";
 import { getDiplomaticRelation, setDiplomaticRelation } from "./diplomacy";
 import { getStepMoveCost } from "./pathfinding";

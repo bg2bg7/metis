@@ -9,11 +9,11 @@ import {
   LobbyController,
   WorldGenController,
   loadSetupPrefs,
-} from "@arete/client-sdl";
+} from "@metis/client-sdl";
 
 describe("Persisted Setup Preferences & Reset Defaults (New Game, AI Tournament, WorldGen)", () => {
   test("persists New Game and AI Tournament choices independently and resets each cleanly to defaults", () => {
-    const dir = mkdtempSync(join(tmpdir(), "arete-setup-prefs-"));
+    const dir = mkdtempSync(join(tmpdir(), "metis-setup-prefs-"));
     const prefsPath = join(dir, "setup.json");
     try {
       const lobby1 = new LobbyController("saves", prefsPath);
@@ -80,7 +80,7 @@ describe("Persisted Setup Preferences & Reset Defaults (New Game, AI Tournament,
   });
 
   test("persists World Generator choices across sessions and resets to defaults cleanly", () => {
-    const dir = mkdtempSync(join(tmpdir(), "arete-wg-prefs-"));
+    const dir = mkdtempSync(join(tmpdir(), "metis-wg-prefs-"));
     const prefsPath = join(dir, "setup.json");
     try {
       const wg1 = new WorldGenController({ seed: 42, prefsPath });

@@ -1,4 +1,4 @@
-import { resolveMapGenParams, SeededRng, type HexCoord, type MapTopology } from "@arete/shared";
+import { resolveMapGenParams, SeededRng, type HexCoord, type MapTopology } from "@metis/shared";
 import { resolveTopologyFromConfig, type GameConfig } from "../state";
 import { analyzeMapTiles, type MapAuditReport } from "./inspect";
 import {

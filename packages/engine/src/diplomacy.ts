@@ -12,7 +12,7 @@ import {
   type AttitudeBreakdown,
   type AttitudeModifier,
   type TechId,
-} from "@arete/shared";
+} from "@metis/shared";
 import type {
   CityState,
   DiplomaticRelation,

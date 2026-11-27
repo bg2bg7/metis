@@ -17,8 +17,8 @@ import {
   setDiplomaticRelation,
   type CityState,
   type GameState,
-} from "@arete/engine";
-import { ARMISTICE_TURNS, CEASE_FIRE_TURNS, hexToIndex } from "@arete/shared";
+} from "@metis/engine";
+import { ARMISTICE_TURNS, CEASE_FIRE_TURNS, hexToIndex } from "@metis/shared";
 
 function makeDiploState(seed = 55): GameState {
   const state = createGameState(

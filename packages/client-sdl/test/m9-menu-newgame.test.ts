@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import { dlopen, FFIType } from "bun:ffi";
-import { MAP_SIZE_PRESETS } from "@arete/shared";
-import { createMemoryTransportPair } from "@arete/protocol";
+import { MAP_SIZE_PRESETS } from "@metis/shared";
+import { createMemoryTransportPair } from "@metis/protocol";
 import { HexemplioAtlas } from "../src/atlas";
 import { ClientController } from "../src/client-state";
 import { LobbyController, type MenuScreen } from "../src/lobby-screen";
@@ -15,7 +15,7 @@ function createHeadlessSdl(): Sdl3Context {
   });
   lib.symbols.SDL_SetHint(Buffer.from("SDL_VIDEO_DRIVER\0"), Buffer.from("dummy\0"));
   lib.symbols.SDL_SetHint(Buffer.from("SDL_RENDER_DRIVER\0"), Buffer.from("software\0"));
-  return Sdl3Context.create("Arete M9 Headless Test", 1280, 800, null);
+  return Sdl3Context.create("Metis M9 Headless Test", 1280, 800, null);
 }
 
 describe("Milestone 9 — Main Menu, New Game Setup & Options Return-to-Menu", () => {

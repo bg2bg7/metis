@@ -1,5 +1,5 @@
-import { parseTurnOrders, type GameEvent, type PlayerView, type TurnOrders } from "@arete/engine";
-import { isLeaderId, isNationId, type LeaderId, type NationId } from "@arete/shared";
+import { parseTurnOrders, type GameEvent, type PlayerView, type TurnOrders } from "@metis/engine";
+import { isLeaderId, isNationId, type LeaderId, type NationId } from "@metis/shared";
 
 export const PROTOCOL_VERSION = 2;
 

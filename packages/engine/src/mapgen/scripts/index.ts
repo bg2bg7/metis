@@ -1,4 +1,4 @@
-import type { MapGenParams, MapScriptId, MapTopology, SeededRng } from "@arete/shared";
+import type { MapGenParams, MapScriptId, MapTopology, SeededRng } from "@metis/shared";
 import { pangaeaScript } from "./pangaea";
 import { lakesScript } from "./lakes";
 import { continentsScript } from "./continents";

@@ -12,7 +12,7 @@ import {
   type HexCoord,
   type TerrainId,
   type TileExtraId,
-} from "@arete/shared";
+} from "@metis/shared";
 import { hasNonAlliedForeignUnitsAt } from "./actions";
 import { computeTileYield, getGovernorWeights, type TileYieldOptions } from "./city";
 import { canAttackPlayer } from "./diplomacy";

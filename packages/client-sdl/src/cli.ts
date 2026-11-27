@@ -5,11 +5,11 @@ import {
   DIFFICULTY_PRESETS,
   resolveDifficultyId,
   resolveMapScriptId,
-} from "@arete/shared";
-import { HeuristicBot, StrategicBot } from "@arete/bot";
-import { deserializeGameState, ensureCityCenterInfra, parseReplayLog } from "@arete/engine";
-import { createMemoryTransportPair, WebSocketClientTransport, type ClientTransport } from "@arete/protocol";
-import { GameRoom, startWebSocketServer, type AreteWsServer } from "@arete/server";
+} from "@metis/shared";
+import { HeuristicBot, StrategicBot } from "@metis/bot";
+import { deserializeGameState, ensureCityCenterInfra, parseReplayLog } from "@metis/engine";
+import { createMemoryTransportPair, WebSocketClientTransport, type ClientTransport } from "@metis/protocol";
+import { GameRoom, startWebSocketServer, type MetisWsServer } from "@metis/server";
 import { HexemplioAtlas } from "./atlas";
 import { AudioManager } from "./audio";
 import { CivilopediaState } from "./civilopedia-modal";
@@ -50,7 +50,7 @@ interface ActiveSession {
   readonly action: Exclude<LobbyLaunchAction, { readonly kind: "open_replay" }>;
   readonly controller: ClientController;
   readonly transport: ClientTransport;
-  readonly hostedServer: AreteWsServer | null;
+  readonly hostedServer: MetisWsServer | null;
   readonly localRoom: GameRoom | null;
 }
 
@@ -69,14 +69,14 @@ function launchSession(
   persistedOptions: Readonly<ClientOptions>,
 ): ActiveSession {
   let transport: ClientTransport;
-  let hostedServer: AreteWsServer | null = null;
+  let hostedServer: MetisWsServer | null = null;
   let localRoom: GameRoom | null = null;
 
   if (action.kind === "join_server") {
-    console.log(`[Arete Client] Connecting to ${action.url} as ${action.playerName}...`);
+    console.log(`[Metis Client] Connecting to ${action.url} as ${action.playerName}...`);
     transport = new WebSocketClientTransport(action.url);
   } else if (action.kind === "load_save") {
-    console.log(`[Arete Client] Loading saved game from ${action.path}...`);
+    console.log(`[Metis Client] Loading saved game from ${action.path}...`);
     const raw = readFileSync(action.path, "utf8");
     const loadedState = deserializeGameState(JSON.parse(raw));
     ensureCityCenterInfra(loadedState);
@@ -107,7 +107,7 @@ function launchSession(
     }
   } else if (action.kind === "host_server") {
     console.log(
-      `[Arete Client] Hosting WebSocket server on port ${action.port} (${action.totalPlayers} players, ${action.bots} bots, difficulty=${action.difficulty})...`,
+      `[Metis Client] Hosting WebSocket server on port ${action.port} (${action.totalPlayers} players, ${action.bots} bots, difficulty=${action.difficulty})...`,
     );
     hostedServer = startWebSocketServer(action.port, {
       minPlayers: action.totalPlayers,
@@ -142,7 +142,7 @@ function launchSession(
     }
   } else {
     console.log(
-      `[Arete Client] Starting local WeGo quick-play (seed=${action.seed}, bots=${action.bots}, difficulty=${action.difficulty}, ${action.width}x${action.height})...`,
+      `[Metis Client] Starting local WeGo quick-play (seed=${action.seed}, bots=${action.bots}, difficulty=${action.difficulty}, ${action.width}x${action.height})...`,
     );
     localRoom = new GameRoom({
       minPlayers: 1 + action.bots,
@@ -217,7 +217,7 @@ function launchReplay(path: string, camera: Camera): ReplayViewerController {
   const focus = initialView.units[0] ?? { col: Math.floor(initialView.topology.width / 2), row: Math.floor(initialView.topology.height / 2) };
   camera.centerOn(focus, initialView.topology);
   console.log(
-    `[Arete Replay] Loaded ${path} (${log.turns.length} turns, seed=${log.config.seed}, initialHash=${viewer.session.getActualHash()})`,
+    `[Metis Replay] Loaded ${path} (${log.turns.length} turns, seed=${log.config.seed}, initialHash=${viewer.session.getActualHash()})`,
   );
   return viewer;
 }
@@ -244,7 +244,7 @@ async function main(): Promise<void> {
   const soundsRoot = resolve(import.meta.dir, "../../../assets/sounds");
   const clientOptions = loadClientConfig();
   const startFullscreen = !hasFlag("windowed") && clientOptions.fullscreen;
-  const sdl = Sdl3Context.create("Arete — Freeciv civ2civ3 (SDL3)", 1280, 800, findSystemFont(), {
+  const sdl = Sdl3Context.create("Metis — Freeciv civ2civ3 (SDL3)", 1280, 800, findSystemFont(), {
     fullscreen: startFullscreen,
     uiScale: clientOptions.uiScale,
   });
@@ -636,7 +636,7 @@ async function main(): Promise<void> {
 
 if (import.meta.main) {
   main().catch((err) => {
-    console.error("[Arete Client] Fatal error:", err);
+    console.error("[Metis Client] Fatal error:", err);
     process.exit(1);
   });
 }

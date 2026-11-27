@@ -9,8 +9,8 @@ import {
   getFoodBoxSize,
   processCityTurn,
   type TileState,
-} from "@arete/engine";
-import { hexToIndex } from "@arete/shared";
+} from "@metis/engine";
+import { hexToIndex } from "@metis/shared";
 
 describe("civ2civ3 city & yield rules", () => {
   it("applies Despotism -1 penalty on outputs >= 4 and removes it under Monarchy/Republic", () => {

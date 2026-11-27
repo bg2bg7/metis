@@ -1,4 +1,4 @@
-import type { CityView, PlayerView, ProductionTarget } from "@arete/engine";
+import type { CityView, PlayerView, ProductionTarget } from "@metis/engine";
 import {
   BUILDINGS,
   getEffectiveBuildingBuildCost,
@@ -9,7 +9,7 @@ import {
   UNIT_TYPES,
   type NationId,
   type UnitTypeId,
-} from "@arete/shared";
+} from "@metis/shared";
 import { HexemplioAtlas, UNIT_TAG } from "./atlas";
 import type { Sdl3Context } from "./sdl3";
 import { drawModalFrame, measureText, type DrawTextFn } from "./ui-theme";
@@ -88,7 +88,7 @@ function getPlayerRgb(playerId: number, view: PlayerView): [number, number, numb
 }
 
 /**
- * Classifies any unit into a Military Advisor role group strictly from `@arete/shared` stats.
+ * Classifies any unit into a Military Advisor role group strictly from `@metis/shared` stats.
  */
 export function classifyUnitRole(unitTypeId: UnitTypeId): UnitRoleGroup {
   const def = UNIT_TYPES[unitTypeId];

@@ -1,5 +1,5 @@
-import type { GameEvent, PlayerView } from "@arete/engine";
-import { BUILDINGS, GOVERNMENTS, LEADERS, NATIONS, TECHS, UNIT_TYPES, type HexCoord } from "@arete/shared";
+import type { GameEvent, PlayerView } from "@metis/engine";
+import { BUILDINGS, GOVERNMENTS, LEADERS, NATIONS, TECHS, UNIT_TYPES, type HexCoord } from "@metis/shared";
 import { measureText, type DrawTextFn } from "./ui-theme";
 import type { Sdl3Context } from "./sdl3";
 

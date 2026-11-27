@@ -6,8 +6,8 @@ import {
   verifyReplayLog,
   type GameConfig,
   type GameState,
-} from "@arete/engine";
-import { hexToIndex } from "@arete/shared";
+} from "@metis/engine";
+import { hexToIndex } from "@metis/shared";
 import { HeuristicAgent } from "../src/bot-client";
 import { runHeadlessSimulationWithReplay } from "../src/sim-runner";
 

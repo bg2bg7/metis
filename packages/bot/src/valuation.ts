@@ -424,39 +424,101 @@ export function scoreBuildingForCity(
     return 0;
   }
 
-  // Great / Small Wonders: only build in top production core city (except Apollo Program, which any strong core city can take)
+  // Great / Small Wonders: top core production cities (up to 2 wonders in progress empire-wide)
   if (def.isGreatWonder || def.isSmallWonder) {
     if (alreadyPlannedWonders.has(bId)) return 0;
     if (role === "fringe" || role === "frontier") return 0;
-    if (!isTopProdCity && (bId !== "apollo_program" || role !== "core" || sum.shieldSurplus < 6)) return 0;
+    const canTakeWonder =
+      isTopProdCity ||
+      (role === "core" && sum.shieldSurplus >= 8 && alreadyPlannedWonders.size < 2) ||
+      (bId === "apollo_program" && role === "core" && sum.shieldSurplus >= 6);
+    if (!canTakeWonder) return 0;
     if (sum.inDisorder || sum.shieldSurplus < 4) return 0;
     const isContinuing = details.production.kind === "building" && details.production.id === bId;
-    const maxWonderTurns = bId === "apollo_program" ? 80 : 32;
+    const maxWonderTurns = bId === "apollo_program" ? 80 : 48;
     if (!isContinuing && turnsToBuild > maxWonderTurns) return 0;
     if (ctx.warIntensity >= 2 && !isContinuing && bId !== "apollo_program") return 0;
 
-    // Score wonder dynamically from its stats + empire scale
-    const cultWeight = ctx.victoryGoal === "culture" ? 6.0 : 3.5;
-    let wonderValue = 28 + def.culturePerTurn * cultWeight;
-    if (def.growthFoodPct > 0) wonderValue += ownCities.length * 10;
-    if (def.contentCitizens > 0) wonderValue += ownCities.length * def.contentCitizens * 7;
-    if (def.scienceBonusPct > 0) wonderValue += Math.max(4, sum.scienceOutput) * (def.scienceBonusPct / 100) * 8;
-    if (def.shieldBonusPct && def.shieldBonusPct > 0) wonderValue += ownCities.length * 8;
-    if (def.producesVeteranLand || def.producesVeteranSea || def.producesVeteranAir) wonderValue += 25;
-    if (def.landDefenseBonusPct > 0) wonderValue += ownCities.length * 5;
-    if (def.healthPct && def.healthPct > 0) wonderValue += ownCities.length * 3;
-    // Apollo Program unlocks Space Race
-    if (bId === "apollo_program") {
-      wonderValue += ctx.victoryGoal === "space_race" ? 360 : 240;
+    // Score wonder dynamically from its local BuildingDef stats + empire-wide wonder effects
+    const nCities = ownCities.length;
+    const cultWeight = ctx.victoryGoal === "culture" ? 7.5 : 4.2;
+    let wonderValue = 36 + def.culturePerTurn * cultWeight;
+    if (def.growthFoodPct > 0) wonderValue += nCities * 10;
+    if (def.contentCitizens > 0) wonderValue += nCities * def.contentCitizens * 7;
+    if (def.scienceBonusPct > 0) {
+      wonderValue += Math.max(8, sum.scienceOutput) * (def.scienceBonusPct / 100) * 10;
     }
-    // High-cost wonders that have special engine effects (Great Library, Leonardo's, Statue of Liberty, Hoover, etc.)
-    if (wonderValue < 45 && def.isGreatWonder) {
-      wonderValue += Math.min(70, def.buildCost * 0.22 + ownCities.length * 4);
+    if (def.shieldBonusPct && def.shieldBonusPct > 0) wonderValue += nCities * 8;
+    if (def.producesVeteranLand || def.producesVeteranSea || def.producesVeteranAir) wonderValue += 28;
+    if (def.landDefenseBonusPct > 0) wonderValue += nCities * 5;
+    if (def.healthPct && def.healthPct > 0) wonderValue += nCities * 5;
+
+    // Empire-wide special wonder effects (matched to wonders.ts / city.ts mechanics)
+    switch (bId) {
+      case "apollo_program":
+        wonderValue += ctx.victoryGoal === "space_race" ? 380 : 250;
+        break;
+      case "pyramids":
+        wonderValue += nCities * 22 + 40;
+        break;
+      case "hoover_dam":
+        wonderValue += nCities * 26 + 50;
+        break;
+      case "michelangelos_chapel":
+      case "js_bachs_cathedral":
+        wonderValue += nCities * 20 + 35;
+        break;
+      case "asmiths_trading_co":
+        wonderValue += nCities * 22 + 30;
+        break;
+      case "hanging_gardens":
+      case "statue_of_liberty":
+      case "shakespeares_theatre":
+      case "cure_for_cancer":
+        wonderValue += nCities * 14 + 35;
+        break;
+      case "sun_tzus_war_academy":
+      case "great_wall":
+      case "womens_suffrage":
+      case "statue_of_zeus":
+      case "united_nations":
+        wonderValue += nCities * (ctx.warIntensity > 0 ? 18 : 11) + 30;
+        break;
+      case "darwins_voyage":
+      case "great_library":
+      case "internet":
+        wonderValue += Math.max(60, view.self.sciencePerTurn * 1.4) + nCities * 10;
+        break;
+      case "leonardos_workshop":
+        wonderValue += nCities * 16 + 45;
+        break;
+      case "colossus":
+      case "copernicus_observatory":
+      case "isaac_newtons_college":
+      case "king_richards_crusade":
+        wonderValue += Math.max(30, sum.netTrade * 3.5 + sum.shieldOutput * 4) + 30;
+        break;
+      case "temple_of_artemis":
+      case "mausoleum_of_mausolos":
+      case "marco_polos_embassy":
+      case "eiffel_tower":
+        wonderValue += nCities * 10 + 28;
+        break;
+      case "lighthouse":
+      case "magellans_expedition":
+        wonderValue += (ctx.hasRemoteOverseasTargets ? 85 : 35) * personalityFactor(ctx.personality?.navalAffinity, 0.35);
+        break;
+      default:
+        if (wonderValue < 60 && def.isGreatWonder) {
+          wonderValue += Math.min(80, def.buildCost * 0.22 + nCities * 5);
+        }
+        break;
     }
-    if (isContinuing) wonderValue *= 1.35;
+
+    if (isContinuing) wonderValue *= 1.4;
     wonderValue *= personalityFactor(ctx.personality?.wonderAffinity, 0.35);
-    const warMult = ctx.posture === "war" && bId !== "apollo_program" ? 0.6 : 1.0;
-    return (wonderValue / Math.pow(Math.max(4, turnsToBuild), 0.55)) * warMult;
+    const warMult = ctx.posture === "war" && bId !== "apollo_program" ? 0.65 : 1.0;
+    return (wonderValue / Math.pow(Math.max(4, turnsToBuild), 0.5)) * warMult;
   }
 
   // Standard city improvements: compute direct economic/military value from BuildingDef fields

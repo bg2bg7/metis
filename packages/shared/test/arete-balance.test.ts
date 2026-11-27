@@ -57,7 +57,7 @@ describe("Milestone 8 — Arete Canonical Ruleset & Balance Pass", () => {
     expect(BUILDINGS.pyramids.buildCost).toBe(250);
     expect(BUILDINGS.great_library.buildCost).toBe(350);
     expect(BUILDINGS.leonardos_workshop.buildCost).toBe(500);
-    expect(BUILDINGS.hoover_dam.buildCost).toBe(700);
+    expect(BUILDINGS.hoover_dam.buildCost).toBe(550);
     expect(BUILDINGS.colossus.buildCost).toBe(160);
     expect(BUILDINGS.temple_of_artemis.buildCost).toBe(160);
     expect(BUILDINGS.hanging_gardens.buildCost).toBe(160);

@@ -159,13 +159,48 @@ describe("Milestone 4 Buildings, Wonders, Rush-Buying & Unit Upgrades", () => {
       expect(city.buildings.has("darwins_voyage")).toBe(true);
       expect(p1.knownTechs.size).toBe(techCountBefore + 2);
 
-      // Statue of Liberty allows instant revolution to Communism without communism tech
+      // Statue of Liberty allows instant revolution to Communism without communism tech AND +1 content citizen
+      city.size = 6;
+      const unhappyBeforeLiberty = evaluateCity(state, city).unhappyCitizens;
       city.buildings.add("statue_of_liberty");
       state.builtWonders.set("statue_of_liberty", { cityId: city.id, ownerId: 1 });
+      const unhappyAfterLiberty = evaluateCity(state, city).unhappyCitizens;
+      expect(unhappyAfterLiberty).toBeLessThanOrEqual(Math.max(0, unhappyBeforeLiberty - 1));
       const revRes = execStartRevolution(state, 1, "communism", []);
       expect(revRes.ok).toBe(true);
       expect(p1.government).toBe("communism");
       expect(p1.anarchyTurnsLeft).toBe(0);
+
+      // Shakespeare's Theater adds +6 luxury in its own city
+      const luxBeforeShakes = evaluateCity(state, city).luxuryOutput;
+      city.buildings.add("shakespeares_theatre");
+      state.builtWonders.set("shakespeares_theatre", { cityId: city.id, ownerId: 1 });
+      expect(evaluateCity(state, city).luxuryOutput).toBe(luxBeforeShakes + 6);
+
+      // Sun Tzu's War Academy grants full city healing to damaged land units
+      city.buildings.add("sun_tzus_war_academy");
+      state.builtWonders.set("sun_tzus_war_academy", { cityId: city.id, ownerId: 1 });
+      const wounded: UnitState = {
+        id: state.nextUnitId++,
+        type: "musketeers",
+        ownerId: 1,
+        col: city.col,
+        row: city.row,
+        hp: 2,
+        movesLeft: SINGLE_MOVE,
+        veteranLevel: 0,
+        fortified: false,
+        actedThisTurn: false,
+        homeCityId: city.id,
+        workerTask: null,
+        fuelLeft: 0,
+        transportId: null,
+        cargoIds: [],
+        paradroppedThisTurn: false,
+      };
+      state.units.set(wounded.id, wounded);
+      stepTurn(state);
+      expect(wounded.hp).toBe(20);
 
       // Factory + Power Plant shield multiplier (non-stacking with second plant)
       city.buildings.add("factory");

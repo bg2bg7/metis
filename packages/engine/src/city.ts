@@ -773,12 +773,20 @@ export function evaluateCity(state: GameState, city: CityState): CitySummary {
   if (hasActiveWonder(state, owner.id, "mausoleum_of_mausolos") && (city.buildings.has("courthouse") || city.buildings.has("city_walls"))) {
     buildingContent += 1;
   }
+  if (hasActiveWonder(state, owner.id, "statue_of_liberty")) {
+    buildingContent += 1;
+  }
   if (city.buildings.has("shakespeares_theatre")) {
     buildingContent += city.size;
   }
 
+  let shakespeareLux = 0;
+  if (hasActiveWonder(state, owner.id, "shakespeares_theatre")) {
+    shakespeareLux += city.buildings.has("shakespeares_theatre") ? 6 : 1;
+  }
+
   const goldOutput = Math.floor((rawGold * Math.max(0, goldMult)) / 100) + tithesGold;
-  const luxuryOutput = Math.floor((rawLuxury * Math.max(0, luxMult)) / 100);
+  const luxuryOutput = Math.floor((rawLuxury * Math.max(0, luxMult)) / 100) + shakespeareLux;
   const scienceOutput =
     owner.government === "anarchy" ? 0 : Math.floor((rawScience * Math.max(0, sciMult)) / 100);
 

@@ -85,7 +85,7 @@ import {
 import type { TurnOrders, UnitOrder } from "./orders";
 import type { GameEvent, GameState, UnitAutoMode, UnitOrderAction } from "./state";
 import { recomputePlayerVision } from "./visibility";
-import { applyTurnStartWonderEffects, cityHasActiveBuilding, getEffectiveMoveRate } from "./wonders";
+import { applyTurnStartWonderEffects, cityHasActiveBuilding, getEffectiveMoveRate, hasActiveWonder } from "./wonders";
 import { ensureCityCenterInfra, execLaunchSpaceship, processBarbarianTurn, processClimateDegradation } from "./world-systems";
 
 export interface TurnResolutionResult {
@@ -933,7 +933,8 @@ export function resolveTurn(
           ((isLandClass(uDef.unitClass) &&
             (cityHasActiveBuilding(state, city, "barracks") ||
               cityHasActiveBuilding(state, city, "barracks_ii") ||
-              cityHasActiveBuilding(state, city, "barracks_iii"))) ||
+              cityHasActiveBuilding(state, city, "barracks_iii") ||
+              hasActiveWonder(state, pid, "sun_tzus_war_academy"))) ||
             (isSeaClass(uDef.unitClass) && city.buildings.has("port_facility")) ||
             (isAirClass(uDef.unitClass) && city.buildings.has("airport")));
         const healAmount =

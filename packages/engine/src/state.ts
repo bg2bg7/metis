@@ -446,6 +446,7 @@ export interface CityEconomySummary {
   readonly foodOutput: number;
   readonly foodSurplus: number;
   readonly shieldOutput: number;
+  readonly wasteFood: number;
   readonly wasteShields: number;
   readonly shieldSurplus: number;
   readonly tradeOutput: number;

@@ -30,7 +30,7 @@ Source of truth on disk: `/usr/share/freeciv/civ2civ3/*.ruleset` and `README.civ
 - [x] Seeded fractal-noise map generator (continents, oceans, lakes, rivers, biomes, resources, balanced starts)
 - [x] Ancient Era `civ2civ3` units, buildings, terrains, and 4 governments
 - [x] `civ2civ3` combat (`killstack = false`, terrain/river/fortify/walls/veteran multipliers, Catapult bombard, exact DP `predictCombatOdds`)
-- [x] City economy (Despotism penalty, Republic trade bonus, 19-tile auto-governor, Granary 50% retention, Settler `popCost = 2`, build queue)
+- [x] City economy (Despotism penalty, Republic trade bonus, 19-tile auto-governor, `civ2civ3` foodbox table + Granary carry-over (free 50% at size ≤3; 50/34/25% from size 4) on growth and famine, food waste by distance (Granary/Courthouse reduce it), Settler `popCost = 2`, build queue)
 - [x] Per-player fog of war (`unknown` / `fogged` / `visible`) with strict `PlayerView` isolation
 - [x] Alternating and simultaneous phase state machine
 - [x] Unified typed protocol with `MemoryTransportPair` and `WebSocketClientTransport` (`Bun.serve`)

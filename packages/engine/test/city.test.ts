@@ -93,6 +93,106 @@ describe("civ2civ3 city & yield rules", () => {
     expect(city.size).toBe(1); // 3 - 2 = 1
   });
 
+  it("applies civ2civ3 Growth_Food / Shrink_Food by size and Granary, keeping surplus", () => {
+    const state = createGameState(
+      { seed: 5, width: 14, height: 12, wrapX: true, wrapY: false, turnMode: "wego", maxTurns: 50 },
+      [{ id: 1, name: "Rome", isBot: false }],
+    );
+    for (const t of state.tiles) {
+      t.terrain = "grassland";
+      t.resource = null;
+      t.extras.clear();
+    }
+    const settler = [...state.units.values()].find((u) => u.type === "settlers")!;
+    expect(execFoundCity(state, 1, settler.id, "Roma", []).ok).toBe(true);
+    const city = [...state.cities.values()][0]!;
+    const owner = state.players.get(1)!;
+
+    // Size 5 -> 6 without Granary: nothing carried but surplus
+    city.size = 5;
+    assignCityWorkers(state, city);
+    let surplus = evaluateCity(state, city).foodSurplus;
+    city.foodStock = getFoodBoxSize(5) - surplus + 2;
+    processCityTurn(state, city, owner);
+    expect(city.size).toBe(6);
+    expect(city.foodStock).toBe(2);
+
+    // Size 5 -> 6 with Granary: 34% of size-6 box (30) = 10 + surplus 2
+    city.size = 5;
+    city.buildings.add("granary");
+    assignCityWorkers(state, city);
+    surplus = evaluateCity(state, city).foodSurplus;
+    city.foodStock = getFoodBoxSize(5) - surplus + 2;
+    processCityTurn(state, city, owner);
+    expect(city.size).toBe(6);
+    expect(city.foodStock).toBe(10 + 2);
+
+    // Famine at size 3 (free 50%) keeps half the size-2 box
+    city.buildings.delete("granary");
+    city.size = 3;
+    city.workedTileIndices = [];
+    city.manualWorkers = true;
+    city.foodStock = 0;
+    processCityTurn(state, city, owner);
+    expect(city.size).toBe(2);
+    expect(city.foodStock).toBe(10);
+
+    // Famine at size 5 without Granary: stock 0; with Granary: 34% of size-4 box (20) = 6
+    for (const [granary, expected] of [[false, 0], [true, 6]] as const) {
+      if (granary) city.buildings.add("granary");
+      city.size = 5;
+      city.workedTileIndices = [];
+      city.foodStock = 0;
+      processCityTurn(state, city, owner);
+      expect(city.size).toBe(4);
+      expect(city.foodStock).toBe(expected);
+    }
+  });
+
+  it("computes civ2civ3 food waste by capital distance, reduced by Granary/Courthouse, none in Anarchy", () => {
+    const state = createGameState(
+      { seed: 5, width: 14, height: 12, wrapX: true, wrapY: false, turnMode: "wego", maxTurns: 50 },
+      [{ id: 1, name: "Rome", isBot: false }],
+    );
+    for (const t of state.tiles) {
+      t.terrain = "grassland";
+      t.resource = null;
+      t.extras.clear();
+    }
+    const settler = [...state.units.values()].find((u) => u.type === "settlers")!;
+    expect(execFoundCity(state, 1, settler.id, "Roma", []).ok).toBe(true);
+    const city = [...state.cities.values()][0]!;
+    const owner = state.players.get(1)!;
+    city.size = 8;
+    assignCityWorkers(state, city);
+
+    // With the Palace the city is the capital: no distance waste
+    city.buildings.add("palace");
+    expect(evaluateCity(state, city).wasteFood).toBe(0);
+
+    // No capital -> distance 16: 1%/tile halved = 8%
+    city.buildings.delete("palace");
+    const base = evaluateCity(state, city);
+    expect(base.foodOutput).toBeGreaterThan(12);
+    expect(base.wasteFood).toBe(Math.floor((base.foodOutput * 8) / 100));
+    expect(base.wasteFood).toBeGreaterThan(0);
+
+    // Granary: -25 more points of reduction -> 4%
+    city.buildings.add("granary");
+    const withGranary = evaluateCity(state, city);
+    expect(withGranary.wasteFood).toBe(Math.floor((withGranary.foodOutput * 4) / 100));
+
+    // Granary + Courthouse remove food waste entirely
+    city.buildings.add("courthouse");
+    expect(evaluateCity(state, city).wasteFood).toBe(0);
+
+    // Anarchy: no food waste
+    city.buildings.delete("granary");
+    city.buildings.delete("courthouse");
+    owner.government = "anarchy";
+    expect(evaluateCity(state, city).wasteFood).toBe(0);
+  });
+
   it("advances through city buildQueue on completion and rejects duplicate buildings", () => {
     const state = createGameState(
       { seed: 8, width: 14, height: 12, wrapX: true, wrapY: false, turnMode: "wego", maxTurns: 50 },

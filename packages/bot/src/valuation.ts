@@ -1,6 +1,7 @@
 import type { CityView, PlayerView, UnitView } from "@metis/engine";
 import {
   BUILDINGS,
+  getGranarySavingsPct,
   evaluateSpaceship,
   getAvailableTechs,
   getDirectTechPrereqs,
@@ -540,10 +541,19 @@ export function scoreBuildingForCity(
     }
   }
 
-  // 2. Food retention (Granary)
+  // 2. Food retention (Granary): extra civ2civ3 Growth_Food % over the free small-city baseline
   if (def.growthFoodPct > 0 && city.size < curCap && sum.foodSurplus > 0) {
+    const gainPct = getGranarySavingsPct(city.size, true) - getGranarySavingsPct(city.size, false);
     const growthNeed = role === "fringe" || ctx.posture === "expand" ? 1.35 : 1.05;
-    value += (def.growthFoodPct / 50) * 34 * growthNeed * expFactor;
+    value += sum.foodSurplus * (gainPct / 100) * 34 * growthNeed * expFactor;
+  }
+
+  // 2b. Food waste reduction (Granary / Courthouse): share of remaining food waste recovered
+  if (def.foodWasteReductionPct > 0 && sum.wasteFood > 0) {
+    let curRed = 50;
+    for (const b of details.buildings) curRed += BUILDINGS[b].foodWasteReductionPct;
+    const remaining = Math.max(1, 100 - Math.min(99, curRed));
+    value += sum.wasteFood * Math.min(1, def.foodWasteReductionPct / remaining) * 34 * expFactor;
   }
 
   // 3. Shield multipliers & power plants

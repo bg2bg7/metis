@@ -20,6 +20,10 @@ import {
   type GovernmentId,
   type HexCoord,
   type YieldTriplet,
+  getFoodBoxSize,
+  getFoodWastePct,
+  getGranarySavingsPct,
+  getSavedFood,
 } from "@metis/shared";
 import { processCityCultureExpansion, recomputeBorders } from "./borders";
 import type {
@@ -50,14 +54,8 @@ import {
 export const CITY_RADIUS = 2; // 19-tile 2-ring hex cluster
 export const MIN_CITY_DISTANCE = 2;
 
-/**
- * Classic Freeciv foodbox: (size + 1) * 10.
- * (Note: civ2civ3 granary_food_ini uses 20..40; keeping (size+1)*10 preserves existing
- * milestone tests while maintaining smooth early growth.)
- */
-export function getFoodBoxSize(citySize: number): number {
-  return (citySize + 1) * 10;
-}
+/** civ2civ3 foodbox (`granary_food_ini`): 20 x5, 30 x2, then 40. Defined in `@metis/shared`. */
+export { getFoodBoxSize } from "@metis/shared";
 
 export interface TileYieldOptions {
   readonly celebrating?: boolean;
@@ -486,6 +484,16 @@ export function assignCityWorkers(state: GameState, city: CityState): void {
 
 export type CitySummary = CityEconomySummary;
 
+/**
+ * Famine: city loses 1 size and, per civ2civ3 Shrink_Food, keeps a % (by the size before shrinking)
+ * of the new size's foodbox (free 50% at size <= 3, Granary-dependent above).
+ */
+function shrinkCityFromFamine(city: CityState): void {
+  const pct = getGranarySavingsPct(city.size, city.buildings.has("granary"));
+  city.size -= 1;
+  city.foodStock = getSavedFood(city.size, pct);
+}
+
 function findCapitalDistance(state: GameState, city: CityState): number {
   let capital: CityState | null = null;
   for (const c of state.cities.values()) {
@@ -614,6 +622,12 @@ export function evaluateCity(state: GameState, city: CityState): CitySummary {
   const corruptionTrade = Math.floor((trade * corruptionPct) / 100);
   const netTrade = Math.max(0, trade - corruptionTrade);
 
+  // civ2civ3 food waste: 1% per tile to capital, halved, further reduced by Granary / Courthouse; none in Anarchy
+  let foodWasteRedPct = 0;
+  for (const bId of city.buildings) foodWasteRedPct += BUILDINGS[bId].foodWasteReductionPct;
+  const foodWastePct = getFoodWastePct(distToCap, foodWasteRedPct, owner.government === "anarchy");
+  const wasteFood = Math.floor((food * foodWastePct) / 100);
+
   const wasteShields = Math.floor((shields * wastePct) / 100);
   let netShields = Math.max(0, shields - wasteShields);
 
@@ -683,7 +697,7 @@ export function evaluateCity(state: GameState, city: CityState): CitySummary {
   const unitGoldUpkeep = Math.max(0, rawGoldUpkeep - gov.freeGoldUpkeep);
   const unitFoodUpkeep = Math.max(0, rawFoodUpkeep - freeFood);
 
-  const foodSurplus = food - city.size * 2 - unitFoodUpkeep;
+  const foodSurplus = food - wasteFood - city.size * 2 - unitFoodUpkeep;
   const shieldSurplus = netShields - unitShieldUpkeep;
 
   // Trade split into gold / luxury / science
@@ -864,6 +878,7 @@ export function evaluateCity(state: GameState, city: CityState): CitySummary {
   return {
     foodOutput: food,
     foodSurplus,
+    wasteFood,
     shieldOutput: shields,
     wasteShields,
     shieldSurplus,
@@ -960,7 +975,7 @@ export function processCityTurn(
       if (city.foodStock < 0) {
         city.foodStock = 0;
         if (city.size > 1) {
-          city.size -= 1;
+          shrinkCityFromFamine(city);
           if (!city.manualWorkers) assignCityWorkers(state, city);
           else reconcileCityCitizens(state, city);
         }
@@ -1008,8 +1023,9 @@ export function processCityTurn(
     if (city.size < maxCitySize) {
       const overflow = city.foodStock - foodBox;
       city.size += 1;
-      const retention = city.buildings.has("granary") ? Math.floor(foodBox * 0.5) : 0;
-      city.foodStock = retention + overflow;
+      // civ2civ3 Growth_Food: keep a % (by the size before growth) of the NEW size's foodbox, plus surplus
+      const pct = getGranarySavingsPct(city.size - 1, city.buildings.has("granary"));
+      city.foodStock = getSavedFood(city.size, pct) + overflow;
       events.push({ type: "city_grew", cityId: city.id, newSize: city.size });
       if (!city.manualWorkers) assignCityWorkers(state, city);
       else reconcileCityCitizens(state, city);
@@ -1021,7 +1037,7 @@ export function processCityTurn(
   } else if (city.foodStock < 0) {
     city.foodStock = 0;
     if (city.size > 1) {
-      city.size -= 1;
+      shrinkCityFromFamine(city);
       if (!city.manualWorkers) assignCityWorkers(state, city);
       else reconcileCityCitizens(state, city);
       recomputeBorders(state);

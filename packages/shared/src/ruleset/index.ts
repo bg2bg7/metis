@@ -1,6 +1,7 @@
 export * from "./terrains";
 export * from "./units";
 export * from "./buildings";
+export * from "./city-growth";
 export * from "./techs";
 export * from "./governments";
 export * from "./nations";

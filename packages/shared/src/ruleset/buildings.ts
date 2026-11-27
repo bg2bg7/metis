@@ -104,8 +104,10 @@ export interface BuildingDef {
   readonly requiresAdjacentLake?: boolean;
   readonly forbidsAdjacentRiverOrLake?: boolean;
   readonly minCitySize?: number;
-  /** Food retention percentage on growth (Granary = 50). */
+  /** Marks a building that provides civ2civ3 Growth_Food/Shrink_Food savings (Granary); see `getGranarySavingsPct`. */
   readonly growthFoodPct: number;
+  /** civ2civ3 Output_Waste_Pct for food (Granary = 25, Courthouse = 25; base 50 always applies). */
+  readonly foodWasteReductionPct: number;
   /** City size cap unlocked (8 -> 12 for Aqueducts, 12 -> unlimited for Sewer System). */
   readonly sizeCapUnlock?: 8 | 12;
   /** Land defense bonus percentage (City Walls = 100 in civ2civ3, i.e. 2x). */
@@ -156,6 +158,7 @@ function makeBuilding(
     isSmallWonder: base.genus === "small_wonder",
     isGreatWonder: base.genus === "great_wonder",
     growthFoodPct: 0,
+    foodWasteReductionPct: 0,
     landDefenseBonusPct: 0,
     scienceBonusPct: 0,
     goldBonusPct: 0,
@@ -303,6 +306,7 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
     contentCitizens: 1,
     wasteReductionPct: 50,
     corruptionReductionPct: 50,
+    foodWasteReductionPct: 25,
   }),
   factory: makeBuilding({
     id: "factory",
@@ -322,6 +326,7 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
     buildCost: 40,
     upkeep: 0,
     growthFoodPct: 50,
+    foodWasteReductionPct: 25,
   }),
   harbor: makeBuilding({
     id: "harbor",

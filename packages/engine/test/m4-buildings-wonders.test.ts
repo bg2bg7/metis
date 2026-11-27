@@ -252,7 +252,7 @@ describe("Milestone 4 Buildings, Wonders, Rush-Buying & Unit Upgrades", () => {
     p1.knownTechs.add("bronze_working");
     p1.knownTechs.add("ceremonial_burial");
 
-    // 1. Food rollover (without Granary): size 1 foodBox is 20; if foodStock + surplus = 23 -> grows to size 2 with foodStock = 3
+    // 1. Food rollover (without Granary): size 1 foodBox is 20; if foodStock + surplus = 23 -> grows to size 2 with free 50% of size-2 box (10) + overflow 3 = 13
     city.size = 1;
     assignCityWorkers(state, city);
     const sumBeforeGrow = evaluateCity(state, city);
@@ -262,15 +262,15 @@ describe("Milestone 4 Buildings, Wonders, Rush-Buying & Unit Upgrades", () => {
     city.shieldStock = 45;
     stepTurn(state);
     expect(city.size).toBe(2);
-    expect(city.foodStock).toBe(3);
+    expect(city.foodStock).toBe(13);
     expect(city.buildings.has("granary")).toBe(true);
     // Shield rollover preserved surplus shields AND marked next turn as firstProductionTurn
     expect(city.shieldStock).toBeGreaterThanOrEqual(5);
     expect(city.firstProductionTurn).toBe(true);
 
-    // 2. Food rollover WITH Granary: size 2 foodBox is 30 -> retains floor(30*0.5)=15 + overflow(4) = 19
+    // 2. Food rollover WITH Granary: size 2 foodBox is 20 -> grows to 3, keeps 50% of size-3 box (10) + overflow(4) = 14
     const sumWithGran = evaluateCity(state, city);
-    city.foodStock = 30 - sumWithGran.foodSurplus + 4;
+    city.foodStock = 20 - sumWithGran.foodSurplus + 4;
     // Switch from default unit to Temple (improvement, cost 30): category change halves shieldStock!
     city.shieldStock = 20;
     expect(execSetCityProduction(state, 1, city.id, { kind: "building", id: "temple" }).ok).toBe(true);
@@ -294,10 +294,10 @@ describe("Milestone 4 Buildings, Wonders, Rush-Buying & Unit Upgrades", () => {
     expect(execBuyProduction(state, 1, city.id, []).ok).toBe(true);
     expect(p1.gold).toBe(goldBeforeFirstTurnBuy - 80);
 
-    // Complete Temple and verify Granary food rollover (15 + 4 = 19)
+    // Complete Temple and verify Granary food rollover (10 + 4 = 14)
     stepTurn(state);
     expect(city.size).toBe(3);
-    expect(city.foodStock).toBe(19);
+    expect(city.foodStock).toBe(14);
     expect(city.buildings.has("temple")).toBe(true);
     expect(city.firstProductionTurn).toBe(true);
 

@@ -172,7 +172,7 @@ export class CityModalRenderer {
       );
     }
     drawText(
-      `Food: ${details.foodStock}/${foodBox} (${sum.foodSurplus >= 0 ? "+" : ""}${sum.foodSurplus}/t, ${growthTurns})   ` +
+      `Food: ${details.foodStock}/${foodBox} (${sum.foodSurplus >= 0 ? "+" : ""}${sum.foodSurplus}/t${sum.wasteFood > 0 ? `, W:-${sum.wasteFood}` : ""}, ${growthTurns})   ` +
         `Shields: ${details.shieldStock}/${activeProd.cost} (${sum.shieldSurplus >= 0 ? "+" : ""}${sum.shieldSurplus}/t, W:-${sum.wasteShields}, ${prodTurns})   ` +
         `Trade: ${sum.netTrade} (C:-${sum.corruptionTrade})  G:${sum.goldOutput} L:${sum.luxuryOutput} S:${sum.scienceOutput}`,
       mx + 18,

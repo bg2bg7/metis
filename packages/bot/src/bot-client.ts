@@ -276,7 +276,7 @@ export class HeuristicAgent implements PlayerAgent {
 
     const hasAqueduct = buildings.has("aqueduct") || buildings.has("aqueduct_lake") || buildings.has("aqueduct_river");
     if (city.size >= 7 && !hasAqueduct && known.has("construction")) return { kind: "building", id: "aqueduct" };
-    if (known.has("pottery") && !buildings.has("granary") && city.size >= 2) return { kind: "building", id: "granary" };
+    if (known.has("pottery") && !buildings.has("granary") && city.size >= 4) return { kind: "building", id: "granary" };
     if (!buildings.has("barracks") && !buildings.has("barracks_ii") && !buildings.has("barracks_iii") && city.size >= 2) {
       if (known.has("mobile_warfare")) return { kind: "building", id: "barracks_iii" };
       if (known.has("gunpowder")) return { kind: "building", id: "barracks_ii" };

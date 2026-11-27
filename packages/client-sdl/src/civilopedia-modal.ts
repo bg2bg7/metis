@@ -952,7 +952,8 @@ export class CivilopediaModalRenderer {
     cursor.y += 21;
 
     const effects: string[] = [];
-    if (b.growthFoodPct > 0) effects.push(`Food Retention +${b.growthFoodPct}%`);
+    if (b.growthFoodPct > 0) effects.push("Food Retention 50% (size 4), 34% (5-6), 25% (7+); cities size 1-3 keep 50% for free");
+    if (b.foodWasteReductionPct > 0) effects.push(`Food Waste -${b.foodWasteReductionPct}%`);
     if (b.sizeCapUnlock) effects.push(`Unlocks City Size > ${b.sizeCapUnlock}`);
     if (b.landDefenseBonusPct > 0) effects.push(`Land Defense +${b.landDefenseBonusPct}%`);
     if (b.seaDefenseBonusPct) effects.push(`Sea Defense +${b.seaDefenseBonusPct}%`);

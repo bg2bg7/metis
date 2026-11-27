@@ -14,3 +14,13 @@ Included files:
 - fanfarehappy.ogg (tech researched / city founded)
 - wakeup.ogg       (new turn started / diplomacy alert)
 - illegal.ogg      (invalid / rejected order)
+
+Per-file original artists (from Freeciv's `stdsounds.soundspec`):
+- foot3.ogg        OpenQuartz - Frank Condello (pox@planetquake.com)
+- SmlExpl.ogg      Warzone - Eidos Entertainment (GPL release)
+- LrgExpl.ogg      Warzone - Eidos Entertainment (GPL release)
+- complete.ogg     StumpyStrust - https://opengameart.org/users/stumpystrust
+- fanfare.ogg      Spring Spring - https://opengameart.org/users/spring-spring
+- fanfarehappy.ogg Trex0n - https://opengameart.org/users/trex0n
+- wakeup.ogg       Eskapada - eskapada@o2.pl (Public Domain)
+- illegal.ogg      FreeCol

@@ -9,6 +9,7 @@ import {
   type ProductionTarget,
   type TileState,
   type TileView,
+  type TileYieldOptions,
   type UnitView,
 } from "@arete/engine";
 import {
@@ -33,7 +34,9 @@ import {
   type HexCoord,
   type LeaderPersonality,
   type TechId,
+  type TileExtraId,
 } from "@arete/shared";
+import { slicePathByMoveBudget } from "./tactics";
 import { pickDeficitMilitaryRole, type MilitaryRoleDeficit } from "./unit-groups";
 import {
   canBuildBuildingInView,
@@ -245,9 +248,16 @@ export function computeEmpirePosture(
     return "mobilize";
   }
 
-  // Expand while fertile room exists and empire hasn't saturated early growth (scaled by expansion personality)
+  // Expand while fertile room exists and empire economy/happiness can sustain more cities
   const expandCityCap = Math.max(4, Math.min(8, Math.round(6 + ((personality?.expansion ?? 50) - 50) / 25)));
-  if (openSitesAvailable && (ownCities.length < expandCityCap || unknownFraction > 0.45)) {
+  const healthyEconomy =
+    view.self.netGoldPerTurn >= 0 && !ownCities.some((c) => c.ownDetails?.summary.inDisorder);
+  if (
+    openSitesAvailable &&
+    (ownCities.length < expandCityCap ||
+      unknownFraction > 0.45 ||
+      (healthyEconomy && ownCities.length < expandCityCap + 4))
+  ) {
     return "expand";
   }
 
@@ -312,8 +322,9 @@ export function chooseCityGovernorFocus(
 const EMPTY_TILE_EXTRAS = new Set<import("@arete/shared").TileExtraId>();
 
 /**
- * Evaluates a candidate city site using `computeTileYield()` over the 19-tile city radius.
- * Zero hardcoded terrain yield constants.
+ * Evaluates a candidate city site using `computeTileYield()` over the 19-tile city radius,
+ * blending raw yields with tech-unlocked improvement & coastal-building potential
+ * (Irrigation/Mine/Road, Harbor, Offshore Platform, Railroad, Farmland + Supermarket, Super Highways).
  */
 export function scoreCitySiteDynamic(
   view: PlayerView,
@@ -322,6 +333,7 @@ export function scoreCitySiteDynamic(
 ): number {
   const center = view.tiles[hexToIndex(coord, view.topology)];
   if (!center?.terrain || !TERRAINS[center.terrain].canFoundCity) return -999;
+  if (center.ownerId != null && center.ownerId !== view.self.id) return -999;
 
   // Enforce comfortable spacing (>= 3 hexes) and penalize overlap with existing cities
   let minCityDist = 99;
@@ -331,41 +343,102 @@ export function scoreCitySiteDynamic(
     if (d < minCityDist) minCityDist = d;
   }
 
-  let score = 0;
   let hasFreshWater = false;
   let hasOcean = false;
-  const gov = view.self.government;
+  const ring = hexSpiral(coord, 2, view.topology);
+  for (const h of ring) {
+    const t = view.tiles[hexToIndex(h, view.topology)];
+    if (!t?.terrain) continue;
+    const dist = hexDistance(coord, h, view.topology);
+    const extras = t.extras;
+    if (dist <= 1 && (extras?.includes("river") || t.terrain === "lake")) hasFreshWater = true;
+    if (dist === 1 && (t.terrain === "ocean" || t.terrain === "deep_ocean")) hasOcean = true;
+  }
 
-  for (const h of hexSpiral(coord, 2, view.topology)) {
+  const gov = view.self.government;
+  const known = new Set<TechId>(view.self.knownTechs);
+  const knowsBridges = known.has("bridge_building");
+  const knowsRailroad = known.has("railroad");
+  const knowsRefrig = known.has("refrigeration");
+  const knowsSeafaring = known.has("seafaring");
+  const knowsMiniaturization = known.has("miniaturization");
+  const knowsAuto = known.has("automobile");
+  const hasPyramids = view.builtWonders.some((w) => w.id === "pyramids" && w.ownerId === view.self.id);
+
+  const rawOpts: TileYieldOptions = { hasRailroad: knowsRailroad, hasPyramids };
+  const projOpts: TileYieldOptions = {
+    hasRailroad: knowsRailroad,
+    hasPyramids,
+    hasHarbor: hasOcean && knowsSeafaring,
+    hasOffshorePlatform: hasOcean && knowsMiniaturization,
+    hasSupermarket: knowsRefrig,
+    hasSuperHighways: knowsAuto,
+  };
+  // Early game favors immediately strong raw tiles; mid/late game weights tech-unlocked potential more heavily
+  const projWeight = known.size >= 15 ? 0.65 : 0.35;
+
+  let score = 0;
+  for (const h of ring) {
     const t = view.tiles[hexToIndex(h, view.topology)];
     if (!t?.terrain) continue;
     const isCenter = h.col === coord.col && h.row === coord.row;
     const dist = hexDistance(coord, h, view.topology);
-    const extras = t.extras && t.extras.length > 0 ? new Set(t.extras) : EMPTY_TILE_EXTRAS;
-    if (dist <= 1 && (extras.has("river") || t.terrain === "lake")) hasFreshWater = true;
-    if (dist === 1 && (t.terrain === "ocean" || t.terrain === "deep_ocean")) hasOcean = true;
+    const baseExtras = t.extras && t.extras.length > 0 ? new Set<TileExtraId>(t.extras) : EMPTY_TILE_EXTRAS;
 
-    const simTile: TileState = {
+    const simTileRaw: TileState = {
       col: h.col,
       row: h.row,
       terrain: t.terrain,
       resource: t.resource ?? null,
-      extras,
+      extras: baseExtras,
       ownerId: t.ownerId ?? null,
       fortressOwnerId: null,
       continentId: 0,
     };
-    const y = computeTileYield(simTile, gov, isCenter);
-    const tileVal = y.food * 3.2 + y.shields * 2.5 + y.trade * 1.4;
+    const yRaw = computeTileYield(simTileRaw, gov, isCenter, rawOpts);
+    const rawVal = yRaw.food * 3.2 + yRaw.shields * 2.5 + yRaw.trade * 1.4;
+
+    // Project best tech-unlocked tile improvement (road/rail + best of irrigation/farmland vs mine)
+    const tDef = TERRAINS[t.terrain];
+    let projVal = rawVal;
+    if (!tDef.isWater && !tDef.isImpassable && !isCenter) {
+      const roadSet = new Set<TileExtraId>(baseExtras);
+      const canRoad = !baseExtras.has("river") || knowsBridges;
+      if (canRoad) {
+        roadSet.add("road");
+        if (knowsRailroad) roadSet.add("railroad");
+      }
+      const evalExtras = (ex: Set<TileExtraId>) => {
+        const y = computeTileYield({ ...simTileRaw, extras: ex }, gov, false, projOpts);
+        return y.food * 3.2 + y.shields * 2.5 + y.trade * 1.4;
+      };
+      projVal = evalExtras(roadSet);
+      if (tDef.canIrrigate) {
+        const irrSet = new Set<TileExtraId>(roadSet);
+        irrSet.add("irrigation");
+        if (knowsRefrig) irrSet.add("farmland");
+        projVal = Math.max(projVal, evalExtras(irrSet));
+      }
+      if (tDef.canMine) {
+        const mineSet = new Set<TileExtraId>(roadSet);
+        mineSet.add("mine");
+        projVal = Math.max(projVal, evalExtras(mineSet));
+      }
+    } else {
+      const yProj = computeTileYield(simTileRaw, gov, isCenter, projOpts);
+      projVal = yProj.food * 3.2 + yProj.shields * 2.5 + yProj.trade * 1.4;
+    }
+
+    const tileVal = rawVal * (1 - projWeight) + projVal * projWeight;
     score += isCenter ? tileVal * 1.4 : dist === 1 ? tileVal * 1.1 : tileVal * 0.85;
   }
 
   if (hasFreshWater) score += 14;
-  if (hasOcean) score += 6;
-  // Prefer compact-yet-non-overlapping expansion (distance 4–6 from existing cities)
+  if (hasOcean) score += knowsSeafaring ? 10 : 6;
+  // Prefer compact-yet-non-overlapping expansion (distance 4–6), with a gentle capped penalty for far/overseas regions
   if (existingCities.length > 0) {
     if (minCityDist >= 4 && minCityDist <= 6) score += 8;
-    else if (minCityDist > 8) score -= (minCityDist - 8) * 2;
+    else if (minCityDist > 8) score -= Math.min(10, (minCityDist - 8) * 0.5);
   }
 
   return score;
@@ -373,23 +446,48 @@ export function scoreCitySiteDynamic(
 
 /**
  * Fast short-circuiting check for whether any viable city site (`rawScore >= 20`) exists
- * within `searchRadius` of any owned city, avoiding redundant checks on overlapping spirals.
+ * across the known map (on own landmasses, plus overseas landmasses if `canSettleOverseas` is true).
+ * Accepts either a legacy numeric `searchRadius` or a `landmasses` array for full-map scanning.
  */
 export function hasOpenCitySiteDynamic(
   view: PlayerView,
   ownCities: readonly HexCoord[],
   existingCities: readonly HexCoord[],
-  searchRadius = 7,
+  searchRadiusOrLandmasses: number | Int32Array = 7,
+  canSettleOverseas = false,
 ): boolean {
-  const checked = new Set<number>();
-  for (const c of ownCities) {
-    for (const h of hexSpiral(c, searchRadius, view.topology)) {
-      const idx = hexToIndex(h, view.topology);
-      if (checked.has(idx)) continue;
-      checked.add(idx);
-      if (scoreCitySiteDynamic(view, h, existingCities) >= 20) {
-        return true;
+  if (typeof searchRadiusOrLandmasses === "number") {
+    const checked = new Set<number>();
+    for (const c of ownCities) {
+      for (const h of hexSpiral(c, searchRadiusOrLandmasses, view.topology)) {
+        const idx = hexToIndex(h, view.topology);
+        if (checked.has(idx)) continue;
+        checked.add(idx);
+        if (scoreCitySiteDynamic(view, h, existingCities) >= 20) {
+          return true;
+        }
       }
+    }
+    return false;
+  }
+
+  const landmasses = searchRadiusOrLandmasses;
+  const ownLandIds = new Set<number>();
+  for (const c of ownCities) {
+    const lm = landmasses[hexToIndex(c, view.topology)] ?? 0;
+    if (lm > 0) ownLandIds.add(lm);
+  }
+
+  for (let idx = 0; idx < view.tiles.length; idx++) {
+    const t = view.tiles[idx]!;
+    if (!t.terrain || !TERRAINS[t.terrain].canFoundCity) continue;
+    if (t.ownerId != null && t.ownerId !== view.self.id) continue;
+    if (!canSettleOverseas && ownLandIds.size > 0) {
+      const lm = landmasses[idx] ?? 0;
+      if (lm > 0 && !ownLandIds.has(lm)) continue;
+    }
+    if (scoreCitySiteDynamic(view, { col: t.col, row: t.row }, existingCities) >= 20) {
+      return true;
     }
   }
   return false;
@@ -400,21 +498,50 @@ export function findBestCitySiteDynamic(
   from: HexCoord,
   existingCities: readonly HexCoord[],
   enemyUnits: readonly UnitView[],
-  searchRadius = 7,
-): { coord: HexCoord; score: number } | null {
-  let best: { coord: HexCoord; score: number } | null = null;
-  for (const h of hexSpiral(from, searchRadius, view.topology)) {
+  searchRadius?: number,
+  landmasses?: Int32Array,
+  allowOverseas = false,
+): { coord: HexCoord; score: number; isOverseas?: boolean } | null {
+  const fromLm = landmasses ? (landmasses[hexToIndex(from, view.topology)] ?? 0) : 0;
+
+  const evalCandidate = (h: HexCoord, isOverseas: boolean): { coord: HexCoord; score: number; isOverseas: boolean } | null => {
     const rawScore = scoreCitySiteDynamic(view, h, existingCities);
-    if (rawScore < 20) continue;
-    // Penalize sites near visible enemies
+    if (rawScore < 20) return null;
     const nearEnemy = enemyUnits.some((e) => hexDistance(h, e, view.topology) <= 3);
     const dist = hexDistance(from, h, view.topology);
-    const adjScore = rawScore - dist * 4.5 - (nearEnemy ? 40 : 0);
-    if (!best || adjScore > best.score) {
-      best = { coord: h, score: adjScore };
+    const adjScore = rawScore - dist * 1.2 - (nearEnemy ? 40 : 0) - (isOverseas ? 12 : 0);
+    return { coord: h, score: adjScore, isOverseas };
+  };
+
+  if (searchRadius !== undefined && Number.isFinite(searchRadius) && searchRadius > 0) {
+    let best: { coord: HexCoord; score: number; isOverseas: boolean } | null = null;
+    for (const h of hexSpiral(from, searchRadius, view.topology)) {
+      const cand = evalCandidate(h, false);
+      if (cand && (!best || cand.score > best.score)) best = cand;
+    }
+    return best;
+  }
+
+  let bestLocal: { coord: HexCoord; score: number; isOverseas: boolean } | null = null;
+  let bestOverseas: { coord: HexCoord; score: number; isOverseas: boolean } | null = null;
+
+  for (let idx = 0; idx < view.tiles.length; idx++) {
+    const t = view.tiles[idx]!;
+    if (!t.terrain || !TERRAINS[t.terrain].canFoundCity) continue;
+    if (t.ownerId != null && t.ownerId !== view.self.id) continue;
+    const lm = landmasses ? (landmasses[idx] ?? 0) : 0;
+    const isOverseas = fromLm > 0 && lm > 0 && lm !== fromLm;
+    if (isOverseas && !allowOverseas) continue;
+    const cand = evalCandidate({ col: t.col, row: t.row }, isOverseas);
+    if (!cand) continue;
+    if (!isOverseas) {
+      if (!bestLocal || cand.score > bestLocal.score) bestLocal = cand;
+    } else {
+      if (!bestOverseas || cand.score > bestOverseas.score) bestOverseas = cand;
     }
   }
-  return best;
+
+  return bestLocal ?? bestOverseas;
 }
 
 /**
@@ -616,9 +743,22 @@ export function chooseCityProductionDynamic(
     return curProd;
   }
 
-  // 3. Expansion: Settlers (safe non-frontier cities keep expanding; faster cadence on high-land / Lakes maps)
+  // 3. Expansion: Economic & ROI-gated Settlers (any safe non-frontier city can expand when economy/happiness sustain it)
   const bestSettler = pickUnitCached("settler");
-  if (bestSettler && openSitesAvailable && !immediateThreat && role !== "frontier") {
+  const anyCityInDisorder = ownCities.some((c) => c.ownDetails?.summary.inDisorder);
+  const buildingMajorWonderHere =
+    isTopProdCity &&
+    details.production.kind === "building" &&
+    BUILDINGS[details.production.id].isGreatWonder;
+  if (
+    bestSettler &&
+    openSitesAvailable &&
+    !immediateThreat &&
+    !treasuryCrisis &&
+    !anyCityInDisorder &&
+    !buildingMajorWonderHere &&
+    role !== "frontier"
+  ) {
     const popCost = UNIT_TYPES[bestSettler].popCost;
     const curSettlers = ownUnits.filter((u) => UNIT_TYPES[u.type].canFoundCity).length + plannedSettlers;
     let highLandMap: boolean;
@@ -643,12 +783,9 @@ export function chooseCityProductionDynamic(
           ? 2 + expBonus
           : ctx.posture === "war"
             ? 0
-            : 1;
-    const eligibleRole =
-      role === "fringe" ||
-      ownCities.length < 6 ||
-      (highLandMap && ctx.posture === "expand" && city.size >= popCost + 2);
-    if (city.size >= popCost + 1 && curSettlers < desiredSettlers && eligibleRole) {
+            : 1 + (ownCities.length < 16 && expBonus > 0 ? 1 : 0);
+    const minSizeForRole = role === "core" && ownCities.length >= 6 ? popCost + 2 : popCost + 1;
+    if (city.size >= minSizeForRole && curSettlers < desiredSettlers) {
       return { kind: "unit", id: bestSettler };
     }
   }
@@ -1167,6 +1304,8 @@ export function planCivilianAndAutomationUnits(
   explorerIds: ReadonlySet<number>,
   fortressTargets?: readonly HexCoord[],
   hasActiveWar = false,
+  landmasses?: Int32Array,
+  canSettleOverseas = false,
 ): void {
   const plannedCitySites: HexCoord[] = view.cities.map((c) => ({ col: c.col, row: c.row }));
   const enemySet = new Set(enemyUnits.map((e) => hexToIndex(e, view.topology)));
@@ -1227,7 +1366,8 @@ export function planCivilianAndAutomationUnits(
         canStepZoc ? { canStep: canStepZoc } : undefined,
       );
     if (!path || path.length === 0) return null;
-    return path.slice(0, Math.max(1, UNIT_TYPES[unit.type].moveRate));
+    const sliced = slicePathByMoveBudget(view, unit, path, 0);
+    return sliced.steps.length > 0 ? sliced.steps : path.slice(0, 1);
   };
 
   const allWorkers = ownUnits.filter(
@@ -1403,8 +1543,38 @@ export function planCivilianAndAutomationUnits(
         orderedUnits.add(unit.id);
         continue;
       }
-      const best = findBestCitySiteDynamic(view, here, plannedCitySites, enemyUnits, 8);
+      const best = findBestCitySiteDynamic(
+        view,
+        here,
+        plannedCitySites,
+        enemyUnits,
+        undefined,
+        landmasses,
+        canSettleOverseas,
+      );
       if (best) {
+        if (best.isOverseas) {
+          // Move toward nearest coastal own city so a naval transport can pick up this Settler
+          const coastalCity = ownCities
+            .filter((c) =>
+              hexNeighbors(c, view.topology).some((n) => {
+                const nt = view.tiles[hexToIndex(n, view.topology)];
+                return nt?.terrain !== undefined && TERRAINS[nt.terrain].isWater;
+              }),
+            )
+            .sort((a, b) => hexDistance(here, a, view.topology) - hexDistance(here, b, view.topology))[0];
+          if (coastalCity && (coastalCity.col !== here.col || coastalCity.row !== here.row)) {
+            const coastPath = pathSafe(unit, { col: coastalCity.col, row: coastalCity.row });
+            if (coastPath && coastPath.length > 0) {
+              draft.setUnitOrder({ unitId: unit.id, path: coastPath });
+              orderedUnits.add(unit.id);
+              continue;
+            }
+          }
+          draft.setUnitOrder({ unitId: unit.id, action: { kind: "skip" } });
+          orderedUnits.add(unit.id);
+          continue;
+        }
         if (best.coord.col === here.col && best.coord.row === here.row) {
           plannedCitySites.push(here);
           draft.setUnitOrder({ unitId: unit.id, action: { kind: "found_city" } });

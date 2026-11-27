@@ -39,6 +39,7 @@ import { UnitGroupManager } from "./unit-groups";
 import {
   pickBestAvailableTech,
   pickBestGovernmentSwitch,
+  pickBestUnitForRole,
   type ValuationContext,
 } from "./valuation";
 import { assessNeighbors, updateWarPlan } from "./war-planner";
@@ -112,10 +113,16 @@ export class StrategicAgent implements PlayerAgent {
     const activeWars = view.diplomacy.filter((d) => d.state === "war").length;
     const warIntensity = activeWars > 0 ? activeWars : warPlan?.phase === "mobilize" ? 0.5 : 0;
 
-    // 3. Check whether viable expansion sites exist near our empire
+    // 3. Check whether viable expansion sites exist across the known map (own landmasses + overseas if transports unlocked)
     const allCityCoords: HexCoord[] = view.cities.map((c) => ({ col: c.col, row: c.row }));
+    const canSettleOverseas =
+      pickBestUnitForRole("transport", known, view.self.government, {
+        isCoastal: true,
+        nationId: view.self.nationId,
+      }) !== null;
     const openSitesAvailable =
-      ownCities.length > 0 && hasOpenCitySiteDynamic(view, ownCities, allCityCoords, 7);
+      ownCities.length > 0 &&
+      hasOpenCitySiteDynamic(view, ownCities, allCityCoords, landmasses, canSettleOverseas);
 
     // 4. Empire macro posture & City Roles (Core / Fringe / Frontier / Naval Hub)
     const posture = computeEmpirePosture(
@@ -291,6 +298,8 @@ export class StrategicAgent implements PlayerAgent {
       explorerIds,
       this.groupManager.getFortressTargets(),
       warPlan !== null,
+      landmasses,
+      canSettleOverseas,
     );
 
     // 15. Only dedicated explorers use `auto_explore` — idle combat units stay in UnitGroupManager's Homeland Reserve

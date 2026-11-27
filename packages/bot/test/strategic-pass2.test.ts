@@ -11,12 +11,15 @@ import {
 } from "@arete/engine";
 import {
   chooseCityGovernorFocus,
+  chooseCityProductionDynamic,
+  hasOpenCitySiteDynamic,
   pickDeficitMilitaryRole,
   planDynamicTaxRates,
   planHomeCityRebalancing,
   planSurplusDefenderRecycling,
   runLeaderBenchmark,
   scoreBuildingForCity,
+  scoreCitySiteDynamic,
   scoreGovernmentForEmpire,
   scoreTech,
   StrategicAgent,
@@ -27,6 +30,7 @@ import {
 import {
   computeKnownLandmasses,
   estimateViewCombatWinProb,
+  planNavalOperations,
   planSiegeBombardments,
   selectViewBestDefender,
   slicePathByMoveBudget,
@@ -865,5 +869,185 @@ describe("Milestone 13 — Strategic AI Pass 2 (Multi-Front, Naval Deficit & Lea
       baseCtx,
     );
     expect(scoreWet).toBeGreaterThan(scoreDry * 1.25);
+  });
+
+  test("late-game settling: tech-unlocked site scoring, full-map discovery, core-city Settler build, and overseas embarkation", () => {
+    const state = createGameState(
+      { seed: 709, width: 32, height: 18, wrapX: true, wrapY: false, turnMode: "wego", maxTurns: 100, barbarians: false },
+      [
+        { id: 1, name: "P1", isBot: true },
+        { id: 2, name: "P2", isBot: true },
+      ],
+    );
+    state.units.clear();
+    state.cities.clear();
+    // Create a main continent (cols 2..16) and a remote empty island (cols 22..28) separated by ocean
+    for (const t of state.tiles) {
+      t.extras.clear();
+      t.ownerId = null;
+      t.resource = null;
+      if (t.col >= 2 && t.col <= 16 && t.row >= 2 && t.row <= 14) {
+        t.terrain = t.col <= 4 ? "hills" : "grassland";
+      } else if (t.col >= 22 && t.col <= 28 && t.row >= 4 && t.row <= 12) {
+        t.terrain = "grassland";
+      } else {
+        t.terrain = "ocean";
+      }
+    }
+    // Reveal full map to P1
+    const p1 = state.players.get(1)!;
+    p1.vision.levels.fill(2);
+
+    // 1. Tech-unlocked site scoring: coastal hills site (col 2, row 8) scores much higher with late-game techs
+    const earlyView = buildPlayerView(state, 1);
+    const earlyScore = scoreCitySiteDynamic(earlyView, { col: 2, row: 8 }, []);
+
+    p1.knownTechs.add("seafaring");
+    p1.knownTechs.add("railroad");
+    p1.knownTechs.add("miniaturization");
+    p1.knownTechs.add("refrigeration");
+    p1.knownTechs.add("automobile");
+    p1.knownTechs.add("navigation");
+    const lateView = buildPlayerView(state, 1);
+    const lateScore = scoreCitySiteDynamic(lateView, { col: 2, row: 8 }, []);
+    expect(lateScore).toBeGreaterThan(earlyScore + 15);
+
+    // 2. Full-map site discovery & core-city Settler production with 7 existing cities
+    p1.government = "republic";
+    p1.gold = 300;
+    const cityCoords = [
+      { col: 4, row: 4 },
+      { col: 8, row: 4 },
+      { col: 12, row: 4 },
+      { col: 4, row: 8 },
+      { col: 8, row: 8 },
+      { col: 12, row: 8 },
+      { col: 16, row: 8 },
+    ];
+    for (let i = 0; i < cityCoords.length; i++) {
+      const cc = cityCoords[i]!;
+      const sId = state.nextUnitId++;
+      state.units.set(sId, {
+        id: sId,
+        type: "settlers",
+        ownerId: 1,
+        col: cc.col,
+        row: cc.row,
+        hp: 10,
+        movesLeft: 6,
+        veteranLevel: 0,
+        fortified: false,
+        actedThisTurn: false,
+        homeCityId: null,
+        workerTask: null,
+      });
+      execFoundCity(state, 1, sId, `City-${i + 1}`, []);
+      // Garrison each city and grow it to size 4 so it's a healthy core city
+      const c = [...state.cities.values()].find((x) => x.col === cc.col && x.row === cc.row)!;
+      c.size = 4;
+      assignCityWorkers(state, c);
+      const dId = state.nextUnitId++;
+      state.units.set(dId, {
+        id: dId,
+        type: "phalanx",
+        ownerId: 1,
+        col: cc.col,
+        row: cc.row,
+        hp: 10,
+        movesLeft: 6,
+        veteranLevel: 0,
+        fortified: true,
+        actedThisTurn: false,
+        homeCityId: c.id,
+        workerTask: null,
+      });
+    }
+    p1.vision.levels.fill(2);
+    const view7 = buildPlayerView(state, 1);
+    const ownCities7 = view7.cities.filter((c) => c.ownerId === 1);
+    const ownUnits7 = view7.units.filter((u) => u.ownerId === 1);
+    const landmasses = computeKnownLandmasses(view7);
+    const allCityCoords = view7.cities.map((c) => ({ col: c.col, row: c.row }));
+
+    // Open land exists on the remote island (>7 hexes away!) when overseas settling is enabled
+    expect(hasOpenCitySiteDynamic(view7, ownCities7, allCityCoords, landmasses, true)).toBe(true);
+
+    // Core city at 7 cities can still produce a Settler when economy is healthy and open sites exist
+    const ctx: ValuationContext = {
+      posture: "develop",
+      warIntensity: 0,
+      hasRemoteOverseasTargets: true,
+      expansionNeeded: false,
+      knownTechs: new Set(view7.self.knownTechs),
+      builtWondersGlobal: new Set(),
+      ownWonders: new Set(),
+    };
+    const prod = chooseCityProductionDynamic(
+      view7,
+      ownCities7[0]!,
+      "core",
+      ownCities7,
+      ownUnits7,
+      [],
+      ctx,
+      { defender: 0, attacker: 0, siege: 0, raider: 0, transport: 0, naval_escort: 0 },
+      false,
+      new Set(),
+      0,
+      0,
+      0,
+      0.1,
+      true,
+    );
+    expect(prod.kind).toBe("unit");
+    expect(prod.id).toBe("settlers");
+
+    // 3. Overseas Settler boarding: transport on coastal water (col 17, row 8) calls Settler at (col 12, row 8) to walk toward pickup coast
+    const settlerId = state.nextUnitId++;
+    state.units.set(settlerId, {
+      id: settlerId,
+      type: "settlers",
+      ownerId: 1,
+      col: 12,
+      row: 8,
+      hp: 10,
+      movesLeft: 6,
+      veteranLevel: 0,
+      fortified: false,
+      actedThisTurn: false,
+      homeCityId: null,
+      workerTask: null,
+    });
+    const shipId = state.nextUnitId++;
+    state.units.set(shipId, {
+      id: shipId,
+      type: "caravel",
+      ownerId: 1,
+      col: 17,
+      row: 8,
+      hp: 10,
+      movesLeft: 18,
+      veteranLevel: 0,
+      fortified: false,
+      actedThisTurn: false,
+      homeCityId: null,
+      workerTask: null,
+      cargoIds: [],
+    });
+    p1.vision.levels.fill(2);
+    const navView = buildPlayerView(state, 1);
+    const navDraft = new OrderDraft(1);
+    const navOrdered = planNavalOperations(
+      navDraft,
+      navView,
+      computeKnownLandmasses(navView),
+      navView.cities.filter((c) => c.ownerId === 1),
+      navView.units.filter((u) => u.ownerId === 1),
+      [],
+      [],
+    );
+    expect(navOrdered.has(settlerId)).toBe(true);
+    const settlerOrder = navDraft.toTurnOrders().units.find((o) => o.unitId === settlerId);
+    expect((settlerOrder?.path?.length ?? 0) >= 1).toBe(true);
   });
 });

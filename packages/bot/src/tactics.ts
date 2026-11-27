@@ -370,20 +370,32 @@ export function planNavalOperations(
 
   // 2. Empty/partially loaded transports: stage at a coastal pickup tile and embark available land troops
   const ownCityCoords = new Set(ownCities.map((c) => hexToIndex(c, view.topology)));
-  const candidatesForEmbark = ownUnits.filter((u) => {
-    if (ordered.has(u.id) || u.transportId !== null || u.workerTask) return false;
-    const def = UNIT_TYPES[u.type];
-    if (!isLandClass(def.unitClass)) return false;
-    if (def.attack <= 0 && !def.canFoundCity) return false;
-    // Don't pull the sole garrison out of an own city
-    if (ownCityCoords.has(hexToIndex(u, view.topology))) {
-      const defendersHere = ownUnits.filter(
-        (o) => o.col === u.col && o.row === u.row && UNIT_TYPES[o.type].attack > 0,
-      );
-      if (defendersHere.length <= 1 && !def.canFoundCity) return false;
-    }
-    return true;
-  });
+  const candidatesForEmbark = ownUnits
+    .filter((u) => {
+      if (ordered.has(u.id) || u.transportId !== null || u.workerTask) return false;
+      const def = UNIT_TYPES[u.type];
+      if (!isLandClass(def.unitClass)) return false;
+      if (def.attack <= 0 && !def.canFoundCity) return false;
+      // Don't pull the sole garrison out of an own city
+      if (ownCityCoords.has(hexToIndex(u, view.topology))) {
+        const defendersHere = ownUnits.filter(
+          (o) => o.col === u.col && o.row === u.row && UNIT_TYPES[o.type].attack > 0,
+        );
+        if (defendersHere.length <= 1 && !def.canFoundCity) return false;
+      }
+      return true;
+    })
+    // Prioritize Settlers for peaceful overseas colonization when no remote enemy cities are targeted
+    .sort((a, b) => {
+      if (remoteEnemyCities.length === 0) {
+        const aSet = UNIT_TYPES[a.type].canFoundCity ? 0 : 1;
+        const bSet = UNIT_TYPES[b.type].canFoundCity ? 0 : 1;
+        if (aSet !== bSet) return aSet - bSet;
+      }
+      return a.id - b.id;
+    });
+
+  const enemySetForEmbark = new Set(enemyUnits.map((e) => hexToIndex(e, view.topology)));
 
   for (const ship of transports) {
     if (ordered.has(ship.id)) continue;
@@ -417,6 +429,46 @@ export function planNavalOperations(
       draft.setUnitOrder({ unitId: ship.id, action: { kind: "skip" } });
       ordered.add(ship.id);
       continue;
+    }
+
+    // If ship is adjacent to an own landmass and has free slots, call nearby Settlers/troops to walk to the pickup coast
+    const adjLand = hexNeighbors(ship, view.topology).find((n) => {
+      const idx = hexToIndex(n, view.topology);
+      const t = view.tiles[idx];
+      return t?.terrain !== undefined && !TERRAINS[t.terrain].isWater && !TERRAINS[t.terrain].isImpassable && !enemySetForEmbark.has(idx);
+    });
+    if (adjLand) {
+      const adjLm = landmasses[hexToIndex(adjLand, view.topology)] ?? 0;
+      const caller = candidatesForEmbark.find((cand) => {
+        if (ordered.has(cand.id)) return false;
+        const cLm = landmasses[hexToIndex(cand, view.topology)] ?? 0;
+        if (adjLm > 0 && cLm > 0 && adjLm !== cLm) return false;
+        const d = hexDistance(cand, adjLand, view.topology);
+        return d >= 1 && d <= 14;
+      });
+      if (caller) {
+        const walkPath = findHexPath(
+          { col: caller.col, row: caller.row },
+          adjLand,
+          caller.type,
+          view.topology,
+          (idx) => {
+            const tile = view.tiles[idx]!;
+            return { terrain: tile.terrain, extras: tile.extras, blocked: enemySetForEmbark.has(idx) };
+          },
+          120,
+        );
+        if (walkPath && walkPath.length > 0) {
+          const sliced = slicePathByMoveBudget(view, caller, walkPath, 0);
+          if (sliced.steps.length > 0) {
+            draft.setUnitOrder({ unitId: caller.id, path: sliced.steps });
+            ordered.add(caller.id);
+            draft.setUnitOrder({ unitId: ship.id, action: { kind: "skip" } });
+            ordered.add(ship.id);
+            continue;
+          }
+        }
+      }
     }
 
     // Move empty transport toward a coastal city or near an embark candidate
@@ -584,7 +636,7 @@ export function planSiegeBombardments(
             const tile = view.tiles[idx]!;
             return { terrain: tile.terrain, extras: tile.extras, blocked: enemySet.has(idx) };
           },
-          24,
+          80,
           { canStep: canStepZoc },
         );
         if (!fullPath || fullPath.length === 0) continue;

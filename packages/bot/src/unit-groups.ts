@@ -176,7 +176,7 @@ function findMoveAndAttackApproach(
         const tile = view.tiles[idx]!;
         return { terrain: tile.terrain, extras: tile.extras, blocked: enemySet.has(idx) };
       },
-      24,
+      80,
       canStepZoc ? { canStep: canStepZoc } : undefined,
     );
     if (!fullPath || fullPath.length === 0) continue;

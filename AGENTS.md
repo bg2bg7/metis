@@ -70,6 +70,8 @@ Follow these steps in order for every task:
 - **DO NOT remove `SDL_SCALEMODE_NEAREST`** on loaded sprite sheets. Bilinear filtering bleeds the opaque bright green `[0, 255, 0, 255]` 1px cell borders from Freeciv sprite sheets onto the map.
 - **DO NOT draw city labels or unit badges inside the terrain tile loop.** Always draw them in Pass 4 of `ClientRenderer.renderMap()` so southern hexes never clip them.
 - **DO NOT make `Escape` quit the SDL3 window.** `Escape` closes the active modal (City / Tech / Options) or cancels unit/city selection and clears `hoverPath`.
-- **DO NOT hardcode balance priority lists in `StrategicAgent`.** Derive unit, building, wonder, government, and tech values dynamically from `@arete/shared` tables and `getEffectiveUnitBuildCost()` / `getEffectiveBuildingBuildCost()`.
+- **Respect the two-bot architectural boundary (`StrategicBot` vs `HeuristicBot`)**:
+  - **`StrategicBot` / `StrategicAgent` is the main priority** and MUST remain an **ROI calculator and strategic planner**—deriving unit, building, wonder, government, tech DAG, and victory values from `@arete/shared` ruleset mechanics, `getEffectiveUnitBuildCost()` / `getEffectiveBuildingBuildCost()`, and actual empire/city yield ROI. Do NOT hardcode balance priority lists or pile ad-hoc `weight X if Y` heuristic patches onto `StrategicAgent`.
+  - **`HeuristicBot` / `HeuristicAgent`** is the heuristic-driven bot (used for A/B benchmarks and baseline play) and *may* be tuned with explicit heuristics (`weight X if Y`) for stronger play.
 - **DO NOT modify tile yields for Nation traits.** Nation traits strictly apply production `buildCost` discounts in `packages/shared/src/ruleset/nations.ts`.
 - **DO keep `strict: true` and `noUncheckedIndexedAccess: true` happy.** Avoid `any`; use explicit type guards or non-null assertions only when bounds are proven.

@@ -11,6 +11,8 @@ import {
   type LeaderPersonality,
 } from "@arete/shared";
 
+import type { VictoryGoal } from "./valuation";
+
 export interface WarObjective {
   readonly targetCityId: number | null;
   readonly targetPlayerId: number;
@@ -236,6 +238,7 @@ export function updateWarPlan(
   ownUnits: readonly UnitView[],
   neighbors: readonly NeighborAssessment[],
   personality?: LeaderPersonality | null,
+  victoryGoal?: VictoryGoal,
 ): WarPlan | null {
   if (ownCities.length === 0) return null;
 
@@ -266,7 +269,7 @@ export function updateWarPlan(
     const obj = pickWarObjective(view, landmasses, ownCities, targetId, allEnemyCities, allEnemyUnits);
     if (!obj) return null;
     const rallyCoord = pickRallyCoord(view, ownCities, obj.coord);
-    const targetAssaultSize = Math.max(4, Math.min(10, 3 + Math.floor(ownCities.length * 0.8)));
+    const targetAssaultSize = Math.max(3, Math.min(8, 3 + Math.floor(ownCities.length * 0.6)));
     return {
       targetPlayerId: targetId,
       phase: "active",
@@ -278,19 +281,23 @@ export function updateWarPlan(
     };
   }
 
-  // Personality-scaled war thresholds (Milestone 18: sharper early-game aggression & territory contest)
-  const keepRatio = Math.max(0.92, 1.02 - ((agg - 50) / 50) * 0.12);
-  const startRatio = Math.max(0.98, 1.18 - ((agg - 50) / 50) * 0.22);
+  // Personality-scaled war thresholds (tighter for Conquest victory push)
+  const conquestBonus = victoryGoal === "conquest" ? 0.08 : 0;
+  const keepRatio = Math.max(0.9, 1.02 - ((agg - 50) / 50) * 0.12 - conquestBonus * 0.5);
+  const startRatio = Math.max(0.95, 1.18 - ((agg - 50) / 50) * 0.22 - conquestBonus);
   const minTurn = Math.max(6, 10 - Math.round(((agg - 50) / 50) * 4));
   const minCities = agg >= 60 ? 2 : 3;
+
+  const hasNonAllied = neighbors.some((n) => n.relation !== "alliance");
+  const canTargetFinalAlly = victoryGoal === "conquest" && view.turn >= 80 && !hasNonAllied;
 
   // 2. If currently mobilizing against a target, validate or cancel
   if (currentPlan && currentPlan.phase === "mobilize") {
     const target = neighbors.find((n) => n.playerId === currentPlan.targetPlayerId);
-    const blockedByFriendly = target?.attitudeTier === "friendly" && agg < 85;
+    const blockedByFriendly = target?.attitudeTier === "friendly" && agg < 85 && !canTargetFinalAlly;
     if (
       target &&
-      target.relation !== "alliance" &&
+      (target.relation !== "alliance" || canTargetFinalAlly) &&
       !blockedByFriendly &&
       target.powerRatio >= keepRatio &&
       view.turn - currentPlan.startedTurn <= 20
@@ -318,12 +325,16 @@ export function updateWarPlan(
 
   const candidates = neighbors
     .filter((n) => {
-      if (n.relation !== "cease_fire" && n.relation !== "peace") return false;
+      const validRel =
+        n.relation === "cease_fire" ||
+        n.relation === "peace" ||
+        (canTargetFinalAlly && n.relation === "alliance");
+      if (!validRel) return false;
       if (n.turnsLeft !== 0) return false;
       if (n.visibleCities.length === 0) return false;
       if (!n.sameLandmass && n.nearestDist > 18) return false;
-      // Respect Friendly attitude unless extremely aggressive with overwhelming advantage
-      if (n.attitudeTier === "friendly") {
+      // Respect Friendly attitude unless extremely aggressive or breaking final alliance for Conquest
+      if (n.attitudeTier === "friendly" && !canTargetFinalAlly) {
         if (agg < 85 || n.powerRatio < startRatio + 0.25) return false;
       }
       // Slight reluctance against Pleased neighbors; eagerness against Annoyed/Furious rivals
@@ -335,7 +346,7 @@ export function updateWarPlan(
             : n.attitudeTier === "pleased"
               ? 0.1
               : 0;
-      return n.powerRatio >= Math.max(1.0, startRatio + attAdj);
+      return n.powerRatio >= Math.max(0.95, startRatio + attAdj);
     })
     .sort((a, b) => a.attitudeScore - b.attitudeScore || a.nearestDist - b.nearestDist || a.playerId - b.playerId);
 
@@ -352,6 +363,6 @@ export function updateWarPlan(
     rallyCoord: pickRallyCoord(view, ownCities, obj.coord),
     primaryObjective: obj,
     requiresNaval: obj.requiresNaval,
-    targetAssaultSize: Math.max(4, Math.min(9, 3 + Math.floor(ownCities.length * 0.75))),
+    targetAssaultSize: Math.max(3, Math.min(8, 3 + Math.floor(ownCities.length * 0.6))),
   };
 }

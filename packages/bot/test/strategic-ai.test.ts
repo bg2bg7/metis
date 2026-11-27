@@ -10,10 +10,14 @@ import {
 import { UNIT_TYPES, type TechId } from "@arete/shared";
 import {
   chooseCityGovernorFocus,
+  chooseCityProductionDynamic,
+  chooseVictoryGoal,
   classifyCityRoles,
   classifyUnitRoles,
+  computeDagTechValues,
   pickBestAvailableTech,
   pickBestUnitForRole,
+  planSmartDiplomacy,
   runHeadlessBenchmark,
   runHeadlessSimulation,
   scoreGovernmentForEmpire,
@@ -179,5 +183,200 @@ describe("Milestone 10 — Competent Ruleset-Driven StrategicAgent", () => {
     const bench = await runHeadlessBenchmark({ seeds: [11], turns: 25, mapGen: { script: "pangaea" } });
     expect(bench.length).toBe(1);
     expect(bench[0]!.strategicAvgScore).toBeGreaterThan(0);
+  });
+
+  test("Production inertia never locks a city onto overflowing/obsolete fallback warriors", () => {
+    const state = createGameState(
+      {
+        seed: 71,
+        width: 24,
+        height: 18,
+        wrapX: true,
+        wrapY: false,
+        turnMode: "wego",
+        maxTurns: 40,
+        barbarians: false,
+      },
+      [
+        { id: 1, name: "Strat", isBot: true },
+        { id: 2, name: "Rival", isBot: true },
+      ],
+    );
+    const p1 = state.players.get(1)!;
+    p1.knownTechs.add("bronze_working");
+    p1.knownTechs.add("pottery");
+    p1.knownTechs.add("alphabet");
+    p1.knownTechs.add("writing");
+    p1.knownTechs.add("literacy");
+    const settler = [...state.units.values()].find((u) => u.ownerId === 1 && u.type === "settlers")!;
+    const draft = new OrderDraft(state.turn);
+    draft.setUnitOrder({ unitId: settler.id, action: { kind: "found_city", name: "Cap" } });
+    resolveTurn(state, new Map<number, TurnOrders>([[1, draft.toTurnOrders()]]));
+
+    const city = [...state.cities.values()].find((c) => c.ownerId === 1)!;
+    city.size = 4;
+    // Simulate advanceCityQueue falling back to `warriors` with overflowing shieldStock
+    city.production = { kind: "unit", id: "warriors" };
+    city.shieldStock = 25;
+    // Ensure city has a garrison so it doesn't trigger emergency garrison rule
+    const gId = state.nextUnitId++;
+    state.units.set(gId, {
+      id: gId,
+      type: "phalanx",
+      ownerId: 1,
+      col: city.col,
+      row: city.row,
+      hp: 10,
+      movesLeft: 3,
+      veteranLevel: 0,
+      fortified: true,
+      actedThisTurn: false,
+      homeCityId: city.id,
+      workerTask: null,
+    });
+
+    const view = buildPlayerView(state, 1);
+    const ownCities = view.cities.filter((c) => c.ownerId === 1);
+    const ownUnits = view.units.filter((u) => u.ownerId === 1);
+    const ctx: ValuationContext = {
+      posture: "develop",
+      warIntensity: 0,
+      hasRemoteOverseasTargets: false,
+      expansionNeeded: false,
+      knownTechs: new Set(view.self.knownTechs),
+      builtWondersGlobal: new Set(),
+      ownWonders: new Set(),
+      victoryGoal: "space_race",
+    };
+
+    const chosen = chooseCityProductionDynamic(
+      view,
+      ownCities[0]!,
+      "core",
+      ownCities,
+      ownUnits,
+      [],
+      ctx,
+      { defender: 0, attacker: 0, siege: 0, raider: 0, transport: 0, naval_escort: 0 },
+      true,
+      new Set(),
+      0,
+      2,
+      1,
+      0.1,
+      false,
+    );
+    expect(chosen.id).not.toBe("warriors");
+  });
+
+  test("Full-DAG tech valuation propagates multi-hop value to Alphabet/Writing and Space Race prereqs", () => {
+    const state = createGameState(
+      {
+        seed: 72,
+        width: 24,
+        height: 18,
+        wrapX: true,
+        wrapY: false,
+        turnMode: "wego",
+        maxTurns: 40,
+        barbarians: false,
+      },
+      [
+        { id: 1, name: "Strat", isBot: true },
+        { id: 2, name: "Rival", isBot: true },
+      ],
+    );
+    const settler = [...state.units.values()].find((u) => u.ownerId === 1 && u.type === "settlers")!;
+    const draft = new OrderDraft(state.turn);
+    draft.setUnitOrder({ unitId: settler.id, action: { kind: "found_city", name: "Scholar" } });
+    resolveTurn(state, new Map<number, TurnOrders>([[1, draft.toTurnOrders()]]));
+
+    const view = buildPlayerView(state, 1);
+    const ownCities = view.cities.filter((c) => c.ownerId === 1);
+    const ownUnits = view.units.filter((u) => u.ownerId === 1);
+    const known = new Set<TechId>();
+
+    const spaceCtx: ValuationContext = {
+      posture: "develop",
+      warIntensity: 0,
+      hasRemoteOverseasTargets: false,
+      expansionNeeded: false,
+      knownTechs: known,
+      builtWondersGlobal: new Set(),
+      ownWonders: new Set(),
+      victoryGoal: "space_race",
+    };
+    const dag = computeDagTechValues(view, known, ownCities, ownUnits, spaceCtx);
+    // Alphabet unlocks nothing directly, yet must inherit strong multi-hop value from Literacy/Republic/University
+    expect(dag.get("alphabet")!).toBeGreaterThan(30);
+    expect(dag.get("writing")!).toBeGreaterThan(dag.get("alphabet")!);
+    expect(chooseVictoryGoal(view, [], { aggression: 80, expansion: 60, science: 40, infrastructure: 40, wonderAffinity: 30, navalAffinity: 40, diplomacyTrust: 30, preferredGovStyle: "military", archetype: "Conqueror" })).toBe("conquest");
+    expect(chooseVictoryGoal(view, [], { aggression: 30, expansion: 50, science: 80, infrastructure: 75, wonderAffinity: 50, navalAffinity: 40, diplomacyTrust: 50, preferredGovStyle: "economic", archetype: "Technocrat" })).toBe("space_race");
+  });
+
+  test("Alliance anti-gridlock rejects a second alliance when not pursuing Allied Victory", () => {
+    const state = createGameState(
+      {
+        seed: 73,
+        width: 24,
+        height: 18,
+        wrapX: true,
+        wrapY: false,
+        turnMode: "wego",
+        maxTurns: 40,
+        barbarians: false,
+      },
+      [
+        { id: 1, name: "P1", isBot: true },
+        { id: 2, name: "P2", isBot: true },
+        { id: 3, name: "P3", isBot: true },
+      ],
+    );
+    const view = buildPlayerView(state, 1);
+    const augmentedView = {
+      ...view,
+      treaties: [
+        {
+          id: 99,
+          fromPlayerId: 3,
+          toPlayerId: 1,
+          createdTurn: view.turn,
+          clauses: [{ kind: "alliance" as const }],
+        },
+      ],
+    };
+    const neighbors = [
+      {
+        playerId: 2,
+        relation: "alliance",
+        turnsLeft: 0,
+        attitudeScore: 10,
+        attitudeTier: "friendly" as const,
+        theirScore: 100,
+        powerRatio: 1.0,
+        nearestDist: 6,
+        sameLandmass: true,
+        visibleCities: [],
+        visibleMilitary: 2,
+      },
+      {
+        playerId: 3,
+        relation: "peace",
+        turnsLeft: 0,
+        attitudeScore: 10,
+        attitudeTier: "friendly" as const,
+        theirScore: 100,
+        powerRatio: 1.0,
+        nearestDist: 8,
+        sameLandmass: true,
+        visibleCities: [],
+        visibleMilitary: 2,
+      },
+    ];
+
+    const draft = new OrderDraft(view.turn);
+    planSmartDiplomacy(draft, augmentedView, [], [], [], [], neighbors, null, false, null, "space_race");
+    const resp = draft.toTurnOrders().diplomacy?.respondTreaties?.find((r) => r.treatyId === 99);
+    expect(resp?.accept).toBe(false);
   });
 });

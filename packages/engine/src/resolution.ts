@@ -74,6 +74,7 @@ import {
   canAttackPlayer,
   checkFirstContacts,
   getEmbassyTechLeakDiscount,
+  getTechCatchupDiscount,
 } from "./diplomacy";
 import type { TurnOrders, UnitOrder } from "./orders";
 import type { GameEvent, GameState, UnitAutoMode, UnitOrderAction } from "./state";
@@ -689,8 +690,9 @@ export function resolveTurn(
       }
     }
     if (player.currentResearch) {
+      const catchupDisc = getTechCatchupDiscount(state, pid, player.currentResearch);
       const leakDisc = getEmbassyTechLeakDiscount(state, pid, player.currentResearch);
-      const cost = getTechBulbCost(player.currentResearch, player.knownTechs.size, leakDisc);
+      const cost = getTechBulbCost(player.currentResearch, player.knownTechs.size, Math.max(catchupDisc, leakDisc));
       if (player.researchBulbs >= cost) {
         const researched = player.currentResearch;
         player.researchBulbs -= cost;

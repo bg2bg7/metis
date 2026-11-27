@@ -150,8 +150,8 @@ export class UnitGroupManager {
     const unitMap = new Map(view.units.filter((u) => u.ownerId === view.self.id).map((u) => [u.id, u]));
     const readyMembers = assault.memberIds
       .map((id) => unitMap.get(id))
-      .filter((u): u is UnitView => u !== undefined && hexDistance(u, warPlan.rallyCoord, view.topology) <= 4);
-    return readyMembers.length >= Math.max(3, Math.ceil(warPlan.targetAssaultSize * 0.65));
+      .filter((u): u is UnitView => u !== undefined && hexDistance(u, warPlan.rallyCoord, view.topology) <= 5);
+    return readyMembers.length >= Math.max(3, Math.ceil(warPlan.targetAssaultSize * 0.6));
   }
 
   /**

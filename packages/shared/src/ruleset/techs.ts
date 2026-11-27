@@ -235,22 +235,25 @@ export function getTechDepth(techId: TechId): number {
   return depth;
 }
 
+/** Maximum tech bulb cost reduction (%) granted by known-civilization catch-up diffusion. */
+export const MAX_KNOWN_TECH_DISCOUNT_PCT = 40;
+
 /**
  * Arete canonical research cost in bulbs:
  * - Smoothed early base (18 bulbs) with +15% Industrial/Modern era scaling (depth >= 7)
  *   so Classical/Medieval/Renaissance armies remain relevant longer.
- * - Optional Embassy Tech Leakage discount (0..50%).
+ * - Optional tech discount (0..50%) from known-civ catch-up (up to 40%) or Embassy Tech Leakage.
  */
 export function getTechBulbCost(
   techId: TechId,
   techsKnownCount: number,
-  embassyLeakDiscountPct = 0,
+  techDiscountPct = 0,
 ): number {
   const prereqs = getTechPrereqCount(techId);
   const depth = getTechDepth(techId);
   const eraScale = depth >= 7 ? 1.15 : 1.0;
   const raw = Math.floor(18 * (1 + prereqs * 0.5) * (1 + techsKnownCount * 0.15) * eraScale);
-  const clampedDisc = Math.max(0, Math.min(50, embassyLeakDiscountPct));
+  const clampedDisc = Math.max(0, Math.min(50, techDiscountPct));
   return Math.max(10, Math.floor((raw * (100 - clampedDisc)) / 100));
 }
 

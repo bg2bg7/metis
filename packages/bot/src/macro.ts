@@ -23,7 +23,9 @@ import {
   hexNeighbors,
   hexSpiral,
   hexToIndex,
+  isAirClass,
   isLandClass,
+  isSeaClass,
   MAX_TRADE_ROUTES_PER_CITY,
   TERRAINS,
   UNIT_TYPES,
@@ -34,14 +36,17 @@ import {
 } from "@arete/shared";
 import { pickDeficitMilitaryRole, type MilitaryRoleDeficit } from "./unit-groups";
 import {
+  canBuildBuildingInView,
   getCitySizeCapFromBuildings,
   getCityWaterProfile,
+  isUnitBuildable,
   personalityFactor,
   pickBestUnitForRole,
   scoreBuildingForCity,
   type CityRole,
   type EmpirePosture,
   type ValuationContext,
+  type VictoryGoal,
 } from "./valuation";
 import type { NeighborAssessment, WarPlan } from "./war-planner";
 
@@ -160,6 +165,60 @@ export function classifyCityRoles(
 }
 
 /**
+ * Deterministically chooses the empire's primary victory focus from leader personality
+ * and observable empire/diplomatic state (strictly fog-safe).
+ */
+export function chooseVictoryGoal(
+  view: PlayerView,
+  neighbors: readonly NeighborAssessment[],
+  personality?: LeaderPersonality | null,
+): VictoryGoal {
+  const ss = view.self.spaceship;
+  const hasSpaceParts =
+    ss.structurals + ss.propulsion + ss.fuel + ss.habitation + ss.lifeSupport + ss.solarPanel > 0;
+  const ownApollo = view.builtWonders.some((w) => w.id === "apollo_program" && w.ownerId === view.self.id);
+  if (ownApollo || hasSpaceParts) return "space_race";
+
+  const agg = personality?.aggression ?? 50;
+  const sci = personality?.science ?? 50;
+  const infra = personality?.infrastructure ?? 50;
+  const wonder = personality?.wonderAffinity ?? 50;
+  const trust = personality?.diplomacyTrust ?? 50;
+
+  const avgPowerRatio =
+    neighbors.length > 0
+      ? neighbors.reduce((acc, n) => acc + n.powerRatio, 0) / neighbors.length
+      : 1.0;
+
+  // High-aggression or militarily dominant empires pursue Conquest
+  if (agg >= 65 || (agg >= 50 && avgPowerRatio >= 1.35)) {
+    return "conquest";
+  }
+
+  // Strong wonder/culture leaders pursue Culture only if meaningfully accumulating culture
+  if (wonder >= 70 && view.self.culture >= 2000) {
+    return "culture";
+  }
+
+  // Very peaceful, high-trust leaders can pursue Allied Victory when no one is hostile
+  if (
+    trust >= 75 &&
+    agg <= 35 &&
+    neighbors.length > 0 &&
+    neighbors.every((n) => n.relation !== "war" && n.attitudeTier !== "furious" && n.attitudeTier !== "annoyed")
+  ) {
+    return "allied";
+  }
+
+  // Science / builder leaders (and balanced leaders without military dominance) push Space Race
+  if (sci >= 55 || infra >= 55) {
+    return "space_race";
+  }
+
+  return avgPowerRatio >= 1.2 ? "conquest" : "space_race";
+}
+
+/**
  * Determines the empire's macro strategic posture ("nation as organism").
  */
 export function computeEmpirePosture(
@@ -169,13 +228,14 @@ export function computeEmpirePosture(
   unknownFraction: number,
   openSitesAvailable: boolean,
   personality?: LeaderPersonality | null,
+  victoryGoal?: VictoryGoal,
 ): EmpirePosture {
   const activeWars = view.diplomacy.filter((d) => d.state === "war").length;
   if (activeWars > 0) return "war";
 
-  // Victory push if Apollo Program is built or culture is high
+  // Victory push if Apollo Program is built, culture is high, or Space Race civ is in late-game tech push
   const apolloBuilt = view.builtWonders.some((w) => w.id === "apollo_program");
-  if (apolloBuilt || view.self.culture >= 7500) {
+  if (apolloBuilt || view.self.culture >= 7500 || (victoryGoal === "space_race" && view.self.knownTechs.length >= 40)) {
     return "victory_push";
   }
 
@@ -209,7 +269,7 @@ export function chooseCityGovernorFocus(
   // If city can celebrate profitably in Republic/Democracy/Federation/Monarchy
   if (
     gov.celebrateTradeBonus &&
-    city.size >= 3 &&
+    city.size >= 4 &&
     city.size < cap &&
     !details.summary.inDisorder &&
     posture !== "war" &&
@@ -227,18 +287,18 @@ export function chooseCityGovernorFocus(
     if (city.size >= cap) {
       return view.self.netGoldPerTurn < 5 ? "gold" : "science";
     }
-    return city.size < 4 ? "growth" : "balanced";
+    return city.size < 5 ? "growth" : "balanced";
   }
 
   if (role === "naval_hub") {
-    return city.size <= 3 ? "growth" : posture === "war" || posture === "mobilize" ? "production" : "balanced";
+    return city.size <= 4 ? "growth" : posture === "war" || posture === "mobilize" ? "production" : "balanced";
   }
 
-  // Core city: grow rapidly until size 4 before shifting into pure production
-  if (city.size < 4) {
+  // Core city: never starve growth during long wars — grow to size 5+, stay balanced until size 11 or cap
+  if (city.size < 5) {
     return "growth";
   }
-  if (posture === "war" || posture === "mobilize" || posture === "victory_push") {
+  if ((posture === "war" || posture === "mobilize" || posture === "victory_push") && (city.size >= 11 || city.size >= cap)) {
     return "production";
   }
   if (city.size >= cap) {
@@ -454,14 +514,46 @@ export function chooseCityProductionDynamic(
     }
   }
 
-  // 2b. Production commitment inertia: avoid thrashing mid-build once >= 25% shields are invested
+  // Compute sustainable empire unit cap so cities don't bankrupt the economy with unit spam
+  const govDef = GOVERNMENTS[gov];
+  const perCityUnitAllowance =
+    ctx.posture === "war" || ctx.posture === "mobilize"
+      ? govDef.freeUnits + 3
+      : ctx.victoryGoal === "conquest"
+        ? govDef.freeUnits + 2
+        : govDef.freeUnits + 1;
+  const maxSustainableUnits = Math.max(8, ownCities.length * perCityUnitAllowance);
+  const atUnitCap = ownUnits.length >= maxSustainableUnits;
+
+  // 2b. Production commitment inertia: avoid thrashing mid-build once >= 25% shields are invested,
+  //     but NEVER lock onto overflowing/fallback/obsolete units (e.g. `advanceCityQueue` falling back to `warriors`)
+  //     or non-civilian units when over the sustainable unit cap!
   const curProd = details.production;
   const curCost =
     curProd.kind === "unit"
       ? getEffectiveUnitBuildCost(curProd.id, view.self.nationId)
       : getEffectiveBuildingBuildCost(curProd.id, view.self.nationId);
   const curIsCap = curProd.kind === "building" && BUILDINGS[curProd.id].isCapitalization;
-  if (!curIsCap && details.shieldStock >= Math.max(8, Math.floor(curCost * 0.25))) {
+  let curProdValidForInertia = !curIsCap && details.shieldStock < curCost;
+  if (curProdValidForInertia && curProd.kind === "unit") {
+    const uDef = UNIT_TYPES[curProd.id];
+    const isCivilian = uDef.canFoundCity || uDef.canWorkTiles || uDef.canEstablishTradeRoute || uDef.isDiplomat || uDef.isSpy;
+    if (!isUnitBuildable(curProd.id, ctx.knownTechs, gov, unitOpts)) {
+      curProdValidForInertia = false;
+    } else if (!isCivilian && atUnitCap) {
+      curProdValidForInertia = false;
+    } else if (
+      !isCivilian &&
+      isLandClass(uDef.unitClass) &&
+      uDef.bombardRate === 0 &&
+      curProd.id !== bestDefender &&
+      curProd.id !== bestAttacker
+    ) {
+      // Obsolete/dominated land unit (such as default `warriors` fallback once Phalanx/Legion exist)
+      curProdValidForInertia = false;
+    }
+  }
+  if (curProdValidForInertia && details.shieldStock >= Math.max(8, Math.floor(curCost * 0.25))) {
     return curProd;
   }
 
@@ -545,11 +637,14 @@ export function chooseCityProductionDynamic(
     }
   }
 
-  // 7. Score needed military / trade / diplomat unit
+  // 7. Score needed military / trade / diplomat unit (suppressed when over sustainable unit cap unless frontier/transport)
   const neededMilRole = pickDeficitMilitaryRole(deficit, role);
   let milScore = 0;
   let milUnit: ProductionTarget | null = null;
-  if (neededMilRole) {
+  if (
+    neededMilRole &&
+    (!atUnitCap || immediateThreat || role === "frontier" || neededMilRole === "transport")
+  ) {
     const uId = pickBestUnitForRole(neededMilRole, ctx.knownTechs, gov, unitOpts);
     if (uId) {
       milUnit = { kind: "unit", id: uId };
@@ -599,7 +694,13 @@ export function chooseCityProductionDynamic(
     return { kind: "building", id: bestBuilding };
   }
 
-  // Fallback: best attacker or defender
+  // Fallback: prefer Capitalization when at unit cap (avoid bankrupting upkeep), else best attacker
+  if (
+    atUnitCap &&
+    canBuildBuildingInView(view, city, ctx.knownTechs, "capitalization", ctx.builtWondersGlobal)
+  ) {
+    return { kind: "building", id: "capitalization" };
+  }
   return { kind: "unit", id: bestAttacker };
 }
 
@@ -622,7 +723,11 @@ export function planDynamicTaxRates(
   let targetLux = 0;
   if (disordered >= 2) targetLux = Math.min(maxRate, 30);
   else if (disordered === 1) targetLux = Math.min(maxRate, 20);
-  else if (gov.celebrateTradeBonus && celebratable >= 2 && view.self.gold >= 100 && view.self.netGoldPerTurn >= 0) {
+  else if (
+    gov.celebrateTradeBonus &&
+    celebratable >= 2 &&
+    (view.self.gold >= 160 || (view.self.gold >= 80 && view.self.netGoldPerTurn >= 0))
+  ) {
     targetLux = Math.min(maxRate, 20);
   } else if (unhappyCities >= Math.ceil(ownCities.length * 0.6) && ownCities.length >= 3) {
     targetLux = Math.min(maxRate, 10);
@@ -633,11 +738,13 @@ export function planDynamicTaxRates(
     targetTax = Math.min(maxRate, 60);
   } else if (view.self.netGoldPerTurn < 0 && view.self.gold < 90) {
     targetTax = Math.min(maxRate, 50);
-  } else if (view.self.netGoldPerTurn < 3 && view.self.gold < 160) {
+  } else if (view.self.netGoldPerTurn < 3 && view.self.gold < 150) {
     targetTax = Math.min(maxRate, 40);
-  } else if (view.self.gold < 220) {
+  } else if (view.self.gold < 200) {
     targetTax = Math.min(maxRate, 30);
-  } else if (view.self.gold >= 380 && view.self.netGoldPerTurn >= 10) {
+  } else if (view.self.gold >= 420 && view.self.netGoldPerTurn >= 8) {
+    targetTax = 0;
+  } else if (view.self.gold >= 260 && view.self.netGoldPerTurn >= 5) {
     targetTax = Math.min(maxRate, 10);
   }
 
@@ -733,9 +840,12 @@ export function planEconomySpending(
       const def = BUILDINGS[prod.id];
       if (def.isCapitalization || def.isGreatWonder || def.isSmallWonder) continue;
       const effCost = getEffectiveBuildingBuildCost(prod.id, view.self.nationId);
-      if (city.ownDetails.shieldStock < Math.floor(effCost * 0.45)) continue;
+      const isHighLeverage = Boolean(def.sizeCapUnlock) || def.scienceBonusPct > 0 || def.growthFoodPct > 0;
+      const minFrac = isHighLeverage ? 0.35 : 0.45;
+      const reserveGold = isHighLeverage ? 140 : 220;
+      if (city.ownDetails.shieldStock < Math.floor(effCost * minFrac)) continue;
       const cost = getRushBuyCost(Math.max(0, effCost - city.ownDetails.shieldStock), city.ownDetails.shieldStock, "improvement");
-      if (cost > 0 && budgetGold >= cost + 220) {
+      if (cost > 0 && budgetGold >= cost + reserveGold) {
         draft.patchCityOrder(city.id, { buyProduction: true });
         budgetGold -= cost;
       }
@@ -963,13 +1073,18 @@ export function planSmartDiplomacy(
   warPlan: WarPlan | null,
   assaultReady: boolean,
   personality?: LeaderPersonality | null,
+  victoryGoal?: VictoryGoal,
 ): void {
   const selfScore = Math.max(1, view.self.score);
   const activeWarPartners = neighbors.filter((n) => n.relation === "war");
+  const currentAllies = neighbors.filter((n) => n.relation === "alliance");
   const neighborById = new Map(neighbors.map((n) => [n.playerId, n]));
   const gov = GOVERNMENTS[view.self.government];
   const agg = personality?.aggression ?? 50;
   const trust = personality?.diplomacyTrust ?? 50;
+  const ownThreatenedGlobal = ownCities.some((c) =>
+    enemyUnits.some((e) => e.ownerId !== 0 && hexDistance(c, e, view.topology) <= 4),
+  );
 
   // 1. Evaluate incoming treaty proposals
   for (const treaty of view.treaties) {
@@ -1005,12 +1120,17 @@ export function planSmartDiplomacy(
       }
     }
 
-    // Civ 4 attitude gating: refuse Alliance unless Pleased/Friendly (or high-trust Cautious during shared war)
+    // Civ 4 attitude gating + Anti-Gridlock 1-ally cap (unless pursuing Allied Victory)
     if (proposesAlliance) {
+      const allianceCapReached = victoryGoal !== "allied" && currentAllies.length >= 1;
+      const conquestRivalBlock =
+        victoryGoal === "conquest" && nb !== undefined && nb.theirScore >= selfScore * 0.9;
       const canAlly =
-        attTier === "friendly" ||
-        attTier === "pleased" ||
-        (attTier === "cautious" && trust >= 75 && activeWarPartners.length > 0);
+        !allianceCapReached &&
+        !conquestRivalBlock &&
+        (attTier === "friendly" ||
+          attTier === "pleased" ||
+          (attTier === "cautious" && trust >= 75 && activeWarPartners.length > 0));
       if (!canAlly) {
         draft.addRespondTreaty(treaty.id, false);
         continue;
@@ -1033,13 +1153,13 @@ export function planSmartDiplomacy(
           ownUnits.some((u) => UNIT_TYPES[u.type].attack > 0 && hexDistance(u, ec, view.topology) <= 2),
       );
 
-    // Highly aggressive leaders who are actively winning a war reject bare cease-fires
-    const aggressiveWinningRefusal =
+    // Decisive war closing — leaders actively winning a war reject bare cease-fires/peace
+    const winningRefusal =
       proposesPeace &&
-      agg >= 80 &&
       nb !== undefined &&
-      nb.powerRatio >= 1.35 &&
+      nb.powerRatio >= (agg >= 70 ? 1.2 : 1.3) &&
       !multiFrontWar &&
+      !ownThreatenedGlobal &&
       goldOffered === 0 &&
       techOffered === 0;
 
@@ -1050,7 +1170,7 @@ export function planSmartDiplomacy(
 
     const accept =
       !besiegingSender &&
-      !aggressiveWinningRefusal &&
+      !winningRefusal &&
       fairGold &&
       fairTech &&
       (hasPositive || goldOffered > 0 || techOffered > 0);
@@ -1061,9 +1181,8 @@ export function planSmartDiplomacy(
   const pendingTo = new Set(
     view.treaties.filter((t) => t.fromPlayerId === view.self.id).map((t) => t.toPlayerId),
   );
-  const ownThreatened = ownCities.some((c) =>
-    enemyUnits.some((e) => e.ownerId !== 0 && hexDistance(c, e, view.topology) <= 4),
-  );
+  const ownThreatened = ownThreatenedGlobal;
+  const hasNonAlliedNeighbor = neighbors.some((n) => n.relation !== "alliance");
 
   for (const nb of neighbors) {
     if (pendingTo.has(nb.playerId)) continue;
@@ -1125,8 +1244,12 @@ export function planSmartDiplomacy(
       continue;
     }
 
-    // Propose alliance with a Pleased/Friendly peaceful peer when at war with someone else (or Friendly + high trust)
+    // Propose alliance with a Pleased/Friendly peer (capped at 1 ally unless pursuing Allied Victory!)
+    const allianceSlotOpen = victoryGoal === "allied" || currentAllies.length === 0;
+    const conquestRivalBlock = victoryGoal === "conquest" && nb.theirScore >= selfScore * 0.85;
     if (
+      allianceSlotOpen &&
+      !conquestRivalBlock &&
       rel.state === "peace" &&
       (nb.attitudeTier === "pleased" || nb.attitudeTier === "friendly") &&
       (activeWarPartners.length >= 1 || (nb.attitudeTier === "friendly" && trust >= 65)) &&
@@ -1138,7 +1261,12 @@ export function planSmartDiplomacy(
     }
 
     // Declare war ONLY when our WarPlan is mobilized and the Assault Group is rallied and ready!
-    const friendlyBlock = nb.attitudeTier === "friendly" && agg < 85;
+    const canBreakFinalAlliance =
+      rel.state === "alliance" &&
+      victoryGoal === "conquest" &&
+      view.turn >= 80 &&
+      !hasNonAlliedNeighbor;
+    const friendlyBlock = nb.attitudeTier === "friendly" && agg < 85 && !canBreakFinalAlliance;
     if (
       warPlan &&
       warPlan.phase === "mobilize" &&
@@ -1147,7 +1275,7 @@ export function planSmartDiplomacy(
       !gov.hasSenate &&
       !friendlyBlock &&
       rel.state !== "war" &&
-      rel.state !== "alliance" &&
+      (rel.state !== "alliance" || canBreakFinalAlliance) &&
       rel.turnsLeft === 0 &&
       !ownThreatened
     ) {

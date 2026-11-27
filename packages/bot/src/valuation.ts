@@ -48,6 +48,8 @@ export type EmpirePosture = "expand" | "develop" | "mobilize" | "war" | "victory
 
 export type CityRole = "core" | "fringe" | "frontier" | "naval_hub";
 
+export type VictoryGoal = "conquest" | "space_race" | "culture" | "allied";
+
 export interface ValuationContext {
   readonly posture: EmpirePosture;
   readonly warIntensity: number; // 0 = peace, 1 = active war, 2+ = multi-front / existential
@@ -58,6 +60,8 @@ export interface ValuationContext {
   readonly ownWonders: ReadonlySet<BuildingId>;
   /** Optional Leader AI personality scalar profile (Milestone 12). */
   readonly personality?: LeaderPersonality | null;
+  /** Optional ruleset/personality-derived endgame victory focus. */
+  readonly victoryGoal?: VictoryGoal;
 }
 
 /**
@@ -352,8 +356,8 @@ export function scoreBuildingForCity(
   const def: BuildingDef = BUILDINGS[bId];
   if (!canBuildBuildingInView(view, city, ctx.knownTechs, bId, ctx.builtWondersGlobal)) return 0;
   if (def.isCapitalization) {
-    // Only consider capitalization when treasury is tight and nothing better is needed
-    return view.self.netGoldPerTurn < 0 ? 4 : 1;
+    // Clean fallback when treasury is tight or nothing higher-priority is needed
+    return view.self.netGoldPerTurn < 0 ? 6 : 2;
   }
 
   const sum = details.summary;
@@ -373,13 +377,13 @@ export function scoreBuildingForCity(
     if (view.self.spaceship.launched) return 0;
     const ss = view.self.spaceship;
     if (def.isSpacePart === "module" && (ss.habitation < 1 || ss.lifeSupport < 1 || ss.solarPanel < 1)) {
-      return 260 / Math.pow(turnsToBuild, 0.35);
+      return 280 / Math.pow(turnsToBuild, 0.35);
     }
     if (def.isSpacePart === "component" && (ss.propulsion < 2 || ss.fuel < 2)) {
-      return 230 / Math.pow(turnsToBuild, 0.35);
+      return 250 / Math.pow(turnsToBuild, 0.35);
     }
     if (def.isSpacePart === "structural" && ss.structurals < 8) {
-      return 200 / Math.pow(turnsToBuild, 0.35);
+      return 220 / Math.pow(turnsToBuild, 0.35);
     }
     return 0;
   }
@@ -390,20 +394,24 @@ export function scoreBuildingForCity(
     if (!isTopProdCity || role === "fringe" || role === "frontier") return 0;
     if (sum.inDisorder || sum.shieldSurplus < 4) return 0;
     const isContinuing = details.production.kind === "building" && details.production.id === bId;
-    if (!isContinuing && turnsToBuild > 32) return 0;
-    if (ctx.warIntensity >= 2 && !isContinuing) return 0;
+    const maxWonderTurns = bId === "apollo_program" ? 48 : 32;
+    if (!isContinuing && turnsToBuild > maxWonderTurns) return 0;
+    if (ctx.warIntensity >= 2 && !isContinuing && bId !== "apollo_program") return 0;
 
     // Score wonder dynamically from its stats + empire scale
-    let wonderValue = 28 + def.culturePerTurn * 3.5;
+    const cultWeight = ctx.victoryGoal === "culture" ? 6.0 : 3.5;
+    let wonderValue = 28 + def.culturePerTurn * cultWeight;
     if (def.growthFoodPct > 0) wonderValue += ownCities.length * 10;
     if (def.contentCitizens > 0) wonderValue += ownCities.length * def.contentCitizens * 7;
-    if (def.scienceBonusPct > 0) wonderValue += sum.scienceOutput * (def.scienceBonusPct / 100) * 8;
+    if (def.scienceBonusPct > 0) wonderValue += Math.max(4, sum.scienceOutput) * (def.scienceBonusPct / 100) * 8;
     if (def.shieldBonusPct && def.shieldBonusPct > 0) wonderValue += ownCities.length * 8;
     if (def.producesVeteranLand || def.producesVeteranSea || def.producesVeteranAir) wonderValue += 25;
     if (def.landDefenseBonusPct > 0) wonderValue += ownCities.length * 5;
     if (def.healthPct && def.healthPct > 0) wonderValue += ownCities.length * 3;
     // Apollo Program unlocks Space Race
-    if (bId === "apollo_program") wonderValue += 95;
+    if (bId === "apollo_program") {
+      wonderValue += ctx.victoryGoal === "space_race" ? 160 : 110;
+    }
     // High-cost wonders that have special engine effects (Great Library, Leonardo's, Statue of Liberty, Hoover, etc.)
     if (wonderValue < 45 && def.isGreatWonder) {
       wonderValue += Math.min(70, def.buildCost * 0.22 + ownCities.length * 4);
@@ -417,24 +425,24 @@ export function scoreBuildingForCity(
   const p = ctx.personality;
   const expFactor = personalityFactor(p?.expansion, 0.22);
   const infraFactor = personalityFactor(p?.infrastructure, 0.22);
-  const sciFactor = personalityFactor(p?.science, 0.25);
-  const aggFactor = personalityFactor(p?.aggression, 0.25);
+  const sciFactor = personalityFactor(p?.science, 0.25) * (ctx.victoryGoal === "space_race" ? 1.22 : 1.0);
+  const aggFactor = personalityFactor(p?.aggression, 0.25) * (ctx.victoryGoal === "conquest" ? 1.15 : 1.0);
   const navalFactor = personalityFactor(p?.navalAffinity, 0.30);
   let value = 0;
 
-  // 1. Growth cap unlock (Aqueduct / Sewer)
+  // 1. Growth cap unlock (Aqueduct / Sewer) — start building before hitting the cap!
   const curCap = getCitySizeCapFromBuildings(details.buildings);
   if (def.sizeCapUnlock && curCap <= def.sizeCapUnlock) {
-    if (city.size >= curCap - 1 && sum.foodSurplus > 0) {
-      value += 75 * expFactor;
-    } else if (city.size >= curCap - 2 && sum.foodSurplus > 0) {
-      value += 28 * expFactor;
+    if (city.size >= curCap - 2 && sum.foodSurplus > 0) {
+      value += 84 * expFactor;
+    } else if (city.size >= curCap - 3 && sum.foodSurplus > 0) {
+      value += 38 * expFactor;
     }
   }
 
   // 2. Food retention (Granary)
   if (def.growthFoodPct > 0 && city.size < curCap && sum.foodSurplus > 0) {
-    const growthNeed = role === "fringe" || ctx.posture === "expand" ? 1.35 : 1.0;
+    const growthNeed = role === "fringe" || ctx.posture === "expand" ? 1.35 : 1.05;
     value += (def.growthFoodPct / 50) * 34 * growthNeed * expFactor;
   }
 
@@ -442,17 +450,19 @@ export function scoreBuildingForCity(
   if (def.shieldBonusPct && def.shieldBonusPct > 0) {
     const hasPowerPlant = details.buildings.some((b) => BUILDINGS[b].powerPlantTier !== undefined);
     if (def.powerPlantTier && hasPowerPlant) return 0;
-    const netShieldGain = (sum.shieldOutput - sum.wasteShields) * (def.shieldBonusPct / 100);
+    const netShieldGain = Math.max(2, sum.shieldOutput - sum.wasteShields) * (def.shieldBonusPct / 100);
     value += netShieldGain * 9.5 * infraFactor;
   }
 
-  // 4. Science / Gold / Luxury multipliers (scaled by actual city net trade & rates!)
+  // 4. Science / Gold / Luxury multipliers (scaled by actual city net trade & rates, with early-game trade floor)
   if (def.scienceBonusPct > 0) {
-    const gain = sum.scienceOutput * (def.scienceBonusPct / 100);
-    value += gain * (role === "core" ? 8.2 : 5.2) * sciFactor;
+    const effectiveSci = Math.max(sum.scienceOutput, Math.max(2, Math.floor(sum.netTrade * 0.55)));
+    const gain = effectiveSci * (def.scienceBonusPct / 100);
+    value += gain * (role === "core" ? 9.5 : 6.0) * sciFactor;
   }
   if (def.goldBonusPct > 0) {
-    const gain = sum.goldOutput * (def.goldBonusPct / 100);
+    const effectiveGold = Math.max(sum.goldOutput, Math.max(1, Math.floor(sum.netTrade * 0.3)));
+    const gain = effectiveGold * (def.goldBonusPct / 100);
     value += gain * (view.self.netGoldPerTurn < 10 ? 8.5 : 6.0) * infraFactor;
   }
   if (def.luxuryBonusPct > 0) {
@@ -530,7 +540,8 @@ export function scoreBuildingForCity(
 
   // 11. Culture
   if (def.culturePerTurn > 0) {
-    value += def.culturePerTurn * (ctx.posture === "victory_push" ? 4.5 : 1.8);
+    const cultMult = ctx.victoryGoal === "culture" ? 5.0 : ctx.posture === "victory_push" ? 4.5 : 1.8;
+    value += def.culturePerTurn * cultMult;
   }
 
   // Penalize upkeep when treasury is tight or city is a corrupt fringe city
@@ -573,7 +584,8 @@ export function scoreGovernmentForEmpire(
   const outputPenaltyCost = penaltyActive
     ? totalPop * (g.outputPenaltyThreshold! <= 2 ? 3.2 : 1.4)
     : 0;
-  const tradeBonusGain = g.tileTradeBonus * totalPop * 2.4 + (g.celebrateTradeBonus && avgSize >= 3 ? cityCount * 4.5 : 0);
+  const tradeBonusGain =
+    g.tileTradeBonus * totalPop * 6.2 + (g.celebrateTradeBonus && avgSize >= 3 ? cityCount * 6.0 : 0);
 
   // 2. Corruption & Waste across empire cities
   const capital = ownCities.find((c) => c.ownDetails?.buildings.includes("palace")) ?? ownCities[0];
@@ -604,7 +616,7 @@ export function scoreGovernmentForEmpire(
   // 4. War weariness vs martial law
   const warWearinessCost = warIntensity > 0 ? g.warUnhappyPerUnit * Math.max(0, milUnits - g.freeAggressiveUnits * cityCount) * (3.5 + warIntensity * 2.5) : 0;
   const senatePenalty = warIntensity > 0 && g.hasSenate ? 14 * warIntensity : 0;
-  const martialLawValue = g.martialLawMax * g.martialLawEach * cityCount * (warIntensity > 0 ? 2.6 : 1.1);
+  const martialLawValue = g.martialLawMax * g.martialLawEach * cityCount * (warIntensity > 0 ? 2.2 : 0.45);
 
   // 5. Empire size unhappiness
   const empireUnhappy =
@@ -613,7 +625,7 @@ export function scoreGovernmentForEmpire(
       : 0;
 
   // 6. Rate cap, science modifier, free building upkeep, luxury/content bonuses
-  const rateFlexibility = (g.maxRatePct - 60) * 0.5;
+  const rateFlexibility = (g.maxRatePct - 60) * 1.4;
   const scienceMod = (g.scienceBonusPct / 100) * Math.max(10, view.self.sciencePerTurn) * 2.2;
   const freeBldgUpkeep = g.buildingUpkeepFreeUpTo >= 1 ? cityCount * 3.5 : 0;
   const happyBonus = (g.bonusContentCitizens * 3.2 + g.bonusLuxuryPerCity * 1.8) * cityCount;
@@ -695,18 +707,17 @@ function buildTechScoreCache(
 }
 
 /**
- * Scores a directly unlocked tech by inspecting everything it unlocks via `getTechUnlocks()`
- * (units, buildings, wonders, governments, tile extras) plus 1-hop lookahead in the tech DAG,
- * divided by remaining bulb cost. Zero hardcoded tech lists.
+ * Scores the direct (0-hop) utility of a single tech by inspecting everything it unlocks via
+ * `getTechUnlocks()` (units, buildings, wonders, governments, tile extras) plus victory-goal weighting.
+ * Zero hardcoded tech lists.
  */
-export function scoreTech(
+function scoreTechDirect(
   techId: TechId,
   view: PlayerView,
   known: ReadonlySet<TechId>,
   ownCities: readonly CityView[],
   ownUnits: readonly UnitView[],
   ctx: ValuationContext,
-  depth = 0,
   cache?: TechScoreCache,
 ): number {
   const unlocks = getTechUnlocks(techId);
@@ -715,14 +726,14 @@ export function scoreTech(
     cache?.currentGovScore ??
     scoreGovernmentForEmpire(currentGov, view, ownCities, ownUnits, ctx.warIntensity, ctx.personality);
   const p = ctx.personality;
-  const aggFactor = personalityFactor(p?.aggression, 0.28);
-  const sciFactor = personalityFactor(p?.science, 0.25);
-  const wonderFactor = personalityFactor(p?.wonderAffinity, 0.32);
+  const aggFactor = personalityFactor(p?.aggression, 0.28) * (ctx.victoryGoal === "conquest" ? 1.3 : 1.0);
+  const sciFactor = personalityFactor(p?.science, 0.25) * (ctx.victoryGoal === "space_race" ? 1.25 : 1.0);
+  const wonderFactor = personalityFactor(p?.wonderAffinity, 0.32) * (ctx.victoryGoal === "culture" ? 1.35 : 1.0);
   const navalFactor = personalityFactor(p?.navalAffinity, 0.30);
   const infraFactor = personalityFactor(p?.infrastructure, 0.22);
   const expFactor = personalityFactor(p?.expansion, 0.20);
 
-  let value = 6; // small baseline for advancing the tree
+  let value = 4; // small baseline for advancing the tree
 
   // 1. Unlocked units: value the improvement over our current best in each role
   for (const uId of unlocks.units) {
@@ -732,16 +743,15 @@ export function scoreTech(
       const newScore = scoreUnitForRole(def, role, view.self.nationId);
       if (newScore <= 0) continue;
       if ((role === "transport" || role === "naval_escort") && !ctx.hasRemoteOverseasTargets && (p?.navalAffinity ?? 50) < 75) continue;
-      let curScore: number;
-      if (cache && depth === 0) {
-        curScore = cache.baseBestRoleScore.get(role) ?? 0;
-      } else {
-        const curBestId = pickBestUnitForRole(role, known, currentGov, { nationId: view.self.nationId });
-        curScore = curBestId ? scoreUnitForRole(UNIT_TYPES[curBestId], role, view.self.nationId) : 0;
-      }
+      const curScore = cache
+        ? (cache.baseBestRoleScore.get(role) ?? 0)
+        : (() => {
+            const curBestId = pickBestUnitForRole(role, known, currentGov, { nationId: view.self.nationId });
+            return curBestId ? scoreUnitForRole(UNIT_TYPES[curBestId], role, view.self.nationId) : 0;
+          })();
       if (newScore > curScore * 1.08) {
         const baseRoleWeight =
-          role === "attacker" || role === "defender" || role === "siege"
+          role === "attacker" || role === "defender" || role === "siege" || role === "air_bomber"
             ? (ctx.warIntensity > 0 ? 3.2 : 1.9) * aggFactor
             : role === "transport" || role === "naval_escort"
               ? 1.5 * navalFactor
@@ -754,30 +764,43 @@ export function scoreTech(
   }
 
   // 2. Unlocked buildings & wonders
+  const spaceWeight = ctx.victoryGoal === "space_race" || known.size >= 32 ? 155 : 65;
   for (const bId of unlocks.buildings) {
     const bDef = BUILDINGS[bId];
     if (bDef.isCapitalization) continue;
     if (bDef.isSpacePart) {
-      value += 65;
+      value += spaceWeight;
+      continue;
+    }
+    if (bId === "apollo_program") {
+      if (!ctx.builtWondersGlobal.has(bId)) {
+        value += spaceWeight * 1.2;
+      }
       continue;
     }
     if (bDef.isGreatWonder) {
       if (!ctx.builtWondersGlobal.has(bId)) {
-        value += (26 + bDef.culturePerTurn * 2) * wonderFactor;
+        value += (26 + bDef.culturePerTurn * (ctx.victoryGoal === "culture" ? 4.5 : 2)) * wonderFactor;
       }
       continue;
     }
-    if (bDef.growthFoodPct > 0) value += 34 * expFactor;
-    if (bDef.sizeCapUnlock) value += (ownCities.some((c) => c.size >= bDef.sizeCapUnlock! - 2) ? 40 : 18) * expFactor;
-    if (bDef.scienceBonusPct > 0) value += (28 + bDef.scienceBonusPct * 0.35) * sciFactor;
-    if (bDef.goldBonusPct > 0) value += (20 + bDef.goldBonusPct * 0.25) * infraFactor;
-    if (bDef.shieldBonusPct && bDef.shieldBonusPct > 0) value += (28 + bDef.shieldBonusPct * 0.4) * infraFactor;
+    if (bDef.growthFoodPct > 0) value += 36 * expFactor;
+    if (bDef.sizeCapUnlock) {
+      const nearCap = ownCities.some((c) => c.size >= bDef.sizeCapUnlock! - 3);
+      value += (nearCap ? 64 : 28) * expFactor;
+    }
+    if (bDef.scienceBonusPct > 0) value += (42 + bDef.scienceBonusPct * 0.48) * sciFactor;
+    if (bDef.goldBonusPct > 0) value += (22 + bDef.goldBonusPct * 0.28) * infraFactor;
+    if (bDef.shieldBonusPct && bDef.shieldBonusPct > 0) value += (34 + bDef.shieldBonusPct * 0.45) * infraFactor;
     if (bDef.contentCitizens > 0) value += 16 + bDef.contentCitizens * 8;
     if (bDef.producesVeteranLand) value += (ctx.warIntensity > 0 ? 28 : 16) * aggFactor;
     if (bDef.wasteReductionPct > 0 || bDef.corruptionReductionPct > 0) value += (ownCities.length >= 4 ? 26 : 10) * infraFactor;
     if (bDef.landDefenseBonusPct > 0) value += (ctx.warIntensity > 0 ? 22 : 8) * aggFactor;
     if (bDef.oceanFoodBonus || bDef.oceanShieldBonus) value += (ctx.hasRemoteOverseasTargets ? 16 : 6) * navalFactor;
-    if (bDef.farmlandFoodPct || bDef.roadTradeBonusPct) value += 24 * infraFactor;
+    if (bDef.farmlandFoodPct || bDef.roadTradeBonusPct) value += 26 * infraFactor;
+    if (bDef.culturePerTurn > 0 && ctx.victoryGoal === "culture") {
+      value += bDef.culturePerTurn * 6;
+    }
   }
 
   // 3. Unlocked governments: value positive delta over current government
@@ -788,42 +811,119 @@ export function scoreTech(
       candScore = scoreGovernmentForEmpire(gId, view, ownCities, ownUnits, ctx.warIntensity, ctx.personality);
       cache?.govScoreCache.set(gId, candScore);
     }
-    if (candScore > currentGovScore + 10) {
-      value += Math.min(90, (candScore - currentGovScore) * 0.9);
+    if (candScore > currentGovScore + 8) {
+      value += Math.min(120, (candScore - currentGovScore) * 1.15);
     }
   }
 
   // 4. Unlocked tile extras (Railroad, Maglev, Farmland, Fortress, Airbase)
   for (const extra of unlocks.extras) {
-    if (extra === "railroad") value += 70;
-    else if (extra === "farmland") value += 35;
-    else if (extra === "maglev") value += 30;
+    if (extra === "railroad") value += 78;
+    else if (extra === "farmland") value += 40;
+    else if (extra === "maglev") value += 32;
     else value += 12;
   }
 
-  // 5. Lookahead 1 hop in the tech DAG so prerequisites of high-value techs (like Monarchy/Republic/Railroad) get pulled forward
-  if (depth === 0) {
-    const nextKnown = new Set(known);
-    nextKnown.add(techId);
-    let bestChild = 0;
-    for (const nextId of Object.keys(TECHS) as TechId[]) {
-      if (nextKnown.has(nextId)) continue;
-      const reqs = getDirectTechPrereqs(nextId);
-      if (reqs.includes(techId) && reqs.every((r) => nextKnown.has(r))) {
-        const childVal = scoreTech(nextId, view, nextKnown, ownCities, ownUnits, ctx, 1, cache);
-        if (childVal > bestChild) bestChild = childVal;
-      }
-    }
-    value += bestChild * 0.42;
-  }
-
-  const prereqCount = Math.max(1, getMissingPrereqChain(techId, known).length);
-  const bulbCost = Math.max(10, getTechBulbCost(techId, known.size));
-  return (value / (prereqCount * Math.pow(bulbCost / 20, 0.25)));
+  return value;
 }
 
 /**
- * Picks the highest-utility available tech strictly from ruleset introspection.
+ * Full-DAG reverse-topological value propagation over all unresearched `TECHS`.
+ * Every prerequisite tech automatically inherits discounted utility from downstream techs
+ * (e.g., Alphabet -> Writing -> Literacy -> Republic -> University, Sanitation, Railroad, Space Flight)
+ * with zero hardcoded tech lists.
+ */
+export function computeDagTechValues(
+  view: PlayerView,
+  known: ReadonlySet<TechId>,
+  ownCities: readonly CityView[],
+  ownUnits: readonly UnitView[],
+  ctx: ValuationContext,
+  cache?: TechScoreCache,
+): Map<TechId, number> {
+  const effectiveCache = cache ?? buildTechScoreCache(view, known, ownCities, ownUnits, ctx);
+  const allTechs = Object.keys(TECHS) as TechId[];
+  const direct = new Map<TechId, number>();
+  const children = new Map<TechId, TechId[]>();
+  const inDegree = new Map<TechId, number>();
+
+  for (const t of allTechs) {
+    if (known.has(t)) continue;
+    direct.set(t, scoreTechDirect(t, view, known, ownCities, ownUnits, ctx, effectiveCache));
+    children.set(t, []);
+    inDegree.set(t, 0);
+  }
+
+  for (const t of direct.keys()) {
+    for (const req of getDirectTechPrereqs(t)) {
+      if (direct.has(req)) {
+        children.get(req)!.push(t);
+        inDegree.set(t, (inDegree.get(t) ?? 0) + 1);
+      }
+    }
+  }
+
+  // Kahn's topological sort (roots -> leaves), then iterate in reverse (leaves -> roots)
+  const queue: TechId[] = [];
+  for (const [t, deg] of inDegree) {
+    if (deg === 0) queue.push(t);
+  }
+  const topoOrder: TechId[] = [];
+  for (let head = 0; head < queue.length; head++) {
+    const cur = queue[head]!;
+    topoOrder.push(cur);
+    for (const ch of children.get(cur) ?? []) {
+      const nextDeg = (inDegree.get(ch) ?? 1) - 1;
+      inDegree.set(ch, nextDeg);
+      if (nextDeg === 0) queue.push(ch);
+    }
+  }
+
+  const propagated = new Map<TechId, number>();
+  const DISCOUNT = 0.48;
+  for (let i = topoOrder.length - 1; i >= 0; i--) {
+    const t = topoOrder[i]!;
+    let maxChild = 0;
+    let sumOther = 0;
+    for (const ch of children.get(t) ?? []) {
+      const chVal = propagated.get(ch) ?? 0;
+      if (chVal > maxChild) {
+        sumOther += maxChild;
+        maxChild = chVal;
+      } else {
+        sumOther += chVal;
+      }
+    }
+    const val = (direct.get(t) ?? 0) + maxChild * DISCOUNT + Math.min(25, sumOther * 0.05);
+    propagated.set(t, val);
+  }
+
+  return propagated;
+}
+
+/**
+ * Scores a tech using full-DAG reverse-propagated utility divided by prerequisite depth & bulb cost.
+ * Zero hardcoded tech lists.
+ */
+export function scoreTech(
+  techId: TechId,
+  view: PlayerView,
+  known: ReadonlySet<TechId>,
+  ownCities: readonly CityView[],
+  ownUnits: readonly UnitView[],
+  ctx: ValuationContext,
+  _depth = 0,
+  cache?: TechScoreCache,
+): number {
+  const dagValues = computeDagTechValues(view, known, ownCities, ownUnits, ctx, cache);
+  const value = dagValues.get(techId) ?? scoreTechDirect(techId, view, known, ownCities, ownUnits, ctx, cache);
+  const prereqCount = Math.max(1, getMissingPrereqChain(techId, known).length);
+  const bulbCost = Math.max(10, getTechBulbCost(techId, known.size));
+  return value / (prereqCount * Math.pow(bulbCost / 20, 0.25));
+}
+
+/**
+ * Picks the highest-utility available tech strictly from full-DAG ruleset introspection.
  */
 export function pickBestAvailableTech(
   view: PlayerView,
@@ -835,10 +935,21 @@ export function pickBestAvailableTech(
   const avail = getAvailableTechs(known);
   if (avail.length === 0) return null;
   const cache = buildTechScoreCache(view, known, ownCities, ownUnits, ctx);
+  const dagValues = computeDagTechValues(view, known, ownCities, ownUnits, ctx, cache);
+  const otherAliveCount = view.players.filter((p) => p.id !== view.self.id && p.alive && !p.isBarbarian).length;
   let best: TechId = avail[0]!;
   let bestScore = -Infinity;
   for (const t of avail) {
-    const s = scoreTech(t, view, known, ownCities, ownUnits, ctx, 0, cache);
+    const rawVal = dagValues.get(t) ?? 0;
+    // Fog-safe known discount from embassy intel (matches engine catch-up / embassy leak ROI)
+    let knownByEmbassy = 0;
+    for (const d of view.diplomacy) {
+      if (d.embassyIntel?.knownTechs.includes(t)) knownByEmbassy++;
+    }
+    const estCatchup = otherAliveCount > 0 ? Math.min(40, Math.round((knownByEmbassy / otherAliveCount) * 40)) : 0;
+    const estLeak = Math.min(50, knownByEmbassy * 15);
+    const bulbCost = Math.max(10, getTechBulbCost(t, known.size, Math.max(estCatchup, estLeak)));
+    const s = rawVal / Math.pow(bulbCost / 20, 0.25);
     if (s > bestScore) {
       bestScore = s;
       best = t;

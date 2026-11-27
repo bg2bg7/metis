@@ -7,6 +7,7 @@ import {
   hexNeighbors,
   hexToIndex,
   LEADERS,
+  MAX_KNOWN_TECH_DISCOUNT_PCT,
   MAX_TRADE_ROUTES_PER_CITY,
   type AttitudeBreakdown,
   type AttitudeModifier,
@@ -266,6 +267,30 @@ export function hasSharedVision(state: GameState, fromId: number, toId: number):
   if (areAllied(state, fromId, toId)) return true;
   const from = state.players.get(fromId);
   return from ? from.sharedVisionTo.has(toId) : false;
+}
+
+/**
+ * Computes global known-civilization tech catch-up discount (0..40%):
+ * proportional to the fraction of other alive non-barbarian civilizations that already
+ * know `techId`, capped at `MAX_KNOWN_TECH_DISCOUNT_PCT` (40%).
+ */
+export function getTechCatchupDiscount(state: GameState, playerId: number, techId: TechId): number {
+  let totalOtherAlive = 0;
+  let knownByOthers = 0;
+  for (const pid of state.playerOrder) {
+    if (pid === playerId) continue;
+    const other = state.players.get(pid);
+    if (!other || !other.alive || other.isBarbarian) continue;
+    totalOtherAlive++;
+    if (other.knownTechs.has(techId)) {
+      knownByOthers++;
+    }
+  }
+  if (totalOtherAlive === 0 || knownByOthers === 0) return 0;
+  return Math.min(
+    MAX_KNOWN_TECH_DISCOUNT_PCT,
+    Math.round((knownByOthers / totalOtherAlive) * MAX_KNOWN_TECH_DISCOUNT_PCT),
+  );
 }
 
 /**

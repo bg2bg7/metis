@@ -11,6 +11,7 @@ import {
   execRespondTreaty,
   getDiplomaticRelation,
   getEmbassyTechLeakDiscount,
+  getTechCatchupDiscount,
   hashGameState,
   resolveTurn,
   setDiplomaticRelation,
@@ -163,6 +164,48 @@ describe("Phase 3B Diplomacy, Treaties, Embassies & Trade Routes", () => {
     expect(dAfter.embassyIntel?.gold).toBe(123);
     expect(dAfter.embassyIntel?.knownTechs).toContain("bronze_working");
     expect(getEmbassyTechLeakDiscount(state, 1, "bronze_working")).toBe(15);
+  });
+
+  it("reduces tech bulb cost proportionally by other alive civs knowing it, up to 40% catch-up cap", () => {
+    const state = createGameState(
+      {
+        seed: 25,
+        width: 24,
+        height: 16,
+        wrapX: true,
+        wrapY: false,
+        turnMode: "wego",
+        maxTurns: 50,
+        barbarians: false,
+      },
+      [
+        { id: 1, name: "P1", isBot: false },
+        { id: 2, name: "P2", isBot: true },
+        { id: 3, name: "P3", isBot: true },
+        { id: 4, name: "P4", isBot: true },
+        { id: 5, name: "P5", isBot: true },
+      ],
+    );
+    // 4 other alive civs: 0 know -> 0%, 1 knows -> 10%, 2 know -> 20%, 4 know -> 40% (max cap)
+    expect(getTechCatchupDiscount(state, 1, "alphabet")).toBe(0);
+
+    state.players.get(2)!.knownTechs.add("alphabet");
+    expect(getTechCatchupDiscount(state, 1, "alphabet")).toBe(10);
+
+    state.players.get(3)!.knownTechs.add("alphabet");
+    expect(getTechCatchupDiscount(state, 1, "alphabet")).toBe(20);
+
+    state.players.get(4)!.knownTechs.add("alphabet");
+    state.players.get(5)!.knownTechs.add("alphabet");
+    expect(getTechCatchupDiscount(state, 1, "alphabet")).toBe(40);
+
+    // Verify resolveTurn applies the 40% catch-up discount even with zero embassies
+    const p1 = state.players.get(1)!;
+    p1.currentResearch = "alphabet";
+    // Base cost for alphabet with 0 known techs is 18; with 40% discount -> floor(18 * 60 / 100) = 10
+    p1.researchBulbs = 10;
+    resolveTurn(state, new Map());
+    expect(p1.knownTechs.has("alphabet")).toBe(true);
   });
 
   it("enforces civ2civ3 Caravan trade routes: foreign non-war only, 2x intercontinental, max 2/city, auto-cancel on war", () => {

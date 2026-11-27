@@ -11,11 +11,13 @@ import {
 import {
   DIFFICULTY_PRESETS,
   LEADERS,
+  MAP_SIZE_PRESETS,
   resolveDifficultyId,
   resolveMapScriptId,
   type DifficultyId,
   type LeaderId,
   type MapGenParams,
+  type MapScriptId,
   type NationId,
 } from "@arete/shared";
 import { createMemoryTransportPair } from "@arete/protocol";
@@ -99,7 +101,12 @@ export async function runHeadlessSimulation(options: HeadlessSimOptions): Promis
   return state;
 }
 
+export const DEFAULT_BENCHMARK_SCRIPTS: readonly MapScriptId[] = ["pangaea", "lakes"];
+export const DEFAULT_BENCHMARK_SIZE = MAP_SIZE_PRESETS.large;
+export const DEFAULT_BENCHMARK_CIVS = 6;
+
 export interface BenchmarkSeedSummary {
+  readonly script: MapScriptId;
   readonly seed: number;
   readonly stateHash: string;
   readonly winnerName: string;
@@ -114,70 +121,90 @@ export interface BenchmarkSeedSummary {
 }
 
 /**
- * Runs head-to-head A/B benchmarks pitting `StrategicBot` against legacy `HeuristicBot`
- * across multiple seeds (2 Strategic vs. 2 Heuristic per match).
+ * Runs head-to-head A/B benchmarks pitting `StrategicBot` against `HeuristicBot`
+ * across competitive map scripts (default: Pangaea & Lakes, Large 64x42, 6 civs — 3 Strategic vs. 3 Heuristic).
  */
 export async function runHeadlessBenchmark(options: {
   readonly seeds: readonly number[];
   readonly turns: number;
+  readonly scripts?: readonly MapScriptId[];
+  readonly botCount?: number;
+  readonly width?: number;
+  readonly height?: number;
   readonly mapGen?: Partial<MapGenParams>;
 }): Promise<BenchmarkSeedSummary[]> {
+  const scripts: readonly MapScriptId[] = options.scripts
+    ? options.scripts
+    : options.mapGen?.script
+      ? [options.mapGen.script]
+      : DEFAULT_BENCHMARK_SCRIPTS;
+  const botCount = options.botCount ?? DEFAULT_BENCHMARK_CIVS;
+  const width = options.width ?? DEFAULT_BENCHMARK_SIZE.width;
+  const height = options.height ?? DEFAULT_BENCHMARK_SIZE.height;
+  const botKinds: BotKind[] = Array.from({ length: botCount }, (_, idx) =>
+    idx % 2 === 0 ? "strategic" : "heuristic",
+  );
+
   const summaries: BenchmarkSeedSummary[] = [];
-  for (const seed of options.seeds) {
-    const botKinds: BotKind[] = ["strategic", "heuristic", "strategic", "heuristic"];
-    const { state } = await runHeadlessSimulationWithReplay({
-      seed,
-      turns: options.turns,
-      botCount: 4,
-      botKinds,
-      mapGen: options.mapGen,
-    });
+  for (const script of scripts) {
+    for (const seed of options.seeds) {
+      const { state } = await runHeadlessSimulationWithReplay({
+        seed,
+        turns: options.turns,
+        botCount,
+        botKinds,
+        width,
+        height,
+        mapGen: { ...options.mapGen, script },
+      });
 
-    let sScore = 0;
-    let hScore = 0;
-    let sCities = 0;
-    let hCities = 0;
-    let sPop = 0;
-    let hPop = 0;
-    let sTechs = 0;
-    let hTechs = 0;
-    let sCount = 0;
-    let hCount = 0;
+      let sScore = 0;
+      let hScore = 0;
+      let sCities = 0;
+      let hCities = 0;
+      let sPop = 0;
+      let hPop = 0;
+      let sTechs = 0;
+      let hTechs = 0;
+      let sCount = 0;
+      let hCount = 0;
 
-    for (const pid of state.playerOrder) {
-      const p = state.players.get(pid)!;
-      const cities = [...state.cities.values()].filter((c) => c.ownerId === pid);
-      const pop = cities.reduce((acc, c) => acc + c.size, 0);
-      const score = computePlayerScore(state, pid);
-      if (p.name.startsWith("Strat")) {
-        sScore += score;
-        sCities += cities.length;
-        sPop += pop;
-        sTechs += p.knownTechs.size;
-        sCount++;
-      } else {
-        hScore += score;
-        hCities += cities.length;
-        hPop += pop;
-        hTechs += p.knownTechs.size;
-        hCount++;
+      for (const pid of state.playerOrder) {
+        const p = state.players.get(pid)!;
+        const cities = [...state.cities.values()].filter((c) => c.ownerId === pid);
+        const pop = cities.reduce((acc, c) => acc + c.size, 0);
+        const score = computePlayerScore(state, pid);
+        if (p.name.startsWith("Strat")) {
+          sScore += score;
+          sCities += cities.length;
+          sPop += pop;
+          sTechs += p.knownTechs.size;
+          sCount++;
+        } else {
+          hScore += score;
+          hCities += cities.length;
+          hPop += pop;
+          hTechs += p.knownTechs.size;
+          hCount++;
+        }
       }
-    }
 
-    const winner = state.winnerId !== null ? state.players.get(state.winnerId)?.name ?? `P${state.winnerId}` : "None";
-    summaries.push({
-      seed,
-      stateHash: hashGameState(state),
-      winnerName: winner,
-      strategicAvgScore: sScore / Math.max(1, sCount),
-      heuristicAvgScore: hScore / Math.max(1, hCount),
-      strategicAvgCities: sCities / Math.max(1, sCount),
-      heuristicAvgCities: hCities / Math.max(1, hCount),
-      strategicAvgPop: sPop / Math.max(1, sCount),
-      heuristicAvgPop: hPop / Math.max(1, hCount),
-      strategicAvgTechs: sTechs / Math.max(1, sCount),
-      heuristicAvgTechs: hTechs / Math.max(1, hCount),
-    });
+      const winner = state.winnerId !== null ? state.players.get(state.winnerId)?.name ?? `P${state.winnerId}` : "None";
+      summaries.push({
+        script,
+        seed,
+        stateHash: hashGameState(state),
+        winnerName: winner,
+        strategicAvgScore: sScore / Math.max(1, sCount),
+        heuristicAvgScore: hScore / Math.max(1, hCount),
+        strategicAvgCities: sCities / Math.max(1, sCount),
+        heuristicAvgCities: hCities / Math.max(1, hCount),
+        strategicAvgPop: sPop / Math.max(1, sCount),
+        heuristicAvgPop: hPop / Math.max(1, hCount),
+        strategicAvgTechs: sTechs / Math.max(1, sCount),
+        heuristicAvgTechs: hTechs / Math.max(1, hCount),
+      });
+    }
   }
   return summaries;
 }
@@ -196,20 +223,32 @@ export interface LeaderBenchmarkRow {
 }
 
 /**
- * Runs multi-seed leader personality benchmarks pitting contrasting leaders
- * (`StrategicBot`) against each other and aggregates per-leader telemetry.
+ * Runs multi-seed leader personality benchmarks pitting 6 contrasting leaders
+ * (`StrategicBot`) across Pangaea & Lakes (Large 64x42) and aggregates per-leader telemetry.
  */
 export async function runLeaderBenchmark(options: {
   readonly seeds: readonly number[];
   readonly turns: number;
+  readonly scripts?: readonly MapScriptId[];
   readonly leaders?: readonly LeaderId[];
+  readonly width?: number;
+  readonly height?: number;
   readonly mapGen?: Partial<MapGenParams>;
 }): Promise<LeaderBenchmarkRow[]> {
+  const scripts: readonly MapScriptId[] = options.scripts
+    ? options.scripts
+    : options.mapGen?.script
+      ? [options.mapGen.script]
+      : DEFAULT_BENCHMARK_SCRIPTS;
+  const width = options.width ?? DEFAULT_BENCHMARK_SIZE.width;
+  const height = options.height ?? DEFAULT_BENCHMARK_SIZE.height;
   const roster: readonly LeaderId[] = options.leaders ?? [
     "alexander",
     "gandhi",
     "ramesses_ii",
     "elizabeth",
+    "bismarck",
+    "roosevelt",
   ];
   const stats = new Map<
     LeaderId,
@@ -219,32 +258,36 @@ export async function runLeaderBenchmark(options: {
     stats.set(lid, { games: 0, wins: 0, score: 0, cities: 0, pop: 0, techs: 0, wonders: 0 });
   }
 
-  for (const seed of options.seeds) {
-    const seatLeaders = roster.map((leaderId) => ({
-      nationId: LEADERS[leaderId].nationId,
-      leaderId,
-    }));
-    const { state } = await runHeadlessSimulationWithReplay({
-      seed,
-      turns: options.turns,
-      botCount: roster.length,
-      seatLeaders,
-      mapGen: options.mapGen,
-    });
+  for (const script of scripts) {
+    for (const seed of options.seeds) {
+      const seatLeaders = roster.map((leaderId) => ({
+        nationId: LEADERS[leaderId].nationId,
+        leaderId,
+      }));
+      const { state } = await runHeadlessSimulationWithReplay({
+        seed,
+        turns: options.turns,
+        botCount: roster.length,
+        seatLeaders,
+        width,
+        height,
+        mapGen: { ...options.mapGen, script },
+      });
 
-    for (const pid of state.playerOrder) {
-      const p = state.players.get(pid)!;
-      if (!p.leaderId || !stats.has(p.leaderId)) continue;
-      const s = stats.get(p.leaderId)!;
-      const cities = [...state.cities.values()].filter((c) => c.ownerId === pid);
-      const wonders = [...state.builtWonders.values()].filter((w) => w.ownerId === pid).length;
-      s.games++;
-      if (state.winnerId === pid) s.wins++;
-      s.score += computePlayerScore(state, pid);
-      s.cities += cities.length;
-      s.pop += cities.reduce((acc, c) => acc + c.size, 0);
-      s.techs += p.knownTechs.size;
-      s.wonders += wonders;
+      for (const pid of state.playerOrder) {
+        const p = state.players.get(pid)!;
+        if (!p.leaderId || !stats.has(p.leaderId)) continue;
+        const s = stats.get(p.leaderId)!;
+        const cities = [...state.cities.values()].filter((c) => c.ownerId === pid);
+        const wonders = [...state.builtWonders.values()].filter((w) => w.ownerId === pid).length;
+        s.games++;
+        if (state.winnerId === pid) s.wins++;
+        s.score += computePlayerScore(state, pid);
+        s.cities += cities.length;
+        s.pop += cities.reduce((acc, c) => acc + c.size, 0);
+        s.techs += p.knownTechs.size;
+        s.wonders += wonders;
+      }
     }
   }
 
@@ -273,7 +316,9 @@ if (import.meta.main) {
   };
   const hasFlag = (name: string): boolean => process.argv.includes(`--${name}`);
 
+  const explicitScript = process.argv.includes("--script");
   const script = resolveMapScriptId(getArg("script", "pangaea"));
+  const benchmarkScripts: readonly MapScriptId[] = explicitScript ? [script] : DEFAULT_BENCHMARK_SCRIPTS;
   const difficulty = resolveDifficultyId(getArg("difficulty", "prince"));
   const turns = Number(getArg("turns", "50"));
 
@@ -287,11 +332,13 @@ if (import.meta.main) {
     const rows = await runLeaderBenchmark({
       seeds,
       turns,
-      mapGen: { script },
+      scripts: benchmarkScripts,
     });
     const elapsedMs = (performance.now() - t0).toFixed(1);
     console.log(`\n=== Arete Leader Personality Benchmark ===`);
-    console.log(`Map: ${script} | Turns: ${turns} | Seeds: ${seeds.join(", ")} | Time: ${elapsedMs}ms\n`);
+    console.log(
+      `Maps: ${benchmarkScripts.join(", ")} | Size: ${DEFAULT_BENCHMARK_SIZE.label} | Civs: ${DEFAULT_BENCHMARK_CIVS} | Turns: ${turns} | Seeds: ${seeds.join(", ")} | Time: ${elapsedMs}ms\n`,
+    );
     for (const r of rows) {
       console.log(
         `  ${r.leaderName.padEnd(14)} (${r.archetype.padEnd(20)}) | Wins:${r.wins}/${r.games} | Score:${r.avgScore.toFixed(0).padStart(4)} | Cities:${r.avgCities.toFixed(1)} | Pop:${r.avgPop.toFixed(1)} | Techs:${r.avgTechs.toFixed(1)} | Wonders:${r.avgWonders.toFixed(1)}`,
@@ -307,11 +354,13 @@ if (import.meta.main) {
     const results = await runHeadlessBenchmark({
       seeds,
       turns,
-      mapGen: { script },
+      scripts: benchmarkScripts,
     });
     const elapsedMs = (performance.now() - t0).toFixed(1);
     console.log(`\n=== Arete AI A/B Benchmark (StrategicBot vs. HeuristicBot) ===`);
-    console.log(`Map: ${script} | Turns: ${turns} | Seeds: ${seeds.join(", ")} | Time: ${elapsedMs}ms\n`);
+    console.log(
+      `Maps: ${benchmarkScripts.join(", ")} | Size: ${DEFAULT_BENCHMARK_SIZE.label} | Civs: ${DEFAULT_BENCHMARK_CIVS} (3v3) | Turns: ${turns} | Seeds: ${seeds.join(", ")} | Time: ${elapsedMs}ms\n`,
+    );
     let stratWins = 0;
     let totalSScore = 0;
     let totalHScore = 0;
@@ -320,11 +369,11 @@ if (import.meta.main) {
       totalSScore += r.strategicAvgScore;
       totalHScore += r.heuristicAvgScore;
       console.log(
-        `  Seed ${String(r.seed).padEnd(3)} | Winner: ${r.winnerName.padEnd(7)} | Score S:${r.strategicAvgScore.toFixed(0)} vs H:${r.heuristicAvgScore.toFixed(0)} | Cities S:${r.strategicAvgCities.toFixed(1)} vs H:${r.heuristicAvgCities.toFixed(1)} | Pop S:${r.strategicAvgPop.toFixed(1)} vs H:${r.heuristicAvgPop.toFixed(1)} | Techs S:${r.strategicAvgTechs.toFixed(1)} vs H:${r.heuristicAvgTechs.toFixed(1)} | Hash:${r.stateHash}`,
+        `  ${r.script.padEnd(7)} Seed ${String(r.seed).padEnd(3)} | Winner: ${r.winnerName.padEnd(7)} | Score S:${r.strategicAvgScore.toFixed(0)} vs H:${r.heuristicAvgScore.toFixed(0)} | Cities S:${r.strategicAvgCities.toFixed(1)} vs H:${r.heuristicAvgCities.toFixed(1)} | Pop S:${r.strategicAvgPop.toFixed(1)} vs H:${r.heuristicAvgPop.toFixed(1)} | Techs S:${r.strategicAvgTechs.toFixed(1)} vs H:${r.heuristicAvgTechs.toFixed(1)} | Hash:${r.stateHash}`,
       );
     }
     console.log(
-      `\nSummary: StrategicBot won ${stratWins}/${results.length} seeds | Avg Score: ${(totalSScore / Math.max(1, results.length)).toFixed(1)} vs ${(totalHScore / Math.max(1, results.length)).toFixed(1)}`,
+      `\nSummary: StrategicBot won ${stratWins}/${results.length} matches | Avg Score: ${(totalSScore / Math.max(1, results.length)).toFixed(1)} vs ${(totalHScore / Math.max(1, results.length)).toFixed(1)}`,
     );
   } else {
     const seed = Number(getArg("seed", "42"));

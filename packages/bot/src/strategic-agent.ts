@@ -18,6 +18,7 @@ import {
 import {
   chooseCityGovernorFocus,
   chooseCityProductionDynamic,
+  chooseVictoryGoal,
   classifyCityRoles,
   computeEmpirePosture,
   computeUnknownFraction,
@@ -91,6 +92,7 @@ export class StrategicAgent implements PlayerAgent {
     const remoteTargets = hasRemoteOverseasTargets(view, landmasses, ownCities, enemyCities);
     const unknownFraction = computeUnknownFraction(view);
     const neighbors = assessNeighbors(view, landmasses, ownCities, ownUnits);
+    const victoryGoal = chooseVictoryGoal(view, neighbors, personality);
 
     // 2. Update persistent WarPlan
     this.memory.warPlan = updateWarPlan(
@@ -101,6 +103,7 @@ export class StrategicAgent implements PlayerAgent {
       ownUnits,
       neighbors,
       personality,
+      victoryGoal,
     );
     const warPlan = this.memory.warPlan;
     const activeWars = view.diplomacy.filter((d) => d.state === "war").length;
@@ -112,7 +115,15 @@ export class StrategicAgent implements PlayerAgent {
       ownCities.length > 0 && hasOpenCitySiteDynamic(view, ownCities, allCityCoords, 7);
 
     // 4. Empire macro posture & City Roles (Core / Fringe / Frontier / Naval Hub)
-    const posture = computeEmpirePosture(view, ownCities, warPlan, unknownFraction, openSitesAvailable, personality);
+    const posture = computeEmpirePosture(
+      view,
+      ownCities,
+      warPlan,
+      unknownFraction,
+      openSitesAvailable,
+      personality,
+      victoryGoal,
+    );
     const cityRoles = classifyCityRoles(view, ownCities, enemyUnits, enemyCities, remoteTargets, personality);
     this.memory.cityRoles = cityRoles;
 
@@ -129,6 +140,7 @@ export class StrategicAgent implements PlayerAgent {
       builtWondersGlobal,
       ownWonders,
       personality,
+      victoryGoal,
     };
 
     // 5. Dynamic Tech Selection (zero hardcoded tech lists)
@@ -166,6 +178,7 @@ export class StrategicAgent implements PlayerAgent {
       warPlan,
       assaultReady,
       personality,
+      victoryGoal,
     );
 
     // 10. City Governor Focus & Dynamic Production across Core / Fringe / Frontier / Naval cities

@@ -1,4 +1,4 @@
-# ROADMAP.md — Path to Complete Freeciv 3.2 `civ2civ3` Implementation
+# ROADMAP.md — Metis Release History & Next Milestones
 
 > [!CAUTION]
 > **PROTECTED FILE**: This file may **ONLY** be edited with **explicit user permission**. Do not check off or alter items without explicit user approval.
@@ -21,132 +21,132 @@ Source of truth on disk: `/usr/share/freeciv/civ2civ3/*.ruleset` and `README.civ
 
 ---
 
-## Completed Milestones
+## Pre-Alpha Milestones
 
-### Milestone 1 — Headless Foundation `[COMPLETED]`
-- [x] Bun workspaces monorepo, strict TypeScript, AGPLv3 license
-- [x] Seeded deterministic PRNG (`SeededRng`) and `hashGameState()`
-- [x] Flat-top `odd-q` hex topology with cylindrical X-wrap and 19-tile 2-ring city radius
-- [x] Seeded fractal-noise map generator (continents, oceans, lakes, rivers, biomes, resources, balanced starts)
-- [x] Ancient Era `civ2civ3` units, buildings, terrains, and 4 governments
-- [x] `civ2civ3` combat (`killstack = false`, terrain/river/fortify/walls/veteran multipliers, Catapult bombard, exact DP `predictCombatOdds`)
-- [x] City economy (Despotism penalty, Republic trade bonus, 19-tile auto-governor, `civ2civ3` foodbox table + Granary carry-over (free 50% at size ≤3; 50/34/25% from size 4) on growth and famine, food waste by distance (Granary/Courthouse reduce it), Settler `popCost = 2`, build queue)
-- [x] Per-player fog of war (`unknown` / `fogged` / `visible`) with strict `PlayerView` isolation
-- [x] Alternating and simultaneous phase state machine (replaced by the sole WeGo turn system in the post-M4 architectural update)
-- [x] Unified typed protocol with `MemoryTransportPair` and `WebSocketClientTransport` (`Bun.serve`)
-- [x] Fog-respecting `HeuristicBot` and headless simulation runner
+Every row below shipped in **v0.1.0-alpha**. Detailed sub-bullets were collapsed here; the original scope and commit-by-commit history remain in git under the `Milestone N: …` commit subjects.
 
-### Milestone 2 — Native SDL3 Client, City UI & Full Tech Tree `[COMPLETED]`
-- [x] Direct `bun:ffi` bindings to `libSDL3`, `libSDL3_image`, and `libSDL3_ttf`
-- [x] Self-contained Freeciv 3.2 Hexemplio & Amplio2 `.spec` parser and texture atlas
-- [x] Zero-gap, artifact-free 4-pass Hexemplio renderer (`SDL_SCALEMODE_NEAREST`, layered city labels)
-- [x] Local quick-play (`bun run client`) and WebSocket multiplayer (`--connect`)
-- [x] Clean selection/pathing UX (`Escape` cancels selection/modals, never quits)
-- [x] Interactive City UI modal (19-tile Hexemplio citizen selector with live `F/S/T` yields, Auto-Governor, Build Queue)
-- [x] Options menu modal with **Show Tile Borders** toggle (`O` / `G`)
-- [x] Complete 87-tech Freeciv 3.2 `civ2civ3` graph, engine-backed `researchGoal`, and top-to-bottom scrollable Tech Tree modal with right-hand hovered/active tech inspector (`F3`)
+| Milestone | Focus | Status |
+|---|---|---|
+| 1 — Headless foundation | Deterministic seeded engine, flat-top hex mapgen, `civ2civ3` combat/economy, fog-safe protocol, first bot. | Complete |
+| 2 — SDL3 client, city UI & tech tree | Native `bun:ffi` SDL3 rendering, Hexemplio atlas, city modal, full 87-tech tree. | Complete |
+| 3 — Borders, governments & diplomacy | Culture/borders, all 9 governments, tax/luxury/science, trade routes, embassies and treaties. | Complete |
+| 4 — Complete content | All 57 units and 73 buildings/wonders, naval/air/espionage actions, terrain extras, upgrades, rush-buying. | Complete |
+| Post-M4 — WeGo turn system | JSON `TurnOrders` and 7-phase simultaneous resolution; unified human/AI/script protocol and planning UI. | Complete |
+| 5 — Victory & world systems | Space Race, conquest/allied/culture/score victories, pollution, global warming and nuclear winter. | Complete |
+| 6 — Client UX | Minimap, government/diplomacy modals, event feed, unit automation, audio, lobby. | Complete |
+| 7 — AI, saves & replays | Upgraded `HeuristicBot`, versioned saves, deterministic replay viewer and verifier. | Complete |
+| 8 — Balance pass | Locked the `civ2civ3` baseline, then applied the canonical post-baseline combat/economy/tech/wonder pass. | Complete |
+| 9 — Mapgen & New Game | 4-stage procedural mapgen, Pangaea/Lakes scripts, full New Game setup, mapgen audit CLI. | Complete |
+| 10 — Competent AI & automation | City governor focuses, zero-hardcoded ROI valuation, macro brain, war plans, `StrategicAgent` default. | Complete |
+| 11 — Nations & traits | 8 production traits, 12 nations, 24 leaders; effective build costs across engine, AI and UI. | Complete |
+| 12 — Leader personalities & diplomacy | Personality-scaled AI, Civ 4 attitude modifiers, per-leader dialogue, diplomacy modal. | Complete |
+| 13 — Map scripts & difficulty | Continents/Archipelago/Fractal scripts and Chieftain–Emperor difficulty tiers. | Complete |
+| 14 — Civilopedia & lore | 288 lore entries and a searchable, cross-linked in-game Civilopedia. | Complete |
+| 15 — Advisors & graphs | Turn-history telemetry, Empire cities/units tabs, demographics and multi-series graphs. | Complete |
+| 16 — UI polish | Imperial Slate & Gold theme, typography scale, settler preview, map markers and badges. | Complete |
+| 17 — Hotkeys & convenience | `KeybindRegistry` plus reference modal, idle cycling, volume controls, config persistence, regenerate map. | Complete |
+| 18 — Hostile early game | Wild Animals, barbarian camps, aggressive early AI; removed goody huts, disasters and plague. | Complete |
+| Pre-1.0 audit | Hash/protocol/fog hardening, behavior-preserving performance work, compliance guardrail tests. | Complete |
 
-### Milestone 3 — Core Economy, Borders, All 9 Governments & Diplomacy `[COMPLETED]`
-- [x] **National Borders & Culture**: Tile ownership expanding from cities and buildable fortresses (`Construction`); culture accumulation per city/empire; crisp nation-colored outer-edge border rendering on the SDL3 map with Options toggle (`N`).
-- [x] **All 9 `civ2civ3` Governments**: Added **Tribal**, **Fundamentalism**, **Federation**, **Communism**, and **Democracy** with exact `civ2civ3` effects (shield vs. gold `1×`/`2×` unit upkeep, free upkeep, martial law, war weariness, senate/revolution rules, empire size unhappiness, Mixed gold upkeep bankruptcy).
-- [x] **Full City Economy & Happiness**: Waste (shield loss) and Corruption (trade loss) by distance to capital + `Courthouse`; Specialists (Entertainers, Taxmen, Scientists); Celebration bonuses; Civil Disorder (halts production + 2-turn revolt in Republic/Democracy); Tax/Luxury/Science sliders respecting government max rates + live SDL3 Government & Tax Rate modal (`F5`).
-- [x] **Trade Routes & Caravans**: `Caravan` and `Freight` units establishing foreign non-war inter-city trade routes (one-time Gold bonus + ongoing trade, `2×` intercontinental, capped at 2 per city, auto-cancel on war).
-- [x] **Diplomacy & Treaties**: First-contact discovery, diplomatic states (`No Contact`, `War`, `Cease-Fire`, `Armistice`, `Peace`, `Alliance`), Embassies (with Tech Leakage & Explorer establish-embassy), Shared Vision, deterministic treaty proposals (gold, tech, maps, cease-fire/peace/alliance) over `@metis/protocol`, bot treaty evaluation, and live SDL3 Diplomacy & Nations modal (`F4`).
+### Pre-release polish (Milestone 18 → v0.1.0-alpha)
 
-### Milestone 4 — Complete `civ2civ3` Content (57 Units & 73 Buildings/Wonders) `[COMPLETED]`
-- [x] **Full 57 Units**: Imported all 57 Classical, Medieval, Renaissance, Industrial, Modern, and Future units from `units.ruleset` across all 9 `civ2civ3` unit classes (including Pikemen, Legion, Knights, Musketeers, Riflemen, Alpine Troops, Marines, Paratroopers, Armor, Mech. Inf., Artillery, Howitzer, Galleon, Frigate, Ironclad, Destroyer, Cruiser, AEGIS Cruiser, Battleship, Submarine, Carrier, Fighter, Bomber, Helicopter, Cruise Missile, Nuclear, Diplomat, Spy, Caravan, Freight, Engineers, AWACS, plus unbuildable special units).
-- [x] **Naval Transport & Embarkation**: Cargo loading/unloading onto Trireme/Caravel/Galleon/Transport/Carrier/Submarine/Helicopter, synchronized transport movement & sinking, amphibious assaults (`Marines`), and Trireme coastal/deep-ocean restrictions (overridden by Lighthouse).
-- [x] **Air Units, Fuel & Missiles**: Air movement over land/sea, fuel turns & refueling at cities/airbases/carriers (and crashing on depletion), air-to-air Fighter interception, Helicopter HP attrition, Paratrooper paradrop, Cruise Missile one-shot, and Nuclear strike + SDI Defense interception + fallout.
-- [x] **Diplomat & Spy Actions**: Full `civ2civ3` espionage suite (Establish Embassy, Investigate City, Steal Tech, Sabotage Production/Building, Bribe Unit, Incite Revolt, plus Spy Poison Water & Sabotage Unit) with diplomatic defender combat, Spy escape chance, veteran promotion, and SDL3 Spy/Intel modals.
-- [x] **Full 73 Buildings, Small Wonders & Great Wonders**: Imported all 73 improvements, Small Wonders, Great Wonders, Space parts metadata, pollution-reduction metadata, and Coinage (`capitalization`) from `buildings.ruleset` + `effects.ruleset` (Aqueduct/Sewer System size caps, Bank/Stock Exchange, University/Research Lab, Factory/Mfg. Plant/Power Plants/Hoover Dam, Harbor/Offshore Platform, Cathedral/Amphitheater, Pyramids, Great Library, Leonardo's Workshop, Michelangelo's Chapel, Magellan's Expedition, Darwin's Voyage, Statue of Liberty, United Nations, Apollo Program, Manhattan Project, etc.).
-- [x] **Full Terrain Extras & Transformations**: Farmland (Supermarket +50% food), Railroad (+50% shields, 1/6 move), Maglev (1/9 move), Fortress, Airbase, Buoy, Fallout, Pollution, and Worker/Engineer terrain transformations (clear forest/jungle/swamp, plant forest, Engineer 2× speed & terrain transforms, cleanup) with self-contained Hexemplio sprites.
-- [x] **Unit Upgrades & Rush-Buying**: Gold-based unit upgrades (Invention -50% discount & Leonardo's Workshop auto-upgrade), city production rush-buying (with exact `civ2civ3` formula), scrollable City Modal catalog with Wonder tags & Rush-Buy button, and lightweight `HeuristicBot` M4 awareness.
+The 32 commits between `f77f691` (Milestone 18) and the v0.1.0-alpha release build:
 
-### Architectural Update (Post-M4) — Dominions-Style "WeGo" Turn System `[COMPLETED]`
-- [x] **Pure JSON `TurnOrders` & `OrderDraft`**: Replaced legacy alternating/simultaneous `applyCommand()` with a versioned, JSON-serializable `TurnOrders` contract (`parseTurnOrders`, `validateTurnOrders`), shared headless `OrderDraft` builder (with undo/reset), and strictly fog-safe `previewTurnOrders()`.
-- [x] **7-Phase Simultaneous Resolution (`resolveTurn`)**: Frozen server state during planning (zero mid-turn fog leakage); deterministic between-turn resolution with interleaved step-by-step movement & collision combat, seeded `state.rng` tie-breaking (eliminating Player-1 advantage), persistent multi-turn `standingOrder` goto paths with ambush interruption, and fair simultaneous Great Wonder & Settler founding tie-breaking.
-- [x] **Uniform Human / AI / Script Protocol (`PROTOCOL_VERSION = 2`)**: Unified `submit_orders { turn, orders, ready }` with draft overwrite, commit/uncommit, and `turn_ready_update`; added `PlayerAgent` + `AgentClient` over `ClientTransport` and refactored `HeuristicBot` onto `HeuristicAgent` so `GameRoom` treats humans, bots, and scripts identically.
-- [x] **SDL3 Planning Mode & Live Local Preview**: Pass 3 queued path & action badge overlays for all owned units, live preview across City/Tech/Gov/Diplomacy modals, `Backspace`/`Delete` per-unit cancel, `Ctrl+Z` undo, `Ctrl+R` Reset Turn, and toggleable `Commit`/`Uncommit` HUD controls with ready-player counter.
+- **Release pipeline & platform support** — `bun run package` builds self-contained Linux x64 and Windows x64 folders; `platform.ts` resolves per-OS SDL libraries, assets and user-data directories; bundled DejaVu Sans font; `--version` and headless `--selftest`; pinned SDL3 versions; `SHA256SUMS` and third-party licenses.
+- **Server/client boundary** — the SDL3 client no longer owns authoritative `GameState`; `ManualAgentClient` and the server-side `ReplaySpectator` keep tournaments and replays on `PlayerView`; a compliance test enforces the boundary.
+- **Economy** — `civ2civ3` foodbox, free/size-based Granary carry-over, famine shrink savings, food waste, food rollover, first-turn rush-buy cost and category-switch shield penalty.
+- **AI** — Move+Attack/Bombard, City Walls combat odds, ROI upgrades, Bridge Building valuation, ZoC-aware civilian pathing, cooperative workers, late-game settling, wonder-race pivots, government ROI, known-civ tech catch-up and tax-rate damping; AI Tournament spectator mode with fog POV and an Important Events log.
+- **Rules & combat** — doubled movement rates, one attack/bombard per turn, removed tired-attack penalty, per-unit line of sight, land ZoC and border ejection for barbarians and wild animals.
+- **UX & docs** — movement trails and wrap-seam overlays, minimap recentering, persisted New Game/Tournament/World Generator preferences, project rename from Arete to Metis, README/build instructions, per-file sound credits, and config-pref test isolation.
 
-### Milestone 5 — Victory Conditions & World Systems `[COMPLETED]`
-- [x] **Space Race**: Apollo Program unlock, repeatable Structural/Component/Module spaceship parts (requiring Factory, Library, University, Research Lab), auto-balanced placement, launch & flight-time/success-rate calculation, capital-capture destruction, Space Race victory, and SDL3 Victory & Space Race modal (`F6`).
-- [x] **All Victory Modes**: Conquest, Allied victory, Space Race, Culture victory (`>= 12,000` & `>= +50%` lead over 2nd place), and configurable turn-limit score victory, plus Game Over victory banner.
-- [x] **Pollution, Global Warming & Nuclear Winter**: Exact `civ2civ3` industrial/population pollution formulas, Worker/Engineer & Transport ocean cleanup, and Global Warming / Nuclear Winter terrain degradation counters using `terrain.ruleset` `warmer_*`/`cooler_*` tables.
-- [x] **Minor World Systems**: Engine-owned Barbarians (`playerId = 0`, deterministic Phase 6b AI, periodic uprisings, `150g` Barbarian Leader ransom). Goody Huts, random city disasters (Earthquake, Flood, Fire, Industrial/Nuclear Accident), and Plague were removed in Milestone 18.
+---
 
-### Milestone 6 — Client UX & Modernization (`@metis/client-sdl`) `[COMPLETED]`
-- [x] **Minimap**: Clickable/draggable bottom-right fog-of-war minimap with terrain/border/city/unit rendering, cylindrical X-wrap viewport box splitting, and Options/header toggle.
-- [x] **Government & Tax Rate Modal**: Switch governments (with Statue of Liberty / 1–3 turn Anarchy revolution preview), adjust Tax/Luxury/Science sliders, view empire-wide income/upkeep summary (`F5`).
-- [x] **Diplomacy & Nations Modal**: View all known civilizations, scores, culture, embassy intel, treaties, and negotiate diplomatic offers (`F4`).
-- [x] **Turn Event & Notification Feed**: Collapsible top-right scrollable turn log (`Q`) storing formatted events across turns with category color coding and click-to-center on event hexes.
-- [x] **Modern Ergonomics**: WeGo planning undo (`Ctrl+Z`), turn reset (`Ctrl+R`), persistent multi-turn Goto orders, engine-level deterministic unit automation (`Auto-Explore` & `Auto-Worker` via `[A]` / HUD button), bottom-left Unit Stack Selector panel, and city citizen specialist clicking.
-- [x] **Audio & Lobby**: Optional `SDL3_mixer` sound effects using self-contained Freeciv `stdsounds` in `assets/sounds/` (with graceful headless fallback & Options mute toggle) and a Start/Lobby screen (Main Menu → **New Game** / **Multiplayer**) shown when launched without CLI quick-play flags.
+## v0.1.0-alpha Release — 2026-11-27
 
-### Milestone 7 — Smarter AI, Persistence & Replays `[COMPLETED]`
-- [x] **Upgraded `HeuristicBot`**: Strictly fog-safe (`PlayerView`) naval transport & island invasions (coastal transport/escort production, embarkation/ferrying/unloading), Wonder & Space Race prioritization, context-aware war/peace government switching & dynamic tax/luxury/science optimization, proactive diplomacy & strength-aware treaty evaluation, and combined-arms siege (Catapult/Cannon/Artillery/Howitzer bombard before assault).
-- [x] **Save / Load Games**: Versioned deterministic `.metis-save.json` full-state serialization with `hashGameState()` integrity verification, server HTTP `POST /save` & `POST /load`, in-game `/save` chat command, server `--load <path>`, client Options Save (`Ctrl+S`), and Main Menu **Load Saved Game** / **Replay Viewer** entries.
-- [x] **Deterministic Action Log & Replay Viewer**: Versioned `.metis-replay.json` action log recording initial config/players and per-turn validated `TurnOrders` + `hashGameState()` checkpoints, `GET /replay` endpoint, `bun run sim --save-replay`, headless `bun run replay` verifier CLI, and interactive SDL3 Replay Viewer (`--replay <path>` / Lobby) with step/play/pause, live `HASH VERIFIED` badge, and selectable Omniscient or Player fog-of-war POV.
+First packaged release: **Linux x64 (X11) and Windows x64**. `METIS_VERSION` is `0.1.0-alpha` (`packages/client-sdl/src/version.ts`). Build both artifacts with `bun run package` (`packages/client-sdl/scripts/build-release.ts`).
 
-### Milestone 8 — Post-`civ2civ3` Balance Pass `[COMPLETED]`
-- [x] Lock a verified 100% Freeciv 3.2 `civ2civ3` baseline tag (`civ2civ3-baseline`, including `inaccessible` terrain and all 20 tile resources). Parity was verified at that tag; the automated `.ruleset` parity test was removed by the Part B balance pass.
-- [x] Apply Metis's canonical post-`civ2civ3` balance pass across Combat/Logistics (1/9-move Maglev, smoothed veteran/city-defense scaling, bombard reliability, missile/nuke costs), Economy/Governments (threshold 3 early growth, Monarchy/Communism/Federation/Fundamentalism buffs, ICS curbing, growth-building upkeep relief), Tech/Buildings/Wonders (smoothed early/late tech curve, S-tier vs. situational Wonder & core building cost tuning), and Victory/World Systems (12,000 Culture @ 50% lead, faster min Space Race flight, no turn-5 Goody Hut city/settler snowballs, softer base pollution & 150g Barbarian ransom).
+| Platform | Archive | Requirements |
+|---|---|---|
+| Linux x64 | `Metis-0.1.0-alpha-linux-x64.tar.gz` | glibc ≥ 2.35 (Ubuntu 22.04+, Debian 12+), X11 or XWayland |
+| Windows x64 | `Metis-0.1.0-alpha-win64.zip` | Windows 10/11 x64 |
 
-### Milestone 9 — Modern Map Generation, Main Menu & New Game Setup `[COMPLETED]`
-- [x] **Modern 4-Stage Procedural Pipeline (`@metis/engine`)**: Replace legacy 3-octave value noise with a deterministic (`SeededRng`) 4-stage generator: (1) domain-warped gradient/simplex elevation + ridged multifractal mountain spines for natural coastlines, bays, and strategic chokepoints; (2) latitude temperature + prevailing wind/rain-shadow moisture simulation producing coherent biome regions across all 14 `civ2civ3` terrains; (3) true downhill hydrology carving highland-to-coast/lake rivers plus connected-component freshwater lake vs. saltwater ocean classification; and (4) region-balanced start placement with fairness normalization (guaranteed food/shields/freshwater/expansion room) and anti-clumping distribution across all 20 `civ2civ3` resources.
-- [x] **Modular `MapScript` Architecture (`Pangaea` & `Lakes`)**: Define a pluggable `MapScript` interface (extensible for future Continents/Archipelago/Fractal scripts) and ship two tuned scripts: **Pangaea** (classic Civ-style single cohesive supercontinent with cylindrical X-wrap, navigable outer/polar ocean, organic bays/peninsulas, inland mountain spines, and optional small coastal islands) and **Lakes** (wall-to-wall land with cylindrical X-wrap default, no outer ocean, scattered small-to-medium freshwater lakes and inland seas, and rich river basins).
-- [x] **Configurable Mapgen Parameters & Persistence**: Extend `GameConfig` (plus `.metis-save.json`, `.metis-replay.json`, `hashGameState()`, and CLI flags) with classic Civ-style presets: **Map Script** (`pangaea` / `lakes`), **Map Size** (`small` / `medium` / `large` / `huge`, even widths for flat-top X-wrap), **Seed**, **World Age** (`young` / `normal` / `old`), **Temperature** (`cold` / `temperate` / `hot`), **Rainfall** (`arid` / `normal` / `wet`), **Sea / Water Level** (`low` / `normal` / `high`), **Resources** (`sparse` / `standard` / `abundant`), and **Start Balance** (`standard` / `balanced` / `legendary`).
-- [x] **Main Menu & New Game Screen (`@metis/client-sdl`)**: Evolve the startup lobby into a dedicated **Main Menu** (`New Game`, `AI Tournament (Spectate)`, `Multiplayer (Host / Join)`, `Load Saved Game`, `Replay Viewer`, `World Generator`, `Civilopedia [F1]`, `Quit`) leading to a **New Game** setup screen for player/bot count, core rules, and all mapgen parameters (reused in **Multiplayer → Host Server**), intentionally omitting a map preview on the New Game screen to preserve fog-of-war exploration mystery.
-- [x] **Headless Mapgen Inspector & Balance Audit CLI**: Add a developer CLI (`bun run mapgen`) for generating ASCII/image previews and multi-seed statistical audits (land/water ratios, biome shares, river lengths, landmass connectivity, start-yield fairness variance) to verify and tune map scripts quantitatively.
+`SHA256SUMS` sits beside the archives:
 
-### Milestone 10 — Competent AI & Shared Engine Automation `[COMPLETED]`
-- [x] **Shared Engine Automation (`@metis/engine` & `@metis/client-sdl`)**: Added `CityGovernorFocus` presets (`balanced`, `growth`, `production`, `trade`, `science`, `gold`, `celebrate`) with starvation guard, growth-cap specialist assignment, celebration solver, and SDL3 City Modal focus selector; upgraded `planAutoWorker()` (exact `computeTileYield()` deltas respecting government penalty thresholds & city focus, inter-city road/rail/maglev networking, tile reservation) and `planAutoExplore()` (movement-cost & `visionRadius` pathing, multi-explorer frontier spreading, danger avoidance), plus fixed a border-expansion loop edge case in `borders.ts`.
-- [x] **Zero-Hardcoded Ruleset Introspection & ROI Valuation (`@metis/bot`)**: Derived all unit roles/scores, building & wonder payback ROI, simulated empire government utility, and recursive tech-tree DAG utility directly from `@metis/shared` ruleset tables (`valuation.ts`) so balance edits automatically reshape AI behavior.
-- [x] **Macro Brain ("Nation as Organism") & City Roles (`@metis/bot`)**: Added persistent fog-safe `StrategicMemory`, empire macro postures (`expand`, `develop`, `mobilize`, `war`, `victory_push`), dynamic city roles (`core`, `fringe`, `frontier`, `naval_hub`), governor focus assignment, automation delegation (`auto_explore` / `auto_worker`), `computeTileYield()` settler site scoring, dynamic tax/luxury/science optimization, caravans/diplomats, and proactive diplomacy (`macro.ts`).
-- [x] **War Planning & Combined-Arms Unit Groups (`@metis/bot`)**: Persistent `WarPlan` (neighbor power ratio, mobilization staging, objective selection, war/peace triggers in `war-planner.ts`) and `UnitGroupManager` task forces (`assault`, `defense_reserve`, `garrison`, `naval_invasion`, `air_wing` in `unit-groups.ts`) coordinating vanguard, siege bombardment, escorts, and amphibious landings.
-- [x] **`StrategicAgent`, Default Wiring & A/B Benchmark Harness**: Shipped deterministic `StrategicAgent` / `StrategicBot` (`strategic-agent.ts`) as the default AI, retained legacy `HeuristicAgent` for headless A/B benchmarking (`bun run sim --benchmark`), and verified with automation, balance-perturbation, determinism, and multi-seed benchmark tests.
+```
+2e9a9e3642c74681c00402e508168690129f95b10b09c058e942c2858d0cc800  Metis-0.1.0-alpha-linux-x64.tar.gz
+b9d54dee20c1d54e33d6f4138780e5b3fbd21b625802634d1eeeb8f5dd6c9c4f  Metis-0.1.0-alpha-win64.zip
+```
 
-### Milestone 11 — Nations, Production Traits & Leaders `[COMPLETED]`
-- [x] **Ruleset Tables (`@metis/shared/src/ruleset/nations.ts`)**: Added 8 production-discount Traits (`Aggressive`, `Protective`, `Industrious`, `Expansive`, `Philosophical`, `Financial`, `Spiritual`, `Seafaring`) applying `-25%` standard `buildCost` discounts (`-15%` Wonders for `Industrious`) via ruleset predicates with zero tile yield modifications; 12 historical Nations with unique 2-trait pairs, RGB colors, and curated city name lists; and 24 Leaders (2 per nation) with forward-looking typed `LeaderPersonality` scalar profiles (metadata-only for future AI personality wiring).
-- [x] **Engine, Protocol & Server Integration**: Extended `PlayerSetup`, `PlayerState`, `PlayerPublicInfo`, `hashGameState()`, `.metis-save.json` serialization, and `hello` protocol with optional `nationId`/`leaderId` (auto-assigning distinct deterministic nations from `state.rng` when omitted); wired `getEffectiveUnitBuildCost()` / `getEffectiveBuildingBuildCost()` into `processCityTurn()`, contested Wonder checks, Rush-Buy costs, and `OrderDraft` previews; and drew default city names from `NATIONS[nationId].cityNames`.
-- [x] **Automatic AI & SDL3 UI Integration**: Updated `StrategicAgent` (`valuation.ts` / `macro.ts`) to automatically evaluate discounted effective build costs; added Nation/Leader selectors (`Random` or explicit) to the SDL3 New Game / Multiplayer screens, discounted cost tags in the City Modal, Nation/Leader/Trait info in the Diplomacy Modal, and Nation colors on borders, banners, and minimap.
+Each folder is complete on its own: the compiled binary, the four SDL3 libraries, Hexemplio/Amplio2 assets, sound effects, the bundled DejaVu Sans font, and third-party licenses. Neither Bun nor SDL3 has to be installed.
 
-### Milestone 12 — Leader AI Personalities & Civ 4-Style Diplomacy `[COMPLETED]`
-- [x] **Hook Up `LeaderPersonality` in `StrategicAgent` (`@metis/bot`)**: Wired each leader's `LeaderPersonality` scalar profile (`aggression`, `expansion`, `infrastructure`, `science`, `wonderAffinity`, `navalAffinity`, `diplomacyTrust`, `preferredGovStyle`) and Civ 4 attitude tiers into `ValuationContext`, `WarPlanner` mobilization/declaration thresholds, Wonder/Tech/Government scoring, and proactive diplomacy (`planSmartDiplomacy`) with balanced `±20–35%` scaling while preserving zero-hardcoded ruleset introspection.
-- [x] **Civ 4-Style Diplomatic Attitude & Visible Modifiers (`@metis/engine`)**: Added directed per-pair diplomatic memory (`aToB`/`bToA`) and `computeDiplomaticAttitude()` mapping transparent `+/-` modifier breakdowns (leader `diplomacyTrust` base, active treaties/war, years of peace, shared war, trade routes, embassies, shared vision, close border tension, war declarations, broken cease-fires, caught spies, and fair/refused dealings) to 5 tiers (`Furious`, `Annoyed`, `Cautious`, `Pleased`, `Friendly`), exposed on `DiplomaticPlayerView`, persisted in `.metis-save.json`, and mixed into `hashGameState()`.
-- [x] **Customizable Per-Leader Diplomatic Dialogue (`@metis/shared` & `@metis/client-sdl`)**: Defined historically flavored dialogue lines for all 24 Leaders across 12 diplomatic triggers (with archetype fallbacks) in `packages/shared/src/ruleset/dialogue.ts`, and upgraded the SDL3 Diplomacy Modal (`[F4]`) into a master-detail split layout showing contacted nations with attitude tier badges, selected leader's contextual dialogue box, visible `+/-` attitude breakdown, embassy intel, and quick treaty actions.
+```bash
+tar -xzf Metis-0.1.0-alpha-linux-x64.tar.gz
+cd Metis-0.1.0-alpha-linux-x64
+./metis --selftest   # SELFTEST_OK version=… root=… sheets=… turn=… hash=…
+./metis
+```
 
-### Milestone 13 — Expanded Map Scripts & AI Difficulty Tiers `[COMPLETED]`
-- [x] **New `MapScript`s (`Continents`, `Archipelago`, `Fractal`)**: Extended the Milestone 9 pluggable `MapScript` registry (`packages/engine/src/mapgen/scripts/`) with `continents.ts` (2–3 balanced major continents with round-robin start distribution), `archipelago.ts` (island chains & coastal archipelagos with distinct-island start placement), and `fractal.ts` (organic tectonic landmasses), verified via `bun run mapgen` multi-seed statistical audits.
-- [x] **AI Difficulty Tiers**: Added configurable difficulty presets (`Chieftain`, `Prince`, `Monarch`, `Emperor`) in `packages/shared/src/ruleset/difficulty.ts`, selectable in New Game / Host Server (`lobby-screen.ts`) and CLI (`--difficulty`), pairing hybrid AI brain selection (`HeuristicBot` on Chieftain, `StrategicBot` on Prince/Monarch/Emperor) with transparent bot-only production/research scaling and starting bonuses (zero fog-of-war cheating, mixed into `hashGameState()`).
-- [x] **Strategic AI Pass 2**: Tuned multi-front war orchestration (`war-planner.ts`), faster Lakes/high-land early Settler expansion cadence (`macro.ts`), scaled naval transport/escort deficits for `Continents`/`Archipelago` (`unit-groups.ts`), and added `--benchmark-leaders` per-leader telemetry reporting in `sim-runner.ts`.
+```powershell
+Expand-Archive Metis-0.1.0-alpha-win64.zip -DestinationPath .
+cd Metis-0.1.0-alpha-win64
+.\Metis.exe --selftest
+.\Metis.exe
+```
 
-### Milestone 14 — Civilopedia & Flavor Lore `[COMPLETED]`
-- [x] **Structured Lore & Flavor Text (`@metis/shared`)**: Added concise historical/flavor entries (`tagline`, `history`, optional `tip`) for all **288 ruleset entities** (**87 Techs**, **73 Buildings & Wonders**, **61 Unit Types** (57 `civ2civ3` + 4 Wild Animals), **12 Nations**, **24 Leaders**, **8 Traits**, **14 Terrains**, and **9 Governments**) under `packages/shared/src/ruleset/lore/`, cleanly separated from mechanical stats, with ranked cross-category search (`searchCivilopedia`).
-- [x] **In-Game & Main Menu Civilopedia Modal (`@metis/client-sdl`)**: Built a categorized, live-searchable, cross-linked overlay Civilopedia modal (`civilopedia-modal.ts`) with Back/Forward history, Hexemplio sprite & nation swatch previews, inline Resources & Tile Extras sub-sections, live Nation-discounted build costs in-game (base costs from Main Menu), `F1` / `?` / HUD / Main Menu entry points, and `[?]` / right-click cross-links from City, Tech, Diplomacy, and Government modals.
+`--selftest` loads the libraries, assets and font on SDL's dummy video/audio drivers, runs a real 2-bot turn, prints the state hash and exits 0. `--version` prints `Metis 0.1.0-alpha`.
 
-### Milestone 15 — Empire Advisors, Demographics & Turn-History Graphs `[COMPLETED]`
-- [x] **Turn-History Telemetry (`@metis/engine`)**: Deterministically recorded compact 8-field per-turn empire snapshots (`score`, `population`, `cities`, `militaryPower`, `science`, `gold`, `culture`, `landTiles`) in `analytics.ts` (ruleset-derived `computeMilitaryPower`, mixed into `hashGameState()`, persisted in `.metis-save.json`), with strict fog-of-war projection (`projectTurnHistoryForPlayer` & `computeDemographics`).
-- [x] **Empire Advisor & City/Unit List (`@metis/client-sdl`)**: Added the unified 4-tab Empire & Analytics modal (`empire-modal.ts`, `[F2]` / `[F9]` / HUD `Empire [F2]`) with a sortable Cities table (click-to-open City Modal, inline `CityGovernorFocus` cycling, Disorder/Celebrating badges) and dynamic role-grouped Military overview (click-to-center on unit).
-- [x] **Demographics & Score/Power Graphs (`@metis/client-sdl`)**: Added a 7-row Civ 4-style Demographics table (rank `1..N` vs. anonymous best/average/worst) and multi-series Nation-colored line graphs (`Score`, `Power`, `Science`, `Culture`, `Population`) usable both mid-game (fog-respecting) and in the Replay Viewer (`Graphs [F9]`).
+| What | Linux | Windows |
+|---|---|---|
+| Config (`client.json`, `setup.json`) | `$XDG_CONFIG_HOME/metis` or `~/.config/metis` | `%APPDATA%\Metis` |
+| Saves and replays | `$XDG_DATA_HOME/metis/saves` or `~/.local/share/metis/saves` | `%APPDATA%\Metis\saves` |
+| Crash log | `…/metis/logs/crash.log` | `%APPDATA%\Metis\logs\crash.log` |
 
-### Milestone 16 — Final UI Rework & Visual Polish (Pre-1.0) `[COMPLETED]`
-- [x] **Cohesive Visual Redesign (`@metis/client-sdl`)**: Added a 4-tier TTF typography scale (`small` / `body` / `heading` / `title` in `sdl3.ts`) and shared **Imperial Slate & Gold** design system (`ui-theme.ts`: unified modal frames, drop shadows, gold top accent bars, buttons, pill badges, and tooltips) applied across Main Menu, HUD, City, Tech Tree, Diplomacy, Government, Civilopedia, and Empire/Graphs screens.
-- [x] **Map Readability & UX Polish**: Added fog-safe Settler 19-tile city-radius yield preview on hover (`settler-preview.ts` + Pass 3/4 overlays with per-tile `F/S/T`, validity checks, and `Freshwater`/`Coastal` tooltip), last-turn combat/bombard/capture/founding/wonder Pass 4 map markers, polished unit stack (`xN`), veteran star, and standing-order (`A-E`/`A-W`/`GOTO`/`FRT`) badges, and expanded semantic SFX cues (`diplomacy`, `war`, `wonder`, `city_founded`, `city_captured`, `promotion`).
+The binaries are **unsigned**. Windows SmartScreen shows *"Windows protected your PC"*: choose **More info → Run anyway**. macOS is **not** part of this alpha; see [PORTING.md](PORTING.md) for the deferred port.
 
-### Pre-1.0 Compliance & Performance Audit `[COMPLETED]`
-- [x] **Compliance Hardening**: Added all remaining persistent simulation fields (`nextUnitId`/`nextCityId`/`nextTreatyId`, `playerOrder`, `GameConfig` flags, `workedTileIndices`, `manualWorkers`, `actedThisTurn`, `homeCityId`, `cityNameCounter`) to `hashGameState()`; fixed `GameRoom.isEventVisibleTo()` fog-of-war leaks on `production_completed` and destroyed cities; included `nationId`/`leaderId` in `broadcastLobby()`; hardened `parseTurnOrders()` and `parseClientMessage()` against malformed payloads; aligned `StrategicAgent` combat odds (`tactics.ts`) with Milestone 8 veteran/city-defense rules; synced `packages/bot/package.json` dependencies, workspace `"license": "AGPL-3.0-or-later"` manifests, verbatim GNU AGPLv3 `LICENSE`, and deduplicated `AudioManager` `.ogg` handles.
-- [x] **Behavior-Preserving Performance Optimizations**: Replaced `O(N²)` `open.splice()` Dijkstra loops in `planAutoExplore()`/`planAutoWorker()` and linear open-set scans in `findHexPath()` with deterministic binary min-heaps + typed arrays and per-player `AutomationTurnContext` caching; deduplicated `evaluateCity()`/`computePlayerScore()`/`memory.set()` in `visibility.ts`; memoized `getTechUnlocks()` and added `TechScoreCache` + short-circuiting `hasOpenCitySiteDynamic()` in `@metis/bot` (verified 100% bit-identical hashes across multi-seed simulations).
-- [x] **Automated Compliance Guardrail Suite**: Added `packages/server/test/compliance-audit.test.ts` enforcing package DAG, manifest licenses, zero `Math.random()`/`any`/`@ts-ignore`, `hashGameState()` field coverage, fog-of-war event isolation, protocol validation, SDL3 `NEAREST`/clip-rect hygiene, and deterministic performance budgets.
+---
 
-### Milestone 17 — Player Convenience, Audio Controls & Hotkey Architecture `[COMPLETED]`
-- [x] **Centralized Civ-Inspired Hotkey Architecture (`@metis/client-sdl`)**: Replaced hardcoded key dispatch in `input.ts` with a typed `KeybindRegistry` (`keybinds.ts`) migrating Empire screens to classic F-keys (`F1` Civilopedia, `F2` Empire, `F3` Tech, `F4` Diplomacy, `F5` Government, `F6` Victory/Space, `F9` Demographics/Graphs, `O`/`F10` Options) and camera panning to Arrow keys + mouse drag (freeing `W`, `A`, `S`, `D` for unit actions), paired with a categorized in-game **Keybinds Reference Modal** (`keybinds-modal.ts`, `[?]`).
-- [x] **Idle Unit Cycling & Automatic Camera Re-Centering**: Upgraded `cycleIdleUnit(+1 / -1)` to filter out queued, standing-order, worker-task, and fortified units (with clean fallback), bound `Tab`/`W`/`.` (Next), `Shift+Tab`/`,` (Prev), `Space`/`S` (Skip + Next), and `C` (Center on Selection), automatically re-centering the camera on every unit switch.
-- [x] **Audio Controls & Local Client Config Persistence**: Bound `MIX_SetMixerGain` in `AudioManager` for `0%–100%` master volume, added an interactive Volume slider + Mute toggle + Test Sound button in Options (`options-modal.ts`), a compact top-HUD `SFX`/`MUTE` toggle + `Ctrl+M` hotkey, and JSON persistence to `~/.config/metis/client.json` (`client-config.ts`).
-- [x] **Turn-1 Single-Player Regenerate World**: Added **Regenerate Map** (`Ctrl+Shift+R` & Options button, gated strictly to Turn 1 local single-player games) that immediately rerolls a fresh random seed while preserving all map, difficulty, bot, and nation/leader settings.
+## Upcoming Milestones
 
-### Milestone 18 — Hostile Early Game, Wild Animals, Barbarian Camps & Aggressive AI `[COMPLETED]`
-- [x] **No Starting Explorer & Goody Huts Removed**: Removed the Turn-1 starting Explorer (starting roster is now 2 Settlers, 1 Worker, 2 Warriors) so the map feels larger and forces early scouting vs. escort tradeoffs; completely removed Goody Huts from mapgen, gameplay, `auto_explore`, and New Game/Host UI.
-- [x] **Wild Animals (Civ 4 Early-Game Harassment)**: Added 4 biome-specific unbuildable Wild Animal units (`Wolf`, `Lion`, `Panther`, `Bear`) with self-contained Freeciv `amplio2` sprites and Civilopedia lore; animals spawn on unowned, unseen land tiles during Turns 2–17, harass units outside cultural borders (strictly never entering cultural borders), and cease spawning / gradually despawn once the Barbarian era begins.
-- [x] **Barbarian Camps & Pillaging (Civ 5 Spawner Model)**: Replaced random open-field uprisings with fog-spawning **Barbarian Camps** (`barb_camp` extra) starting Turn 18; each camp spawns a fortified tech-scaled garrison plus periodic roaming raiders that hunt units, pillage undefended tile improvements, and threaten cities, and clearing a camp awards an era-scaled gold bounty (`75g` Ancient / `100g` Medieval / `150g` Industrial+).
-- [x] **Aggressive Early AI & Barbarian Tuning (`@metis/bot`)**: Upgraded `StrategicAgent` (and `HeuristicAgent`) to escort Settlers outside borders, retreat vulnerable civilians from animals/barbarians, actively hunt and clear nearby Barbarian Camps for gold, prioritize early military/defense techs under pressure, and lower early mobilization/rush thresholds for a more assertive early game, paired with difficulty-tuned barbarian/animal pacing.
-- [x] **Random City Disasters & Plague Removed**: Deleted the unused `computeCityPlagueRiskPct` / `processCityDisastersAndPlague` stubs, the `CityDisasterKind` table, the dead `GameConfig.disasters` / `disasterFrequency` flags (and their `hashGameState()` entries), the `plagueRiskPct` city summary field, the `city_disaster` event plus its client/server handling, and their tests, so no random city RNG remains.
+### v0.2-alpha — AI & Balance `[PLANNED]`
+
+**Goal:** make `StrategicAgent` the strongest and most consistent opponent, make difficulty tiers change decisions rather than only production bonuses, and make regressions measurable.
+
+- **War and tactics** — multi-front orchestration, objective selection, retreat/regroup under ZoC, stack-safe odds with walls and terrain, and clean Move+Attack/Bombard sequencing.
+- **Naval and air** — coordinated invasions, escorts, carriers and air wings, and amphibious follow-up instead of one-way landings.
+- **Economy** — wonder-race pivots, government transitions, rush-buy/upgrade timing, city-role assignment and governor coherence.
+- **Personalities and difficulty** — finish wiring leader profiles and remove blunt per-tier scaling where a decision change is better.
+- **Measurement** — multi-seed `bun run sim --benchmark` and `--benchmark-leaders` gates with CPU budgets; determinism and fog-leak checks stay in the compliance suite.
+
+**Acceptance:** `StrategicAgent` beats `HeuristicBot` on fixed seeds without regressions; a 200-turn benchmark stays within budget; no fog-of-war leaks; every weight remains ROI/ruleset-derived as required by `AGENTS.md`.
+
+### v0.3-alpha — Religion & Caravans `[PLANNED]`
+
+**Goal:** add a religion layer and deepen caravan trade. Both are **Metis extensions**, not Freeciv `civ2civ3` parity; content tables stay hardcoded under `packages/shared/src/ruleset/`.
+
+- **Religion model** — foundable religions, holy city, state religion, spread pressure through trade routes and adjacency, and diplomatic/attitude consequences.
+- **Caravans** — evolve today's one-shot trade-route establishment into repeatable caravan missions with visible yields and escort risk.
+- **Persistence and fairness** — all new state mixed into `hashGameState()`, save/load, replay and fog projection; no hidden religion information.
+- **AI** — valuation for founding, spreading and converting, plus caravan profitability and escort decisions.
+- **UI and lore** — religion overview, city religion panel, diplomacy modifiers, and Civilopedia entries.
+
+**Open design decisions before implementation:**
+
+- Is religion a single state religion per civilization, or a per-city belief landscape with tolerance?
+- How is a religion founded? Today there is no Great People system, so a tech or wonder trigger is the likely route.
+- Do caravans survive delivery for repeat missions, or keep the current consume-on-establish model?
+- Do religions affect victory conditions, or only yields, happiness and attitudes?
+
+**Acceptance:** deterministic save/load/replay for all new state; AI values religion without hardcoded priority lists; Civilopedia coverage; no claims of `civ2civ3` parity.
+
+### v0.4-alpha — Multiplayer & Server Robustness `[PLANNED]`
+
+**Goal:** reliable long-running multiplayer and dedicated servers. This milestone moved from v0.3 to make room for religion and caravans.
+
+- **Sessions** — reconnect/resume, player replacement and AI takeover, lobby observers, save/load during a live game, and server-restart recovery.
+- **Turn flow** — configurable turn timers, auto-commit, pause/kick, and ready-state recovery after a disconnect.
+- **Protocol** — explicit protocol versioning and desync detection through hash checkpoints; malformed-input hardening and rate limits.
+- **Operations** — dedicated headless server packaging and documentation, plus multi-player soak and load tests.
+
+**Acceptance:** a player reconnects mid-turn without losing orders; the resumed state hash matches; a 6-player soak test runs without desync and its replay verifies; malformed payloads are rejected; the compliance suite passes.
+
+> macOS and signed installers are not scheduled yet; the technical plan remains in [PORTING.md](PORTING.md).

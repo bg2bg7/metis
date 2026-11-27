@@ -392,7 +392,10 @@ export function scoreBuildingForCity(
       : effectiveCost;
   const turnsToBuild = remainingShields / shieldRate;
   const gov = GOVERNMENTS[view.self.government];
-  const effectiveUpkeep = def.upkeep <= gov.buildingUpkeepFreeUpTo ? 0 : def.upkeep;
+  const effectiveUpkeep =
+    (gov.happinessToGold && def.contentCitizens > 0) || def.upkeep <= gov.buildingUpkeepFreeUpTo
+      ? 0
+      : def.upkeep;
 
   // Space Race parts: top priority when Apollo Program is built and spaceship isn't launched
   if (def.isSpacePart) {
@@ -492,15 +495,41 @@ export function scoreBuildingForCity(
     const gain = effectiveGold * (def.goldBonusPct / 100);
     value += (6 * sizeMaturity + gain * (view.self.netGoldPerTurn < 12 ? 10.5 : 7.5)) * infraFactor;
   }
+  // Auto-Governor hides unhappiness by converting workers into Entertainers; each non-celebrating
+  // Entertainer costs a full worked tile and represents ~2 steps of hidden unhappiness.
+  const forcedEntertainers = sum.celebrating ? 0 : details.specialists.entertainer;
+  const effectiveUnhappy = sum.unhappyCitizens + forcedEntertainers * 2;
+
   if (def.luxuryBonusPct > 0) {
-    const gain = Math.max(sum.luxuryOutput, projectedTrade * (view.self.luxuryRate / 100)) * (def.luxuryBonusPct / 100);
-    value += gain * (sum.unhappyCitizens > 0 ? 8.5 : 4.0);
+    const luxShare = Math.max(view.self.luxuryRate / 100, effectiveUnhappy > 0 ? 0.15 : 0);
+    const gain = Math.max(sum.luxuryOutput, projectedTrade * luxShare) * (def.luxuryBonusPct / 100);
+    value += gain * (effectiveUnhappy > 0 || sum.inDisorder ? 8.5 : 4.0);
   }
 
-  // 5. Happiness & War Weariness
+  // 5. Happiness & War Weariness (account for Mysticism/Theology/Temple of Artemis bonuses & forced Entertainers)
   if (def.contentCitizens > 0) {
-    const unhappyPressure = sum.inDisorder ? 2.4 : sum.unhappyCitizens > 0 ? 1.5 : city.size >= 4 ? 0.85 : 0.35;
-    value += def.contentCitizens * 16 * unhappyPressure;
+    let effectiveContent = def.contentCitizens;
+    if (bId === "temple" && ctx.knownTechs.has("mysticism") && !gov.cancelsMysticism) {
+      effectiveContent += 1;
+    }
+    if (bId === "cathedral" && ctx.knownTechs.has("theology")) {
+      effectiveContent += 1;
+    }
+    if (bId === "temple" && ctx.ownWonders.has("temple_of_artemis")) {
+      effectiveContent += 2;
+    }
+    const growthHeadroom = sum.foodSurplus > 0 && city.size >= 4 ? 2 : 0;
+    const usefulContent = Math.min(effectiveContent, Math.max(1, effectiveUnhappy + growthHeadroom));
+    const unhappyPressure = sum.inDisorder
+      ? 3.2
+      : forcedEntertainers >= 2
+        ? 3.0
+        : forcedEntertainers === 1 || sum.unhappyCitizens > 0
+          ? 2.4
+          : city.size >= 4
+            ? 1.15
+            : 0.35;
+    value += usefulContent * 20 * unhappyPressure;
   }
   if (def.warWearinessReduction && def.warWearinessReduction > 0 && sum.warWearinessUnhappy > 0) {
     value += sum.warWearinessUnhappy * 18;

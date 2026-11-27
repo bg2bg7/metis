@@ -1,15 +1,21 @@
 import { describe, expect, test } from "bun:test";
 import {
+  assignCityWorkers,
   buildPlayerView,
   createGameState,
   execFoundCity,
+  OrderDraft,
   setDiplomaticRelation,
   type GameEvent,
 } from "@arete/engine";
 import {
+  chooseCityGovernorFocus,
+  planDynamicTaxRates,
   runLeaderBenchmark,
+  scoreBuildingForCity,
   UnitGroupManager,
   updateWarPlan,
+  type ValuationContext,
 } from "../src/index";
 import { computeKnownLandmasses } from "../src/tactics";
 
@@ -140,5 +146,65 @@ describe("Milestone 13 — Strategic AI Pass 2 (Multi-Front, Naval Deficit & Lea
       expect(r.games).toBe(1);
       expect(r.avgScore).toBeGreaterThan(0);
     }
+  });
+
+  test("happiness valuation & luxury rate respond to Auto-Governor forced Entertainers without oscillating", () => {
+    const state = createGameState(
+      { seed: 77, width: 28, height: 18, wrapX: true, wrapY: false, turnMode: "wego", maxTurns: 100 },
+      [
+        { id: 1, name: "P1", isBot: true },
+        { id: 2, name: "P2", isBot: true },
+      ],
+    );
+    const events: GameEvent[] = [];
+    const s = [...state.units.values()].find((u) => u.ownerId === 1 && u.type === "settlers")!;
+    execFoundCity(state, 1, s.id, undefined, events);
+    const player = state.players.get(1)!;
+    player.government = "republic";
+    player.taxRate = 20;
+    player.luxuryRate = 0;
+    player.scienceRate = 80;
+    player.knownTechs.add("ceremonial_burial");
+    player.knownTechs.add("mysticism");
+    player.knownTechs.add("the_republic");
+
+    const city = [...state.cities.values()].find((c) => c.ownerId === 1)!;
+    city.size = 7;
+    assignCityWorkers(state, city);
+
+    // Auto-Governor should have converted workers to Entertainers to prevent disorder
+    expect(city.specialists.entertainer).toBeGreaterThanOrEqual(1);
+
+    const view = buildPlayerView(state, 1);
+    const ownCities = view.cities.filter((c) => c.ownerId === 1);
+    const cityView = ownCities[0]!;
+    expect(cityView.ownDetails!.summary.inDisorder).toBe(false);
+    expect(cityView.ownDetails!.specialists.entertainer).toBeGreaterThanOrEqual(1);
+
+    // 1. Building valuation should strongly value Temple when forced Entertainers are active
+    const ctx: ValuationContext = {
+      posture: "develop",
+      warIntensity: 0,
+      hasRemoteOverseasTargets: false,
+      expansionNeeded: false,
+      knownTechs: player.knownTechs,
+      builtWondersGlobal: new Set(),
+      ownWonders: new Set(),
+    };
+    const templeScore = scoreBuildingForCity("temple", view, cityView, ownCities, "core", ctx, true, new Set());
+    expect(templeScore).toBeGreaterThan(15);
+
+    // 2. Luxury rate planner should raise luxury rate above 0% even though inDisorder is false
+    const draft = new OrderDraft(view.turn);
+    planDynamicTaxRates(draft, view, ownCities);
+    const orders = draft.toTurnOrders();
+    expect(orders.empire?.taxRates?.luxury).toBeGreaterThanOrEqual(10);
+
+    // 3. Growing mid-size core city (size 7 < 10) should NOT be forced into "celebrate" focus
+    const viewWithLux = {
+      ...view,
+      self: { ...view.self, luxuryRate: 20, scienceRate: 60 },
+    };
+    expect(chooseCityGovernorFocus(viewWithLux, cityView, "core", "develop")).toBe("balanced");
   });
 });

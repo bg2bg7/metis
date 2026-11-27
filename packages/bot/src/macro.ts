@@ -268,11 +268,11 @@ export function chooseCityGovernorFocus(
   const cap = getCitySizeCapFromBuildings(details.buildings);
   const gov = GOVERNMENTS[view.self.government];
 
-  // If city can celebrate profitably in Republic/Democracy/Federation/Monarchy
+  // Only use "celebrate" focus once a core city is already large/mature (at cap or size >= 10),
+  // because the engine's celebrate solver converts working citizens into Entertainers (stalling growth & shields).
   if (
     gov.celebrateTradeBonus &&
-    city.size >= 4 &&
-    city.size < cap &&
+    city.size >= Math.min(cap, 10) &&
     !details.summary.inDisorder &&
     posture !== "war" &&
     role === "core" &&
@@ -776,22 +776,56 @@ export function planDynamicTaxRates(
   const maxRate = gov.maxRatePct;
 
   const disordered = ownCities.filter((c) => c.ownDetails?.summary.inDisorder).length;
-  const unhappyCities = ownCities.filter((c) => (c.ownDetails?.summary.unhappyCitizens ?? 0) > 0).length;
+  let totalEntertainers = 0;
+  let effectiveUnhappyCities = 0;
+  let citiesRelyingOnLux = 0;
+  for (const c of ownCities) {
+    const d = c.ownDetails;
+    if (!d) continue;
+    // Entertainers in a deliberately celebrating city are voluntary; only count forced anti-disorder entertainers
+    const ent = d.summary.celebrating ? 0 : d.specialists.entertainer;
+    totalEntertainers += ent;
+    if (d.summary.unhappyCitizens > 0 || ent > 0) {
+      effectiveUnhappyCities++;
+    }
+    const luxSteps = Math.floor(d.summary.luxuryOutput / 2);
+    if (
+      view.self.luxuryRate > 0 &&
+      luxSteps > 0 &&
+      (d.summary.celebrating || luxSteps > d.summary.happyCitizens || d.summary.unhappyCitizens > 0)
+    ) {
+      citiesRelyingOnLux++;
+    }
+  }
   const celebratable = ownCities.filter((c) => c.size >= 3).length;
 
   let targetLux = 0;
-  if (disordered >= 2) targetLux = Math.min(maxRate, 30);
-  else if (disordered === 1) targetLux = Math.min(maxRate, 20);
-  else if (unhappyCities >= Math.ceil(ownCities.length * 0.6) && ownCities.length >= 3) {
-    targetLux = Math.min(maxRate, 10);
+  if (disordered >= 2) {
+    targetLux = Math.min(maxRate, Math.max(view.self.luxuryRate + 10, 30));
+  } else if (disordered === 1 || totalEntertainers >= Math.max(3, ownCities.length)) {
+    targetLux = Math.min(maxRate, Math.max(view.self.luxuryRate + 10, 20));
+  } else if (
+    effectiveUnhappyCities >= Math.max(2, Math.ceil(ownCities.length * 0.4)) ||
+    totalEntertainers >= 2
+  ) {
+    targetLux = Math.min(maxRate, Math.max(view.self.luxuryRate + 10, 20));
+  } else if (effectiveUnhappyCities >= 1) {
+    targetLux = Math.min(maxRate, Math.max(view.self.luxuryRate, 10));
   } else if (
     gov.celebrateTradeBonus &&
-    unhappyCities === 0 &&
     celebratable >= 3 &&
     view.self.gold >= 160 &&
     view.self.netGoldPerTurn >= 4
   ) {
     targetLux = Math.min(maxRate, 20);
+  } else if (view.self.luxuryRate > 0) {
+    // Hold luxury rate while trade luxuries are actively keeping citizens content/celebrating;
+    // otherwise step down smoothly once Temples/Cathedrals take over.
+    targetLux = citiesRelyingOnLux > 0 ? Math.min(maxRate, view.self.luxuryRate) : Math.max(0, view.self.luxuryRate - 10);
+  }
+  // Cap luxury rate at 30% during normal operation so science/tax aren't starved
+  if (disordered < 2) {
+    targetLux = Math.min(targetLux, 30);
   }
 
   // Push science as close to gov.maxRatePct as treasury sustainability allows

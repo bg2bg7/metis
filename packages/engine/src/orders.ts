@@ -453,18 +453,32 @@ export function validateTurnOrders(view: PlayerView, orders: TurnOrders): readon
       if (target.kind === "building" && BUILDINGS[target.id].isCapitalization) {
         issues.push({ scope: "city", entityId: co.cityId, reason: "Cannot rush-buy Coinage" });
       } else {
-        const targetCost =
-          target.kind === "unit"
-            ? getEffectiveUnitBuildCost(target.id, view.self.nationId)
-            : getEffectiveBuildingBuildCost(target.id, view.self.nationId);
-        const remaining = Math.max(0, targetCost - city.ownDetails.shieldStock);
+        const prevCat =
+          city.ownDetails.production.kind === "unit"
+            ? "unit"
+            : BUILDINGS[city.ownDetails.production.id].isGreatWonder || BUILDINGS[city.ownDetails.production.id].isSmallWonder
+              ? "wonder"
+              : "improvement";
         const buyKind: "unit" | "improvement" | "wonder" =
           target.kind === "unit"
             ? "unit"
             : BUILDINGS[target.id].isGreatWonder || BUILDINGS[target.id].isSmallWonder
               ? "wonder"
               : "improvement";
-        const cost = remaining > 0 ? getRushBuyCost(remaining, city.ownDetails.shieldStock, buyKind) : 0;
+        const changed = target.kind !== city.ownDetails.production.kind || target.id !== city.ownDetails.production.id;
+        const effectiveShieldStock =
+          changed && prevCat !== buyKind
+            ? Math.floor(city.ownDetails.shieldStock / 2)
+            : city.ownDetails.shieldStock;
+        const targetCost =
+          target.kind === "unit"
+            ? getEffectiveUnitBuildCost(target.id, view.self.nationId)
+            : getEffectiveBuildingBuildCost(target.id, view.self.nationId);
+        const remaining = Math.max(0, targetCost - effectiveShieldStock);
+        const cost =
+          remaining > 0
+            ? getRushBuyCost(remaining, effectiveShieldStock, buyKind, Boolean(city.ownDetails.firstProductionTurn))
+            : 0;
         if (cost > plannedGold) {
           issues.push({ scope: "city", entityId: co.cityId, reason: `Insufficient gold for rush-buy (need ${cost}g)` });
         } else {
@@ -554,7 +568,22 @@ export function previewTurnOrders(view: PlayerView, orders: TurnOrders): Plannin
         ? co.cultureTargetTileIdx
         : c.ownDetails.cultureTargetTileIdx;
 
-    let shieldStock = c.ownDetails.shieldStock;
+    const prevCat =
+      c.ownDetails.production.kind === "unit"
+        ? "unit"
+        : BUILDINGS[c.ownDetails.production.id].isGreatWonder || BUILDINGS[c.ownDetails.production.id].isSmallWonder
+          ? "wonder"
+          : "improvement";
+    const nextCat: "unit" | "improvement" | "wonder" =
+      production.kind === "unit"
+        ? "unit"
+        : BUILDINGS[production.id].isGreatWonder || BUILDINGS[production.id].isSmallWonder
+          ? "wonder"
+          : "improvement";
+    const prodChanged =
+      production.kind !== c.ownDetails.production.kind || production.id !== c.ownDetails.production.id;
+    let shieldStock =
+      prodChanged && prevCat !== nextCat ? Math.floor(c.ownDetails.shieldStock / 2) : c.ownDetails.shieldStock;
     let boughtThisTurn = c.ownDetails.boughtThisTurn;
     if (co.buyProduction && !boughtThisTurn) {
       if (!(production.kind === "building" && BUILDINGS[production.id].isCapitalization)) {
@@ -564,13 +593,7 @@ export function previewTurnOrders(view: PlayerView, orders: TurnOrders): Plannin
             : getEffectiveBuildingBuildCost(production.id, view.self.nationId);
         const remaining = Math.max(0, targetCost - shieldStock);
         if (remaining > 0) {
-          const buyKind: "unit" | "improvement" | "wonder" =
-            production.kind === "unit"
-              ? "unit"
-              : BUILDINGS[production.id].isGreatWonder || BUILDINGS[production.id].isSmallWonder
-                ? "wonder"
-                : "improvement";
-          const cost = getRushBuyCost(remaining, shieldStock, buyKind);
+          const cost = getRushBuyCost(remaining, shieldStock, nextCat, Boolean(c.ownDetails.firstProductionTurn));
           if (view.self.gold - plannedGoldSpent >= cost) {
             plannedGoldSpent += cost;
             shieldStock = targetCost;

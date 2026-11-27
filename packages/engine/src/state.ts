@@ -279,6 +279,8 @@ export interface CityState {
   tradeRoutes: TradeRoute[];
   /** Whether production was already rush-bought this turn. */
   boughtThisTurn?: boolean;
+  /** True on a city's founding turn and the turn immediately after completing production (rush-buy costs 2x). */
+  firstProductionTurn?: boolean;
   /** Number of times tech has been stolen from this city (increases Spy/Diplomat difficulty). */
   stealCount?: number;
   /** Outer tiles (dist >= 2) individually claimed by this city's cultural border expansion. */
@@ -526,6 +528,7 @@ export interface CityView {
     readonly disorderTurns: number;
     readonly tradeRoutes: readonly TradeRouteView[];
     readonly boughtThisTurn: boolean;
+    readonly firstProductionTurn?: boolean;
     readonly summary: CityEconomySummary;
   };
 }
@@ -783,7 +786,7 @@ export function hashGameState(state: GameState): string {
     const claimed = (c.claimedTileIndices ?? []).join(",");
     const worked = c.workedTileIndices.join(",");
     mix(
-      `|c:${c.id},${c.ownerId},${c.col},${c.row},${c.size},${c.foodStock},${c.shieldStock},${c.culture},${c.celebrating ? 1 : 0},${c.inDisorder ? 1 : 0},${c.disorderTurns},${c.boughtThisTurn ? 1 : 0},${c.stealCount ?? 0},${sp},mw=${c.manualWorkers ? 1 : 0},wk=[${worked}],gf=${c.governorFocus ?? "balanced"},tr=[${routes}],cl=[${claimed}],ct=${c.cultureTargetTileIdx ?? ""},${c.production.kind}:${c.production.id},q=[${q}],${bldgs}`,
+      `|c:${c.id},${c.ownerId},${c.col},${c.row},${c.size},${c.foodStock},${c.shieldStock},${c.culture},${c.celebrating ? 1 : 0},${c.inDisorder ? 1 : 0},${c.disorderTurns},${c.boughtThisTurn ? 1 : 0},${c.firstProductionTurn ? 1 : 0},${c.stealCount ?? 0},${sp},mw=${c.manualWorkers ? 1 : 0},wk=[${worked}],gf=${c.governorFocus ?? "balanced"},tr=[${routes}],cl=[${claimed}],ct=${c.cultureTargetTileIdx ?? ""},${c.production.kind}:${c.production.id},q=[${q}],${bldgs}`,
     );
   }
 

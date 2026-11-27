@@ -921,12 +921,14 @@ export const ALL_BUILDING_IDS = Object.keys(BUILDINGS) as readonly BuildingId[];
  * - Units: `2 * rem + floor((rem^2) / 20)`
  * - Improvements: `2 * rem`
  * - Wonders (Small or Great): `4 * rem`
- * - Doubled (2x) if `shieldStock === 0` (nothing invested yet).
+ * - Doubled (2x) if `shieldStock === 0` OR on the first turn of a new production
+ *   (making consecutive-turn double-buys more expensive even with shield rollover).
  */
 export function getRushBuyCost(
   remainingShields: number,
   shieldStock: number,
   kind: "unit" | "improvement" | "wonder",
+  isFirstProductionTurn = false,
 ): number {
   const rem = Math.max(0, remainingShields);
   if (rem === 0) return 0;
@@ -940,7 +942,7 @@ export function getRushBuyCost(
     cost = 2 * rem;
   }
 
-  if (shieldStock <= 0) {
+  if (shieldStock <= 0 || isFirstProductionTurn) {
     cost *= 2;
   }
   return cost;

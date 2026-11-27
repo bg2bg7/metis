@@ -353,6 +353,7 @@ export function buildPlayerView(state: GameState, playerId: number): PlayerView 
               };
             }),
             boughtThisTurn: Boolean(city.boughtThisTurn),
+            firstProductionTurn: Boolean(city.firstProductionTurn),
             summary: ownSummary!,
           }
         : undefined,
@@ -649,6 +650,7 @@ export function buildObserverView(state: GameState, focusPlayerId?: number, comb
                 };
               }),
               boughtThisTurn: Boolean(city.boughtThisTurn),
+              firstProductionTurn: Boolean(city.firstProductionTurn),
               summary: evaluateCity(state, city),
             }
           : undefined,

@@ -95,6 +95,7 @@ export interface SerializedCity {
   readonly disorderTurns: number;
   readonly tradeRoutes: readonly TradeRoute[];
   readonly boughtThisTurn?: boolean;
+  readonly firstProductionTurn?: boolean;
   readonly stealCount?: number;
   readonly claimedTileIndices?: readonly number[];
   readonly cultureTargetTileIdx?: number | null;
@@ -251,6 +252,7 @@ export function serializeGameState(state: GameState, savedAt = new Date().toISOS
       disorderTurns: c.disorderTurns,
       tradeRoutes: c.tradeRoutes.map((r) => ({ ...r })),
       ...(c.boughtThisTurn !== undefined ? { boughtThisTurn: c.boughtThisTurn } : {}),
+      ...(c.firstProductionTurn !== undefined ? { firstProductionTurn: c.firstProductionTurn } : {}),
       ...(c.stealCount !== undefined ? { stealCount: c.stealCount } : {}),
       ...(c.claimedTileIndices && c.claimedTileIndices.length > 0
         ? { claimedTileIndices: [...c.claimedTileIndices] }
@@ -440,6 +442,7 @@ export function deserializeGameState(raw: unknown): GameState {
       disorderTurns: c.disorderTurns,
       tradeRoutes: c.tradeRoutes.map((r: TradeRoute) => ({ ...r })),
       ...(c.boughtThisTurn !== undefined ? { boughtThisTurn: c.boughtThisTurn } : {}),
+      ...(c.firstProductionTurn !== undefined ? { firstProductionTurn: c.firstProductionTurn } : {}),
       ...(c.stealCount !== undefined ? { stealCount: c.stealCount } : {}),
       ...(c.claimedTileIndices ? { claimedTileIndices: [...c.claimedTileIndices] } : {}),
       ...(c.cultureTargetTileIdx !== undefined ? { cultureTargetTileIdx: c.cultureTargetTileIdx } : {}),

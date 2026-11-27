@@ -1,7 +1,9 @@
 import { describe, expect, it } from "bun:test";
 import {
+  assignCityWorkers,
   computeTileYield,
   createGameState,
+  evaluateCity,
   execFoundCity,
   execSetCityProduction,
   getFoodBoxSize,
@@ -70,13 +72,15 @@ describe("civ2civ3 city & yield rules", () => {
     const owner = state.players.get(1)!;
     city.buildings.add("granary");
 
-    // Pre-fill foodStock so next turn triggers growth from size 1 -> 2
+    // Pre-fill foodStock so next turn triggers growth from size 1 -> 2 (retaining 50% + overflow)
     const box = getFoodBoxSize(1); // 20
+    assignCityWorkers(state, city);
+    const expectedSurplus = evaluateCity(state, city).foodSurplus;
     city.foodStock = box - 1;
     // Put a mine-less forest nearby so city has surplus food
     const events1 = processCityTurn(state, city, owner);
     expect(events1.some((e) => e.type === "city_grew" && e.newSize === 2)).toBe(true);
-    expect(city.foodStock).toBe(Math.floor(box * 0.5));
+    expect(city.foodStock).toBe(Math.floor(box * 0.5) + (box - 1 + expectedSurplus - box));
 
     // Grow to size 3 and build a Settler (buildCost 30, popCost 2)
     city.size = 3;

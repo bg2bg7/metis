@@ -434,7 +434,7 @@ export function maybeRushBuyCity(
     (BUILDINGS[prod.id].genus === "great_wonder" || BUILDINGS[prod.id].genus === "small_wonder");
   const rushKind = prod.kind === "unit" ? "unit" : isWonder ? "wonder" : "improvement";
   const remaining = Math.max(0, buildCost - city.ownDetails.shieldStock);
-  const cost = getRushBuyCost(remaining, city.ownDetails.shieldStock, rushKind);
+  const cost = getRushBuyCost(remaining, city.ownDetails.shieldStock, rushKind, Boolean(city.ownDetails.firstProductionTurn));
   if (cost <= 0 || cost > budgetGold) return budgetGold;
 
   const enemyNear = enemyUnits.some((e) => hexDistance(city, e, view.topology) <= 3);

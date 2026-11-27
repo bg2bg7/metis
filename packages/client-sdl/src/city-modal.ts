@@ -528,7 +528,7 @@ export class CityModalRenderer {
         : BUILDINGS[details.production.id].isGreatWonder || BUILDINGS[details.production.id].isSmallWonder
           ? "wonder"
           : "improvement";
-    const buyCost = isCap ? 0 : getRushBuyCost(remShields, details.shieldStock, buyKind);
+    const buyCost = isCap ? 0 : getRushBuyCost(remShields, details.shieldStock, buyKind, Boolean(details.firstProductionTurn));
     const canBuy = !isCap && !details.boughtThisTurn && remShields > 0 && !details.inDisorder && (controller.view?.self.gold ?? 0) >= buyCost;
 
     const buyBtnW = 94;

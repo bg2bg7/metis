@@ -810,6 +810,7 @@ export function planEconomySpending(
       Math.max(0, getEffectiveUnitBuildCost(prod.id, view.self.nationId) - city.ownDetails.shieldStock),
       city.ownDetails.shieldStock,
       "unit",
+      Boolean(city.ownDetails.firstProductionTurn),
     );
     if (cost > 0 && budgetGold >= cost + 10) {
       draft.patchCityOrder(city.id, { buyProduction: true });
@@ -844,7 +845,12 @@ export function planEconomySpending(
       const minFrac = isHighLeverage ? 0.35 : 0.45;
       const reserveGold = isHighLeverage ? 140 : 220;
       if (city.ownDetails.shieldStock < Math.floor(effCost * minFrac)) continue;
-      const cost = getRushBuyCost(Math.max(0, effCost - city.ownDetails.shieldStock), city.ownDetails.shieldStock, "improvement");
+      const cost = getRushBuyCost(
+        Math.max(0, effCost - city.ownDetails.shieldStock),
+        city.ownDetails.shieldStock,
+        "improvement",
+        Boolean(city.ownDetails.firstProductionTurn),
+      );
       if (cost > 0 && budgetGold >= cost + reserveGold) {
         draft.patchCityOrder(city.id, { buyProduction: true });
         budgetGold -= cost;

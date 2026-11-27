@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { SINGLE_MOVE, UNIT_TYPES } from "@arete/shared";
 import {
+  assignCityWorkers,
   createEmptyTurnOrders,
   createGameState,
   evaluateCity,
@@ -94,10 +95,11 @@ describe("Milestone 4 Buildings, Wonders, Rush-Buying & Unit Upgrades", () => {
     stepTurn(state);
     expect(city.size).toBe(9);
 
-    // Rush-buy Granary
+    // Rush-buy Granary (after 1+ turns on production -> 1x gold cost)
     p1.knownTechs.add("pottery");
     expect(execSetCityProduction(state, 1, city.id, { kind: "building", id: "granary" }).ok).toBe(true);
     city.shieldStock = 10;
+    city.firstProductionTurn = false;
     const goldBeforeBuy = p1.gold;
     const buyRes = execBuyProduction(state, 1, city.id, []);
     expect(buyRes.ok).toBe(true);
@@ -204,5 +206,74 @@ describe("Milestone 4 Buildings, Wonders, Rush-Buying & Unit Upgrades", () => {
     const h1 = run();
     const h2 = run();
     expect(h1).toBe(h2);
+  });
+
+  test("enforces food/shield rollover, 2x rush-buy cost on first production turn, and 50% shield cut on category change", () => {
+    const { state, city } = setupCityGame(404);
+    const p1 = state.players.get(1)!;
+    p1.gold = 3000;
+    p1.knownTechs.add("pottery");
+    p1.knownTechs.add("masonry");
+    p1.knownTechs.add("bronze_working");
+    p1.knownTechs.add("ceremonial_burial");
+
+    // 1. Food rollover (without Granary): size 1 foodBox is 20; if foodStock + surplus = 23 -> grows to size 2 with foodStock = 3
+    city.size = 1;
+    assignCityWorkers(state, city);
+    const sumBeforeGrow = evaluateCity(state, city);
+    city.foodStock = 20 - sumBeforeGrow.foodSurplus + 3;
+    // Also set production to Granary (40s) with 45 shields -> shield rollover leaves 5 + shieldSurplus shields!
+    expect(execSetCityProduction(state, 1, city.id, { kind: "building", id: "granary" }).ok).toBe(true);
+    city.shieldStock = 45;
+    stepTurn(state);
+    expect(city.size).toBe(2);
+    expect(city.foodStock).toBe(3);
+    expect(city.buildings.has("granary")).toBe(true);
+    // Shield rollover preserved surplus shields AND marked next turn as firstProductionTurn
+    expect(city.shieldStock).toBeGreaterThanOrEqual(5);
+    expect(city.firstProductionTurn).toBe(true);
+
+    // 2. Food rollover WITH Granary: size 2 foodBox is 30 -> retains floor(30*0.5)=15 + overflow(4) = 19
+    const sumWithGran = evaluateCity(state, city);
+    city.foodStock = 30 - sumWithGran.foodSurplus + 4;
+    // Switch from default unit to Temple (improvement, cost 30): category change halves shieldStock!
+    city.shieldStock = 20;
+    expect(execSetCityProduction(state, 1, city.id, { kind: "building", id: "temple" }).ok).toBe(true);
+    expect(city.shieldStock).toBe(10); // 20 -> 10 (unit -> improvement)
+
+    // Same-category switch (improvement -> improvement: Temple -> Barracks) preserves 100% of shields!
+    expect(execSetCityProduction(state, 1, city.id, { kind: "building", id: "barracks" }).ok).toBe(true);
+    expect(city.shieldStock).toBe(10);
+
+    // Category switch to Wonder (improvement -> wonder: Barracks -> Pyramids) halves shields again!
+    expect(execSetCityProduction(state, 1, city.id, { kind: "building", id: "pyramids" }).ok).toBe(true);
+    expect(city.shieldStock).toBe(5); // 10 -> 5
+
+    // 3. Double gold cost on first production turn (even when shieldStock > 0!)
+    // Switch back to Temple (wonder -> improvement halves 5 -> 2), then set shieldStock = 10 to test 2x vs 1x cleanly
+    expect(execSetCityProduction(state, 1, city.id, { kind: "building", id: "temple" }).ok).toBe(true);
+    city.shieldStock = 10;
+    expect(city.firstProductionTurn).toBe(true);
+    const goldBeforeFirstTurnBuy = p1.gold;
+    // Temple cost = 30, rem = 20 -> 1x = 40g, 2x (firstProductionTurn) = 80g
+    expect(execBuyProduction(state, 1, city.id, []).ok).toBe(true);
+    expect(p1.gold).toBe(goldBeforeFirstTurnBuy - 80);
+
+    // Complete Temple and verify Granary food rollover (15 + 4 = 19)
+    stepTurn(state);
+    expect(city.size).toBe(3);
+    expect(city.foodStock).toBe(19);
+    expect(city.buildings.has("temple")).toBe(true);
+    expect(city.firstProductionTurn).toBe(true);
+
+    // Wait 1 full production turn on Barracks (cost 30) -> firstProductionTurn becomes false -> 1x rush-buy!
+    expect(execSetCityProduction(state, 1, city.id, { kind: "building", id: "barracks" }).ok).toBe(true);
+    city.shieldStock = 5;
+    stepTurn(state);
+    expect(city.firstProductionTurn).toBe(false);
+    const remAfterTurn = 30 - city.shieldStock;
+    const goldBeforeNormalBuy = p1.gold;
+    expect(execBuyProduction(state, 1, city.id, []).ok).toBe(true);
+    expect(p1.gold).toBe(goldBeforeNormalBuy - 2 * remAfterTurn);
   });
 });

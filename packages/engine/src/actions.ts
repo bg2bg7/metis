@@ -461,6 +461,7 @@ export function execFoundCity(
     size: 1,
     foodStock: 0,
     shieldStock: 0,
+    firstProductionTurn: true,
     production: { kind: "unit" as const, id: "warriors" as const },
     buildQueue: [],
     buildings: new Set(isFirstCity ? (["palace"] as const) : []),
@@ -766,6 +767,12 @@ export function execUpgradeUnit(
   return { ok: true };
 }
 
+export function getProductionCategory(target: ProductionTarget): "unit" | "improvement" | "wonder" {
+  if (target.kind === "unit") return "unit";
+  const bDef = BUILDINGS[target.id];
+  return bDef.isGreatWonder || bDef.isSmallWonder ? "wonder" : "improvement";
+}
+
 export function execBuyProduction(
   state: GameState,
   playerId: number,
@@ -788,13 +795,8 @@ export function execBuyProduction(
   const remaining = Math.max(0, targetCost - city.shieldStock);
   if (remaining === 0) return { ok: false, reason: "Production is already funded" };
 
-  const buyKind: "unit" | "improvement" | "wonder" =
-    city.production.kind === "unit"
-      ? "unit"
-      : BUILDINGS[city.production.id].isGreatWonder || BUILDINGS[city.production.id].isSmallWonder
-        ? "wonder"
-        : "improvement";
-  const goldCost = getRushBuyCost(remaining, city.shieldStock, buyKind);
+  const buyKind = getProductionCategory(city.production);
+  const goldCost = getRushBuyCost(remaining, city.shieldStock, buyKind, Boolean(city.firstProductionTurn));
   if (player.gold < goldCost) return { ok: false, reason: `Insufficient gold (need ${goldCost}g)` };
 
   player.gold -= goldCost;
@@ -1035,6 +1037,15 @@ export function execSetCityProduction(
   const city = state.cities.get(cityId);
   if (!player || !city || city.ownerId !== playerId) return { ok: false, reason: "City not found" };
 
+  const applyProductionChange = () => {
+    const changed =
+      city.production.kind !== production.kind || city.production.id !== production.id;
+    if (changed && getProductionCategory(city.production) !== getProductionCategory(production)) {
+      city.shieldStock = Math.floor(city.shieldStock / 2);
+    }
+    city.production = production;
+  };
+
   if (buildQueue !== undefined) {
     const allItems: ProductionTarget[] = [production, ...buildQueue];
     const seenBuildings = new Set<string>(city.buildings);
@@ -1052,7 +1063,7 @@ export function execSetCityProduction(
         if (!bDef.isCapitalization) seenBuildings.add(bDef.id);
       }
     }
-    city.production = production;
+    applyProductionChange();
     city.buildQueue = [...buildQueue];
     return { ok: true };
   }
@@ -1064,7 +1075,7 @@ export function execSetCityProduction(
     const check = canBuildBuildingInCity(state, city, player, production.id);
     if (!check.ok) return check;
   }
-  city.production = production;
+  applyProductionChange();
   return { ok: true };
 }
 

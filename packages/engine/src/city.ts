@@ -986,9 +986,10 @@ export function processCityTurn(
   const maxCitySize = getCityMaxSize(city);
   if (city.foodStock >= foodBox) {
     if (city.size < maxCitySize) {
+      const overflow = city.foodStock - foodBox;
       city.size += 1;
       const retention = city.buildings.has("granary") ? Math.floor(foodBox * 0.5) : 0;
-      city.foodStock = retention;
+      city.foodStock = retention + overflow;
       events.push({ type: "city_grew", cityId: city.id, newSize: city.size });
       if (!city.manualWorkers) assignCityWorkers(state, city);
       else reconcileCityCitizens(state, city);
@@ -1025,6 +1026,7 @@ export function processCityTurn(
   // Production (with Coinage / Capitalization conversion & rush-buy reset)
   city.boughtThisTurn = false;
   if (city.production.kind === "building" && BUILDINGS[city.production.id].isCapitalization) {
+    city.firstProductionTurn = false;
     owner.gold += Math.max(0, effectiveShieldSurplus);
     return events;
   }
@@ -1034,6 +1036,7 @@ export function processCityTurn(
       ? Math.max(1, Math.round((effectiveShieldSurplus * diffPreset.aiProductionPct) / 100))
       : Math.max(0, effectiveShieldSurplus);
   city.shieldStock = Math.max(0, city.shieldStock + scaledShieldGain);
+  let completedProduction = false;
 
   if (city.production.kind === "unit") {
     const uDef = UNIT_TYPES[city.production.id];
@@ -1081,6 +1084,7 @@ export function processCityTurn(
       state.units.set(newUnit.id, newUnit);
       events.push({ type: "production_completed", cityId: city.id, target: city.production });
       advanceCityQueue(state, city, owner, false);
+      completedProduction = true;
     }
   } else {
     const bDef = BUILDINGS[city.production.id];
@@ -1092,6 +1096,7 @@ export function processCityTurn(
         if (alreadyTaken || (winnerCityId !== undefined && winnerCityId !== city.id)) {
           // Another city won the simultaneous Great Wonder race; retain shields and advance build queue
           advanceCityQueue(state, city, owner, true);
+          city.firstProductionTurn = false;
           return events;
         }
       }
@@ -1119,8 +1124,10 @@ export function processCityTurn(
         }
         advanceCityQueue(state, city, owner, true);
       }
+      completedProduction = true;
     }
   }
+  city.firstProductionTurn = completedProduction;
 
   // City pollution & civ2civ3 city disasters / plague
   processCityPollution(state, city, summary.pollution, events);

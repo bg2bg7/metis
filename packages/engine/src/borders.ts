@@ -1,4 +1,5 @@
 import {
+  BARBARIAN_PLAYER_ID,
   FORTRESS_BORDER_RADIUS,
   hexDistance,
   hexSpiral,
@@ -6,6 +7,7 @@ import {
   indexToHex,
   RESOURCES,
   TERRAINS,
+  UNIT_TYPES,
 } from "@arete/shared";
 import type { CityState, GameState } from "./state";
 
@@ -220,5 +222,36 @@ export function recomputeBorders(state: GameState): void {
 
   for (let i = 0; i < n; i++) {
     state.tiles[i]!.ownerId = bestOwner[i]!;
+  }
+
+  // Eject any wild animals whose tile was just enveloped by expanding cultural borders (Civ 4 invariant)
+  const animals = [...state.units.values()]
+    .filter((u) => u.ownerId === BARBARIAN_PLAYER_ID && UNIT_TYPES[u.type].isAnimal)
+    .sort((a, b) => a.id - b.id);
+  for (const animal of animals) {
+    const curTile = state.tiles[hexToIndex(animal, state.topology)];
+    if (!curTile || curTile.ownerId === null) continue;
+    let relocated = false;
+    for (const h of hexSpiral(animal, 3, state.topology)) {
+      if (h.col === animal.col && h.row === animal.row) continue;
+      const nt = state.tiles[hexToIndex(h, state.topology)]!;
+      const ntDef = TERRAINS[nt.terrain];
+      if (nt.ownerId !== null || ntDef.isWater || ntDef.isImpassable) continue;
+      let occupied = false;
+      for (const other of state.units.values()) {
+        if (other.ownerId !== BARBARIAN_PLAYER_ID && other.col === h.col && other.row === h.row) {
+          occupied = true;
+          break;
+        }
+      }
+      if (occupied) continue;
+      animal.col = h.col;
+      animal.row = h.row;
+      relocated = true;
+      break;
+    }
+    if (!relocated) {
+      state.units.delete(animal.id);
+    }
   }
 }

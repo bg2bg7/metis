@@ -256,4 +256,61 @@ describe("Milestone 18 — Hostile Early Game, Wild Animals & Barbarian Camps", 
     const restored = deserializeGameState(snap);
     expect(hashGameState(restored)).toBe(expectedHash);
   });
+
+  test("Barbarians & animals respect individual unit LoS and real terrain movement costs", () => {
+    const state = createEarlyGameState(505);
+    state.units.clear();
+    state.cities.clear();
+    for (const t of state.tiles) {
+      t.terrain = "grassland";
+      t.extras.clear();
+      t.ownerId = null;
+    }
+    // Surround a lion at (10, 10) with Forest so stepping out consumes all 6 move fragments (2 moves)
+    const center = { col: 10, row: 10 };
+    for (const n of hexNeighbors(center, state.topology)) {
+      state.tiles[hexToIndex(n, state.topology)]!.terrain = "forest";
+    }
+    const lionId = state.nextUnitId++;
+    state.units.set(lionId, {
+      id: lionId,
+      type: "lion",
+      ownerId: BARBARIAN_PLAYER_ID,
+      col: center.col,
+      row: center.row,
+      hp: 10,
+      movesLeft: UNIT_TYPES.lion.moveRate * SINGLE_MOVE,
+      veteranLevel: 0,
+      fortified: false,
+      actedThisTurn: false,
+      homeCityId: null,
+      workerTask: null,
+    });
+    // Place a worker 4 hexes away (outside lion's visionRadius=2)
+    const workerId = state.nextUnitId++;
+    state.units.set(workerId, {
+      id: workerId,
+      type: "workers",
+      ownerId: 1,
+      col: 14,
+      row: 10,
+      hp: 10,
+      movesLeft: UNIT_TYPES.workers.moveRate * SINGLE_MOVE,
+      veteranLevel: 0,
+      fortified: false,
+      actedThisTurn: false,
+      homeCityId: null,
+      workerTask: null,
+    });
+
+    state.turn = 5;
+    const events: GameEvent[] = [];
+    processBarbarianTurn(state, events);
+
+    const lion = state.units.get(lionId)!;
+    const moveEvents = events.filter((e) => e.type === "unit_moved" && e.unitId === lionId);
+    expect(moveEvents.length).toBe(1);
+    expect(lion.movesLeft).toBe(0);
+    expect(state.units.has(workerId)).toBe(true);
+  });
 });

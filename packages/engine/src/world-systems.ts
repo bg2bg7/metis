@@ -36,6 +36,7 @@ import {
 } from "@arete/shared";
 import { findCityAt, resolveCombat, selectBestDefender } from "./combat";
 import { getDiplomaticRelation, setDiplomaticRelation } from "./diplomacy";
+import { getStepMoveCost } from "./pathfinding";
 import type {
   CityState,
   GameEvent,
@@ -46,7 +47,7 @@ import type {
   TileState,
   UnitState,
 } from "./state";
-import { createEmptyVision } from "./visibility";
+import { createEmptyVision, ELEVATED_VISION_TERRAINS, hasLineOfSight } from "./visibility";
 import { cityHasActiveBuilding, hasActiveWonder } from "./wonders";
 
 // ============================================================================
@@ -701,6 +702,44 @@ export function spawnBarbariansAt(
 
 const PILLAGE_PRIORITY: readonly TileExtraId[] = ["farmland", "irrigation", "mine", "railroad", "road"];
 
+function canBarbarianUnitSee(state: GameState, unit: UnitState, target: HexCoord): boolean {
+  const uDef = UNIT_TYPES[unit.type];
+  const dist = hexDistance(unit, target, state.topology);
+  if (dist > uDef.visionRadius) return false;
+  if (dist <= 1) return true;
+  const originTile = state.tiles[hexToIndex(unit, state.topology)];
+  const ignoreBlocking = originTile !== undefined && ELEVATED_VISION_TERRAINS.has(originTile.terrain);
+  return hasLineOfSight(unit, target, state.tiles, state.topology, ignoreBlocking);
+}
+
+function isTileInPlayerZocForBarbarian(state: GameState, coord: HexCoord): boolean {
+  for (const u of state.units.values()) {
+    if (u.ownerId === BARBARIAN_PLAYER_ID) continue;
+    const oDef = UNIT_TYPES[u.type];
+    if (!isLandClass(oDef.unitClass) || oDef.attack <= 0 || oDef.canFoundCity || oDef.canWorkTiles) continue;
+    if (hexDistance(coord, u, state.topology) === 1) return true;
+  }
+  return false;
+}
+
+function isBarbMoveBlockedByZoc(
+  state: GameState,
+  unit: UnitState,
+  from: HexCoord,
+  to: HexCoord,
+): boolean {
+  const uDef = UNIT_TYPES[unit.type];
+  if (!isLandClass(uDef.unitClass) || uDef.igZoc) return false;
+  const fromCity = findCityAt(state, from);
+  if (fromCity && fromCity.ownerId === BARBARIAN_PLAYER_ID) return false;
+  const toCity = findCityAt(state, to);
+  if (toCity && toCity.ownerId === BARBARIAN_PLAYER_ID) return false;
+  for (const u of state.units.values()) {
+    if (u.ownerId === BARBARIAN_PLAYER_ID && u.col === to.col && u.row === to.row) return false;
+  }
+  return isTileInPlayerZocForBarbarian(state, from) && isTileInPlayerZocForBarbarian(state, to);
+}
+
 function tryBarbarianPillage(state: GameState, unit: UnitState, events: GameEvent[]): boolean {
   const tile = state.tiles[hexToIndex(unit, state.topology)]!;
   if (tile.ownerId === null || tile.ownerId === BARBARIAN_PLAYER_ID) return false;
@@ -927,20 +966,19 @@ export function processBarbarianTurn(state: GameState, events: GameEvent[]): voi
     }
 
     const isAnimal = Boolean(uDef.isAnimal);
-    const maxSteps = Math.max(1, uDef.moveRate);
+    const maxSteps = Math.max(1, uDef.moveRate * SINGLE_MOVE);
 
     for (let stepIdx = 0; stepIdx < maxSteps; stepIdx++) {
       if (!state.units.has(unit.id) || unit.movesLeft <= 0) break;
 
-      const searchRange = isAnimal ? 5 : 7;
       let bestTarget: HexCoord | null = null;
-      let bestDist = searchRange + 1;
+      let bestDist = uDef.visionRadius + 1;
 
       if (!isAnimal) {
         for (const c of state.cities.values()) {
           if (c.ownerId === BARBARIAN_PLAYER_ID) continue;
           const d = hexDistance(unit, c, state.topology);
-          if (d < bestDist) {
+          if (d < bestDist && canBarbarianUnitSee(state, unit, c)) {
             bestDist = d;
             bestTarget = { col: c.col, row: c.row };
           }
@@ -955,7 +993,7 @@ export function processBarbarianTurn(state: GameState, events: GameEvent[]): voi
           if (ot.ownerId !== null || findCityAt(state, other)) continue;
         }
         const d = hexDistance(unit, other, state.topology);
-        if (d < bestDist) {
+        if (d < bestDist && canBarbarianUnitSee(state, unit, other)) {
           bestDist = d;
           bestTarget = { col: other.col, row: other.row };
         }
@@ -1045,36 +1083,47 @@ export function processBarbarianTurn(state: GameState, events: GameEvent[]): voi
         break;
       }
 
-      // Step toward bestTarget (or wander randomly on valid land)
-      const validSteps = neighbors.filter((n) => {
+      // Step toward bestTarget (or wander randomly on valid land), respecting terrain move costs & land ZoC
+      const fromTile = state.tiles[hexToIndex(unit, state.topology)]!;
+      const validSteps: Array<{ coord: HexCoord; cost: number }> = [];
+      for (const n of neighbors) {
         const nt = state.tiles[hexToIndex(n, state.topology)]!;
         const ntDef = TERRAINS[nt.terrain];
-        if (ntDef.isWater || ntDef.isImpassable) return false;
-        if (isAnimal && (nt.ownerId !== null || findCityAt(state, n))) return false;
-        return ![...state.units.values()].some(
-          (u) => u.col === n.col && u.row === n.row && u.ownerId !== BARBARIAN_PLAYER_ID,
-        );
-      });
+        if (ntDef.isWater || ntDef.isImpassable) continue;
+        if (isAnimal && (nt.ownerId !== null || findCityAt(state, n))) continue;
+        if (
+          [...state.units.values()].some(
+            (u) => u.col === n.col && u.row === n.row && u.ownerId !== BARBARIAN_PLAYER_ID,
+          )
+        ) {
+          continue;
+        }
+        if (isBarbMoveBlockedByZoc(state, unit, unit, n)) continue;
+        const cost = getStepMoveCost(unit.type, fromTile, nt);
+        if (!Number.isFinite(cost)) continue;
+        validSteps.push({ coord: n, cost });
+      }
       if (validSteps.length === 0) break;
 
-      let step: HexCoord;
+      let chosen: { coord: HexCoord; cost: number };
       if (bestTarget) {
         validSteps.sort(
           (a, b) =>
-            hexDistance(a, bestTarget!, state.topology) - hexDistance(b, bestTarget!, state.topology) ||
-            a.col - b.col ||
-            a.row - b.row,
+            hexDistance(a.coord, bestTarget!, state.topology) - hexDistance(b.coord, bestTarget!, state.topology) ||
+            a.cost - b.cost ||
+            a.coord.col - b.coord.col ||
+            a.coord.row - b.coord.row,
         );
-        step = validSteps[0]!;
+        chosen = validSteps[0]!;
       } else {
-        step = validSteps[state.rng.nextInt(0, validSteps.length - 1)]!;
+        chosen = validSteps[state.rng.nextInt(0, validSteps.length - 1)]!;
       }
 
       const from = { col: unit.col, row: unit.row };
-      unit.col = step.col;
-      unit.row = step.row;
-      unit.movesLeft = Math.max(0, unit.movesLeft - SINGLE_MOVE);
-      events.push({ type: "unit_moved", unitId: unit.id, from, to: step });
+      unit.col = chosen.coord.col;
+      unit.row = chosen.coord.row;
+      unit.movesLeft = Math.max(0, unit.movesLeft - chosen.cost);
+      events.push({ type: "unit_moved", unitId: unit.id, from, to: chosen.coord });
     }
   }
 }

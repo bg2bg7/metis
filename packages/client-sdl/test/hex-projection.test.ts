@@ -1,13 +1,18 @@
 import { describe, expect, it } from "bun:test";
 import {
   Camera,
+  getMinimapRect,
   HEX_COL_STEP,
   HEX_ROW_STEP,
   hexToWorldCenter,
+  minimapDisplayToWorldHex,
+  minimapPixelToHex,
+  minimapWorldToDisplayHex,
+  unwrapSegmentEnd,
   unwrapSegmentEndX,
   worldToHex,
 } from "@arete/client-sdl";
-import type { MapTopology } from "@arete/shared";
+import { hexNeighbors, type MapTopology } from "@arete/shared";
 
 const TOPO: MapTopology = { width: 24, height: 16, wrapX: true, wrapY: false };
 
@@ -64,5 +69,44 @@ describe("flat-top Hexemplio iso-hex projection & camera", () => {
 
     // Without wrapX, returns raw x2 unchanged
     expect(unwrapSegmentEndX(eastEdge.x, westEdge.x, mapPixelW, false)).toBe(westEdge.x);
+  });
+
+  it("unwraps path segments cleanly across all 6 Eisenstein hex-wrap edges", () => {
+    const R = 6;
+    const hexTopo = { width: 2 * R + 1, height: 2 * R + 1, wrapX: false, wrapY: false, hexRadius: R, hexWrap: true };
+    // Pick a boundary tile on the northern edge of the radius-R hex world
+    const northEdge = { col: R, row: 0 };
+    const c1 = hexToWorldCenter(northEdge);
+    for (const nb of hexNeighbors(northEdge, hexTopo)) {
+      const c2 = hexToWorldCenter(nb);
+      const unwrapped = unwrapSegmentEnd(c1, c2, hexTopo);
+      // Every adjacent step across any Eisenstein wrap seam must remain ~1 hex step (~64..73px), never shooting across the world
+      const stepDist = Math.hypot(unwrapped.x - c1.x, unwrapped.y - c1.y);
+      expect(stepDist).toBeGreaterThan(50);
+      expect(stepDist).toBeLessThan(85);
+    }
+  });
+
+  it("recenters the minimap bijectively for both cylindrical wrapX and 6-way hexWrap", () => {
+    // 1. Cylindrical wrapX recentering
+    const center = { col: 1, row: 4 };
+    const rect = getMinimapRect(1280, 720, 48);
+    expect(rect.recenterBtnW).toBeGreaterThan(0);
+    const disp = minimapWorldToDisplayHex(center, TOPO, center);
+    expect(disp.col).toBe(Math.floor(TOPO.width / 2));
+    expect(disp.row).toBe(center.row);
+    const roundTrip = minimapDisplayToWorldHex(disp, TOPO, center);
+    expect(roundTrip).toEqual(center);
+    const hitMid = minimapPixelToHex(rect.mapX + rect.mapW * 0.5, rect.mapY + ((center.row + 0.5) / TOPO.height) * rect.mapH, rect, TOPO, center);
+    expect(hitMid?.col).toBe(center.col);
+
+    // 2. 6-way Eisenstein hexWrap recentering
+    const R = 5;
+    const hexTopo = { width: 2 * R + 1, height: 2 * R + 1, wrapX: false, wrapY: false, hexRadius: R, hexWrap: true };
+    const offCenter = { col: R + 3, row: R - 2 };
+    const hexDisp = minimapWorldToDisplayHex(offCenter, hexTopo, offCenter);
+    expect(hexDisp).toEqual({ col: R, row: R });
+    const hexBack = minimapDisplayToWorldHex(hexDisp, hexTopo, offCenter);
+    expect(hexBack).toEqual(offCenter);
   });
 });

@@ -611,12 +611,14 @@ export class InputHandler {
                 }
               }
 
-              // Minimap overlay (click or drag to pan camera)
+              // Minimap overlay (left-click/drag pans camera; [C] recenters minimap on camera)
               if (minimap && controller.options.showMinimap && view) {
                 const mmHit = minimap.hitTest(ev.x, ev.y, view.topology);
                 if (mmHit) {
                   if (mmHit.kind === "hide") {
                     controller.toggleMinimap();
+                  } else if (mmHit.kind === "recenter") {
+                    minimap.recenterOnCamera(camera, view.topology);
                   } else {
                     camera.centerOn(mmHit.hex, view.topology);
                     this.minimapDragging = true;
@@ -665,6 +667,16 @@ export class InputHandler {
               this.dragStartY = rawEv.y;
             }
           } else if (ev.button === 3 && view && rawEv.type === "mouse_down") {
+            // Right-click on minimap: recenter minimap on clicked hex (or reset if clicking [C])
+            if (minimap && controller.options.showMinimap && minimap.isInside(ev.x, ev.y)) {
+              const mmHit = minimap.hitTest(ev.x, ev.y, view.topology);
+              if (mmHit?.kind === "map") {
+                minimap.recenterOn(mmHit.hex, view.topology);
+              } else if (mmHit?.kind === "recenter") {
+                minimap.resetCenter();
+              }
+              break;
+            }
             if (rawEv.y > TOP_BAR_H * uiScale && rawEv.y < camera.viewportH - BOTTOM_BAR_H * uiScale) {
               const wpt = camera.screenToWorld(rawEv.x, rawEv.y);
               const hex = worldToHex(wpt.x, wpt.y, view.topology);

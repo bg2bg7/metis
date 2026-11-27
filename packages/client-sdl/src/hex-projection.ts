@@ -63,6 +63,39 @@ export function unwrapSegmentEndX(
   return x1 + dx;
 }
 
+/**
+ * Adjusts `p2` by the shortest periodic wrap shift (cylindrical `wrapX` or 6-way Eisenstein `hexWrap`)
+ * so the segment `(p1 -> p2)` takes the shortest path across any wrap boundary instead of
+ * stretching across the entire map.
+ */
+export function unwrapSegmentEnd(
+  p1: WorldPoint,
+  p2: WorldPoint,
+  topology: MapTopology,
+): WorldPoint {
+  if (topology.hexRadius && topology.hexRadius > 0 && topology.hexWrap) {
+    let bestX = p2.x;
+    let bestY = p2.y;
+    let bestD2 = (p2.x - p1.x) ** 2 + (p2.y - p1.y) ** 2;
+    for (const s of getHexWrapPixelShifts(topology.hexRadius)) {
+      const cx = p2.x + s.x;
+      const cy = p2.y + s.y;
+      const d2 = (cx - p1.x) ** 2 + (cy - p1.y) ** 2;
+      if (d2 < bestD2) {
+        bestD2 = d2;
+        bestX = cx;
+        bestY = cy;
+      }
+    }
+    return { x: bestX, y: bestY };
+  }
+  const mapPixelW = topology.width * HEX_COL_STEP;
+  return {
+    x: unwrapSegmentEndX(p1.x, p2.x, mapPixelW, topology.wrapX),
+    y: p2.y,
+  };
+}
+
 /** Normalized distance squared to a flat-top hex center (46px half-width, 32px half-height). */
 function distSqToHexCenter(wx: number, wy: number, c: HexCoord): number {
   const center = hexToWorldCenter(c);

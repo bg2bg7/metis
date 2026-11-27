@@ -43,7 +43,7 @@ import {
   HEX_TILE_W,
   hexToWorldCenter,
   hexToWorldTopLeft,
-  unwrapSegmentEndX,
+  unwrapSegmentEnd,
 } from "./hex-projection";
 import { KeybindsModalRenderer } from "./keybinds-modal";
 import { LobbyRenderer, type LobbyController } from "./lobby-screen";
@@ -1072,13 +1072,20 @@ export class ClientRenderer {
           const to = trail.steps[i + 1]!;
           const c1 = hexToWorldCenter(from);
           const c2 = hexToWorldCenter(to);
-          const c2x = unwrapSegmentEndX(c1.x, c2.x, mapPixelW, topology.wrapX);
-          for (const shift of wrapShifts) {
-            const x1 = (c1.x + shift - camera.x) * z;
-            const y1 = (c1.y - camera.y) * z;
-            const x2 = (c2x + shift - camera.x) * z;
-            const y2 = (c2.y - camera.y) * z;
-            if (Math.max(x1, x2) < -24 || Math.min(x1, x2) > camera.viewportW + 24) continue;
+          const c2u = unwrapSegmentEnd(c1, c2, topology);
+          for (const shift of tileWrapOffsets) {
+            const x1 = (c1.x + shift.x - camera.x) * z;
+            const y1 = (c1.y + shift.y - camera.y) * z;
+            const x2 = (c2u.x + shift.x - camera.x) * z;
+            const y2 = (c2u.y + shift.y - camera.y) * z;
+            if (
+              Math.max(x1, x2) < -24 ||
+              Math.min(x1, x2) > camera.viewportW + 24 ||
+              Math.max(y1, y2) < -24 ||
+              Math.min(y1, y2) > camera.viewportH + 24
+            ) {
+              continue;
+            }
             this.drawMovementTrailSegment(x1, y1, x2, y2, trailColor, trailOutline);
             if (i === 0) {
               this.sdl.setDrawColor(trailOutline[0], trailOutline[1], trailOutline[2], trailOutline[3]);
@@ -1134,13 +1141,20 @@ export class ClientRenderer {
         const isLastStep = stepIdx === plan.path.length - 1;
         const c1 = hexToWorldCenter(prevCoord);
         const c2 = hexToWorldCenter(step);
-        const c2x = unwrapSegmentEndX(c1.x, c2.x, mapPixelW, topology.wrapX);
-        for (const shift of wrapShifts) {
-          const x1 = (c1.x + shift - camera.x) * z;
-          const y1 = (c1.y - camera.y) * z;
-          const x2 = (c2x + shift - camera.x) * z;
-          const y2 = (c2.y - camera.y) * z;
-          if (Math.max(x1, x2) < -24 || Math.min(x1, x2) > camera.viewportW + 24) continue;
+        const c2u = unwrapSegmentEnd(c1, c2, topology);
+        for (const shift of tileWrapOffsets) {
+          const x1 = (c1.x + shift.x - camera.x) * z;
+          const y1 = (c1.y + shift.y - camera.y) * z;
+          const x2 = (c2u.x + shift.x - camera.x) * z;
+          const y2 = (c2u.y + shift.y - camera.y) * z;
+          if (
+            Math.max(x1, x2) < -24 ||
+            Math.min(x1, x2) > camera.viewportW + 24 ||
+            Math.max(y1, y2) < -24 ||
+            Math.min(y1, y2) > camera.viewportH + 24
+          ) {
+            continue;
+          }
           this.drawThickArrowSegment(
             x1,
             y1,
@@ -1169,10 +1183,10 @@ export class ClientRenderer {
         if (uSp) {
           const uW = tileW * 0.62;
           const uH = tileH * 0.85;
-          for (const shift of wrapShifts) {
-            const dsx = Math.floor((destTl.x + shift - camera.x) * z);
-            const dsy = Math.floor((destTl.y - camera.y) * z);
-            if (dsx + tileW < 0 || dsx > camera.viewportW) continue;
+          for (const shift of tileWrapOffsets) {
+            const dsx = Math.floor((destTl.x + shift.x - camera.x) * z);
+            const dsy = Math.floor((destTl.y + shift.y - camera.y) * z);
+            if (dsx + tileW < 0 || dsx > camera.viewportW || dsy + tileH < 0 || dsy > camera.viewportH) continue;
             const ux = dsx + (tileW - uW) * 0.5;
             const uy = dsy - tileH * 0.12;
             this.sdl.setTextureColorMod(uSp.tex, 210, 240, 255);
@@ -1292,10 +1306,10 @@ export class ClientRenderer {
         const pillW = Math.max(36, Math.ceil(measureText(this.drawText, fullLabel, "small").w) + 12);
         const pillH = 18;
         const bc = hexToWorldCenter(badgeCoord);
-        for (const shift of wrapShifts) {
-          const bx = Math.floor((bc.x + shift - camera.x) * z - pillW / 2);
-          const by = Math.floor((bc.y - camera.y) * z) - 24;
-          if (bx < -pillW || bx > camera.viewportW + pillW) continue;
+        for (const shift of tileWrapOffsets) {
+          const bx = Math.floor((bc.x + shift.x - camera.x) * z - pillW / 2);
+          const by = Math.floor((bc.y + shift.y - camera.y) * z) - 24;
+          if (bx < -pillW || bx > camera.viewportW + pillW || by < -pillH || by > camera.viewportH + pillH) continue;
           const bgAlpha = transparentArrows ? (isSelected ? 175 : 105) : 230;
           this.sdl.setDrawColor(14, 20, 30, bgAlpha);
           this.sdl.fillRect(bx, by, pillW, pillH);
@@ -1332,10 +1346,10 @@ export class ClientRenderer {
       const [or, og, ob] = settlerPreview.valid ? [118, 232, 165] : [245, 110, 118];
       for (const pt of settlerPreview.tiles) {
         const tl = hexToWorldTopLeft(pt.coord);
-        for (const shift of wrapShifts) {
-          const sx = Math.floor((tl.x + shift - camera.x) * z);
-          const sy = Math.floor((tl.y - camera.y) * z);
-          if (sx + tileW < 0 || sx > camera.viewportW) continue;
+        for (const shift of tileWrapOffsets) {
+          const sx = Math.floor((tl.x + shift.x - camera.x) * z);
+          const sy = Math.floor((tl.y + shift.y - camera.y) * z);
+          if (sx + tileW < 0 || sx > camera.viewportW || sy + tileH < 0 || sy > camera.viewportH) continue;
           this.drawHexOutline(sx, sy, z, or, og, ob, pt.isCenter ? 235 : 145);
           if (pt.known && z >= 0.65) {
             const yStr = `${pt.food}/${pt.shields}/${pt.trade}`;
@@ -1356,10 +1370,10 @@ export class ClientRenderer {
     if (!anyModalOpen) {
       if (controller.hoveredHex) {
         const tl = hexToWorldTopLeft(controller.hoveredHex);
-        for (const shift of wrapShifts) {
-          const sx = Math.floor((tl.x + shift - camera.x) * z);
-          const sy = Math.floor((tl.y - camera.y) * z);
-          if (sx + tileW < 0 || sx > camera.viewportW) continue;
+        for (const shift of tileWrapOffsets) {
+          const sx = Math.floor((tl.x + shift.x - camera.x) * z);
+          const sy = Math.floor((tl.y + shift.y - camera.y) * z);
+          if (sx + tileW < 0 || sx > camera.viewportW || sy + tileH < 0 || sy > camera.viewportH) continue;
           this.drawHexOutline(sx, sy, z, 255, 245, 140, 200);
         }
       }
@@ -1369,13 +1383,13 @@ export class ClientRenderer {
         for (const step of controller.hoverPath) {
           const tl = hexToWorldTopLeft(step);
           const center = hexToWorldCenter(step);
-          for (const shift of wrapShifts) {
-            const cx = (center.x + shift - camera.x) * z;
-            const cy = (center.y - camera.y) * z;
-            if (cx < 0 || cx > camera.viewportW) continue;
+          for (const shift of tileWrapOffsets) {
+            const cx = (center.x + shift.x - camera.x) * z;
+            const cy = (center.y + shift.y - camera.y) * z;
+            if (cx < 0 || cx > camera.viewportW || cy < 0 || cy > camera.viewportH) continue;
             if (stepSprite) {
-              const sx = Math.floor((tl.x + shift - camera.x) * z);
-              const sy = Math.floor((tl.y - camera.y) * z);
+              const sx = Math.floor((tl.x + shift.x - camera.x) * z);
+              const sy = Math.floor((tl.y + shift.y - camera.y) * z);
               this.sdl.setTextureColorMod(stepSprite.tex, 255, 255, 255);
               this.sdl.drawTexture(
                 stepSprite.tex,
@@ -1421,9 +1435,9 @@ export class ClientRenderer {
               : marker.kind === "bombard"
                 ? [[92, 58, 24], [245, 195, 95], [255, 240, 195]]
                 : [[38, 60, 96], [235, 205, 120], [255, 242, 185]];
-        for (const shift of wrapShifts) {
-          const mx = Math.floor((mc.x + shift - camera.x) * z) - 28;
-          const my = Math.floor((mc.y - camera.y) * z) - 34;
+        for (const shift of tileWrapOffsets) {
+          const mx = Math.floor((mc.x + shift.x - camera.x) * z) - 28;
+          const my = Math.floor((mc.y + shift.y - camera.y) * z) - 34;
           if (mx < -60 || mx > camera.viewportW + 60 || my < TOP_BAR_H || my > camera.viewportH - BOTTOM_BAR_H) continue;
           drawPillBadge(this.sdl, mx, my, marker.label, bg, border, txt, this.drawText);
         }

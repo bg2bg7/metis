@@ -286,8 +286,11 @@ async function main(): Promise<void> {
   const launchTournament = (cfg: TournamentConfig): TournamentController => {
     const t = new TournamentController(cfg);
     const v = t.getCurrentView();
-    const firstUnit = v.units.find((u) => u.ownerId === v.self.id) ?? v.units[0];
-    if (firstUnit) camera.centerOn({ col: firstUnit.col, row: firstUnit.row }, v.topology);
+    camera.zoom = 0.45;
+    camera.centerOn(
+      { col: Math.floor(v.topology.width / 2), row: Math.floor(v.topology.height / 2) },
+      v.topology,
+    );
     return t;
   };
 
@@ -406,6 +409,7 @@ async function main(): Promise<void> {
         uiW,
         uiH,
         renderer.empireModal,
+        scale,
       );
       if (tres.quit) {
         cleanupAndExit();

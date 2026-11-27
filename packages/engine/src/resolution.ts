@@ -824,6 +824,9 @@ export function resolveTurn(
     const p = state.players.get(pid)!;
     if (p.alive) recomputePlayerVision(state, pid);
   }
+  if (state.players.has(0)) {
+    recomputePlayerVision(state, 0);
+  }
   checkFirstContacts(state, events);
 
   state.turn += 1;

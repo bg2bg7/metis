@@ -17,6 +17,7 @@ import {
 } from "@arete/engine";
 import type { PlayerAgent } from "@arete/protocol";
 import {
+  BARBARIAN_PLAYER_ID,
   DEFAULT_DIFFICULTY,
   DIFFICULTY_PRESETS,
   LEADERS,
@@ -32,17 +33,18 @@ import { EmpireModalState, type EmpireModalRenderer } from "./empire-modal";
 import type { Camera } from "./hex-projection";
 import { getMinimapRect, minimapPixelToHex } from "./minimap";
 import {
-  SDLK_DOWN,
+  SDLK_A,
+  SDLK_D,
   SDLK_ESCAPE,
+  SDLK_F,
   SDLK_F9,
-  SDLK_LEFT,
   SDLK_N,
   SDLK_O,
   SDLK_RIGHT,
   SDLK_S,
   SDLK_SPACE,
   SDLK_TAB,
-  SDLK_UP,
+  SDLK_W,
   type Sdl3Context,
   type SdlEvent,
 } from "./sdl3";
@@ -77,6 +79,7 @@ export type TournamentHudHit =
   | { readonly kind: "cycle_speed" }
   | { readonly kind: "set_pov"; readonly pov: TournamentPov }
   | { readonly kind: "toggle_omniscient" }
+  | { readonly kind: "toggle_observer_fog" }
   | { readonly kind: "toggle_graphs" }
   | { readonly kind: "save_replay" }
   | { readonly kind: "exit" };
@@ -110,7 +113,9 @@ export class TournamentController {
 
   pov: TournamentPov;
   private lastCivPov: number;
-  playing = true;
+  /** When in Omniscient ("observer") POV, restricts vision to the union of all players' fog of war (default ON). */
+  observerFogOfWar = true;
+  playing = false;
   speed: TournamentSpeed = 1;
   statusMessage = "";
 
@@ -170,23 +175,28 @@ export class TournamentController {
     }
 
     const firstCiv = this.state.playerOrder[0] ?? 1;
-    this.pov = firstCiv;
+    this.pov = "observer";
     this.lastCivPov = firstCiv;
-    this.statusMessage = `AI Tournament (${slotCount} civs, ${DIFFICULTY_PRESETS[difficulty].name}) — Live`;
+    this.statusMessage = `AI Tournament (${slotCount} civs, ${DIFFICULTY_PRESETS[difficulty].name}) — Paused [Space to Play]`;
   }
 
   getCurrentView(): PlayerView {
     if (this.pov === "observer") {
-      return buildObserverView(this.state);
+      return buildObserverView(this.state, undefined, this.observerFogOfWar);
     }
     if (this.state.players.has(this.pov)) {
       return buildPlayerView(this.state, this.pov);
     }
-    return buildObserverView(this.state);
+    return buildObserverView(this.state, undefined, this.observerFogOfWar);
   }
 
   getAvailablePovs(): TournamentPov[] {
-    return [...this.state.playerOrder, "observer"];
+    const povs: TournamentPov[] = [...this.state.playerOrder];
+    if (this.state.players.has(BARBARIAN_PLAYER_ID)) {
+      povs.push(BARBARIAN_PLAYER_ID);
+    }
+    povs.push("observer");
+    return povs;
   }
 
   setPov(pov: TournamentPov): void {
@@ -206,6 +216,13 @@ export class TournamentController {
     if (this.pov === "observer") {
       this.pov = this.lastCivPov;
     } else {
+      this.pov = "observer";
+    }
+  }
+
+  toggleObserverFog(): void {
+    this.observerFogOfWar = !this.observerFogOfWar;
+    if (this.pov !== "observer") {
       this.pov = "observer";
     }
   }
@@ -305,6 +322,9 @@ export class TournamentController {
       case "toggle_omniscient":
         this.toggleOmniscient();
         return { exit: false };
+      case "toggle_observer_fog":
+        this.toggleObserverFog();
+        return { exit: false };
       case "toggle_graphs":
         if (this.empireModal.open) this.empireModal.close();
         else this.empireModal.openTo("graphs");
@@ -328,6 +348,7 @@ export class TournamentController {
     uiW: number,
     uiH: number,
     empireModal?: EmpireModalRenderer,
+    uiScale = 1.0,
   ): { quit: boolean; exitTournament: boolean } {
     const view = this.getCurrentView();
     const miniRect = getMinimapRect(uiW, uiH, TOURNAMENT_BOTTOM_BAR_H);
@@ -358,28 +379,39 @@ export class TournamentController {
         continue;
       }
 
-      if (ev.type === "key_down" && !ev.repeat) {
-        if (ev.key === SDLK_ESCAPE) {
-          return { quit: false, exitTournament: true };
-        } else if (ev.key === SDLK_F9) {
-          this.empireModal.openTo("graphs");
-        } else if (ev.key === SDLK_SPACE) {
-          this.togglePlay();
-        } else if (ev.key === SDLK_RIGHT || ev.key === SDLK_N) {
-          this.playing = false;
-          this.stepTurn();
-        } else if (ev.key === SDLK_TAB) {
-          this.cyclePov();
-        } else if (ev.key === SDLK_O) {
-          this.toggleOmniscient();
-        } else if (ev.key === SDLK_S) {
-          this.handleHit({ kind: "save_replay" });
-        } else if (ev.key === SDLK_UP) {
-          camera.pan(0, -140, view.topology);
-        } else if (ev.key === SDLK_DOWN) {
+      if (ev.type === "key_down") {
+        // WASD pans the map (arrow keys are intentionally unbound from map movement)
+        if (ev.key === SDLK_W) {
           camera.pan(0, 140, view.topology);
-        } else if (ev.key === SDLK_LEFT) {
+          continue;
+        } else if (ev.key === SDLK_S) {
+          camera.pan(0, -140, view.topology);
+          continue;
+        } else if (ev.key === SDLK_A) {
+          camera.pan(140, 0, view.topology);
+          continue;
+        } else if (ev.key === SDLK_D) {
           camera.pan(-140, 0, view.topology);
+          continue;
+        }
+
+        if (!ev.repeat) {
+          if (ev.key === SDLK_ESCAPE) {
+            return { quit: false, exitTournament: true };
+          } else if (ev.key === SDLK_F9) {
+            this.empireModal.openTo("graphs");
+          } else if (ev.key === SDLK_SPACE) {
+            this.togglePlay();
+          } else if (ev.key === SDLK_RIGHT || ev.key === SDLK_N) {
+            this.playing = false;
+            this.stepTurn();
+          } else if (ev.key === SDLK_TAB) {
+            this.cyclePov();
+          } else if (ev.key === SDLK_O) {
+            this.toggleOmniscient();
+          } else if (ev.key === SDLK_F) {
+            this.toggleObserverFog();
+          }
         }
       } else if (ev.type === "mouse_wheel") {
         camera.zoomAt(ev.y > 0 ? 1.12 : 0.89, camera.viewportW / 2, camera.viewportH / 2, view.topology);
@@ -405,7 +437,7 @@ export class TournamentController {
           const miniHex = minimapPixelToHex(ev.x, ev.y, miniRect, view.topology);
           if (miniHex) camera.centerOn(miniHex, view.topology);
         } else if (this.draggingMap) {
-          camera.pan(-ev.dx / camera.zoom, -ev.dy / camera.zoom, view.topology);
+          camera.pan(ev.dx * uiScale, ev.dy * uiScale, view.topology);
         }
       }
     }
@@ -477,7 +509,9 @@ export class TournamentHudRenderer {
     const povPlayer = typeof tournament.pov === "number" ? state.players.get(tournament.pov) : null;
     const povBadge =
       tournament.pov === "observer"
-        ? "[OMNISCIENT — NO FOG]"
+        ? tournament.observerFogOfWar
+          ? "[OMNISCIENT — SHARED FOG]"
+          : "[OMNISCIENT — FULL MAP]"
         : `[FOG POV: ${povPlayer?.name ?? `Civ ${tournament.pov}`}]`;
 
     drawText(
@@ -531,7 +565,7 @@ export class TournamentHudRenderer {
     this.drawBtn(
       334,
       r1y,
-      126,
+      124,
       26,
       tournament.pov === "observer" ? "Omniscient: ON" : "Omniscient: OFF",
       tournament.pov === "observer" ? [92, 64, 136] : [34, 44, 66],
@@ -539,31 +573,53 @@ export class TournamentHudRenderer {
       { kind: "toggle_omniscient" },
       drawText,
     );
+    this.drawBtn(
+      466,
+      r1y,
+      114,
+      26,
+      tournament.observerFogOfWar ? "Fog [F]: ON" : "Fog [F]: OFF",
+      tournament.observerFogOfWar ? [42, 74, 96] : [58, 42, 68],
+      tournament.observerFogOfWar ? [125, 195, 235] : [180, 130, 210],
+      { kind: "toggle_observer_fog" },
+      drawText,
+    );
 
     if (tournament.statusMessage) {
-      drawText(tournament.statusMessage, 474, r1y + 5, 190, 210, 232, "small", {
-        maxWidth: Math.max(80, viewportW - 490),
+      drawText(tournament.statusMessage, 592, r1y + 5, 190, 210, 232, "small", {
+        maxWidth: Math.max(80, viewportW - 608),
         shrinkToFit: true,
       });
     }
 
-    // Row 2: Per-civ Fog-of-War POV switcher chips
+    // Row 2: Per-civ Fog-of-War POV switcher chips (including Barbarians when enabled)
     const r2y = by + 40;
     drawText("POV [Tab]:", 12, r2y + 5, 175, 195, 222, "small");
+    const chipIds: number[] = [...state.playerOrder];
+    if (state.players.has(BARBARIAN_PLAYER_ID)) {
+      chipIds.push(BARBARIAN_PLAYER_ID);
+    }
     let px = 90;
-    const maxChipW = Math.min(132, Math.floor((viewportW - 110) / Math.max(1, state.playerOrder.length)) - 6);
-    for (const pid of state.playerOrder) {
+    const maxChipW = Math.min(132, Math.floor((viewportW - 110) / Math.max(1, chipIds.length)) - 6);
+    for (const pid of chipIds) {
       const p = state.players.get(pid);
       if (!p) continue;
+      const isBarb = pid === BARBARIAN_PLAYER_ID;
       const active = tournament.pov === pid;
-      const natColor = p.nationId ? NATIONS[p.nationId].color : ([110, 155, 220] as const);
-      const shortName = p.nationId ? NATIONS[p.nationId].name : p.name;
+      const natColor = isBarb
+        ? ([198, 46, 54] as const)
+        : p.nationId
+          ? NATIONS[p.nationId].color
+          : ([110, 155, 220] as const);
+      const shortName = isBarb ? "Barbarians" : p.nationId ? NATIONS[p.nationId].name : p.name;
       const label = p.alive ? shortName : `${shortName} (X)`;
       const bg: [number, number, number] = active
         ? [Math.min(255, Math.floor(natColor[0] * 0.55)), Math.min(255, Math.floor(natColor[1] * 0.55)), Math.min(255, Math.floor(natColor[2] * 0.55))]
-        : p.alive
-          ? [28, 36, 54]
-          : [36, 26, 30];
+        : isBarb
+          ? [52, 24, 28]
+          : p.alive
+            ? [28, 36, 54]
+            : [36, 26, 30];
       const border: [number, number, number] = active
         ? [255, 232, 145]
         : [natColor[0], natColor[1], natColor[2]];

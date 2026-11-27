@@ -4,12 +4,12 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { dlopen, FFIType } from "bun:ffi";
 import { parseReplayLog, verifyReplayLog } from "@arete/engine";
-import { DEFAULT_MAPGEN_PARAMS } from "@arete/shared";
+import { BARBARIAN_PLAYER_ID, DEFAULT_MAPGEN_PARAMS } from "@arete/shared";
 import { HexemplioAtlas } from "../src/atlas";
 import { Camera } from "../src/hex-projection";
 import { LobbyController } from "../src/lobby-screen";
 import { ClientRenderer } from "../src/renderer";
-import { Sdl3Context, SDLK_F9, SDLK_O, SDLK_SPACE, SDLK_TAB } from "../src/sdl3";
+import { Sdl3Context, SDLK_D, SDLK_F9, SDLK_LEFT, SDLK_O, SDLK_SPACE, SDLK_TAB, SDLK_UP, SDLK_W } from "../src/sdl3";
 import { TournamentController } from "../src/tournament-mode";
 
 function createHeadlessSdl(): Sdl3Context {
@@ -64,21 +64,29 @@ describe("AI Tournament Mode", () => {
         saveDir: tmpDir,
       });
 
-      // Starts in Civ 1 strict fog-of-war POV (must have unknown tiles)
+      // Starts paused in Omniscient mode with Shared Fog of War ON by default
+      expect(t.playing).toBe(false);
+      expect(t.pov).toBe("observer");
+      expect(t.observerFogOfWar).toBe(true);
+
+      // Shared fog observer sees ALL players' starting areas while keeping unexplored tiles unknown
+      const sharedFogView = t.getCurrentView();
+      expect(sharedFogView.tiles.some((tile) => tile.visibility === "unknown")).toBe(true);
+      expect(sharedFogView.units.some((u) => u.ownerId === 1)).toBe(true);
+      expect(sharedFogView.units.some((u) => u.ownerId === 2)).toBe(true);
+
+      // Toggle Fog OFF -> full omniscient map (zero unknown tiles)
+      t.toggleObserverFog();
+      expect(t.observerFogOfWar).toBe(false);
+      const fullObsView = t.getCurrentView();
+      expect(fullObsView.tiles.every((tile) => tile.visibility === "visible")).toBe(true);
+
+      // Toggle Omniscient OFF -> switches to Civ 1 strict fog-of-war POV
+      t.toggleOmniscient();
       expect(t.pov).toBe(1);
       const civ1View = t.getCurrentView();
       expect(civ1View.self.id).toBe(1);
       expect(civ1View.tiles.some((tile) => tile.visibility === "unknown")).toBe(true);
-
-      // Switch to Omniscient -> zero unknown tiles
-      t.toggleOmniscient();
-      expect(t.pov).toBe("observer");
-      const obsView = t.getCurrentView();
-      expect(obsView.tiles.every((tile) => tile.visibility === "visible")).toBe(true);
-
-      // Toggle back to Civ 1 fog POV
-      t.toggleOmniscient();
-      expect(t.pov).toBe(1);
 
       // Cycle POV to Civ 2
       t.cyclePov();
@@ -128,7 +136,7 @@ describe("AI Tournament Mode", () => {
       t.stepTurn();
       renderer.renderTournament(t, camera, 1.0);
 
-      // Exercise keyboard controls: Space (pause), Tab (cycle POV), O (omniscient), F9 (graphs)
+      // Exercise keyboard controls: Space (play), Tab (cycle POV -> 1), O (omniscient), F9 (graphs)
       const r1 = t.processEvents(
         [
           { type: "key_down", key: SDLK_SPACE, repeat: false },
@@ -143,11 +151,97 @@ describe("AI Tournament Mode", () => {
         renderer.empireModal,
       );
       expect(r1.quit).toBe(false);
-      expect(t.playing).toBe(false);
+      expect(t.playing).toBe(true);
       expect(t.pov).toBe("observer");
       expect(t.empireModal.open).toBe(true);
 
       renderer.renderTournament(t, camera, 1.0);
+    } finally {
+      renderer.destroy();
+      atlas.destroy();
+      sdl.destroy();
+    }
+  });
+
+  test("supports Barbarian POV with live vision, WASD-only keyboard pan (arrow keys unbound), and 1:1 map drag", () => {
+    const sdl = createHeadlessSdl();
+    const atlas = new HexemplioAtlas(sdl, resolve(import.meta.dir, "../../../assets/hexemplio"));
+    const renderer = new ClientRenderer(sdl, atlas);
+    const camera = new Camera(1280, 720);
+    try {
+      const t = new TournamentController({
+        seed: 2026,
+        width: 24,
+        height: 16,
+        wrapX: true,
+        mapGen: DEFAULT_MAPGEN_PARAMS,
+        maxTurns: 40,
+        barbarians: true,
+        difficulty: "prince",
+        slots: [{}, {}],
+      });
+      // Advance 3 turns so early wild animals spawn and Barbarian vision updates
+      t.stepTurn();
+      t.stepTurn();
+      t.stepTurn();
+
+      expect(t.getAvailablePovs()).toContain(BARBARIAN_PLAYER_ID);
+      t.setPov(BARBARIAN_PLAYER_ID);
+      const barbView = t.getCurrentView();
+      expect(barbView.self.id).toBe(BARBARIAN_PLAYER_ID);
+      expect(barbView.tiles.some((tile) => tile.visibility === "visible")).toBe(true);
+      renderer.renderTournament(t, camera, 1.0);
+
+      // Position camera in interior and verify arrow keys do NOT pan, while WASD does
+      camera.centerOn({ col: 12, row: 8 }, barbView.topology);
+      const startX = camera.x;
+      const startY = camera.y;
+      t.processEvents(
+        [
+          { type: "key_down", key: SDLK_UP, repeat: false },
+          { type: "key_down", key: SDLK_LEFT, repeat: false },
+        ],
+        camera,
+        renderer.tournamentHud,
+        1280,
+        720,
+        renderer.empireModal,
+        1.0,
+      );
+      expect(camera.x).toBe(startX);
+      expect(camera.y).toBe(startY);
+
+      t.processEvents(
+        [
+          { type: "key_down", key: SDLK_W, repeat: false },
+          { type: "key_down", key: SDLK_D, repeat: false },
+        ],
+        camera,
+        renderer.tournamentHud,
+        1280,
+        720,
+        renderer.empireModal,
+        1.0,
+      );
+      expect(camera.y).toBeLessThan(startY);
+      expect(camera.x).toBeGreaterThan(startX);
+
+      // Verify mouse drag pulls the map 1:1 (dragging cursor right decreases camera.x)
+      const beforeDragX = camera.x;
+      t.processEvents(
+        [
+          { type: "mouse_down", button: 1, x: 500, y: 350 },
+          { type: "mouse_motion", x: 550, y: 350, dx: 50, dy: 0, buttons: 1 },
+          { type: "mouse_up", button: 1, x: 550, y: 350 },
+        ],
+        camera,
+        renderer.tournamentHud,
+        1280,
+        720,
+        renderer.empireModal,
+        1.0,
+      );
+      expect(camera.x).toBeLessThan(beforeDragX);
     } finally {
       renderer.destroy();
       atlas.destroy();

@@ -530,27 +530,86 @@ export function buildPlayerView(state: GameState, playerId: number): PlayerView 
 }
 
 /**
- * Builds an omniscient (no fog-of-war) `PlayerView` strictly for the Replay Viewer.
+ * Builds an observer `PlayerView` strictly for the Replay Viewer and AI Tournament Mode.
+ * When `combinedFog` is true, visibility is the union of all non-barbarian players' vision
+ * (`unknown` / `fogged` / `visible`), hiding units on non-visible tiles and unseen cities.
  * Must NEVER be sent to live game clients or AI bots.
  */
-export function buildObserverView(state: GameState, focusPlayerId?: number): PlayerView {
+export function buildObserverView(state: GameState, focusPlayerId?: number, combinedFog = false): PlayerView {
   const focusId =
     focusPlayerId !== undefined && state.players.has(focusPlayerId)
       ? focusPlayerId
       : (state.playerOrder[0] ?? 1);
   const base = buildPlayerView(state, focusId);
 
-  const tiles: TileView[] = state.tiles.map((tile) => ({
-    col: tile.col,
-    row: tile.row,
-    visibility: "visible",
-    terrain: tile.terrain,
-    resource: tile.resource,
-    extras: [...tile.extras],
-    ownerId: tile.ownerId,
-  }));
+  let combinedLevels: Uint8Array | null = null;
+  if (combinedFog) {
+    combinedLevels = new Uint8Array(state.tiles.length);
+    for (const pid of state.playerOrder) {
+      const p = state.players.get(pid);
+      if (!p || p.isBarbarian) continue;
+      const lvls = p.vision.levels;
+      for (let i = 0; i < combinedLevels.length; i++) {
+        const l = lvls[i] ?? 0;
+        if (l > combinedLevels[i]!) combinedLevels[i] = l;
+      }
+    }
+  }
+
+  const tiles: TileView[] = state.tiles.map((tile, idx) => {
+    if (!combinedLevels) {
+      return {
+        col: tile.col,
+        row: tile.row,
+        visibility: "visible",
+        terrain: tile.terrain,
+        resource: tile.resource,
+        extras: [...tile.extras],
+        ownerId: tile.ownerId,
+      };
+    }
+    const lvl = combinedLevels[idx] ?? 0;
+    if (lvl === 0) {
+      return { col: tile.col, row: tile.row, visibility: "unknown" };
+    }
+    if (lvl === 2) {
+      return {
+        col: tile.col,
+        row: tile.row,
+        visibility: "visible",
+        terrain: tile.terrain,
+        resource: tile.resource,
+        extras: [...tile.extras],
+        ownerId: tile.ownerId,
+      };
+    }
+    // lvl === 1 (fogged): pull memory snapshot from any normal player who has explored this tile
+    let memSnap = null;
+    for (const pid of state.playerOrder) {
+      const p = state.players.get(pid);
+      const m = p?.vision.memory.get(idx);
+      if (m) {
+        memSnap = m;
+        break;
+      }
+    }
+    return {
+      col: tile.col,
+      row: tile.row,
+      visibility: "fogged",
+      terrain: memSnap?.terrain ?? tile.terrain,
+      resource: memSnap ? memSnap.resource : tile.resource,
+      extras: memSnap ? [...memSnap.extras] : [...tile.extras],
+      ownerId: memSnap ? memSnap.ownerId : tile.ownerId,
+    };
+  });
 
   const cities: CityView[] = [...state.cities.values()]
+    .filter((city) => {
+      if (!combinedLevels) return true;
+      const idx = hexToIndex(city, state.topology);
+      return (combinedLevels[idx] ?? 0) >= 1;
+    })
     .sort((a, b) => a.id - b.id)
     .map((city) => ({
       id: city.id,
@@ -596,6 +655,11 @@ export function buildObserverView(state: GameState, focusPlayerId?: number): Pla
     }));
 
   const units: UnitView[] = [...state.units.values()]
+    .filter((unit) => {
+      if (!combinedLevels) return true;
+      const idx = hexToIndex(unit, state.topology);
+      return (combinedLevels[idx] ?? 0) === 2;
+    })
     .sort((a, b) => a.id - b.id)
     .map((unit) => ({
       id: unit.id,

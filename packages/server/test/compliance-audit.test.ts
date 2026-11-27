@@ -85,6 +85,13 @@ describe("Pre-1.0 Codebase Compliance & Performance Guardrails", () => {
     }
   });
 
+  it("keeps authoritative GameState out of @metis/client-sdl", () => {
+    const forbidden = /\b(GameState|createGameState|deserializeGameState|resolveTurn|ReplaySession)\b|\.getState\s*\(/;
+    for (const file of walkTsFiles(join(PACKAGES_DIR, "client-sdl", "src"))) {
+      expect(forbidden.test(readFileSync(file, "utf8"))).toBe(false);
+    }
+  });
+
   it("preserves SDL3 NEAREST scale mode, balanced clip rects, and license/credits files", () => {
     expect(existsSync(join(REPO_ROOT, "LICENSE"))).toBe(true);
     expect(existsSync(join(REPO_ROOT, "assets/hexemplio/CREDITS.txt"))).toBe(true);

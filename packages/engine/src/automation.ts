@@ -412,7 +412,7 @@ function reconstructPathArr(
 /**
  * Deterministic, strictly fog-safe Auto-Explore planner.
  * - Uses movement-cost-weighted search over explored passable tiles
- * - Prioritizes Goody Huts (for land units) and high-reveal frontier tiles based on `visionRadius`
+ * - Prioritizes high-reveal frontier tiles based on `visionRadius`
  * - Spreads multiple explorers apart using `reservedTargets`
  * - Avoids visible hostile units
  */

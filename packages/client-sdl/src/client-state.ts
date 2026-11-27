@@ -513,9 +513,6 @@ export class ClientController {
             this.statusMessage = `Global Warming! ${ev.changedTiles} tiles degraded.`;
           } else if (ev.type === "nuclear_winter") {
             this.statusMessage = `Nuclear Winter! ${ev.changedTiles} tiles cooled.`;
-          } else if (ev.type === "city_disaster" && ev.ownerId === this.playerId) {
-            cueSfx("error");
-            this.statusMessage = ev.detail;
           } else if (ev.type === "barbarian_ransom" && ev.playerId === this.playerId) {
             cueSfx("complete");
             this.statusMessage = `Captured Barbarian Leader for ${ev.gold}g ransom!`;

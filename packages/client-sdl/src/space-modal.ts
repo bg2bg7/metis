@@ -15,7 +15,7 @@ export interface SpaceModalHitBox {
 }
 
 /**
- * Pure SDL3 renderer + hit-tester for the Spaceship & Victory Status modal (`[L]`).
+ * Pure SDL3 renderer + hit-tester for the Spaceship & Victory Status modal (`[F6]`).
  */
 export class SpaceModalRenderer {
   private readonly sdl: Sdl3Context;

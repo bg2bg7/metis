@@ -20,7 +20,6 @@ const BASE_CONFIG: GameConfig = {
   turnMode: "wego",
   maxTurns: 30,
   barbarians: false,
-  disasters: false,
 };
 
 function makeTwoPlayerState(): GameState {

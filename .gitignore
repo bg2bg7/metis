@@ -8,3 +8,5 @@ build/
 coverage/
 saves/*.metis-save.json
 saves/*.metis-replay.json
+!saves/demo.metis-replay.json
+!saves/demo.metis-save.json

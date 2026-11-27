@@ -13,6 +13,7 @@ import {
 } from "@metis/shared";
 import type { TurnHistoryRecord } from "./analytics";
 import {
+  compareAscii,
   hashGameState,
   type CityGovernorFocus,
   type CitySpecialists,
@@ -261,7 +262,7 @@ export function serializeGameState(state: GameState, savedAt = new Date().toISOS
     }));
 
   const diplomacy: [string, DiplomaticRelation][] = [...state.diplomacy.entries()]
-    .sort((a, b) => a[0].localeCompare(b[0]))
+    .sort((a, b) => compareAscii(a[0], b[0]))
     .map(([k, v]) => [
       k,
       {
@@ -283,7 +284,7 @@ export function serializeGameState(state: GameState, savedAt = new Date().toISOS
     }));
 
   const builtWonders: [BuildingId, { cityId: number; ownerId: number }][] = [...state.builtWonders.entries()]
-    .sort((a, b) => a[0].localeCompare(b[0]))
+    .sort((a, b) => compareAscii(a[0], b[0]))
     .map(([id, info]) => [id, { cityId: info.cityId, ownerId: info.ownerId }]);
 
   return {

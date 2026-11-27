@@ -1,7 +1,6 @@
 import type {
   AttitudeBreakdown,
   BuildingId,
-  CityDisasterKind,
   DifficultyId,
   GovernmentId,
   HexCoord,
@@ -361,10 +360,7 @@ export interface GameConfig {
   readonly victoryCulture?: boolean;
   readonly victoryScore?: boolean;
   readonly barbarians?: boolean;
-  readonly disasters?: boolean;
   readonly globalWarming?: boolean;
-  /** Freeciv disaster frequency multiplier (default 10). */
-  readonly disasterFrequency?: number;
   /** Optional Milestone 9 map generation parameters (defaults to Pangaea + normal/balanced presets). */
   readonly mapGen?: Partial<MapGenParams>;
   /** Optional Milestone 13 AI difficulty tier (defaults to "prince"). */
@@ -472,8 +468,6 @@ export interface CityEconomySummary {
   readonly inDisorder: boolean;
   /** Net city pollution chance per turn (0..100). */
   readonly pollution: number;
-  /** Plague chance per turn in tenths of a percent (0..1000). */
-  readonly plagueRiskPct: number;
 }
 
 export interface TradeRouteView {
@@ -675,7 +669,6 @@ export type GameEvent =
   | { readonly type: "tile_pillaged"; readonly coord: HexCoord; readonly extra: TileExtraId; readonly pillagerId: number }
   | { readonly type: "barbarian_uprising"; readonly coord: HexCoord; readonly count: number; readonly isSea: boolean }
   | { readonly type: "barbarian_ransom"; readonly playerId: number; readonly gold: number; readonly coord: HexCoord }
-  | { readonly type: "city_disaster"; readonly cityId: number; readonly ownerId: number; readonly coord: HexCoord; readonly kind: CityDisasterKind; readonly detail: string }
   | { readonly type: "player_eliminated"; readonly playerId: number }
   | { readonly type: "turn_started"; readonly turn: number }
   | { readonly type: "game_over"; readonly winnerId: number | null; readonly winnerIds: readonly number[]; readonly victoryType: VictoryType | null };
@@ -702,6 +695,14 @@ export function resolveTopologyFromConfig(config: GameConfig): MapTopology {
 }
 
 /**
+ * Locale-independent ASCII comparator for deterministic sorts.
+ * Host locale/ICU differences must never influence simulation hashes or save artifacts.
+ */
+export function compareAscii(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+/**
  * Computes a deterministic 32-bit FNV-1a hash of the authoritative game state.
  * Used to verify bit-identical determinism across runs and replays.
  */
@@ -724,9 +725,7 @@ export function hashGameState(state: GameState): string {
     state.config.victoryCulture === false ? 0 : 1,
     state.config.victoryScore === false ? 0 : 1,
     state.config.barbarians === false ? 0 : 1,
-    state.config.disasters === false ? 0 : 1,
     state.config.globalWarming === false ? 0 : 1,
-    state.config.disasterFrequency ?? 10,
   ].join(",");
   const shapeTag = mg.worldShape !== "cylindrical" ? `/${mg.worldShape}` : "";
   const hexTag = state.topology.hexRadius ? `|HEX:${state.topology.hexRadius}:${state.topology.hexWrap ? 1 : 0}` : "";
@@ -779,7 +778,7 @@ export function hashGameState(state: GameState): string {
     mix(`|tr:${tr.id},${tr.fromPlayerId}->${tr.toPlayerId}@${tr.createdTurn}[${cl}]`);
   }
 
-  const sortedWonders = [...state.builtWonders.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+  const sortedWonders = [...state.builtWonders.entries()].sort((a, b) => compareAscii(a[0], b[0]));
   for (const [bId, info] of sortedWonders) {
     mix(`|w:${bId}=${info.ownerId}@${info.cityId}`);
   }

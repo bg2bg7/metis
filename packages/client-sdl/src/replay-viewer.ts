@@ -1,10 +1,5 @@
-import {
-  buildObserverView,
-  buildPlayerView,
-  ReplaySession,
-  type GameReplayLog,
-  type PlayerView,
-} from "@metis/engine";
+import type { GameReplayLog, PlayerView } from "@metis/engine";
+import { ReplaySpectator, type ReplayPov } from "@metis/server";
 import type { DrawTextFn } from "./city-modal";
 import { EmpireModalState, type EmpireModalRenderer } from "./empire-modal";
 import type { Camera } from "./hex-projection";
@@ -25,7 +20,7 @@ import {
   type SdlEvent,
 } from "./sdl3";
 
-export type ReplayPov = "observer" | number;
+export type { ReplayPov };
 
 export type ReplayHudHit =
   | { readonly kind: "first" }
@@ -50,13 +45,13 @@ export const REPLAY_TOP_BAR_H = 42;
 export const REPLAY_BOTTOM_BAR_H = 74;
 
 /**
- * Interactive Replay Viewer state controller wrapping `ReplaySession`.
+ * Interactive Replay Viewer state controller wrapping `ReplaySpectator`.
  * Supports stepping forward/backward, auto-play with speed control,
  * switching between Omniscient Observer and any Player's fog-of-war POV,
  * and live `hashGameState()` checkpoint verification.
  */
 export class ReplayViewerController {
-  readonly session: ReplaySession;
+  readonly session: ReplaySpectator;
   readonly sourceLabel: string;
   readonly empireModal = new EmpireModalState();
   pov: ReplayPov = "observer";
@@ -66,23 +61,16 @@ export class ReplayViewerController {
   private dragging = false;
 
   constructor(log: GameReplayLog, sourceLabel = "Replay") {
-    this.session = new ReplaySession(log);
+    this.session = new ReplaySpectator(log);
     this.sourceLabel = sourceLabel;
   }
 
   getCurrentView(): PlayerView {
-    const state = this.session.getState();
-    if (this.pov === "observer") {
-      return buildObserverView(state);
-    }
-    if (state.players.has(this.pov)) {
-      return buildPlayerView(state, this.pov);
-    }
-    return buildObserverView(state);
+    return this.session.getView(this.pov);
   }
 
-  getAvailablePovs(): ReplayPov[] {
-    return ["observer", ...this.session.getState().playerOrder];
+  getAvailablePovs(): readonly ReplayPov[] {
+    return this.session.getAvailablePovs();
   }
 
   cyclePov(): void {
@@ -295,7 +283,8 @@ export class ReplayHudRenderer {
     this.hitBoxes = [];
     const sdl = this.sdl;
     const session = replay.session;
-    const state = session.getState();
+    const view = replay.getCurrentView();
+    const turn = session.getTurn();
 
     // Top Bar
     sdl.setDrawColor(16, 22, 34, 240);
@@ -304,7 +293,7 @@ export class ReplayHudRenderer {
     sdl.drawLine(0, REPLAY_TOP_BAR_H, viewportW, REPLAY_TOP_BAR_H);
 
     drawText(
-      `REPLAY | Step ${session.getStepIndex()}/${session.getTotalSteps()} (Turn ${state.turn})`,
+      `REPLAY | Step ${session.getStepIndex()}/${session.getTotalSteps()} (Turn ${turn})`,
       14,
       11,
       250,
@@ -407,7 +396,7 @@ export class ReplayHudRenderer {
     const povLabel =
       replay.pov === "observer"
         ? "POV: Omniscient"
-        : `POV: ${state.players.get(replay.pov)?.name ?? `Player ${replay.pov}`}`;
+        : `POV: ${view.players.find((p) => p.id === replay.pov)?.name ?? `Player ${replay.pov}`}`;
     drawText(
       `${povLabel}  |  [Left/Right] Step  [Space] Play  [Tab] Switch POV  [Drag/WASD] Pan`,
       bx + 84,

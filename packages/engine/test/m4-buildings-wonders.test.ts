@@ -28,7 +28,7 @@ function stepTurn(state: GameState) {
 
 function setupCityGame(seed = 202) {
   const state = createGameState(
-    { seed, width: 12, height: 10, wrapX: true, wrapY: false, turnMode: "wego", maxTurns: 100, disasters: false },
+    { seed, width: 12, height: 10, wrapX: true, wrapY: false, turnMode: "wego", maxTurns: 100 },
     [
       { id: 1, name: "P1", isBot: false },
       { id: 2, name: "P2", isBot: false },
@@ -314,7 +314,7 @@ describe("Milestone 4 Buildings, Wonders, Rush-Buying & Unit Upgrades", () => {
 
   test("pivots losing cities in a Great Wonder race to another Great Wonder (preserving shields) and emits wonder_race_lost", () => {
     const state = createGameState(
-      { seed: 404, width: 12, height: 10, wrapX: true, wrapY: false, turnMode: "wego", maxTurns: 100, disasters: false, barbarians: false },
+      { seed: 404, width: 12, height: 10, wrapX: true, wrapY: false, turnMode: "wego", maxTurns: 100, barbarians: false },
       [
         { id: 1, name: "P1", isBot: false },
         { id: 2, name: "P2", isBot: false },

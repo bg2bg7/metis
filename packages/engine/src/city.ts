@@ -873,7 +873,6 @@ export function evaluateCity(state: GameState, city: CityState): CitySummary {
   const inDisorder = unhappy > happy;
   const celebrating = !inDisorder && city.size >= 3 && unhappy === 0 && happy >= Math.ceil(city.size / 2);
   const pollution = computeCityPollution(state, city, owner, shields);
-  const plagueRiskPct = 0;
 
   return {
     foodOutput: food,
@@ -904,7 +903,6 @@ export function evaluateCity(state: GameState, city: CityState): CitySummary {
     celebrating,
     inDisorder,
     pollution,
-    plagueRiskPct,
   };
 }
 

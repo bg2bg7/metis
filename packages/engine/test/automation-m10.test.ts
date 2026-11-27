@@ -31,7 +31,6 @@ function makeTestState(seed = 101) {
       turnMode: "wego",
       maxTurns: 40,
       barbarians: false,
-      disasters: false,
     },
     [
       { id: 1, name: "P1", isBot: false },

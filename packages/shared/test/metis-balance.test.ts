@@ -19,7 +19,7 @@ import {
 } from "../src/ruleset/index";
 
 describe("Milestone 8 — Metis Canonical Ruleset & Balance Pass", () => {
-  test("preserves complete entity catalog (87 techs, 14 terrains, 20 resources, 9 govs, 57 units, 73 buildings)", () => {
+  test("preserves complete entity catalog (87 techs, 14 terrains, 20 resources, 9 govs, 61 unit types, 73 buildings)", () => {
     expect(ALL_TECH_IDS.length).toBe(87);
     expect(Object.keys(TERRAINS).length).toBe(14);
     expect(TERRAINS.inaccessible.isImpassable).toBe(true);

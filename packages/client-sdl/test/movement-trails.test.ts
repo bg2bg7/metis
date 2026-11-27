@@ -242,8 +242,8 @@ describe("Trailing movement icons", () => {
     expect(p1.recentMovementTrails.find((t) => t.unitId === movable.id)).toBeUndefined();
   });
 
-  test("TournamentController exposes previous-turn movement trails in AI spectator mode", () => {
-    const tournament = new TournamentController({
+  test("TournamentController exposes previous-turn movement trails in AI spectator mode", async () => {
+    const tournament = await TournamentController.create({
       seed: 77,
       width: 24,
       height: 16,
@@ -258,8 +258,8 @@ describe("Trailing movement icons", () => {
     expect(tournament.getRecentMovementTrails()).toHaveLength(0);
 
     // Step a couple of turns so AI units move
-    tournament.stepTurn();
-    tournament.stepTurn();
+    await tournament.stepTurn();
+    await tournament.stepTurn();
 
     const observerView = tournament.getCurrentView();
     const trails = tournament.getRecentMovementTrails(observerView);

@@ -60,21 +60,7 @@ export const CULTURE_VICTORY_LEAD_PCT = 50;
 
 export const BASE_CITY_POLLUTION = -25;
 
-export const PLAGUE_MIN_CITY_SIZE = 5; // civ2civ3: cities with size > 4
-export const PLAGUE_POLLUTION_FACTOR = 50;
-export const PLAGUE_TRADE_INFECTION_PCT = 50;
-export const MEDICINE_HEALTH_PCT = 30;
-export const DISASTER_BASE_FREQUENCY = 10;
-
 export type VictoryType = "conquest" | "allied" | "space_race" | "culture" | "score";
-
-export type CityDisasterKind =
-  | "earthquake"
-  | "flood"
-  | "fire"
-  | "industrial_accident"
-  | "nuclear_accident"
-  | "plague";
 
 export const SPACESHIP_LIMITS = {
   structurals: 32,

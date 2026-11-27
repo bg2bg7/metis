@@ -12,7 +12,7 @@ It is not a clone of any one game. It takes Civ 2/3's rules, Civ 4's diplomacy a
 
 | Influence | What Metis takes from it |
 |---|---|
-| **Civ 2 / Civ 3 (via Freeciv `civ2civ3`)** | The whole ruleset: 87 techs, 14 terrains, 20 resources, 9 governments, 57 units, 73 buildings and wonders. It also takes the combat model (HP and firepower rounds, terrain, fortify and veteran multipliers), city radius, waste and corruption by distance, Zone of Control, and tile-based borders. Game rules are hardcoded in `packages/shared/src/ruleset/` rather than loaded from `.ruleset` files, and there is no modding layer. |
+| **Civ 2 / Civ 3 (via Freeciv `civ2civ3`)** | The whole ruleset: 87 techs, 14 terrains, 20 resources, 9 governments, 57 `civ2civ3` units plus 4 Wild Animals (61 unit types), 73 buildings and wonders. It also takes the combat model (HP and firepower rounds, terrain, fortify and veteran multipliers), city radius, waste and corruption by distance, Zone of Control, and tile-based borders. Game rules are hardcoded in `packages/shared/src/ruleset/` rather than loaded from `.ruleset` files, and there is no modding layer. |
 | **Civ 4** | Diplomacy with visible attitude modifiers, leaders with distinct personalities, and early-game Wild Animals that harass anyone outside their borders. |
 | **Civ 5** | Flat-top hex maps and **barbarian camps** that spawn raiders until someone clears them. |
 | **Dominions** | **WeGo** turns: every player plans in secret, then everything resolves at once. |
@@ -25,7 +25,7 @@ Content values are checked against the files in `/usr/share/freeciv/civ2civ3/`. 
 
 ### No killstack
 
-When a defender loses, only that unit dies, not every unit on its tile. Stacking is a real tradeoff, but no single bad fight wipes out an army. The exact outcome of a fight is computed with a dynamic-programming solver over Freeciv's HP and firepower rounds (`predictCombatOdds` in `engine/src/combat.ts`). The client uses it for odds tooltips, and the bots use it to decide whom to attack.
+When a defender loses, only that unit dies, not every unit on its tile. Stacking is a real tradeoff, but no single bad fight wipes out an army. A dynamic-programming solver over Freeciv's HP and firepower rounds computes the win probability (`predictCombatOdds` in `engine/src/combat.ts`), while combat itself resolves as stochastic rounds. The client shows odds with the fog-safe `estimateClientCombatOdds` (`client-state.ts`), and bots score attacks with `estimateViewCombatWinProb` (`bot/src/tactics.ts`); both work only from a `PlayerView`.
 
 ### WeGo: simultaneous turns
 
@@ -40,11 +40,12 @@ Every player, human or AI, is treated the same:
    4. **Movement and combat**, one step at a time across all units
    5. Special actions
    6. City founding and worker tasks
+   6b. Barbarian AI and uprisings
    7. Growth, wonders, upkeep, research, borders, and the turn increment
 
 Movement in phase 4 is interleaved. Every unit takes its first step, then every unit takes its second, and so on. The order within a step comes from a **seeded shuffle**, so ties are fair and the result can be replayed exactly. Multi-turn `standingOrder` paths continue automatically between turns.
 
-All randomness comes from `state.rng` and nothing uses `Math.random()`. `hashGameState()` hashes the whole game state, so the same seed and orders always give the same result. This makes replays verifiable and makes the AI testable.
+All randomness comes from `state.rng` and nothing uses `Math.random()`. `hashGameState()` hashes the simulation state (turn, RNG, map, players, cities, units, diplomacy, treaties, wonders, and telemetry), so the same seed and orders always give the same result. This makes replays verifiable and makes the AI testable.
 
 ### Zone of Control
 
@@ -54,11 +55,11 @@ A tile is in enemy ZoC if it is adjacent to a non-allied land military unit that
 
 A land unit cannot move **directly from one enemy-ZoC tile to another**, unless one of these holds:
 
-- it has `igZoc` (the "ignores ZoC" flag, held by Diplomats, Spies, Explorers, and Partisans),
+- it has `igZoc` (the "ignores ZoC" flag, held by Diplomats, Spies, Explorers, Partisans, and the Barbarian Leader),
 - it is leaving or entering a friendly or allied city,
 - the destination already holds a friendly or allied unit.
 
-The rule is applied consistently across the game. Movement resolution (`isMoveBlockedByZoc`), automated explore, work and connect modes, and the barbarian movement code all use it. In practice, pathfinding takes the extra edge-rule into account, and a planned path can be blocked mid-turn by a unit that was not there when you planned it.
+The rule is applied consistently across the game. Movement resolution uses `isMoveBlockedByZoc` (`engine/src/actions.ts`); automated explore, work, and connect modes use `isAutoStepBlockedByZoc` (`engine/src/automation.ts`); barbarian movement uses `isBarbMoveBlockedByZoc` (`engine/src/world-systems.ts`). Bot pathfinding passes a ZoC-aware `canStep` predicate (`bot/src/tactics.ts`). Client-planned paths do not, so they are re-checked at execution and can be blocked mid-turn by a unit that was not there when you planned it.
 
 ### Prediction: planning without peeking
 
@@ -86,7 +87,7 @@ Diplomacy is a mix of Freeciv's formal states and Civ 4's attitudes.
 | Shared war against a common enemy | Spies caught |
 | Open trade routes, embassies, shared vision | Close borders (friction from shared border tiles) |
 
-Each of the 24 leaders has dialogue for each tier.
+Each of the 24 leaders has dialogue for each of the five attitude tiers.
 
 Other design points:
 
@@ -102,7 +103,7 @@ Other design points:
 
 ### Hexes
 
-The map uses flat-top `odd-q` hexes with six neighbors (N, NE, SE, S, SW, NW), matching Hexemplio's 126×64 sprites. The map can wrap east to west. Cities work a 19-tile area. The map generator is seeded, so it also produces continents, rivers, biomes, resources, and balanced starts.
+The map uses flat-top `odd-q` hexes with six neighbors (N, NE, SE, S, SW, NW), matching Hexemplio's 126×64 sprites. It supports cylindrical east–west wrap, flat maps, and hexagonal all-wrap / ice-wall shapes (`WORLD_SHAPE_IDS`). Cities work a 19-tile area. The map generator is seeded, so it also produces continents, rivers, biomes, resources, and balanced starts.
 
 ---
 
@@ -112,19 +113,19 @@ The AI is a priority of this project. Two bots share one interface (`PlayerAgent
 
 | Bot | Role |
 |---|---|
-| **`StrategicAgent`** | The main priority. It values units, buildings, wonders, governments, techs, and victory paths by return on investment, using real ruleset numbers (`getEffectiveUnitBuildCost()`, city yields, and so on). It does not use hardcoded priority lists or patched-in `weight X if Y` rules. |
+| **`StrategicAgent`** | The main priority. It values units, buildings, wonders, governments, techs, and victory paths by return on investment, using real ruleset numbers (`getEffectiveUnitBuildCost()`, city yields, and so on). It has no hardcoded unit/building priority lists; its numeric weights are ROI- and ruleset-derived. |
 | **`HeuristicAgent`** | The baseline for A/B comparisons. It may be tuned with explicit hand-written heuristics. |
 
-**Difficulty:** Chieftain uses the heuristic bot with a 15% handicap. Prince is a level playing field. Monarch and Emperor give the AI production and research bonuses of +15% and +30%, plus starting gold and extra units. There is no fog-of-war cheating at any level.
+**Difficulty:** Chieftain uses the heuristic bot with a 15% handicap. Prince is a level playing field. Monarch and Emperor give the AI production and research bonuses of +15% and +30%. Monarch also starts with +50 gold; Emperor starts with +100 gold and one extra Warrior. There is no fog-of-war cheating at any level.
 
 **Personalities (Civ 4 style).** Each of the 12 nations has two leaders, and each leader has a profile: aggression, expansion, infrastructure, science, wonder affinity, naval affinity, diplomatic trust, and preferred government style. Examples include Conqueror, Fortress Builder, Maritime Merchant, Peaceful Sage, and Sea Raider. Each leader's numbers shift the ROI scoring. They do not replace it. For example, aggression scales military scores by up to about ±25%, and trust scales how much gold the AI will pay for peace. Personalities also pick each empire's victory focus (conquest, space race, culture, or allied) and the pace of expansion.
 
-**Currently being worked on**
-- More dangerous war play: neighbor assessment, war plans with rally points, objective selection, and amphibious assaults.
+**Recent AI work**
+- More dangerous war play: neighbor assessment, war plans with rally points, objective selection, and amphibious assaults (`war-planner.ts`, `unit-groups.ts`).
 - Early-game aggression: escorting Settlers, clearing barbarian camps for gold, and retreating civilians from threats.
-- Using ZoC and combat prediction in tactics, so the AI screens its flanks and attacks when the odds are good.
-- Making personality matter more in diplomacy without making any leader harmless.
-- A leader benchmark (`bun run sim --benchmark`) that pits contrasting personalities against each other across seeds.
+- Using ZoC and combat prediction in tactics, so the AI screens its flanks and attacks when the odds are good (`tactics.ts`).
+- A leader benchmark (`bun run sim --benchmark-leaders`) that pits contrasting personalities against each other across seeds.
+- Still open: making personality matter more in diplomacy without making any leader harmless.
 
 ---
 
@@ -139,7 +140,8 @@ bun run server --port 7777 --players 2                 # multiplayer server
 bun run client --connect ws://127.0.0.1:7777/ws --name Human
 bun run client --replay saves/demo.metis-replay.json   # replay viewer
 bun run sim --seed 42 --turns 50 --bots 4              # headless bot-only sim
-bun run sim --benchmark --seeds 11,22,33,44 --turns 60
+bun run sim --benchmark --seeds 11,22,33,44 --turns 60          # StrategicAgent vs HeuristicAgent A/B
+bun run sim --benchmark-leaders --seeds 11,22,33,44 --turns 60  # leader personality benchmark
 bun run replay --file saves/demo.metis-replay.json     # check deterministic replay
 bun run typecheck && bun test
 ```

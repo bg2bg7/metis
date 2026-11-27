@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import {
   buildObserverView,
   buildPlayerView,
@@ -145,5 +147,20 @@ describe("Milestone 7 — Engine Persistence & Deterministic Replays", () => {
     expect(obsView.tiles.every((t) => t.visibility === "visible")).toBe(true);
     expect(p1View.tiles.some((t) => t.visibility === "unknown")).toBe(true);
     expect(obsView.cities.length).toBeGreaterThanOrEqual(p1View.cities.length);
+  });
+
+  test("committed demo fixture verifies: replay log hashes and save snapshot stateHash", () => {
+    const savesDir = join(import.meta.dir, "../../../saves");
+    const replayRaw = readFileSync(join(savesDir, "demo.metis-replay.json"), "utf8");
+    const saveRaw = readFileSync(join(savesDir, "demo.metis-save.json"), "utf8");
+
+    const log = parseReplayLog(replayRaw);
+    const verification = verifyReplayLog(log);
+    expect(verification.valid).toBe(true);
+    expect(verification.verifiedTurns).toBe(log.turns.length);
+    expect(log.turns.length).toBeGreaterThan(0);
+
+    const snapshot = parseSaveSnapshot(saveRaw);
+    expect(hashGameState(deserializeGameState(snapshot))).toBe(snapshot.stateHash);
   });
 });

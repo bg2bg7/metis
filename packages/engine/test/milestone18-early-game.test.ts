@@ -38,7 +38,6 @@ function createEarlyGameState(seed = 1818, difficulty: "chieftain" | "prince" | 
       turnMode: "wego",
       maxTurns: 100,
       barbarians: true,
-      disasters: false,
       difficulty,
     },
     [

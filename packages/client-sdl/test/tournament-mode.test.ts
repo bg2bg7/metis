@@ -48,10 +48,10 @@ describe("AI Tournament Mode", () => {
     expect(res.launch.slots[0]!.leaderId).toBe(lobby.tournamentSlots[0]!.leaderId!);
   });
 
-  test("TournamentController starts in Civ 1 fog-of-war POV, switches POVs + Omniscient, steps AI turns, and saves hash-verified replay", () => {
+  test("TournamentController starts in Civ 1 fog-of-war POV, switches POVs + Omniscient, steps AI turns, and saves hash-verified replay", async () => {
     const tmpDir = mkdtempSync(join(tmpdir(), "metis-tourn-"));
     try {
-      const t = new TournamentController({
+      const t = await TournamentController.create({
         seed: 7777,
         width: 24,
         height: 16,
@@ -95,9 +95,9 @@ describe("AI Tournament Mode", () => {
 
       // Advance 5 live AI-only turns
       for (let i = 0; i < 5; i++) {
-        expect(t.stepTurn()).toBe(true);
+        expect(await t.stepTurn()).toBe(true);
       }
-      expect(t.state.turn).toBe(6);
+      expect(t.getTurn()).toBe(6);
 
       // Save replay and verify deterministic hashes
       const replayPath = t.saveReplay(tmpDir);
@@ -110,7 +110,7 @@ describe("AI Tournament Mode", () => {
     }
   });
 
-  test("renders AI Tournament Setup and live Tournament Viewer (fog POV, Omniscient, Graphs) headlessly", () => {
+  test("renders AI Tournament Setup and live Tournament Viewer (fog POV, Omniscient, Graphs) headlessly", async () => {
     const sdl = createHeadlessSdl();
     const atlas = new HexemplioAtlas(sdl, resolve(import.meta.dir, "../../../assets/hexemplio"));
     const renderer = new ClientRenderer(sdl, atlas);
@@ -122,7 +122,7 @@ describe("AI Tournament Mode", () => {
       renderer.renderLobby(lobby, 1280, 720, undefined, 1.0);
 
       // 2. Launch and render live Tournament Viewer in Fog POV, Omniscient POV, and F9 Graphs
-      const t = new TournamentController({
+      const t = await TournamentController.create({
         seed: 5150,
         width: 24,
         height: 16,
@@ -133,7 +133,7 @@ describe("AI Tournament Mode", () => {
         difficulty: "prince",
         slots: [{}, {}, {}],
       });
-      t.stepTurn();
+      await t.stepTurn();
       renderer.renderTournament(t, camera, 1.0);
 
       // Exercise keyboard controls: Space (play), Tab (cycle POV -> 1), O (omniscient), F9 (graphs)
@@ -163,13 +163,13 @@ describe("AI Tournament Mode", () => {
     }
   });
 
-  test("supports Barbarian POV with live vision, WASD-only keyboard pan (arrow keys unbound), and 1:1 map drag", () => {
+  test("supports Barbarian POV with live vision, WASD-only keyboard pan (arrow keys unbound), and 1:1 map drag", async () => {
     const sdl = createHeadlessSdl();
     const atlas = new HexemplioAtlas(sdl, resolve(import.meta.dir, "../../../assets/hexemplio"));
     const renderer = new ClientRenderer(sdl, atlas);
     const camera = new Camera(1280, 720);
     try {
-      const t = new TournamentController({
+      const t = await TournamentController.create({
         seed: 2026,
         width: 24,
         height: 16,
@@ -181,9 +181,9 @@ describe("AI Tournament Mode", () => {
         slots: [{}, {}],
       });
       // Advance 3 turns so early wild animals spawn and Barbarian vision updates
-      t.stepTurn();
-      t.stepTurn();
-      t.stepTurn();
+      await t.stepTurn();
+      await t.stepTurn();
+      await t.stepTurn();
 
       expect(t.getAvailablePovs()).toContain(BARBARIAN_PLAYER_ID);
       t.setPov(BARBARIAN_PLAYER_ID);
@@ -249,13 +249,13 @@ describe("AI Tournament Mode", () => {
     }
   });
 
-  test("records and renders Important Events log in AI Spectator mode with [Q] toggle and click-to-center", () => {
+  test("records and renders Important Events log in AI Spectator mode with [Q] toggle and click-to-center", async () => {
     const sdl = createHeadlessSdl();
     const atlas = new HexemplioAtlas(sdl, resolve(import.meta.dir, "../../../assets/hexemplio"));
     const renderer = new ClientRenderer(sdl, atlas);
     const camera = new Camera(1280, 720);
     try {
-      const t = new TournamentController({
+      const t = await TournamentController.create({
         seed: 4242,
         width: 24,
         height: 16,
@@ -271,15 +271,15 @@ describe("AI Tournament Mode", () => {
       expect(t.eventLog.length).toBe(0);
 
       // Step turns so AI founds starting cities (recorded as Important Events)
-      for (let i = 0; i < 4; i++) t.stepTurn();
+      for (let i = 0; i < 4; i++) await t.stepTurn();
       expect(t.eventLog.length).toBeGreaterThan(0);
       expect(t.eventLog.some((e) => e.category === "city" && e.text.includes("founded"))).toBe(true);
 
       // Low-signal events are filtered out; high-signal war/wonder events are formatted with civ names
-      expect(formatSpectatorImportantEvent({ type: "turn_started", turn: 5 }, t.state, 5, 99)).toBeNull();
+      expect(formatSpectatorImportantEvent({ type: "turn_started", turn: 5 }, t.getCurrentView(), 5, 99)).toBeNull();
       const warEntry = formatSpectatorImportantEvent(
         { type: "diplomacy_changed", playerA: 1, playerB: 2, state: "war" },
-        t.state,
+        t.getCurrentView(),
         5,
         100,
       );

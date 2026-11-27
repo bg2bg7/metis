@@ -24,7 +24,7 @@ describe("Milestone 5 SDL3 UI — Space & Victory Modal, Hut Sprite & Game Over 
     const renderer = new ClientRenderer(sdl, atlas);
     const camera = new Camera(1024, 680);
 
-    // Verify tx.village sprite exists for Goody Huts
+    // Verify tx.village sprite exists for Barbarian Camps
     expect(atlas.getSprite("tx.village")).not.toBeNull();
 
     const room = new GameRoom({

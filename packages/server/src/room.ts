@@ -1,9 +1,11 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
+  buildObserverView,
   buildPlayerView,
   createGameState,
   deserializeGameState,
+  ensureCityCenterInfra,
   hashGameState,
   parseTurnOrders,
   ReplayRecorder,
@@ -16,6 +18,7 @@ import {
   type GameReplayLog,
   type GameSaveSnapshot,
   type GameState,
+  type PlayerView,
   type TurnOrders,
 } from "@metis/engine";
 import {
@@ -25,7 +28,7 @@ import {
   type ServerClientConnection,
 } from "@metis/protocol";
 
-import type { LeaderId, NationId } from "@metis/shared";
+import { BARBARIAN_PLAYER_ID, type LeaderId, type NationId } from "@metis/shared";
 
 interface ConnectedSlot {
   readonly playerId: number;
@@ -55,6 +58,28 @@ export interface SavedFilesResult {
   readonly stateHash: string;
 }
 
+/** Local spectator point-of-view: a single player's fog, or the omniscient observer. */
+export type ObserverPov = number | "observer";
+
+export interface ObserverUpdate {
+  readonly view: PlayerView;
+  readonly events: readonly GameEvent[];
+}
+
+export interface LoadedRoomPlayer {
+  readonly id: number;
+  readonly name: string;
+  readonly isBot: boolean;
+  readonly nationId?: NationId;
+  readonly leaderId?: LeaderId;
+}
+
+export interface LoadedRoomInfo {
+  readonly room: GameRoom;
+  readonly config: GameConfig;
+  readonly players: readonly LoadedRoomPlayer[];
+}
+
 function sanitizeFileBase(raw: string): string {
   const cleaned = raw.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 64);
   return cleaned || `save-${Date.now()}`;
@@ -75,6 +100,9 @@ export class GameRoom {
   private pendingOrders = new Map<number, TurnOrders>();
   private readyPlayers = new Set<number>();
   private replayRecorder: ReplayRecorder | null = null;
+  private readonly observerCallbacks = new Set<(update: ObserverUpdate) => void>();
+  private observerPov: ObserverPov = "observer";
+  private observerCombinedFog = true;
 
   constructor(options: RoomOptions) {
     this.options = options;
@@ -118,11 +146,7 @@ export class GameRoom {
     const savePath = join(dir, `${base}.metis-save.json`);
     writeFileSync(savePath, stringifySaveSnapshot(this.state), "utf8");
 
-    let replayPath: string | null = null;
-    if (this.replayRecorder) {
-      replayPath = join(dir, `${base}.metis-replay.json`);
-      writeFileSync(replayPath, stringifyReplayLog(this.replayRecorder.toReplayLog()), "utf8");
-    }
+    const replayPath = this.saveReplayToDisk(base, dir);
 
     return {
       savePath,
@@ -130,6 +154,43 @@ export class GameRoom {
       turn: this.state.turn,
       stateHash: hashGameState(this.state),
     };
+  }
+
+  /** Writes the recorded replay log to `dir` (defaults to the room save directory). */
+  saveReplayToDisk(fileBaseName?: string, dir = this.options.saveDir ?? "saves"): string | null {
+    if (!this.state || !this.replayRecorder) return null;
+    mkdirSync(dir, { recursive: true });
+    const base = sanitizeFileBase(fileBaseName?.trim() || `metis-turn-${this.state.turn}-${Date.now()}`);
+    const path = join(dir, `${base}.metis-replay.json`);
+    writeFileSync(path, stringifyReplayLog(this.replayRecorder.toReplayLog()), "utf8");
+    return path;
+  }
+
+  /**
+   * Registers a local spectator callback (never a network peer).
+   * Receives an omniscient/fog-limited `PlayerView` on start, after every resolution,
+   * and immediately with the current view when the game has already started.
+   */
+  subscribeObserver(cb: (update: ObserverUpdate) => void): () => void {
+    this.observerCallbacks.add(cb);
+    if (this.state) this.emitObserverUpdate([]);
+    return () => {
+      this.observerCallbacks.delete(cb);
+    };
+  }
+
+  setObserverPov(pov: ObserverPov, combinedFog: boolean): void {
+    this.observerPov = pov;
+    this.observerCombinedFog = combinedFog;
+    if (this.state) this.emitObserverUpdate([]);
+  }
+
+  /** Player ids available for a spectator POV switcher (barbarians included when present). */
+  getObserverPovIds(): readonly number[] {
+    if (!this.state) return [];
+    const ids: number[] = [...this.state.playerOrder];
+    if (this.state.players.has(BARBARIAN_PLAYER_ID)) ids.push(BARBARIAN_PLAYER_ID);
+    return ids;
   }
 
   /**
@@ -370,6 +431,7 @@ export class GameRoom {
       const view = buildPlayerView(this.state, s.playerId);
       s.conn.send({ type: "game_start", view });
     }
+    this.emitObserverUpdate([]);
     return true;
   }
 
@@ -404,6 +466,26 @@ export class GameRoom {
       const visibleEvents = events.filter((ev) => this.isEventVisibleTo(ev, s.playerId));
       s.conn.send({ type: "state_update", view, events: visibleEvents });
     }
+    this.emitObserverUpdate(events);
+  }
+
+  /**
+   * Pushes a fresh spectator `PlayerView` to local observer callbacks.
+   * Local-only: remote `/ws` clients keep receiving strictly player-scoped views.
+   */
+  private emitObserverUpdate(events: readonly GameEvent[]): void {
+    if (!this.state) return;
+    const view =
+      this.observerPov === "observer"
+        ? buildObserverView(this.state, undefined, this.observerCombinedFog)
+        : buildPlayerView(this.state, this.observerPov);
+    for (const cb of this.observerCallbacks) {
+      try {
+        cb({ view, events });
+      } catch (err) {
+        console.error("[GameRoom] observer callback failed", err);
+      }
+    }
   }
 
   private isEventVisibleTo(ev: GameEvent, playerId: number): boolean {
@@ -434,12 +516,6 @@ export class GameRoom {
         const tile = this.state.tiles[idx];
         if (tile?.ownerId === playerId) return true;
         const p = this.state.players.get(playerId);
-        return (p?.vision.levels[idx] ?? 0) === 2;
-      }
-      case "city_disaster": {
-        if (ev.ownerId === playerId) return true;
-        const p = this.state.players.get(playerId);
-        const idx = ev.coord.row * this.state.topology.width + ev.coord.col;
         return (p?.vision.levels[idx] ?? 0) === 2;
       }
       case "city_investigated":
@@ -530,4 +606,35 @@ export class GameRoom {
       }
     }
   }
+}
+
+/**
+ * Rebuilds a resumable `GameRoom` from a `.metis-save.json` file.
+ * Callers get the room plus a plain player roster (id/name/isBot/nation/leader) so they can
+ * reconnect humans and bots without ever touching the authoritative `GameState`.
+ */
+export function loadRoomFromSaveFile(
+  path: string,
+  options: { readonly saveDir?: string } = {},
+): LoadedRoomInfo {
+  const raw = readFileSync(path, "utf8");
+  const state = deserializeGameState(JSON.parse(raw));
+  ensureCityCenterInfra(state);
+  const room = new GameRoom({
+    config: state.config,
+    minPlayers: state.playerOrder.length,
+    initialState: state,
+    ...(options.saveDir ? { saveDir: options.saveDir } : {}),
+  });
+  const players: LoadedRoomPlayer[] = state.playerOrder.map((pid) => {
+    const p = state.players.get(pid)!;
+    return {
+      id: p.id,
+      name: p.name,
+      isBot: p.isBot,
+      ...(p.nationId ? { nationId: p.nationId } : {}),
+      ...(p.leaderId ? { leaderId: p.leaderId } : {}),
+    };
+  });
+  return { room, config: state.config, players };
 }

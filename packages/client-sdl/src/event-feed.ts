@@ -281,14 +281,6 @@ export function formatGameEvent(ev: GameEvent, view: PlayerView, id: number): Ev
         text: `Barbarian Leader ransom: +${ev.gold}g!`,
         coord: ev.coord,
       };
-    case "city_disaster":
-      return {
-        id,
-        turn,
-        category: "world",
-        text: ev.detail,
-        coord: ev.coord,
-      };
     case "global_warming":
       return {
         id,

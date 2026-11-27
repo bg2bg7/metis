@@ -21,18 +21,19 @@ import {
   getClimateThreshold,
 } from "./world-systems";
 import { isManhattanProjectBuilt } from "./wonders";
-import type {
-  CityView,
-  DiplomaticPlayerView,
-  GameState,
-  PlayerPublicInfo,
-  PlayerView,
-  PlayerVisionState,
-  TileState,
-  TileView,
-  TradeRouteView,
-  UnitView,
-  VisibilityLevel,
+import {
+  compareAscii,
+  type CityView,
+  type DiplomaticPlayerView,
+  type GameState,
+  type PlayerPublicInfo,
+  type PlayerView,
+  type PlayerVisionState,
+  type TileState,
+  type TileView,
+  type TradeRouteView,
+  type UnitView,
+  type VisibilityLevel,
 } from "./state";
 
 export const VIS_UNKNOWN = 0;
@@ -525,7 +526,7 @@ export function buildPlayerView(state: GameState, playerId: number): PlayerView 
     units,
     cities,
     builtWonders: [...state.builtWonders.entries()]
-      .sort((a, b) => a[0].localeCompare(b[0]))
+      .sort((a, b) => compareAscii(a[0], b[0]))
       .map(([id, info]) => ({ id, ownerId: info.ownerId, cityId: info.cityId })),
     manhattanProjectBuilt: isManhattanProjectBuilt(state),
     demographics: computeDemographics(state, playerId),

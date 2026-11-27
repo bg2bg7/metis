@@ -7,9 +7,9 @@ import {
   resolveMapScriptId,
 } from "@metis/shared";
 import { HeuristicBot, StrategicBot } from "@metis/bot";
-import { deserializeGameState, ensureCityCenterInfra, parseReplayLog } from "@metis/engine";
+import { parseReplayLog } from "@metis/engine";
 import { createMemoryTransportPair, WebSocketClientTransport, type ClientTransport } from "@metis/protocol";
-import { GameRoom, startWebSocketServer, type MetisWsServer } from "@metis/server";
+import { GameRoom, loadRoomFromSaveFile, startWebSocketServer, type MetisWsServer } from "@metis/server";
 import { HexemplioAtlas } from "./atlas";
 import { AudioManager } from "./audio";
 import { CivilopediaState } from "./civilopedia-modal";
@@ -77,26 +77,15 @@ function launchSession(
     transport = new WebSocketClientTransport(action.url);
   } else if (action.kind === "load_save") {
     console.log(`[Metis Client] Loading saved game from ${action.path}...`);
-    const raw = readFileSync(action.path, "utf8");
-    const loadedState = deserializeGameState(JSON.parse(raw));
-    ensureCityCenterInfra(loadedState);
-    localRoom = new GameRoom({
-      minPlayers: loadedState.playerOrder.length,
-      config: loadedState.config,
-      initialState: loadedState,
-      saveDir: "saves",
-    });
+    const loaded = loadRoomFromSaveFile(action.path, { saveDir: "saves" });
+    localRoom = loaded.room;
 
     const humanPair = createMemoryTransportPair("human-1");
     localRoom.attachConnection(humanPair.server);
     transport = humanPair.client;
 
-    const botPlayers = loadedState.playerOrder
-      .map((pid) => loadedState.players.get(pid)!)
-      .filter((p) => p.isBot);
-    const loadedBrain = DIFFICULTY_PRESETS[resolveDifficultyId(loadedState.config.difficulty)].botBrain;
-    for (let i = 0; i < botPlayers.length; i++) {
-      const bp = botPlayers[i]!;
+    const loadedBrain = DIFFICULTY_PRESETS[resolveDifficultyId(loaded.config.difficulty ?? "prince")].botBrain;
+    for (const bp of loaded.players.filter((p) => p.isBot)) {
       const botPair = createMemoryTransportPair(`bot-${bp.id}`);
       localRoom.attachConnection(botPair.server);
       const bot =
@@ -283,8 +272,8 @@ async function main(): Promise<void> {
   let returnToMenuRequested = false;
   let regenerateRequested = false;
 
-  const launchTournament = (cfg: TournamentConfig): TournamentController => {
-    const t = new TournamentController(cfg);
+  const launchTournament = async (cfg: TournamentConfig): Promise<TournamentController> => {
+    const t = await TournamentController.create(cfg);
     const v = t.getCurrentView();
     camera.zoom = 0.45;
     camera.centerOn(
@@ -330,7 +319,7 @@ async function main(): Promise<void> {
     wireSessionCallbacks(session);
   } else if (hasFlag("tournament")) {
     const aiCount = Math.max(2, Math.min(8, hasFlag("bots") ? botCount : 4));
-    tournament = launchTournament({
+    tournament = await launchTournament({
       seed,
       width,
       height,
@@ -384,7 +373,7 @@ async function main(): Promise<void> {
     process.exit(0);
   };
 
-  const loop = () => {
+  const loop = async (): Promise<void> => {
     if (!running) return;
     const events = sdl.pollEvents();
 
@@ -424,7 +413,7 @@ async function main(): Promise<void> {
       } else {
         renderer.renderTournament(tournament, camera, clientOptions.uiScale);
       }
-      setTimeout(loop, 16);
+      setTimeout(() => void loop(), 16);
       return;
     }
 
@@ -458,7 +447,7 @@ async function main(): Promise<void> {
       } else {
         renderer.renderReplay(replayViewer, camera, clientOptions.uiScale);
       }
-      setTimeout(loop, 16);
+      setTimeout(() => void loop(), 16);
       return;
     }
 
@@ -498,7 +487,7 @@ async function main(): Promise<void> {
       if (worldgen) {
         renderer.renderWorldGen(worldgen, camera.viewportW, camera.viewportH, clientOptions.uiScale);
       }
-      setTimeout(loop, 16);
+      setTimeout(() => void loop(), 16);
       return;
     }
 
@@ -522,7 +511,7 @@ async function main(): Promise<void> {
           return;
         }
         renderer.renderLobby(lobby, camera.viewportW, camera.viewportH, lobbyCivilopedia, clientOptions.uiScale);
-        setTimeout(loop, 16);
+        setTimeout(() => void loop(), 16);
         return;
       }
       const res = lobby.processEvents(uiEvents, renderer.lobbyRenderer);
@@ -533,7 +522,7 @@ async function main(): Promise<void> {
       if (res.openCivilopedia) {
         lobbyCivilopedia.openTo();
         renderer.renderLobby(lobby, camera.viewportW, camera.viewportH, lobbyCivilopedia, clientOptions.uiScale);
-        setTimeout(loop, 16);
+        setTimeout(() => void loop(), 16);
         return;
       }
       if (res.openWorldGen) {
@@ -544,7 +533,7 @@ async function main(): Promise<void> {
         });
         lobby = null;
         renderer.renderWorldGen(worldgen, camera.viewportW, camera.viewportH, clientOptions.uiScale);
-        setTimeout(loop, 16);
+        setTimeout(() => void loop(), 16);
         return;
       }
       if (res.launch) {
@@ -552,7 +541,7 @@ async function main(): Promise<void> {
           if (res.launch.kind === "open_replay") {
             replayViewer = launchReplay(res.launch.path, camera);
           } else if (res.launch.kind === "start_tournament") {
-            tournament = launchTournament({
+            tournament = await launchTournament({
               seed: res.launch.seed,
               width: res.launch.width,
               height: res.launch.height,
@@ -577,7 +566,7 @@ async function main(): Promise<void> {
       } else {
         renderer.renderLobby(lobby, camera.viewportW, camera.viewportH, lobbyCivilopedia, clientOptions.uiScale);
       }
-      setTimeout(loop, 16);
+      setTimeout(() => void loop(), 16);
       return;
     }
 
@@ -628,10 +617,10 @@ async function main(): Promise<void> {
         renderer.render(session.controller, camera);
       }
     }
-    setTimeout(loop, 16);
+    setTimeout(() => void loop(), 16);
   };
 
-  setTimeout(loop, 0);
+  setTimeout(() => void loop(), 0);
 }
 
 if (import.meta.main) {

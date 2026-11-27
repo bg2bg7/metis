@@ -1,21 +1,7 @@
-import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
 import { HeuristicAgent, StrategicAgent } from "@metis/bot";
-import {
-  buildObserverView,
-  buildPlayerView,
-  createGameState,
-  ReplayRecorder,
-  resolveTurn,
-  stringifyReplayLog,
-  type GameConfig,
-  type GameEvent,
-  type GameState,
-  type PlayerSetup,
-  type PlayerView,
-  type TurnOrders,
-} from "@metis/engine";
-import type { PlayerAgent } from "@metis/protocol";
+import type { GameConfig, GameEvent, PlayerView } from "@metis/engine";
+import { createMemoryTransportPair, ManualAgentClient, type PlayerAgent } from "@metis/protocol";
+import { GameRoom } from "@metis/server";
 import {
   BARBARIAN_PLAYER_ID,
   BUILDINGS,
@@ -103,9 +89,9 @@ export const TOURNAMENT_BOTTOM_BAR_H = 74;
 const SPEEDS: readonly TournamentSpeed[] = [1, 2, 4, 0];
 const MAX_TOURNAMENT_EVENT_LOG = 200;
 
-function spectatorCivLabel(state: GameState, playerId: number): string {
+function spectatorCivLabel(view: PlayerView, playerId: number): string {
   if (playerId === BARBARIAN_PLAYER_ID) return "Barbarians";
-  const p = state.players.get(playerId);
+  const p = view.players.find((x) => x.id === playerId);
   if (!p) return `Civ ${playerId}`;
   return p.nationId ? NATIONS[p.nationId].name : p.name;
 }
@@ -117,7 +103,7 @@ function spectatorCivLabel(state: GameState, playerId: number): string {
  */
 export function formatSpectatorImportantEvent(
   ev: GameEvent,
-  state: GameState,
+  view: PlayerView,
   turn: number,
   id: number,
 ): EventLogEntry | null {
@@ -127,27 +113,27 @@ export function formatSpectatorImportantEvent(
         id,
         turn,
         category: "city",
-        text: `${spectatorCivLabel(state, ev.ownerId)} founded ${ev.name}`,
+        text: `${spectatorCivLabel(view, ev.ownerId)} founded ${ev.name}`,
         coord: ev.coord,
       };
     case "city_captured": {
-      const city = state.cities.get(ev.cityId);
+      const city = view.cities.find((c) => c.id === ev.cityId);
       const cName = city?.name ?? `City #${ev.cityId}`;
       return {
         id,
         turn,
         category: "combat",
-        text: `${spectatorCivLabel(state, ev.newOwnerId)} captured ${cName} from ${spectatorCivLabel(state, ev.oldOwnerId)}!`,
+        text: `${spectatorCivLabel(view, ev.newOwnerId)} captured ${cName} from ${spectatorCivLabel(view, ev.oldOwnerId)}!`,
         ...(city ? { coord: { col: city.col, row: city.row } } : {}),
       };
     }
     case "wonder_built": {
-      const city = state.cities.get(ev.cityId);
+      const city = view.cities.find((c) => c.id === ev.cityId);
       return {
         id,
         turn,
         category: "city",
-        text: `${spectatorCivLabel(state, ev.ownerId)} built ${BUILDINGS[ev.buildingId].name}!`,
+        text: `${spectatorCivLabel(view, ev.ownerId)} built ${BUILDINGS[ev.buildingId].name}!`,
         ...(city ? { coord: { col: city.col, row: city.row } } : {}),
       };
     }
@@ -156,11 +142,11 @@ export function formatSpectatorImportantEvent(
         id,
         turn,
         category: "diplo",
-        text: `${spectatorCivLabel(state, ev.playerA)} met ${spectatorCivLabel(state, ev.playerB)}`,
+        text: `${spectatorCivLabel(view, ev.playerA)} met ${spectatorCivLabel(view, ev.playerB)}`,
       };
     case "diplomacy_changed": {
-      const a = spectatorCivLabel(state, ev.playerA);
-      const b = spectatorCivLabel(state, ev.playerB);
+      const a = spectatorCivLabel(view, ev.playerA);
+      const b = spectatorCivLabel(view, ev.playerB);
       const label = ev.state === "war" ? "WAR!" : ev.state.replace(/_/g, " ").toUpperCase();
       return {
         id,
@@ -174,7 +160,7 @@ export function formatSpectatorImportantEvent(
         id,
         turn,
         category: "info",
-        text: `${spectatorCivLabel(state, ev.playerId)} adopted ${GOVERNMENTS[ev.government].name}`,
+        text: `${spectatorCivLabel(view, ev.playerId)} adopted ${GOVERNMENTS[ev.government].name}`,
       };
     case "nuke_detonated":
       return {
@@ -191,22 +177,14 @@ export function formatSpectatorImportantEvent(
         id,
         turn,
         category: "world",
-        text: `${spectatorCivLabel(state, ev.playerId)} launched spaceship (ETA T${ev.arrivalTurn})!`,
+        text: `${spectatorCivLabel(view, ev.playerId)} launched spaceship (ETA T${ev.arrivalTurn})!`,
       };
     case "player_eliminated":
       return {
         id,
         turn,
         category: "world",
-        text: `${spectatorCivLabel(state, ev.playerId)} has been eliminated!`,
-      };
-    case "city_disaster":
-      return {
-        id,
-        turn,
-        category: "world",
-        text: ev.detail,
-        coord: ev.coord,
+        text: `${spectatorCivLabel(view, ev.playerId)} has been eliminated!`,
       };
     case "global_warming":
       return {
@@ -227,11 +205,11 @@ export function formatSpectatorImportantEvent(
         id,
         turn,
         category: "world",
-        text: `${spectatorCivLabel(state, ev.playerId)} cleared Barbarian Camp (+${ev.gold}g)`,
+        text: `${spectatorCivLabel(view, ev.playerId)} cleared Barbarian Camp (+${ev.gold}g)`,
         coord: ev.coord,
       };
     case "game_over": {
-      const winner = ev.winnerId != null ? spectatorCivLabel(state, ev.winnerId) : "None";
+      const winner = ev.winnerId != null ? spectatorCivLabel(view, ev.winnerId) : "None";
       const vType = ev.victoryType ? ev.victoryType.replace(/_/g, " ").toUpperCase() : "END";
       return {
         id,
@@ -245,22 +223,28 @@ export function formatSpectatorImportantEvent(
   }
 }
 
+interface TournamentWaiter {
+  readonly turnAtStart: number;
+  readonly resolve: () => void;
+  settled: boolean;
+}
+
 /**
  * Live forward-only AI-only Tournament spectator controller.
- * - Every AI agent receives strictly fog-of-war-filtered `PlayerView` via `buildPlayerView()`.
- * - Starts spectating in Civ 1's fog-of-war POV with instant switching between any AI civ
- *   and an optional Omniscient (No Fog) view.
- * - Records every turn via `ReplayRecorder` for optional `.metis-replay.json` export.
+ * - Runs an authoritative `GameRoom` in-process over memory transports: every AI agent connects
+ *   through `ManualAgentClient` and only ever receives its own fog-filtered `PlayerView`.
+ * - Spectating is a local `GameRoom` observer callback, so this client never touches authoritative state.
+ * - The room's `ReplayRecorder` records every resolved turn for `.metis-replay.json` export.
  */
 export class TournamentController {
-  readonly state: GameState;
-  readonly agents: Map<number, PlayerAgent>;
-  readonly recorder: ReplayRecorder;
+  readonly config: TournamentConfig;
+  readonly room: GameRoom;
+  readonly drivers: readonly ManualAgentClient[];
   readonly empireModal = new EmpireModalState();
   readonly saveDir: string;
 
-  pov: TournamentPov;
-  private lastCivPov: number;
+  pov: TournamentPov = "observer";
+  private lastCivPov = 1;
   /** When in Omniscient ("observer") POV, restricts vision to the union of all players' fog of war (default ON). */
   observerFogOfWar = true;
   playing = false;
@@ -270,33 +254,79 @@ export class TournamentController {
   eventFeedExpanded = true;
   eventFeedScroll = 0;
 
+  private view: PlayerView | null = null;
   private lastTurnEvents: readonly GameEvent[] = [];
   private nextEventId = 1;
   private lastStepAtMs = 0;
+  private stepInFlight = false;
   private draggingMap = false;
   private draggingMinimap = false;
+  private readonly updateWaiters = new Set<TournamentWaiter>();
+  private readonly readyPromise: Promise<void>;
+  private readyResolve: () => void = () => {};
+  private cancelReadyTimer: () => void = () => {};
 
-  constructor(config: TournamentConfig) {
-    const difficulty = resolveDifficultyId(config.difficulty ?? DEFAULT_DIFFICULTY);
-    const botBrain = DIFFICULTY_PRESETS[difficulty].botBrain;
-    const slotCount = Math.max(2, Math.min(8, config.slots.length));
+  private constructor(
+    config: TournamentConfig,
+    room: GameRoom,
+    difficulty: DifficultyId,
+    slotCount: number,
+  ) {
+    this.config = config;
+    this.room = room;
     this.saveDir = config.saveDir ?? "saves";
 
-    const setups: PlayerSetup[] = [];
+    const ready = Promise.withResolvers<void>();
+    this.readyPromise = ready.promise;
+    this.readyResolve = ready.resolve;
+    const startTimer = setTimeout(() => {
+      ready.reject(new Error("Tournament failed to start: server never broadcast the initial view"));
+    }, 5000);
+    this.cancelReadyTimer = () => {
+      clearTimeout(startTimer);
+    };
+
+    this.room.subscribeObserver(({ view, events }) => this.handleObserverUpdate(view, events));
+
+    const botBrain = DIFFICULTY_PRESETS[difficulty].botBrain;
+    const drivers: ManualAgentClient[] = [];
     for (let i = 0; i < slotCount; i++) {
       const slot = config.slots[i];
       const pid = i + 1;
       const leaderName = slot?.leaderId ? LEADERS[slot.leaderId].name : undefined;
       const nationName = slot?.nationId ? NATIONS[slot.nationId].name : undefined;
-      setups.push({
-        id: pid,
-        name: slot?.name ?? (leaderName && nationName ? `${leaderName} (${nationName})` : `AI-${pid}`),
+      const agentName = slot?.name ?? (leaderName && nationName ? `${leaderName} (${nationName})` : `AI-${pid}`);
+      const brain =
+        botBrain === "heuristic"
+          ? new HeuristicAgent(agentName)
+          : new StrategicAgent(agentName, {
+              ...(slot?.nationId ? { nationId: slot.nationId } : {}),
+              ...(slot?.leaderId ? { leaderId: slot.leaderId } : {}),
+            });
+      // Slot nation/leader ride on the hello message, so they must reach the server for either brain.
+      const agent: PlayerAgent = {
+        name: agentName,
         isBot: true,
         ...(slot?.nationId ? { nationId: slot.nationId } : {}),
         ...(slot?.leaderId ? { leaderId: slot.leaderId } : {}),
-      });
+        decideTurn: (view, events) => brain.decideTurn(view, events),
+      };
+      const pair = createMemoryTransportPair(`tournament-${pid}`);
+      this.room.attachConnection(pair.server);
+      drivers.push(new ManualAgentClient(agent, pair.client));
     }
+    this.drivers = drivers;
 
+    this.statusMessage = `AI Tournament (${slotCount} civs, ${DIFFICULTY_PRESETS[difficulty].name}) — Paused [Space to Play]`;
+  }
+
+  /**
+   * Boots a local AI tournament: server-owned room, memory-connected agents, observer subscription.
+   * Resolves once the room has started and published the first spectator view.
+   */
+  static async create(config: TournamentConfig): Promise<TournamentController> {
+    const difficulty = resolveDifficultyId(config.difficulty ?? DEFAULT_DIFFICULTY);
+    const slotCount = Math.max(2, Math.min(8, config.slots.length));
     const gameConfig: GameConfig = {
       seed: config.seed,
       width: config.width,
@@ -309,38 +339,89 @@ export class TournamentController {
       difficulty,
       mapGen: config.mapGen,
     };
+    const room = new GameRoom({
+      config: gameConfig,
+      minPlayers: slotCount,
+      saveDir: config.saveDir ?? "saves",
+      autoStartWhenAllReady: true,
+    });
+    const controller = new TournamentController(config, room, difficulty, slotCount);
+    for (const driver of controller.drivers) driver.start();
+    await controller.readyPromise;
+    controller.lastCivPov = controller.getAvailablePovs().find((p): p is number => typeof p === "number") ?? 1;
+    return controller;
+  }
 
-    this.state = createGameState(gameConfig, setups);
-    this.recorder = new ReplayRecorder(gameConfig, setups, this.state);
-    this.agents = new Map();
-    for (const pid of this.state.playerOrder) {
-      const p = this.state.players.get(pid);
-      const agentName = p?.name ?? `AI-${pid}`;
-      this.agents.set(
-        pid,
-        botBrain === "heuristic"
-          ? new HeuristicAgent(agentName)
-          : new StrategicAgent(agentName, {
-              ...(p?.nationId ? { nationId: p.nationId } : {}),
-              ...(p?.leaderId ? { leaderId: p.leaderId } : {}),
-            }),
-      );
+  private handleObserverUpdate(view: PlayerView, events: readonly GameEvent[]): void {
+    this.view = view;
+    this.lastTurnEvents = events;
+
+    if (events.length > 0) {
+      const eventTurn = Math.max(1, view.turn - 1);
+      for (const ev of events) {
+        const entry = formatSpectatorImportantEvent(ev, view, eventTurn, this.nextEventId);
+        if (!entry) continue;
+        this.nextEventId++;
+        this.eventLog.unshift(entry);
+        if (this.eventLog.length > MAX_TOURNAMENT_EVENT_LOG) {
+          this.eventLog.pop();
+        }
+      }
     }
 
-    const firstCiv = this.state.playerOrder[0] ?? 1;
-    this.pov = "observer";
-    this.lastCivPov = firstCiv;
-    this.statusMessage = `AI Tournament (${slotCount} civs, ${DIFFICULTY_PRESETS[difficulty].name}) — Paused [Space to Play]`;
+    if (view.gameOver) {
+      this.playing = false;
+      const winner = view.winnerId != null ? view.players.find((p) => p.id === view.winnerId) : undefined;
+      const vType = view.victoryType ? view.victoryType.replace(/_/g, " ") : "game over";
+      this.statusMessage = winner
+        ? `Winner: ${winner.name} (${vType}) on Turn ${view.turn}`
+        : `Match complete (${vType}) on Turn ${view.turn}`;
+    }
+
+    this.cancelReadyTimer();
+    this.cancelReadyTimer = () => {};
+    this.readyResolve();
+
+    for (const waiter of [...this.updateWaiters]) {
+      if (view.gameOver || view.turn !== waiter.turnAtStart || events.length > 0) {
+        waiter.settled = true;
+        this.updateWaiters.delete(waiter);
+        waiter.resolve();
+      }
+    }
+  }
+
+  private waitForUpdate(turnAtStart: number): { promise: Promise<void>; cancel: () => void } {
+    const deferred = Promise.withResolvers<void>();
+    const promise = deferred.promise;
+    // Keep a handled branch so a cancelled waiter can never surface as an unhandled rejection.
+    void promise.catch(() => {});
+    const waiter: TournamentWaiter = { turnAtStart, resolve: deferred.resolve, settled: false };
+    this.updateWaiters.add(waiter);
+    const timer = setTimeout(() => {
+      if (waiter.settled) return;
+      waiter.settled = true;
+      this.updateWaiters.delete(waiter);
+      deferred.reject(new Error("Timed out waiting for the server to resolve the turn"));
+    }, 10_000);
+    return {
+      promise,
+      cancel: () => {
+        clearTimeout(timer);
+        if (waiter.settled) return;
+        waiter.settled = true;
+        this.updateWaiters.delete(waiter);
+      },
+    };
   }
 
   getCurrentView(): PlayerView {
-    if (this.pov === "observer") {
-      return buildObserverView(this.state, undefined, this.observerFogOfWar);
-    }
-    if (this.state.players.has(this.pov)) {
-      return buildPlayerView(this.state, this.pov);
-    }
-    return buildObserverView(this.state, undefined, this.observerFogOfWar);
+    if (!this.view) throw new Error("Tournament has not started yet");
+    return this.view;
+  }
+
+  getTurn(): number {
+    return this.getCurrentView().turn;
   }
 
   getRecentMovementTrails(view: PlayerView = this.getCurrentView()): readonly UnitMovementTrail[] {
@@ -348,12 +429,7 @@ export class TournamentController {
   }
 
   getAvailablePovs(): TournamentPov[] {
-    const povs: TournamentPov[] = [...this.state.playerOrder];
-    if (this.state.players.has(BARBARIAN_PLAYER_ID)) {
-      povs.push(BARBARIAN_PLAYER_ID);
-    }
-    povs.push("observer");
-    return povs;
+    return [...this.room.getObserverPovIds(), "observer"];
   }
 
   setPov(pov: TournamentPov): void {
@@ -361,6 +437,7 @@ export class TournamentController {
     if (typeof pov === "number") {
       this.lastCivPov = pov;
     }
+    this.room.setObserverPov(pov, this.observerFogOfWar);
   }
 
   cyclePov(): void {
@@ -371,21 +448,19 @@ export class TournamentController {
 
   toggleOmniscient(): void {
     if (this.pov === "observer") {
-      this.pov = this.lastCivPov;
+      this.setPov(this.lastCivPov);
     } else {
-      this.pov = "observer";
+      this.setPov("observer");
     }
   }
 
   toggleObserverFog(): void {
     this.observerFogOfWar = !this.observerFogOfWar;
-    if (this.pov !== "observer") {
-      this.pov = "observer";
-    }
+    this.setPov("observer");
   }
 
   togglePlay(nowMs = Date.now()): void {
-    if (this.state.gameOver) {
+    if (this.getCurrentView().gameOver) {
       this.playing = false;
       return;
     }
@@ -414,74 +489,50 @@ export class TournamentController {
     this.eventFeedScroll = Math.max(0, Math.min(maxScroll, this.eventFeedScroll + delta));
   }
 
-  /** Advances the live AI-only match by 1 full simultaneous WeGo turn. */
-  stepTurn(): boolean {
-    if (this.state.gameOver) {
+  /** Asks every connected AI agent to commit orders, then waits for the server to resolve the turn. */
+  async stepTurn(): Promise<boolean> {
+    if (this.stepInFlight) return false;
+    if (this.getCurrentView().gameOver) {
       this.playing = false;
       return false;
     }
 
-    const turnOrders = new Map<number, TurnOrders>();
-    const emptyEvents: readonly GameEvent[] = [];
-    for (const pid of this.state.playerOrder) {
-      const p = this.state.players.get(pid);
-      if (!p || !p.alive) continue;
-      const agent = this.agents.get(pid);
-      if (!agent) continue;
-      const fogView = buildPlayerView(this.state, pid);
-      const planned = agent.decideTurn(fogView, emptyEvents);
-      if (!(planned instanceof Promise)) {
-        turnOrders.set(pid, planned);
-      }
-    }
-
-    const turnNumber = this.state.turn;
-    const { events } = resolveTurn(this.state, turnOrders);
-    this.lastTurnEvents = events;
-    this.recorder.recordTurn(turnNumber, turnOrders, this.state);
-
-    for (const ev of events) {
-      const entry = formatSpectatorImportantEvent(ev, this.state, turnNumber, this.nextEventId);
-      if (entry) {
-        this.nextEventId++;
-        this.eventLog.unshift(entry);
-        if (this.eventLog.length > MAX_TOURNAMENT_EVENT_LOG) {
-          this.eventLog.pop();
-        }
-      }
-    }
-
-    if (this.state.gameOver) {
+    this.stepInFlight = true;
+    const wait = this.waitForUpdate(this.getCurrentView().turn);
+    try {
+      await Promise.all(this.drivers.map((driver) => driver.submitTurn()));
+      await wait.promise;
+      return !this.getCurrentView().gameOver;
+    } catch (err) {
       this.playing = false;
-      const winner = this.state.winnerId != null ? this.state.players.get(this.state.winnerId) : null;
-      const vType = this.state.victoryType ? this.state.victoryType.replace(/_/g, " ") : "game over";
-      this.statusMessage = winner
-        ? `Winner: ${winner.name} (${vType}) on Turn ${this.state.turn}`
-        : `Match complete (${vType}) on Turn ${this.state.turn}`;
+      this.statusMessage = `Tournament step failed: ${err instanceof Error ? err.message : String(err)}`;
+      return false;
+    } finally {
+      wait.cancel();
+      this.stepInFlight = false;
     }
-
-    return true;
   }
 
   /** Asynchronous frame tick — advances at most 1 turn per interval to keep SDL3 60fps responsive. */
   tick(nowMs = Date.now()): boolean {
-    if (!this.playing || this.state.gameOver) return false;
+    if (!this.playing || this.stepInFlight || this.getCurrentView().gameOver) return false;
     const intervalMs =
       this.speed === 0 ? 16 : this.speed === 4 ? 120 : this.speed === 2 ? 350 : 800;
     if (nowMs - this.lastStepAtMs >= intervalMs) {
       this.lastStepAtMs = nowMs;
-      return this.stepTurn();
+      void this.stepTurn();
+      return true;
     }
     return false;
   }
 
   saveReplay(dir = this.saveDir): string {
-    mkdirSync(dir, { recursive: true });
-    const filename = `tournament-${this.state.config.seed}-t${this.state.turn}.metis-replay.json`;
-    const path = join(dir, filename);
-    const json = stringifyReplayLog(this.recorder.toReplayLog());
-    writeFileSync(path, json, "utf8");
-    this.statusMessage = `Saved replay: ${filename}`;
+    const path = this.room.saveReplayToDisk(
+      `tournament-${this.config.seed}-t${this.getCurrentView().turn}`,
+      dir,
+    );
+    if (!path) throw new Error("Replay recorder unavailable: the tournament has not resolved a turn");
+    this.statusMessage = `Saved replay: ${path}`;
     return path;
   }
 
@@ -492,7 +543,7 @@ export class TournamentController {
         return { exit: false };
       case "step_turn":
         this.playing = false;
-        this.stepTurn();
+        void this.stepTurn();
         return { exit: false };
       case "cycle_speed":
         this.cycleSpeed();
@@ -586,7 +637,7 @@ export class TournamentController {
             this.togglePlay();
           } else if (ev.key === SDLK_RIGHT || ev.key === SDLK_N) {
             this.playing = false;
-            this.stepTurn();
+            void this.stepTurn();
           } else if (ev.key === SDLK_TAB) {
             this.cyclePov();
           } else if (ev.key === SDLK_O) {
@@ -692,7 +743,7 @@ export class TournamentHudRenderer {
   ): void {
     this.hitBoxes = [];
     const sdl = this.sdl;
-    const state = tournament.state;
+    const view = tournament.getCurrentView();
 
     // Top bar
     sdl.setDrawColor(16, 22, 34, 242);
@@ -702,16 +753,23 @@ export class TournamentHudRenderer {
     sdl.setDrawColor(70, 95, 135, 255);
     sdl.drawLine(0, TOURNAMENT_TOP_BAR_H, viewportW, TOURNAMENT_TOP_BAR_H);
 
-    const povPlayer = typeof tournament.pov === "number" ? state.players.get(tournament.pov) : null;
+    const povPlayer =
+      typeof tournament.pov === "number" ? view.players.find((p) => p.id === tournament.pov) : undefined;
+    const povName =
+      tournament.pov === BARBARIAN_PLAYER_ID
+        ? "Barbarians"
+        : povPlayer?.nationId
+          ? NATIONS[povPlayer.nationId].name
+          : povPlayer?.name;
     const povBadge =
       tournament.pov === "observer"
         ? tournament.observerFogOfWar
           ? "[OMNISCIENT — SHARED FOG]"
           : "[OMNISCIENT — FULL MAP]"
-        : `[FOG POV: ${povPlayer?.name ?? `Civ ${tournament.pov}`}]`;
+        : `[FOG POV: ${povName ?? `Civ ${tournament.pov}`}]`;
 
     drawText(
-      `AI TOURNAMENT | Turn ${state.turn}/${state.config.maxTurns} | ${povBadge}`,
+      `AI TOURNAMENT | Turn ${view.turn}/${view.maxTurns} | ${povBadge}`,
       14,
       11,
       250,
@@ -791,29 +849,27 @@ export class TournamentHudRenderer {
     // Row 2: Per-civ Fog-of-War POV switcher chips (including Barbarians when enabled)
     const r2y = by + 40;
     drawText("POV [Tab]:", 12, r2y + 5, 175, 195, 222, "small");
-    const chipIds: number[] = [...state.playerOrder];
-    if (state.players.has(BARBARIAN_PLAYER_ID)) {
-      chipIds.push(BARBARIAN_PLAYER_ID);
-    }
+    const chipIds = tournament.getAvailablePovs().filter((p): p is number => typeof p === "number");
     let px = 90;
     const maxChipW = Math.min(132, Math.floor((viewportW - 110) / Math.max(1, chipIds.length)) - 6);
     for (const pid of chipIds) {
-      const p = state.players.get(pid);
-      if (!p) continue;
+      const p = view.players.find((x) => x.id === pid);
       const isBarb = pid === BARBARIAN_PLAYER_ID;
+      if (!p && !isBarb) continue;
+      const alive = p?.alive ?? true;
       const active = tournament.pov === pid;
       const natColor = isBarb
         ? ([198, 46, 54] as const)
-        : p.nationId
+        : p?.nationId
           ? NATIONS[p.nationId].color
           : ([110, 155, 220] as const);
-      const shortName = isBarb ? "Barbarians" : p.nationId ? NATIONS[p.nationId].name : p.name;
-      const label = p.alive ? shortName : `${shortName} (X)`;
+      const shortName = isBarb ? "Barbarians" : p?.nationId ? NATIONS[p.nationId].name : (p?.name ?? `Civ ${pid}`);
+      const label = alive ? shortName : `${shortName} (X)`;
       const bg: [number, number, number] = active
         ? [Math.min(255, Math.floor(natColor[0] * 0.55)), Math.min(255, Math.floor(natColor[1] * 0.55)), Math.min(255, Math.floor(natColor[2] * 0.55))]
         : isBarb
           ? [52, 24, 28]
-          : p.alive
+          : alive
             ? [28, 36, 54]
             : [36, 26, 30];
       const border: [number, number, number] = active
@@ -824,7 +880,7 @@ export class TournamentHudRenderer {
     }
 
     // Victory Banner overlay when gameOver
-    if (state.gameOver && !tournament.empireModal.open) {
+    if (view.gameOver && !tournament.empireModal.open) {
       const bw = Math.min(520, viewportW - 40);
       const bh = 112;
       const bx = Math.floor((viewportW - bw) / 2);
@@ -833,14 +889,14 @@ export class TournamentHudRenderer {
       sdl.fillRect(bx, btop, bw, bh);
       sdl.setDrawColor(UI_THEME.borderGold[0], UI_THEME.borderGold[1], UI_THEME.borderGold[2], 255);
       sdl.drawRect(bx, btop, bw, bh);
-      const winner = state.winnerId != null ? state.players.get(state.winnerId) : null;
-      const vLabel = state.victoryType ? state.victoryType.replace(/_/g, " ").toUpperCase() : "GAME OVER";
+      const winner = view.winnerId != null ? view.players.find((p) => p.id === view.winnerId) : undefined;
+      const vLabel = view.victoryType ? view.victoryType.replace(/_/g, " ").toUpperCase() : "GAME OVER";
       drawText(`TOURNAMENT COMPLETE — ${vLabel}`, bx + 16, btop + 14, 250, 226, 130, "heading", {
         maxWidth: bw - 32,
         align: "center",
       });
       drawText(
-        winner ? `Champion: ${winner.name} (Turn ${state.turn})` : `Finished on Turn ${state.turn}`,
+        winner ? `Champion: ${winner.name} (Turn ${view.turn})` : `Finished on Turn ${view.turn}`,
         bx + 16,
         btop + 46,
         225,

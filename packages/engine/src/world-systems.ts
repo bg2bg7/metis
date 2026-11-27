@@ -10,7 +10,6 @@ import {
   CLIMATE_TRANSFORMS,
   CULTURE_VICTORY_LEAD_PCT,
   CULTURE_VICTORY_MIN_POINTS,
-  DISASTER_BASE_FREQUENCY,
   evaluateSpaceship,
   getBarbarianCampBounty,
   getBarbarianDifficultyTuning,
@@ -19,10 +18,6 @@ import {
   hexSpiral,
   hexToIndex,
   isLandClass,
-  MEDICINE_HEALTH_PCT,
-  PLAGUE_MIN_CITY_SIZE,
-  PLAGUE_POLLUTION_FACTOR,
-  PLAGUE_TRADE_INFECTION_PCT,
   resolveDifficultyId,
   SINGLE_MOVE,
   SPACESHIP_LIMITS,
@@ -223,7 +218,7 @@ export function destroyPlayerSpaceship(
  * - Population pollution: starts at 0% (effect_pollu_pop = -100 cancels base 100%);
  *   +25% each for Factory, Mfg. Plant, Offshore Platform, Super Highways;
  *   -50% for Mass Transit; -25% for Eiffel Tower (player-wide).
- * - Net city pollution = max(0, prodPollu + popPollu + BASE_CITY_POLLUTION (-20)).
+ * - Net city pollution = max(0, prodPollu + popPollu + BASE_CITY_POLLUTION (-25)).
  */
 export function computeCityPollution(
   state: GameState,
@@ -412,35 +407,6 @@ function applyClimateWave(
     changed++;
   }
   return changed;
-}
-
-// ============================================================================
-// City Disasters & Plague (Removed to reduce RNG)
-// ============================================================================
-
-/**
- * Plague and random city disasters have been removed to minimize RNG.
- * Kept as a zero-risk stub for interface compatibility.
- */
-export function computeCityPlagueRiskPct(
-  _state: GameState,
-  _city: CityState,
-  _owner: PlayerState,
-): number {
-  return 0;
-}
-
-/**
- * Plague and random city disasters have been removed to minimize RNG.
- * Kept as a no-op stub for interface compatibility.
- */
-export function processCityDisastersAndPlague(
-  _state: GameState,
-  _city: CityState,
-  _owner: PlayerState,
-  _events: GameEvent[],
-): void {
-  // Intentionally disabled (zero random city disasters / plague)
 }
 
 // ============================================================================

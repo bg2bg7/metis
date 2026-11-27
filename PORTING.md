@@ -22,7 +22,7 @@ Bun embeds the TypeScript, but the client depends on things it cannot embed:
    - `libSDL3_mixer.so.0` in `packages/client-sdl/src/audio.ts`
 2. **Asset paths** derived from the source tree: `resolve(import.meta.dir, "../../../assets/...")` in `packages/client-sdl/src/cli.ts`.
 3. **Fonts** are looked up at hardcoded Linux system paths (`/usr/share/fonts/...`, `cli.ts` ~L38-41). Windows and macOS have none of these paths.
-4. **Config and save locations** use `$XDG_CONFIG_HOME` or `~/.config` (`client-config.ts`). That is wrong on Windows and not idiomatic on macOS.
+4. **Config and save locations**: client options use `$XDG_CONFIG_HOME` or `~/.config` (`client-config.ts`), but saves and replays are written to a **relative `saves/`** directory (`room.ts` default `saveDir`, `cli.ts` `--load`/`--save-dir`). The config path is wrong on Windows and not idiomatic on macOS; the relative save directory depends on the working directory on every OS. Both need platform user-data dirs (§3.4).
 5. **Keybindings** assume Ctrl (`SDLK_LCTRL`/`RCTRL` in `input.ts`). macOS users expect Cmd.
 
 ## 3. Required code changes (shared by all platforms)
@@ -72,7 +72,7 @@ Add `userDataDir()` and `userConfigDir()`:
 
 ### 3.5 Input
 - macOS: treat `SDLK_LGUI`/`RGUI` (Cmd) as the "ctrl" modifier in `matchKeybind`. Update the key-binding display strings and the keybinds modal ("Cmd+Z").
-- All platforms: use `SDL_EVENT_TEXT_INPUT` for typed text and leave key events for chords, so non-US layouts behave the same.
+- Text fields already use `SDL_EVENT_TEXT_INPUT` (lobby, worldgen, civilopedia, city naming), so chords stay on key events. Audit the remaining key-event text fields and non-US layouts for missed input paths.
 - Test trackpad and scroll direction (macOS natural scrolling, high-resolution wheel deltas).
 - `Escape` must still never quit the window.
 
@@ -144,7 +144,7 @@ Fully platform-independent (pure TS). Either build `metis-server` as a second co
 
 ### 5.1 Determinism (the part that must be exact)
 - The engine and `@metis/shared` use `SeededRng` and no `Math.random()` (already enforced). Add a **cross-OS golden test**: run `bun run sim --seed 42 --turns 50 --bots 4` and assert the final `hashGameState()` equals a committed value. Run it on every OS in CI.
-- Check for platform-sensitive constructs in engine and bot: floating-point math (`Math.sin`, `Math.pow`, etc. can differ in the last bit between libm implementations, though V8/JSC are mostly consistent), `Map`/`Set` iteration order (insertion order, safe), `Array.sort` stability (stable in modern JS), locale-dependent `toLocaleString` and `localeCompare`, and `Date.now()`. Replace any locale-dependent sort with an explicit comparator.
+- Check for platform-sensitive constructs in engine and bot: floating-point math (`Math.sin`, `Math.pow`, etc. can differ in the last bit between libm implementations, though V8/JSC are mostly consistent), `Map`/`Set` iteration order (insertion order, safe), `Array.sort` stability (stable in modern JS), locale-dependent `toLocaleString` and `localeCompare`, and `Date.now()`. Engine simulation and artifact sorts (state hash, save serialization, view building) already use the ASCII `compareAscii()` comparator; client UI lists and lore-search ordering may still use `localeCompare` and must never feed simulation state.
 - The replay test (`bun run replay --file ...`) must produce the same hash on all OSes. Commit one canonical replay as a fixture.
 - **Save files** written on one OS must load on the others (`\n` vs `\r\n`, path separators inside saves). Add a test that loads a committed save.
 

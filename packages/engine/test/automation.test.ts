@@ -21,7 +21,6 @@ const BASE_CONFIG: GameConfig = {
   turnMode: "wego",
   maxTurns: 100,
   barbarians: false,
-  disasters: false,
 };
 
 function makeEmptyOrdersMap(turn: number, playerIds: number[]): Map<number, TurnOrders> {

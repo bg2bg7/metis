@@ -44,6 +44,7 @@ import {
   type HexemplioAtlas,
 } from "./atlas";
 import type { DrawTextFn } from "./city-modal";
+import { DEFAULT_WORLDGEN_PREFS, loadSetupPrefs, saveSetupPrefs } from "./client-config";
 import type { LobbyLaunchAction } from "./lobby-screen";
 import {
   SDLK_BACKSPACE,
@@ -96,7 +97,8 @@ export type WorldGenHit =
   | { readonly kind: "cycle_speed" }
   | { readonly kind: "toggle_radius" }
   | { readonly kind: "toggle_starts" }
-  | { readonly kind: "reset_view" };
+  | { readonly kind: "reset_view" }
+  | { readonly kind: "reset_defaults" };
 
 export interface WorldGenResult {
   readonly back: boolean;
@@ -213,6 +215,7 @@ export interface WorldGenInit {
   readonly worldShape?: WorldShapeId;
   readonly players?: number;
   readonly playerName?: string;
+  readonly prefsPath?: string;
 }
 
 export class WorldGenController {
@@ -247,8 +250,23 @@ export class WorldGenController {
   private elapsedMs = 0;
   private lastUpdateMs: number | null = null;
   private dragging = false;
+  private readonly prefsPath?: string;
 
   constructor(init: WorldGenInit = {}) {
+    this.prefsPath = init.prefsPath;
+    const saved = loadSetupPrefs(init.prefsPath).worldGen;
+    this.mapScript = saved.mapScript;
+    this.mapSize = saved.mapSize;
+    this.worldShape = saved.worldShape;
+    this.worldAge = saved.worldAge;
+    this.temperature = saved.temperature;
+    this.rainfall = saved.rainfall;
+    this.seaLevel = saved.seaLevel;
+    this.resources = saved.resources;
+    this.startBalance = saved.startBalance;
+    this.showRadius = saved.showRadius;
+    this.alwaysShowStarts = saved.alwaysShowStarts;
+
     if (init.mapGen) {
       this.mapScript = init.mapGen.script ?? this.mapScript;
       this.worldShape = init.mapGen.worldShape ?? this.worldShape;
@@ -261,11 +279,52 @@ export class WorldGenController {
     }
     this.mapSize = init.mapSize ?? this.mapSize;
     this.worldShape = init.worldShape ?? this.worldShape;
-    this.players = init.players ?? MAP_SIZE_PRESETS[this.mapSize].recommendedPlayers;
+    this.players = init.players ?? (init.mapSize ? MAP_SIZE_PRESETS[this.mapSize].recommendedPlayers : saved.players);
     this.playerName = init.playerName ?? "Player";
     this.seed = init.seed ?? randomSeed();
     this.seedText = String(this.seed);
     this.generate();
+  }
+
+  private persistPrefs(): void {
+    saveSetupPrefs(
+      {
+        worldGen: {
+          mapScript: this.mapScript,
+          mapSize: this.mapSize,
+          worldShape: this.worldShape,
+          worldAge: this.worldAge,
+          temperature: this.temperature,
+          rainfall: this.rainfall,
+          seaLevel: this.seaLevel,
+          resources: this.resources,
+          startBalance: this.startBalance,
+          players: this.players,
+          showRadius: this.showRadius,
+          alwaysShowStarts: this.alwaysShowStarts,
+        },
+      },
+      this.prefsPath,
+    );
+  }
+
+  resetToDefaults(): void {
+    this.mapScript = DEFAULT_WORLDGEN_PREFS.mapScript;
+    this.mapSize = DEFAULT_WORLDGEN_PREFS.mapSize;
+    this.worldShape = DEFAULT_WORLDGEN_PREFS.worldShape;
+    this.worldAge = DEFAULT_WORLDGEN_PREFS.worldAge;
+    this.temperature = DEFAULT_WORLDGEN_PREFS.temperature;
+    this.rainfall = DEFAULT_WORLDGEN_PREFS.rainfall;
+    this.seaLevel = DEFAULT_WORLDGEN_PREFS.seaLevel;
+    this.resources = DEFAULT_WORLDGEN_PREFS.resources;
+    this.startBalance = DEFAULT_WORLDGEN_PREFS.startBalance;
+    this.players = DEFAULT_WORLDGEN_PREFS.players;
+    this.showRadius = DEFAULT_WORLDGEN_PREFS.showRadius;
+    this.alwaysShowStarts = DEFAULT_WORLDGEN_PREFS.alwaysShowStarts;
+    this.seedFocused = false;
+    this.persistPrefs();
+    this.generate();
+    this.statusMessage = "World Generator settings reset to defaults.";
   }
 
   getMapGenParams(): MapGenParams {
@@ -413,10 +472,12 @@ export class WorldGenController {
       case "cycle":
         this.applyCycle(hit.field, hit.delta);
         this.seedFocused = false;
+        this.persistPrefs();
         this.generate(); // same seed, new settings
         return none;
       case "players_delta":
         this.players = Math.max(2, Math.min(8, this.players + hit.delta));
+        this.persistPrefs();
         this.generate();
         return none;
       case "focus_seed":
@@ -455,12 +516,17 @@ export class WorldGenController {
         return none;
       case "toggle_radius":
         this.showRadius = !this.showRadius;
+        this.persistPrefs();
         return none;
       case "toggle_starts":
         this.alwaysShowStarts = !this.alwaysShowStarts;
+        this.persistPrefs();
         return none;
       case "reset_view":
         this.view = { zoom: 1, panX: 0, panY: 0 };
+        return none;
+      case "reset_defaults":
+        this.resetToDefaults();
         return none;
     }
   }
@@ -1016,7 +1082,9 @@ export class WorldGenRenderer {
     y += 26;
     this.btn(drawText, x, y, bw, 22, `Always Show Starts [S]: ${ctrl.alwaysShowStarts ? "On" : "Off"}`, { kind: "toggle_starts" });
     y += 26;
-    this.btn(drawText, x, y, bw, 22, "Reset View [V]", { kind: "reset_view" });
+    const halfW = Math.floor((bw - 6) / 2);
+    this.btn(drawText, x, y, halfW, 22, "Reset View [V]", { kind: "reset_view" });
+    this.btn(drawText, x + halfW + 6, y, bw - halfW - 6, 22, "Reset Defaults", { kind: "reset_defaults" }, [56, 48, 66], [155, 138, 185]);
     y += 28;
     this.btn(drawText, x, uiH - 36, bw, 26, "Back to Menu [Esc]", { kind: "back" }, [82, 48, 52], [190, 130, 135]);
     drawText("Wheel: zoom   Drag: pan   </>: stage", x, uiH - 56, 150, 160, 180, "small", { maxWidth: bw });

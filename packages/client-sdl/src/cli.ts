@@ -368,7 +368,7 @@ async function main(): Promise<void> {
     wireSessionCallbacks(session);
   } else {
     lobby = new LobbyController();
-    lobby.playerName = playerName;
+    if (hasFlag("name")) lobby.playerName = playerName;
     sdl.startTextInput();
   }
 
@@ -540,9 +540,6 @@ async function main(): Promise<void> {
         const parsedSeed = Number.parseInt(lobby.seedText.trim(), 10);
         worldgen = new WorldGenController({
           playerName: lobby.playerName,
-          mapGen: lobby.getMapGenParams(),
-          mapSize: lobby.mapSize,
-          players: lobby.bots + 1,
           ...(Number.isInteger(parsedSeed) && parsedSeed >= 1 ? { seed: parsedSeed } : {}),
         });
         lobby = null;

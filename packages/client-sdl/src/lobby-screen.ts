@@ -38,6 +38,14 @@ import {
   type WorldShapeId,
 } from "@arete/shared";
 import type { DrawTextFn } from "./city-modal";
+import {
+  DEFAULT_NEW_GAME_PREFS,
+  DEFAULT_TOURNAMENT_PREFS,
+  loadSetupPrefs,
+  saveSetupPrefs,
+  type NewGamePrefs,
+  type TournamentPrefs,
+} from "./client-config";
 import { SDLK_BACKSPACE, SDLK_ESCAPE, SDLK_F1, SDLK_RETURN, type SdlEvent, type Sdl3Context } from "./sdl3";
 import { UI_THEME, wrapTextToWidth } from "./ui-theme";
 
@@ -155,6 +163,7 @@ export type LobbyHit =
   | { readonly kind: "tournament_slot_leader"; readonly slot: number; readonly delta: number }
   | { readonly kind: "select_file"; readonly path: string }
   | { readonly kind: "refresh_files" }
+  | { readonly kind: "reset_defaults" }
   | { readonly kind: "launch" };
 
 interface HitBox {
@@ -236,9 +245,122 @@ export class LobbyController {
   discoveredFiles: DiscoveredSaveFile[] = [];
   statusMessage = "Select an option to begin.";
 
-  constructor(saveDir = "saves") {
+  // Per-screen persisted setup snapshots
+  private readonly prefsPath?: string;
+  private activeSetupSnapshot: "new_game" | "ai_tournament" = "new_game";
+  private newGamePrefs: NewGamePrefs;
+  private tournamentPrefs: TournamentPrefs;
+
+  constructor(saveDir = "saves", prefsPath?: string) {
     this.saveDir = saveDir;
+    this.prefsPath = prefsPath;
+    const loaded = loadSetupPrefs(prefsPath);
+    this.newGamePrefs = { ...loaded.newGame };
+    this.tournamentPrefs = {
+      ...loaded.tournament,
+      tournamentSlots: loaded.tournament.tournamentSlots.map((s) => ({ ...s })),
+    };
+    this.applyNewGamePrefs(this.newGamePrefs);
+    this.tournamentPlayers = this.tournamentPrefs.tournamentPlayers;
+    this.tournamentSlots = this.tournamentPrefs.tournamentSlots.map((s) => ({ ...s }));
     this.refreshFiles();
+  }
+
+  private applyNewGamePrefs(p: NewGamePrefs): void {
+    this.playerName = p.playerName;
+    this.nationId = p.nationId;
+    this.leaderId = p.leaderId;
+    this.mapScript = p.mapScript;
+    this.mapSize = p.mapSize;
+    this.worldShape = p.worldShape;
+    this.worldAge = p.worldAge;
+    this.temperature = p.temperature;
+    this.rainfall = p.rainfall;
+    this.seaLevel = p.seaLevel;
+    this.resources = p.resources;
+    this.startBalance = p.startBalance;
+    this.bots = p.bots;
+    this.difficulty = p.difficulty;
+    this.maxTurns = p.maxTurns;
+    this.barbarians = p.barbarians;
+  }
+
+  private applyTournamentPrefs(p: TournamentPrefs): void {
+    this.mapScript = p.mapScript;
+    this.mapSize = p.mapSize;
+    this.worldShape = p.worldShape;
+    this.worldAge = p.worldAge;
+    this.temperature = p.temperature;
+    this.rainfall = p.rainfall;
+    this.seaLevel = p.seaLevel;
+    this.resources = p.resources;
+    this.startBalance = p.startBalance;
+    this.difficulty = p.difficulty;
+    this.maxTurns = p.maxTurns;
+    this.barbarians = p.barbarians;
+    this.tournamentPlayers = p.tournamentPlayers;
+    this.tournamentSlots = p.tournamentSlots.map((s) => ({ ...s }));
+  }
+
+  persistCurrentScreenPrefs(): void {
+    if (this.screen === "new_game") {
+      this.newGamePrefs = {
+        playerName: this.playerName,
+        nationId: this.nationId,
+        leaderId: this.leaderId,
+        mapScript: this.mapScript,
+        mapSize: this.mapSize,
+        worldShape: this.worldShape,
+        worldAge: this.worldAge,
+        temperature: this.temperature,
+        rainfall: this.rainfall,
+        seaLevel: this.seaLevel,
+        resources: this.resources,
+        startBalance: this.startBalance,
+        bots: this.bots,
+        difficulty: this.difficulty,
+        maxTurns: this.maxTurns,
+        barbarians: this.barbarians,
+      };
+      saveSetupPrefs({ newGame: this.newGamePrefs }, this.prefsPath);
+    } else if (this.screen === "ai_tournament") {
+      this.tournamentPrefs = {
+        mapScript: this.mapScript,
+        mapSize: this.mapSize,
+        worldShape: this.worldShape,
+        worldAge: this.worldAge,
+        temperature: this.temperature,
+        rainfall: this.rainfall,
+        seaLevel: this.seaLevel,
+        resources: this.resources,
+        startBalance: this.startBalance,
+        difficulty: this.difficulty,
+        maxTurns: this.maxTurns,
+        barbarians: this.barbarians,
+        tournamentPlayers: this.tournamentPlayers,
+        tournamentSlots: this.tournamentSlots.map((s) => ({ ...s })),
+      };
+      saveSetupPrefs({ tournament: this.tournamentPrefs }, this.prefsPath);
+    }
+  }
+
+  resetCurrentScreenDefaults(): void {
+    if (this.screen === "new_game") {
+      this.newGamePrefs = { ...DEFAULT_NEW_GAME_PREFS };
+      this.applyNewGamePrefs(this.newGamePrefs);
+      this.seedText = "";
+      saveSetupPrefs({ newGame: this.newGamePrefs }, this.prefsPath);
+      this.statusMessage = "New Game settings reset to defaults.";
+    } else if (this.screen === "ai_tournament") {
+      this.tournamentPrefs = {
+        ...DEFAULT_TOURNAMENT_PREFS,
+        tournamentSlots: DEFAULT_TOURNAMENT_PREFS.tournamentSlots.map((s) => ({ ...s })),
+      };
+      this.applyTournamentPrefs(this.tournamentPrefs);
+      this.seedText = "";
+      saveSetupPrefs({ tournament: this.tournamentPrefs }, this.prefsPath);
+      this.statusMessage = "AI Tournament settings reset to defaults.";
+    }
   }
 
   /** Legacy tab getter mapped from `screen`. */
@@ -263,9 +385,16 @@ export class LobbyController {
   }
 
   navigate(screen: MenuScreen): void {
+    this.persistCurrentScreenPrefs();
     this.screen = screen;
     this.focusedField = null;
-    if (screen === "load_game" || screen === "replays") {
+    if (screen === "new_game" && this.activeSetupSnapshot !== "new_game") {
+      this.applyNewGamePrefs(this.newGamePrefs);
+      this.activeSetupSnapshot = "new_game";
+    } else if (screen === "ai_tournament" && this.activeSetupSnapshot !== "ai_tournament") {
+      this.applyTournamentPrefs(this.tournamentPrefs);
+      this.activeSetupSnapshot = "ai_tournament";
+    } else if (screen === "load_game" || screen === "replays") {
       this.refreshFiles();
       const filtered = this.getFilteredFiles();
       if (filtered.length > 0 && !filtered.some((f) => f.path === this.filePath)) {
@@ -535,57 +664,74 @@ export class LobbyController {
         return { quit: false, launch: null };
       case "map_script":
         this.mapScript = hit.script;
+        this.persistCurrentScreenPrefs();
         return { quit: false, launch: null };
       case "difficulty":
         this.difficulty = hit.value;
+        this.persistCurrentScreenPrefs();
         return { quit: false, launch: null };
       case "cycle_difficulty":
         this.cycleDifficulty(hit.delta);
+        this.persistCurrentScreenPrefs();
         return { quit: false, launch: null };
       case "map_size":
         this.mapSize = hit.size;
+        this.persistCurrentScreenPrefs();
         return { quit: false, launch: null };
       case "world_shape":
         this.worldShape = hit.value;
+        this.persistCurrentScreenPrefs();
         return { quit: false, launch: null };
       case "world_age":
         this.worldAge = hit.value;
+        this.persistCurrentScreenPrefs();
         return { quit: false, launch: null };
       case "temperature":
         this.temperature = hit.value;
+        this.persistCurrentScreenPrefs();
         return { quit: false, launch: null };
       case "rainfall":
         this.rainfall = hit.value;
+        this.persistCurrentScreenPrefs();
         return { quit: false, launch: null };
       case "sea_level":
         this.seaLevel = hit.value;
+        this.persistCurrentScreenPrefs();
         return { quit: false, launch: null };
       case "resources":
         this.resources = hit.value;
+        this.persistCurrentScreenPrefs();
         return { quit: false, launch: null };
       case "start_balance":
         this.startBalance = hit.value;
+        this.persistCurrentScreenPrefs();
         return { quit: false, launch: null };
       case "toggle_barbarians":
         this.barbarians = !this.barbarians;
+        this.persistCurrentScreenPrefs();
         return { quit: false, launch: null };
       case "cycle_max_turns":
         this.cycleMaxTurns();
+        this.persistCurrentScreenPrefs();
         return { quit: false, launch: null };
       case "cycle_nation":
         this.cycleNation(hit.delta);
+        this.persistCurrentScreenPrefs();
         return { quit: false, launch: null };
       case "cycle_leader":
         this.cycleLeader(hit.delta);
+        this.persistCurrentScreenPrefs();
         return { quit: false, launch: null };
       case "bots_delta":
         this.adjustBots(hit.delta);
+        this.persistCurrentScreenPrefs();
         return { quit: false, launch: null };
       case "total_players_delta":
         this.adjustTotalPlayers(hit.delta);
         return { quit: false, launch: null };
       case "tournament_players_delta":
         this.tournamentPlayers = Math.max(2, Math.min(8, this.tournamentPlayers + hit.delta));
+        this.persistCurrentScreenPrefs();
         return { quit: false, launch: null };
       case "tournament_slot_nation": {
         const slot = this.tournamentSlots[hit.slot];
@@ -594,6 +740,7 @@ export class LobbyController {
           const idx = opts.indexOf(slot.nationId);
           slot.nationId = opts[(idx + hit.delta + opts.length) % opts.length] ?? null;
           slot.leaderId = slot.nationId ? (getLeadersForNation(slot.nationId)[0]?.id ?? null) : null;
+          this.persistCurrentScreenPrefs();
         }
         return { quit: false, launch: null };
       }
@@ -604,6 +751,7 @@ export class LobbyController {
           if (leaders.length > 0) {
             const idx = slot.leaderId ? Math.max(0, leaders.indexOf(slot.leaderId)) : 0;
             slot.leaderId = leaders[(idx + hit.delta + leaders.length) % leaders.length] ?? leaders[0]!;
+            this.persistCurrentScreenPrefs();
           }
         }
         return { quit: false, launch: null };
@@ -614,7 +762,11 @@ export class LobbyController {
       case "refresh_files":
         this.refreshFiles();
         return { quit: false, launch: null };
+      case "reset_defaults":
+        this.resetCurrentScreenDefaults();
+        return { quit: false, launch: null };
       case "launch":
+        this.persistCurrentScreenPrefs();
         return { quit: false, launch: this.buildLaunchAction() };
       case "open_civilopedia":
         return { quit: false, launch: null, openCivilopedia: true };
@@ -1387,6 +1539,21 @@ export class LobbyRenderer {
           y += 32;
         }
       }
+    }
+
+    // Footer Reset Defaults button (New Game & AI Tournament)
+    if (lobby.screen === "new_game" || lobby.screen === "ai_tournament") {
+      this.drawBtn(
+        cx + cardW - 418,
+        cy + cardH - 54,
+        146,
+        36,
+        "Reset Defaults",
+        [56, 48, 66],
+        [155, 138, 185],
+        { kind: "reset_defaults" },
+        drawText,
+      );
     }
 
     // Footer launch button

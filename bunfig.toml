@@ -1,0 +1,2 @@
+[test]
+preload = ["./packages/client-sdl/test/headless-env.ts"]

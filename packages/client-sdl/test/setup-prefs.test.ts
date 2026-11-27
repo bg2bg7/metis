@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -9,6 +9,7 @@ import {
   LobbyController,
   WorldGenController,
   loadSetupPrefs,
+  saveSetupPrefs,
 } from "@metis/client-sdl";
 
 describe("Persisted Setup Preferences & Reset Defaults (New Game, AI Tournament, WorldGen)", () => {
@@ -115,6 +116,56 @@ describe("Persisted Setup Preferences & Reset Defaults (New Game, AI Tournament,
       expect(saved.worldGen.mapScript).toBe(DEFAULT_WORLDGEN_PREFS.mapScript);
       expect(saved.worldGen.worldShape).toBe(DEFAULT_WORLDGEN_PREFS.worldShape);
     } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("headless runs ignore and never rewrite a persisted setup.json on disk", () => {
+    const dir = mkdtempSync(join(tmpdir(), "metis-setup-ignore-"));
+    const prevXdg = process.env.XDG_CONFIG_HOME;
+    const poisonedPath = join(dir, "metis", "setup.json");
+    try {
+      mkdirSync(join(dir, "metis"), { recursive: true });
+      writeFileSync(
+        poisonedPath,
+        JSON.stringify({
+          newGame: { bots: 7, maxTurns: 1000, worldShape: "hex_ice_wall", barbarians: false },
+          tournament: { tournamentPlayers: 8, maxTurns: 150 },
+          worldGen: { worldShape: "flat", players: 8 },
+        }),
+        "utf8",
+      );
+      process.env.XDG_CONFIG_HOME = dir;
+
+      // Defaults win over the poisoned file, so tests cannot depend on developer config.
+      expect(loadSetupPrefs().newGame.bots).toBe(DEFAULT_NEW_GAME_PREFS.bots);
+      expect(loadSetupPrefs().tournament.tournamentPlayers).toBe(DEFAULT_TOURNAMENT_PREFS.tournamentPlayers);
+      expect(loadSetupPrefs().worldGen.worldShape).toBe(DEFAULT_WORLDGEN_PREFS.worldShape);
+
+      const lobby = new LobbyController();
+      expect(lobby.bots).toBe(DEFAULT_NEW_GAME_PREFS.bots);
+      expect(lobby.maxTurns).toBe(DEFAULT_NEW_GAME_PREFS.maxTurns);
+      expect(lobby.worldShape).toBe(DEFAULT_NEW_GAME_PREFS.worldShape);
+      expect(lobby.tournamentPlayers).toBe(DEFAULT_TOURNAMENT_PREFS.tournamentPlayers);
+
+      const worldgen = new WorldGenController();
+      expect(worldgen.worldShape).toBe(DEFAULT_WORLDGEN_PREFS.worldShape);
+      expect(worldgen.players).toBe(DEFAULT_WORLDGEN_PREFS.players);
+
+      // Lobby interactions persist to memory only; the real file is never written.
+      lobby.handleHit({ kind: "toggle_barbarians" });
+      lobby.handleHit({ kind: "bots_delta", delta: 2 });
+      expect(saveSetupPrefs({ newGame: { ...DEFAULT_NEW_GAME_PREFS, bots: 1 } })).toBe(false);
+      const onDisk = JSON.parse(readFileSync(poisonedPath, "utf8")) as {
+        newGame: { bots: number; maxTurns: number };
+        tournament: { tournamentPlayers: number };
+      };
+      expect(onDisk.newGame.bots).toBe(7);
+      expect(onDisk.newGame.maxTurns).toBe(1000);
+      expect(onDisk.tournament.tournamentPlayers).toBe(8);
+    } finally {
+      if (prevXdg === undefined) delete process.env.XDG_CONFIG_HOME;
+      else process.env.XDG_CONFIG_HOME = prevXdg;
       rmSync(dir, { recursive: true, force: true });
     }
   });

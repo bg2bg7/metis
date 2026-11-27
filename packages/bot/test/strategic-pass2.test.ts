@@ -11,6 +11,7 @@ import {
 } from "@arete/engine";
 import {
   chooseCityGovernorFocus,
+  pickDeficitMilitaryRole,
   planDynamicTaxRates,
   planHomeCityRebalancing,
   runLeaderBenchmark,
@@ -507,5 +508,24 @@ describe("Milestone 13 — Strategic AI Pass 2 (Multi-Front, Naval Deficit & Lea
     planHomeCityRebalancing(draft, view, ownCities, ownUnits, ordered);
     const rehomeOrder = draft.toTurnOrders().units.find((o) => o.unitId === targetUnitId);
     expect(rehomeOrder?.action?.kind).toBe("set_home_city");
+  });
+
+  test("pickDeficitMilitaryRole selects raiders proportionally instead of starving them behind attackers", () => {
+    // 1 attacker deficit out of 4 desired (25%), 2 raider deficit out of 3 desired (67%) -> picks raider
+    const role = pickDeficitMilitaryRole(
+      {
+        defender: 0,
+        attacker: 1,
+        siege: 0,
+        raider: 2,
+        transport: 0,
+        naval_escort: 0,
+        desiredAttacker: 4,
+        desiredRaider: 3,
+        desiredSiege: 3,
+      },
+      "core",
+    );
+    expect(role).toBe("raider");
   });
 });

@@ -162,7 +162,7 @@ export function scoreUnitForRole(
     }
     case "raider": {
       if (!isLandClass(def.unitClass) || def.attack < 2 || def.moveRate < 2 || def.bombardRate > 0) return 0;
-      return (def.attack * durability * Math.pow(def.moveRate, 0.65)) / Math.pow(cost, 0.35);
+      return (def.attack * durability * Math.pow(def.moveRate, 0.85)) / Math.pow(cost, 0.35);
     }
     case "siege": {
       if (!isLandClass(def.unitClass) || def.bombardRate <= 0) return 0;
@@ -832,7 +832,7 @@ function scoreTechDirect(
           })();
       if (newScore > curScore * 1.08) {
         const baseRoleWeight =
-          role === "attacker" || role === "defender" || role === "siege" || role === "air_bomber"
+          role === "attacker" || role === "defender" || role === "raider" || role === "siege" || role === "air_bomber"
             ? (ctx.warIntensity > 0 ? 3.2 : 1.9) * aggFactor
             : role === "transport" || role === "naval_escort"
               ? 1.5 * navalFactor

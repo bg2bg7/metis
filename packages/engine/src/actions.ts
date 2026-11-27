@@ -99,6 +99,54 @@ export function hasNonAlliedForeignUnitsAt(state: GameState, coord: HexCoord, pl
   return false;
 }
 
+/**
+ * Returns true if `coord` is adjacent to any non-allied land military unit that projects ZoC.
+ */
+export function isTileInEnemyZoc(state: GameState, playerId: number, coord: HexCoord): boolean {
+  for (const u of state.units.values()) {
+    if (u.ownerId === playerId || areAllied(state, playerId, u.ownerId)) continue;
+    const uDef = UNIT_TYPES[u.type];
+    if (!isLandClass(uDef.unitClass) || uDef.attack <= 0 || uDef.canFoundCity || uDef.canWorkTiles) continue;
+    if (hexDistance(coord, u, state.topology) === 1) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Enforces Freeciv 3.2 `civ2civ3` land Zone of Control (ZoC):
+ * A land unit without `igZoc` cannot move directly from one enemy-ZoC hex to another
+ * enemy-ZoC hex unless `from` is a friendly/allied city, `to` is a friendly/allied city,
+ * or `to` already contains a friendly/allied unit.
+ */
+export function isMoveBlockedByZoc(
+  state: GameState,
+  playerId: number,
+  unit: UnitState,
+  from: HexCoord,
+  to: HexCoord,
+): boolean {
+  const uDef = UNIT_TYPES[unit.type];
+  if (!isLandClass(uDef.unitClass) || uDef.igZoc) return false;
+
+  const fromCity = findCityAt(state, from);
+  if (fromCity && (fromCity.ownerId === playerId || areAllied(state, playerId, fromCity.ownerId))) {
+    return false;
+  }
+  const toCity = findCityAt(state, to);
+  if (toCity && (toCity.ownerId === playerId || areAllied(state, playerId, toCity.ownerId))) {
+    return false;
+  }
+  for (const u of state.units.values()) {
+    if (u.col === to.col && u.row === to.row && (u.ownerId === playerId || areAllied(state, playerId, u.ownerId))) {
+      return false;
+    }
+  }
+
+  return isTileInEnemyZoc(state, playerId, from) && isTileInEnemyZoc(state, playerId, to);
+}
+
 export function hasEnemyUnitsAt(state: GameState, coord: HexCoord, playerId: number): boolean {
   for (const u of state.units.values()) {
     if (u.ownerId !== playerId && canAttackPlayer(state, playerId, u.ownerId) && u.col === coord.col && u.row === coord.row) {
@@ -208,6 +256,10 @@ export function execMoveUnit(
 
   if (hasNonAlliedForeignUnitsAt(state, to, playerId)) {
     return { ok: false, reason: "Tile occupied by foreign unit" };
+  }
+
+  if (isMoveBlockedByZoc(state, playerId, unit, { col: unit.col, row: unit.row }, to)) {
+    return { ok: false, reason: "Movement blocked by enemy Zone of Control" };
   }
 
   const cityAtDest = findCityAt(state, to);

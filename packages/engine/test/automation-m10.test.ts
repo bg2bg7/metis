@@ -409,4 +409,109 @@ describe("Milestone 10 — Shared Engine Automation", () => {
     expect(plan).not.toBeNull();
     expect(plan!.action).toEqual({ kind: "work_tile", task: "road" });
   });
+
+  test("enforces civ2civ3 land Zone of Control (ZoC) while exempting IgZOC units and friendly-occupied tiles", () => {
+    const state = makeTestState(107);
+    for (const tile of state.tiles) {
+      tile.terrain = "grassland";
+      tile.extras.clear();
+    }
+    state.units.clear();
+    state.cities.clear();
+
+    // Enemy warrior at (5,5) projects ZoC to its 6 neighbors
+    const enemyNeighbors = hexNeighbors({ col: 5, row: 5 }, state.topology);
+    const zocA = enemyNeighbors[0]!;
+    const zocB = enemyNeighbors[1]!;
+
+    const eId = state.nextUnitId++;
+    state.units.set(eId, {
+      id: eId,
+      type: "warriors",
+      ownerId: 2,
+      col: 5,
+      row: 5,
+      hp: 10,
+      movesLeft: SINGLE_MOVE,
+      veteranLevel: 0,
+      fortified: false,
+      actedThisTurn: false,
+      homeCityId: null,
+      fuelLeft: undefined,
+      transportId: null,
+      cargoIds: [],
+      paradroppedThisTurn: false,
+      isCampGarrison: false,
+      workerTask: null,
+      standingOrder: null,
+    });
+
+    // Player 1 warrior at zocA tries to step directly to adjacent zocB (both in enemy ZoC) -> BLOCKED
+    const wId = state.nextUnitId++;
+    state.units.set(wId, {
+      id: wId,
+      type: "warriors",
+      ownerId: 1,
+      col: zocA.col,
+      row: zocA.row,
+      hp: 10,
+      movesLeft: SINGLE_MOVE * 2,
+      veteranLevel: 0,
+      fortified: false,
+      actedThisTurn: false,
+      homeCityId: null,
+      fuelLeft: undefined,
+      transportId: null,
+      cargoIds: [],
+      paradroppedThisTurn: false,
+      isCampGarrison: false,
+      workerTask: null,
+      standingOrder: null,
+    });
+
+    // Player 1 explorer (igZoc: true) at zocA stepping to zocB -> ALLOWED
+    const expId = state.nextUnitId++;
+    state.units.set(expId, {
+      id: expId,
+      type: "explorer",
+      ownerId: 1,
+      col: zocA.col,
+      row: zocA.row,
+      hp: 10,
+      movesLeft: SINGLE_MOVE * 2,
+      veteranLevel: 0,
+      fortified: false,
+      actedThisTurn: false,
+      homeCityId: null,
+      fuelLeft: undefined,
+      transportId: null,
+      cargoIds: [],
+      paradroppedThisTurn: false,
+      isCampGarrison: false,
+      workerTask: null,
+      standingOrder: null,
+    });
+
+    // Turn 1: Warrior at zocA tries to step directly to empty adjacent zocB (both in enemy ZoC) -> BLOCKED
+    const d1 = new OrderDraft(1);
+    d1.setUnitOrder({ unitId: wId, path: [zocB] });
+    const res1 = resolveTurn(state, new Map<number, TurnOrders>([[1, d1.toTurnOrders()]]));
+    expect(state.units.get(wId)!.col).toBe(zocA.col);
+    expect(state.units.get(wId)!.row).toBe(zocA.row);
+    expect((res1.rejectedOrders.get(1) ?? []).some((r) => r.includes("Zone of Control"))).toBe(true);
+
+    // Turn 2: Explorer (igZoc: true) at zocA steps to zocB -> ALLOWED
+    const d2 = new OrderDraft(1);
+    d2.setUnitOrder({ unitId: expId, path: [zocB] });
+    resolveTurn(state, new Map<number, TurnOrders>([[1, d2.toTurnOrders()]]));
+    expect(state.units.get(expId)!.col).toBe(zocB.col);
+    expect(state.units.get(expId)!.row).toBe(zocB.row);
+
+    // Turn 3: Warrior at zocA steps onto zocB (now occupied by friendly Explorer) -> ALLOWED
+    const d3 = new OrderDraft(1);
+    d3.setUnitOrder({ unitId: wId, path: [zocB] });
+    resolveTurn(state, new Map<number, TurnOrders>([[1, d3.toTurnOrders()]]));
+    expect(state.units.get(wId)!.col).toBe(zocB.col);
+    expect(state.units.get(wId)!.row).toBe(zocB.row);
+  });
 });

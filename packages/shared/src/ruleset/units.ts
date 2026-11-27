@@ -102,6 +102,8 @@ export interface UnitTypeDef {
   readonly id: UnitTypeId;
   readonly name: string;
   readonly unitClass: UnitClass;
+  /** True if this unit ignores enemy land Zones of Control (Freeciv IgZOC). */
+  readonly igZoc?: boolean;
   readonly techReq: TechId | null;
   readonly obsoleteBy: UnitTypeId | null;
   readonly govReq?: GovernmentId;
@@ -475,6 +477,7 @@ export const UNIT_TYPES: Record<UnitTypeId, UnitTypeDef> = {
     id: "partisan",
     name: "Partisan",
     unitClass: "land",
+    igZoc: true,
     techReq: "guerilla_warfare",
     obsoleteBy: null,
     buildCost: 60,
@@ -1382,6 +1385,7 @@ export const UNIT_TYPES: Record<UnitTypeId, UnitTypeDef> = {
     id: "diplomat",
     name: "Diplomat",
     unitClass: "land_small",
+    igZoc: true,
     techReq: "alphabet",
     obsoleteBy: "spy",
     buildCost: 30,
@@ -1408,6 +1412,7 @@ export const UNIT_TYPES: Record<UnitTypeId, UnitTypeDef> = {
     id: "spy",
     name: "Spy",
     unitClass: "land_small",
+    igZoc: true,
     techReq: "espionage",
     obsoleteBy: null,
     buildCost: 30,
@@ -1485,6 +1490,7 @@ export const UNIT_TYPES: Record<UnitTypeId, UnitTypeDef> = {
     id: "explorer",
     name: "Explorer",
     unitClass: "land_small",
+    igZoc: true,
     techReq: "seafaring",
     obsoleteBy: null,
     buildCost: 30,
@@ -1536,6 +1542,7 @@ export const UNIT_TYPES: Record<UnitTypeId, UnitTypeDef> = {
     id: "barbarian_leader",
     name: "Barbarian Leader",
     unitClass: "land",
+    igZoc: true,
     techReq: null,
     obsoleteBy: null,
     buildCost: 40,

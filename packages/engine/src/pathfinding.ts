@@ -28,6 +28,8 @@ export interface PathTileInfo {
 export interface PathOptions {
   /** True if the moving player owns the Lighthouse (allows Triremes on deep ocean). */
   readonly hasLighthouse?: boolean;
+  /** Optional edge-transition predicate (e.g., to disallow ZoC-to-ZoC steps). */
+  readonly canStep?: (fromIdx: number, toIdx: number) => boolean;
 }
 
 function hasExtra(extras: ReadonlySet<TileExtraId> | readonly TileExtraId[] | undefined, extra: TileExtraId): boolean {
@@ -222,6 +224,7 @@ export function findHexPath(
     for (const neighbor of hexNeighbors(curHex, topology)) {
       const nIdx = hexToIndex(neighbor, topology);
       if (closed[nIdx] === 1) continue;
+      if (options?.canStep && !options.canStep(current, nIdx)) continue;
       const nTile = getTile(nIdx);
       const stepCost = getStepMoveCost(unitType, curTile, nTile, options);
       if (!Number.isFinite(stepCost)) continue;

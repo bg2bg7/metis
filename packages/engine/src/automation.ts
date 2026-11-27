@@ -407,12 +407,7 @@ export function planAutoExplore(
   return path.length > 0 ? { path } : null;
 }
 
-function hasWaterAccess(
-  state: GameState,
-  player: PlayerState,
-  coord: HexCoord,
-  allCityTiles: ReadonlySet<number>,
-): boolean {
+function hasWaterAccess(state: GameState, player: PlayerState, coord: HexCoord): boolean {
   const idx = hexToIndex(coord, state.topology);
   if (tileHasKnownExtra(state, player, idx, "river")) return true;
   for (const n of hexNeighbors(coord, state.topology)) {
@@ -598,7 +593,7 @@ function pickBestWorkerTask(
       !extras.has("irrigation") &&
       !extras.has("farmland") &&
       !extras.has("mine") &&
-      hasWaterAccess(state, player, coord, allCityTiles)
+      hasWaterAccess(state, player, coord)
     ) {
       const nextExtras = new Set(extras);
       nextExtras.add("irrigation");

@@ -111,6 +111,7 @@ export type LobbyLaunchAction =
 export type LobbyHit =
   | { readonly kind: "nav"; readonly screen: MenuScreen }
   | { readonly kind: "open_civilopedia" }
+  | { readonly kind: "open_worldgen" }
   | { readonly kind: "quit" }
   | { readonly kind: "tab"; readonly tab: LobbyTab }
   | { readonly kind: "focus"; readonly field: LobbyFieldId }
@@ -469,7 +470,7 @@ export class LobbyController {
     };
   }
 
-  handleHit(hit: LobbyHit): { quit: boolean; launch: LobbyLaunchAction | null; openCivilopedia?: boolean } {
+  handleHit(hit: LobbyHit): { quit: boolean; launch: LobbyLaunchAction | null; openCivilopedia?: boolean; openWorldGen?: boolean } {
     switch (hit.kind) {
       case "nav":
         this.navigate(hit.screen);
@@ -546,13 +547,15 @@ export class LobbyController {
         return { quit: false, launch: this.buildLaunchAction() };
       case "open_civilopedia":
         return { quit: false, launch: null, openCivilopedia: true };
+      case "open_worldgen":
+        return { quit: false, launch: null, openWorldGen: true };
     }
   }
 
   processEvents(
     events: readonly SdlEvent[],
     renderer: LobbyRenderer,
-  ): { quit: boolean; launch: LobbyLaunchAction | null; openCivilopedia?: boolean } {
+  ): { quit: boolean; launch: LobbyLaunchAction | null; openCivilopedia?: boolean; openWorldGen?: boolean } {
     for (const ev of events) {
       if (ev.type === "quit") return { quit: true, launch: null };
       if (ev.type === "text_input") {
@@ -576,7 +579,7 @@ export class LobbyController {
         const hit = renderer.hitTest(ev.x, ev.y);
         if (hit) {
           const res = this.handleHit(hit);
-          if (res.quit || res.launch || res.openCivilopedia) return res;
+          if (res.quit || res.launch || res.openCivilopedia || res.openWorldGen) return res;
         } else {
           this.focusedField = null;
         }
@@ -884,7 +887,7 @@ export class LobbyRenderer {
   ): void {
     const sdl = this.sdl;
     const cardW = Math.min(460, viewportW - 40);
-    const cardH = Math.min(516, viewportH - 40);
+    const cardH = Math.min(568, viewportH - 40);
     const cx = Math.floor((viewportW - cardW) / 2);
     const cy = Math.floor((viewportH - cardH) / 2);
 
@@ -912,6 +915,7 @@ export class LobbyRenderer {
       { label: "Multiplayer (Host / Join)", hit: { kind: "nav", screen: "multiplayer_host" } },
       { label: "Load Saved Game", hit: { kind: "nav", screen: "load_game" } },
       { label: "Replay Viewer", hit: { kind: "nav", screen: "replays" } },
+      { label: "World Generator", hit: { kind: "open_worldgen" } },
       { label: "Civilopedia [F1]", hit: { kind: "open_civilopedia" } },
       { label: "Quit", hit: { kind: "quit" }, danger: true },
     ];

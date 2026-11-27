@@ -99,6 +99,8 @@ export interface EffectiveUnitPlan {
   readonly action?: UnitOrderAction;
   readonly autoMode?: UnitAutoMode;
   readonly isStanding: boolean;
+  /** True when the player queued `clearStandingOrder` to cancel an active multi-turn worker task. */
+  readonly cancelQueued?: boolean;
 }
 
 export interface PlanningPreview {
@@ -610,7 +612,16 @@ export function previewTurnOrders(view: PlayerView, orders: TurnOrders): Plannin
           }
         }
       }
-      if (!uo.clearStandingOrder && ((uo.path && uo.path.length > 0) || uo.action)) {
+      if (uo.clearStandingOrder) {
+        if (u.workerTask) {
+          unitPlans.set(u.id, {
+            unitId: u.id,
+            path: [],
+            isStanding: false,
+            cancelQueued: true,
+          });
+        }
+      } else if ((uo.path && uo.path.length > 0) || uo.action) {
         const autoMode: UnitAutoMode | undefined =
           uo.action?.kind === "auto_explore"
             ? "explore"

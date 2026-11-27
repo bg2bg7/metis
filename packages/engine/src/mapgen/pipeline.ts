@@ -21,6 +21,82 @@ export interface GeneratedMapResult {
   readonly tiles: TileState[];
   readonly startPositions: HexCoord[];
   readonly params: MapGenParams;
+  /** Number of generation attempts used (1 = accepted first try). Set by `generateMap`. */
+  readonly attempts?: number;
+}
+
+export type WorldGenStageId =
+  | "elevation"
+  | "land_sea"
+  | "temperature"
+  | "moisture"
+  | "biomes"
+  | "sculpting"
+  | "water_bodies"
+  | "rivers"
+  | "resources"
+  | "starts";
+
+/** Read-only snapshot of the world after one pipeline stage (used by the World Generator screen). */
+export interface WorldGenStageSnapshot {
+  readonly id: WorldGenStageId;
+  readonly label: string;
+  /** Per-tile terrain as an index into `WORLDGEN_TERRAIN_ORDER`. */
+  readonly terrain?: Uint8Array;
+  /** Normalized 0..255 heat layer (elevation / temperature / moisture). */
+  readonly heat?: Uint8Array;
+  readonly riverMask?: Uint8Array;
+  readonly resourceMask?: Uint8Array;
+  readonly starts?: readonly HexCoord[];
+}
+
+/**
+ * Optional observer for the generation pipeline. Purely passive: implementations must not
+ * mutate generation inputs, and the pipeline never consumes RNG on behalf of a trace.
+ */
+export interface WorldGenTrace {
+  beginAttempt(attempt: number): void;
+  stage(snapshot: WorldGenStageSnapshot): void;
+  selectAttempt(attempt: number): void;
+}
+
+export const WORLDGEN_TERRAIN_ORDER: readonly TerrainId[] = Object.keys(TERRAINS) as TerrainId[];
+const TERRAIN_INDEX = new Map<TerrainId, number>(WORLDGEN_TERRAIN_ORDER.map((t, i) => [t, i]));
+
+function encodeTerrain(tiles: readonly TileState[]): Uint8Array {
+  const out = new Uint8Array(tiles.length);
+  for (let i = 0; i < tiles.length; i++) out[i] = TERRAIN_INDEX.get(tiles[i]!.terrain) ?? 0;
+  return out;
+}
+
+function encodeExtraMask(tiles: readonly TileState[], extra: "river"): Uint8Array {
+  const out = new Uint8Array(tiles.length);
+  for (let i = 0; i < tiles.length; i++) out[i] = tiles[i]!.extras.has(extra) ? 1 : 0;
+  return out;
+}
+
+function encodeResourceMask(tiles: readonly TileState[]): Uint8Array {
+  const out = new Uint8Array(tiles.length);
+  for (let i = 0; i < tiles.length; i++) out[i] = tiles[i]!.resource ? 1 : 0;
+  return out;
+}
+
+function normalizeHeat(values: ArrayLike<number>, lo?: number, hi?: number): Uint8Array {
+  let min = lo ?? Number.POSITIVE_INFINITY;
+  let max = hi ?? Number.NEGATIVE_INFINITY;
+  if (lo === undefined || hi === undefined) {
+    for (let i = 0; i < values.length; i++) {
+      const v = values[i]!;
+      if (lo === undefined && v < min) min = v;
+      if (hi === undefined && v > max) max = v;
+    }
+  }
+  const span = Math.max(1e-9, max - min);
+  const out = new Uint8Array(values.length);
+  for (let i = 0; i < values.length; i++) {
+    out[i] = Math.max(0, Math.min(255, Math.round(((values[i]! - min) / span) * 255)));
+  }
+  return out;
 }
 
 /**
@@ -37,6 +113,7 @@ export function generateMap(
   topology: MapTopology,
   playerCount: number,
   rng: SeededRng,
+  trace?: WorldGenTrace,
 ): GeneratedMapResult {
   const params = resolveMapGenParams(config.mapGen);
   // Consume a single deterministic base seed from caller's RNG so rejection retries
@@ -46,6 +123,7 @@ export function generateMap(
 
   let bestResult: GeneratedMapResult | null = null;
   let bestViability = -Infinity;
+  let bestAttempt = 1;
 
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
     const attemptSeed =
@@ -53,18 +131,22 @@ export function generateMap(
         ? baseSeed
         : ((baseSeed ^ Math.imul(attempt + 1, 0x9e3779b1)) >>> 0) || 1;
     const attemptRng = new SeededRng(attemptSeed);
-    const result = generateMapOnce(params, topology, playerCount, attemptRng);
+    trace?.beginAttempt(attempt + 1);
+    const result = generateMapOnce(params, topology, playerCount, attemptRng, trace);
     const { viable, score } = evaluateMapViability(result.tiles, result.startPositions, topology);
     if (viable) {
-      return result;
+      trace?.selectAttempt(attempt + 1);
+      return { ...result, attempts: attempt + 1 };
     }
     if (score > bestViability) {
       bestViability = score;
       bestResult = result;
+      bestAttempt = attempt + 1;
     }
   }
 
-  return bestResult!;
+  trace?.selectAttempt(bestAttempt);
+  return { ...bestResult!, attempts: maxAttempts };
 }
 
 function generateMapOnce(
@@ -72,6 +154,7 @@ function generateMapOnce(
   topology: MapTopology,
   playerCount: number,
   rng: SeededRng,
+  trace?: WorldGenTrace,
 ): GeneratedMapResult {
   const { width, height, wrapX } = topology;
   const count = width * height;
@@ -82,6 +165,7 @@ function generateMapOnce(
   const script = getMapScript(params.script);
   const elevResult = script.generateElevation({ topology, params, rng });
   const { elevation, ridge, seaLevel, allowOuterOcean } = elevResult;
+  trace?.stage({ id: "elevation", label: "Elevation", heat: normalizeHeat(elevation) });
 
   const isLand = new Uint8Array(count);
   const landHeight = new Float64Array(count);
@@ -131,6 +215,13 @@ function generateMapOnce(
   const hillQuantile = params.worldAge === "young" ? 0.76 : params.worldAge === "old" ? 0.88 : 0.82;
   const mountainThresh = quantile(mtnQuantile);
   const hillThresh = quantile(hillQuantile);
+  if (trace) {
+    const ls = new Uint8Array(count);
+    const landIdx = TERRAIN_INDEX.get("plains") ?? 0;
+    const seaIdx = TERRAIN_INDEX.get("ocean") ?? 0;
+    for (let i = 0; i < count; i++) ls[i] = isLand[i] ? landIdx : seaIdx;
+    trace.stage({ id: "land_sea", label: "Land / Sea", terrain: ls });
+  }
 
   // =========================================================================
   // STAGE 2: Climate & Prevailing-Wind Rain-Shadow Biome Simulation
@@ -208,6 +299,9 @@ function generateMapOnce(
     }
   }
 
+  trace?.stage({ id: "temperature", label: "Temperature", heat: normalizeHeat(temperature, 0, 1) });
+  trace?.stage({ id: "moisture", label: "Moisture", heat: normalizeHeat(moisture, 0, 1) });
+
   // Build initial TileState array from (isLand, relief, temperature, moisture)
   const tiles: TileState[] = new Array(count);
   for (let row = 0; row < height; row++) {
@@ -238,16 +332,26 @@ function generateMapOnce(
     }
   }
 
+  trace?.stage({ id: "biomes", label: "Biomes", terrain: encodeTerrain(tiles) });
+
   // =========================================================================
   // STAGE 2.5: Terrain Sculpting (Forest Caps, Mountain Ranges, Open-Space Breaking)
   // =========================================================================
   sculptTerrainVariety(tiles, relief, moisture, topology, rng);
+  trace?.stage({ id: "sculpting", label: "Sculpting", terrain: encodeTerrain(tiles) });
 
   // =========================================================================
   // STAGE 3: Water Body Classification (Lakes vs Ocean/Deep Ocean) & Downhill Rivers
   // =========================================================================
   classifyWaterBodies(tiles, topology, allowOuterOcean);
+  trace?.stage({ id: "water_bodies", label: "Water Bodies", terrain: encodeTerrain(tiles) });
   carveDownhillRivers(tiles, elevation, relief, moisture, topology, params, rng);
+  trace?.stage({
+    id: "rivers",
+    label: "Rivers",
+    terrain: encodeTerrain(tiles),
+    riverMask: encodeExtraMask(tiles, "river"),
+  });
 
   // Assign deterministic connected landmass continentIds (1..N for land, 0 for water)
   assignContinentIds(tiles, topology);
@@ -256,7 +360,22 @@ function generateMapOnce(
   // STAGE 4: Structured Resource Placement & Region-Balanced Start Positions
   // =========================================================================
   placeStructuredResources(tiles, topology, params, rng);
+  trace?.stage({
+    id: "resources",
+    label: "Resources",
+    terrain: encodeTerrain(tiles),
+    riverMask: encodeExtraMask(tiles, "river"),
+    resourceMask: encodeResourceMask(tiles),
+  });
   const startPositions = selectAndBalanceStarts(tiles, topology, playerCount, params, rng);
+  trace?.stage({
+    id: "starts",
+    label: "Start Locations",
+    terrain: encodeTerrain(tiles),
+    riverMask: encodeExtraMask(tiles, "river"),
+    resourceMask: encodeResourceMask(tiles),
+    starts: startPositions.map((c) => ({ col: c.col, row: c.row })),
+  });
 
   return { tiles, startPositions, params };
 }

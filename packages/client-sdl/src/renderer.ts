@@ -45,6 +45,7 @@ import {
 } from "./hex-projection";
 import { KeybindsModalRenderer } from "./keybinds-modal";
 import { LobbyRenderer, type LobbyController } from "./lobby-screen";
+import { WorldGenRenderer, type WorldGenController } from "./worldgen-screen";
 import { MinimapRenderer } from "./minimap";
 import { OptionsModalRenderer } from "./options-modal";
 import {
@@ -220,6 +221,14 @@ export interface UnitStatusTag {
 export function getUnitStatusTag(unit: UnitView, plan?: EffectiveUnitPlan): UnitStatusTag | null {
   // 1. Active multi-turn worker task in progress
   if (unit.workerTask) {
+    if (plan?.cancelQueued) {
+      return {
+        label: "CANCEL",
+        bg: [72, 28, 32],
+        border: [232, 118, 124],
+        text: [255, 220, 224],
+      };
+    }
     const short = formatWorkerTaskShort(unit.workerTask.kind);
     return {
       label: `${short} ${unit.workerTask.turnsRemaining}t`,
@@ -379,6 +388,7 @@ export class ClientRenderer {
   readonly eventFeed: EventFeedRenderer;
   readonly stackPanel: StackPanelRenderer;
   readonly lobbyRenderer: LobbyRenderer;
+  readonly worldGenRenderer: WorldGenRenderer;
   readonly replayHud: ReplayHudRenderer;
   hudButtons: HudButtonRect[] = [];
 
@@ -399,6 +409,7 @@ export class ClientRenderer {
     this.eventFeed = new EventFeedRenderer(sdl);
     this.stackPanel = new StackPanelRenderer(sdl);
     this.lobbyRenderer = new LobbyRenderer(sdl);
+    this.worldGenRenderer = new WorldGenRenderer(sdl, atlas);
     this.replayHud = new ReplayHudRenderer(sdl);
   }
 
@@ -429,6 +440,15 @@ export class ClientRenderer {
     } else {
       this.sdl.setRenderScale(1.0);
     }
+  }
+
+  renderWorldGen(worldgen: WorldGenController, viewportW: number, viewportH: number, uiScale = 1.0): void {
+    const scale = Math.max(0.75, Math.min(2.0, uiScale));
+    const uiW = Math.floor(viewportW / scale);
+    const uiH = Math.floor(viewportH / scale);
+    this.sdl.setRenderScale(scale);
+    this.worldGenRenderer.render(worldgen, uiW, uiH, this.drawText);
+    this.sdl.setRenderScale(1.0);
   }
 
   renderReplay(replay: ReplayViewerController, camera: Camera, uiScale = 1.0): void {

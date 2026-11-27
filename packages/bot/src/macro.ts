@@ -359,6 +359,7 @@ export function findBestCitySiteDynamic(
  * Counts how many workable land tiles in our cities still benefit from worker improvements.
  */
 function countUnimprovedWorkedTiles(view: PlayerView, ownCities: readonly CityView[]): number {
+  const knowsBridges = view.self.knownTechs.includes("bridge_building");
   let count = 0;
   for (const c of ownCities) {
     if (!c.ownDetails) continue;
@@ -366,11 +367,26 @@ function countUnimprovedWorkedTiles(view: PlayerView, ownCities: readonly CityVi
       const t = view.tiles[idx];
       if (!t?.terrain || TERRAINS[t.terrain].isWater) continue;
       const extras = t.extras ?? [];
+      const canRoad =
+        !extras.includes("road") &&
+        !extras.includes("railroad") &&
+        !extras.includes("maglev") &&
+        (!extras.includes("river") || knowsBridges);
+      const canIrrigate =
+        TERRAINS[t.terrain].canIrrigate &&
+        !extras.includes("irrigation") &&
+        !extras.includes("farmland") &&
+        !extras.includes("mine") &&
+        (extras.includes("river") ||
+          hexNeighbors(t, view.topology).some((n) => {
+            const nt = view.tiles[hexToIndex(n, view.topology)];
+            return nt?.terrain === "lake" || !!nt?.extras?.includes("irrigation") || !!nt?.extras?.includes("farmland");
+          }));
       if (
         extras.includes("pollution") ||
         extras.includes("fallout") ||
-        (!extras.includes("road") && !extras.includes("railroad") && !extras.includes("maglev")) ||
-        (TERRAINS[t.terrain].canIrrigate && !extras.includes("irrigation") && !extras.includes("farmland") && !extras.includes("mine")) ||
+        canRoad ||
+        canIrrigate ||
         (TERRAINS[t.terrain].canMine && !extras.includes("mine") && !extras.includes("irrigation"))
       ) {
         count++;

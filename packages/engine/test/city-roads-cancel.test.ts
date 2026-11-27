@@ -4,6 +4,7 @@ import {
   createEmptyTurnOrders,
   createGameState,
   ensureCityCenterInfra,
+  execFoundCity,
   execWorkTile,
   resolveTurn,
   type TurnOrders,
@@ -106,6 +107,52 @@ describe("city-center infrastructure", () => {
     ensureCityCenterInfra(s.state);
     expect(s.at(cityPos).extras.has("road")).toBe(true);
   });
+
+  it("founds a city with a road, grants 1-fragment road entry, and upgrades to railroad on the turn Railroad completes", () => {
+    const s = setup();
+    const cityPos = { col: 6, row: 5 };
+    s.state.units.set(3, {
+      id: 3,
+      ownerId: 1,
+      type: "settlers",
+      col: cityPos.col,
+      row: cityPos.row,
+      hp: 20,
+      movesLeft: SINGLE_MOVE,
+      fortified: false,
+      veteranLevel: 0,
+      actedThisTurn: false,
+      homeCityId: null,
+      cargoIds: [],
+      transportId: null,
+      fuelLeft: 0,
+      workerTask: null,
+      standingOrder: null,
+    });
+    expect(execFoundCity(s.state, 1, 3, "Roadtown", []).ok).toBe(true);
+    expect(s.at(cityPos).extras.has("road")).toBe(true);
+
+    // Worker on adjacent roaded tile moves into the city for 1 fragment (leaving SINGLE_MOVE - 1)
+    s.at(s.pos).extras.add("road");
+    // Give Player 1 railroad prereqs and nearly complete railroad so it finishes during this turn
+    const p1 = s.state.players.get(1)!;
+    p1.knownTechs.add("steam_engine");
+    p1.knownTechs.add("bridge_building");
+    p1.currentResearch = "railroad";
+    p1.researchBulbs = 9999;
+
+    const orders: TurnOrders = {
+      ...createEmptyTurnOrders(1),
+      units: [{ unitId: 1, path: [cityPos] }],
+    };
+    const res = resolveTurn(s.state, new Map([[1, orders], [2, createEmptyTurnOrders(1)]]));
+    expect(res.rejectedOrders.get(1) ?? []).toEqual([]);
+    expect(s.state.units.get(1)!.col).toBe(cityPos.col);
+    expect(s.state.units.get(1)!.row).toBe(cityPos.row);
+    // Railroad completed during Phase 7 and city center was upgraded on the SAME turn
+    expect(p1.knownTechs.has("railroad")).toBe(true);
+    expect(s.at(cityPos).extras.has("railroad")).toBe(true);
+  });
 });
 
 describe("worker order cancel", () => {
@@ -123,5 +170,21 @@ describe("worker order cancel", () => {
     const after = s.state.units.get(1)!;
     expect(after.workerTask).toBeNull();
     expect(after.standingOrder).toBeNull();
+    expect(after.movesLeft).toBeGreaterThan(0);
+  });
+
+  it("issuing a new non-auto_worker order also abandons an in-progress worker task", () => {
+    const s = setup();
+    const worker = s.state.units.get(1)!;
+    worker.workerTask = { kind: "road", turnsRemaining: 3 };
+    worker.movesLeft = 0;
+    const orders: TurnOrders = {
+      ...createEmptyTurnOrders(1),
+      units: [{ unitId: 1, action: { kind: "skip" } }],
+    };
+    resolveTurn(s.state, new Map([[1, orders], [2, createEmptyTurnOrders(1)]]));
+    const after = s.state.units.get(1)!;
+    expect(after.workerTask).toBeNull();
+    expect(after.movesLeft).toBeGreaterThan(0);
   });
 });

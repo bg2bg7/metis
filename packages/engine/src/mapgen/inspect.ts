@@ -1,5 +1,13 @@
-import { hexToIndex, resolveMapGenParams, TERRAINS, type HexCoord, type MapGenParams, type TerrainId } from "@arete/shared";
-import type { GameState } from "../state";
+import {
+  hexToIndex,
+  resolveMapGenParams,
+  TERRAINS,
+  type HexCoord,
+  type MapGenParams,
+  type MapTopology,
+  type TerrainId,
+} from "@arete/shared";
+import type { GameConfig, GameState, TileState } from "../state";
 import { scoreStartLocation } from "./pipeline";
 
 export interface MapAuditReport {
@@ -25,7 +33,21 @@ export interface MapAuditReport {
 }
 
 export function analyzeMap(state: GameState): MapAuditReport {
-  const { tiles, topology, config } = state;
+  // Derive each player's start coordinate from their first spawned unit
+  const startCoords: HexCoord[] = [];
+  for (const pid of state.playerOrder) {
+    const u = [...state.units.values()].find((unit) => unit.ownerId === pid);
+    if (u) startCoords.push({ col: u.col, row: u.row });
+  }
+  return analyzeMapTiles(state.tiles, state.topology, state.config, startCoords);
+}
+
+export function analyzeMapTiles(
+  tiles: readonly TileState[],
+  topology: MapTopology,
+  config: Pick<GameConfig, "seed" | "mapGen">,
+  startCoords: readonly HexCoord[],
+): MapAuditReport {
   const totalTiles = tiles.length;
   const params = resolveMapGenParams(config.mapGen);
 
@@ -68,12 +90,6 @@ export function analyzeMap(state: GameState): MapAuditReport {
     if (sz > largestContinent) largestContinent = sz;
   }
 
-  // Derive each player's start coordinate from their first spawned unit
-  const startCoords: HexCoord[] = [];
-  for (const pid of state.playerOrder) {
-    const u = [...state.units.values()].find((unit) => unit.ownerId === pid);
-    if (u) startCoords.push({ col: u.col, row: u.row });
-  }
   const minStartLand = params.script === "archipelago" ? 6 : 10;
   const startScores = startCoords.map((c) => scoreStartLocation(c, tiles, topology, minStartLand));
   const startScoreMin = startScores.length > 0 ? Math.min(...startScores) : 0;

@@ -15,3 +15,4 @@ export * from "./minimap";
 export * from "./event-feed";
 export * from "./stack-panel";
 export * from "./lobby-screen";
+export * from "./worldgen-screen";

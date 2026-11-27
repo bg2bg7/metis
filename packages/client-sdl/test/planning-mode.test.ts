@@ -183,5 +183,13 @@ describe("Move + Act Planning Mode & Transparent Planning Arrows", () => {
         isStanding: false,
       })?.label,
     ).toBe("GOTO>IRRIG");
+
+    // Queued cancel on an active worker task shows immediate CANCEL badge before End Turn
+    expect(
+      getUnitStatusTag(
+        { ...baseUnit, workerTask: { kind: "irrigation", turnsRemaining: 3 } },
+        { unitId: baseUnit.id, path: [], isStanding: false, cancelQueued: true },
+      )?.label,
+    ).toBe("CANCEL");
   });
 });

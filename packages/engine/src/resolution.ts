@@ -357,6 +357,9 @@ export function resolveTurn(
       }
       unit.standingOrder = null;
       const action = sub.order.action;
+      if (action?.kind !== "auto_worker") {
+        unit.workerTask = null;
+      }
       if (action?.kind === "auto_explore" || action?.kind === "auto_worker") {
         const autoMode: UnitAutoMode = action.kind === "auto_explore" ? "explore" : "worker";
         if (autoMode === "worker" && !isAutoWorkerCapable(unit)) {
@@ -815,6 +818,7 @@ export function resolveTurn(
 
   advanceDiplomacyTurn(state, events);
   processClimateDegradation(state, events);
+  ensureCityCenterInfra(state);
   recomputeBorders(state);
   for (const pid of state.playerOrder) {
     const p = state.players.get(pid)!;

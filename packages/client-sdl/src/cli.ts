@@ -7,7 +7,7 @@ import {
   resolveMapScriptId,
 } from "@arete/shared";
 import { HeuristicBot, StrategicBot } from "@arete/bot";
-import { deserializeGameState, parseReplayLog } from "@arete/engine";
+import { deserializeGameState, ensureCityCenterInfra, parseReplayLog } from "@arete/engine";
 import { createMemoryTransportPair, WebSocketClientTransport, type ClientTransport } from "@arete/protocol";
 import { GameRoom, startWebSocketServer, type AreteWsServer } from "@arete/server";
 import { HexemplioAtlas } from "./atlas";
@@ -18,6 +18,7 @@ import { ClientController, type ClientOptions } from "./client-state";
 import { Camera } from "./hex-projection";
 import { InputHandler } from "./input";
 import { LobbyController, type LobbyLaunchAction } from "./lobby-screen";
+import { WorldGenController } from "./worldgen-screen";
 import { ClientRenderer } from "./renderer";
 import { ReplayViewerController } from "./replay-viewer";
 import { SDLK_F11, Sdl3Context, type SdlEvent } from "./sdl3";
@@ -77,6 +78,7 @@ function launchSession(
     console.log(`[Arete Client] Loading saved game from ${action.path}...`);
     const raw = readFileSync(action.path, "utf8");
     const loadedState = deserializeGameState(JSON.parse(raw));
+    ensureCityCenterInfra(loadedState);
     localRoom = new GameRoom({
       minPlayers: loadedState.playerOrder.length,
       config: loadedState.config,
@@ -276,6 +278,7 @@ async function main(): Promise<void> {
   let session: ActiveSession | null = null;
   let replayViewer: ReplayViewerController | null = null;
   let lobby: LobbyController | null = null;
+  let worldgen: WorldGenController | null = null;
   const lobbyCivilopedia = new CivilopediaState();
   let returnToMenuRequested = false;
   let regenerateRequested = false;
@@ -314,6 +317,14 @@ async function main(): Promise<void> {
   } else if (loadPath) {
     session = launchSession({ kind: "load_save", playerName, path: loadPath }, camera, audio, clientOptions);
     wireSessionCallbacks(session);
+  } else if (hasFlag("worldgen")) {
+    worldgen = new WorldGenController({
+      playerName,
+      mapGen: directMapGen,
+      ...(hasFlag("bots") ? { players: Math.max(2, Math.min(8, botCount + 1)) } : {}),
+      ...(hasFlag("seed") && Number.isInteger(seed) && seed >= 1 ? { seed } : {}),
+    });
+    sdl.startTextInput();
   } else if (hasDirectLaunch) {
     const initialAction: Exclude<LobbyLaunchAction, { readonly kind: "open_replay" }> = connectUrl
       ? { kind: "join_server", playerName, url: connectUrl }
@@ -388,6 +399,46 @@ async function main(): Promise<void> {
       return;
     }
 
+    if (worldgen && !session) {
+      for (const ev of events) {
+        if (ev.type === "window_resized") {
+          camera.resize(ev.width, ev.height);
+        } else if (ev.type === "key_down" && !ev.repeat && ev.key === SDLK_F11) {
+          clientOptions.fullscreen = !clientOptions.fullscreen;
+          sdl.setFullscreen(clientOptions.fullscreen);
+          saveClientConfig(clientOptions);
+          const sz = sdl.getWindowSize();
+          camera.resize(sz.w, sz.h);
+        }
+      }
+      worldgen.update(performance.now());
+      const wres = worldgen.processEvents(scaleEvents(events, clientOptions.uiScale), renderer.worldGenRenderer);
+      if (wres.quit) {
+        cleanupAndExit();
+        return;
+      }
+      if (wres.back) {
+        const name = worldgen.playerName;
+        worldgen = null;
+        lobby = new LobbyController();
+        lobby.playerName = name;
+      } else if (wres.launch && wres.launch.kind !== "open_replay") {
+        try {
+          session = launchSession(wres.launch, camera, audio, clientOptions);
+          wireSessionCallbacks(session);
+          sdl.stopTextInput();
+          worldgen = null;
+        } catch (err) {
+          if (worldgen) worldgen.statusMessage = `Failed: ${err instanceof Error ? err.message : String(err)}`;
+        }
+      }
+      if (worldgen) {
+        renderer.renderWorldGen(worldgen, camera.viewportW, camera.viewportH, clientOptions.uiScale);
+      }
+      setTimeout(loop, 16);
+      return;
+    }
+
     if (lobby && !session) {
       for (const ev of events) {
         if (ev.type === "window_resized") {
@@ -419,6 +470,20 @@ async function main(): Promise<void> {
       if (res.openCivilopedia) {
         lobbyCivilopedia.openTo();
         renderer.renderLobby(lobby, camera.viewportW, camera.viewportH, lobbyCivilopedia, clientOptions.uiScale);
+        setTimeout(loop, 16);
+        return;
+      }
+      if (res.openWorldGen) {
+        const parsedSeed = Number.parseInt(lobby.seedText.trim(), 10);
+        worldgen = new WorldGenController({
+          playerName: lobby.playerName,
+          mapGen: lobby.getMapGenParams(),
+          mapSize: lobby.mapSize,
+          players: lobby.bots + 1,
+          ...(Number.isInteger(parsedSeed) && parsedSeed >= 1 ? { seed: parsedSeed } : {}),
+        });
+        lobby = null;
+        renderer.renderWorldGen(worldgen, camera.viewportW, camera.viewportH, clientOptions.uiScale);
         setTimeout(loop, 16);
         return;
       }

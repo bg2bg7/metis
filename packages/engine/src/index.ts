@@ -7,6 +7,7 @@ export * from "./espionage";
 export * from "./mapgen";
 export * from "./mapgen/scripts/index";
 export * from "./mapgen/inspect";
+export * from "./mapgen/preview";
 export * from "./visibility";
 export * from "./pathfinding";
 export * from "./combat";

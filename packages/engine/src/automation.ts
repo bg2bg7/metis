@@ -414,25 +414,13 @@ function hasWaterAccess(
   allCityTiles: ReadonlySet<number>,
 ): boolean {
   const idx = hexToIndex(coord, state.topology);
-  if (
-    tileHasKnownExtra(state, player, idx, "river") ||
-    tileHasKnownExtra(state, player, idx, "irrigation") ||
-    tileHasKnownExtra(state, player, idx, "farmland")
-  ) {
-    return true;
-  }
+  if (tileHasKnownExtra(state, player, idx, "river")) return true;
   for (const n of hexNeighbors(coord, state.topology)) {
     const nIdx = hexToIndex(n, state.topology);
-    const nTerrain = getKnownTerrain(state, player, nIdx);
-    if (nTerrain && TERRAINS[nTerrain].isWater) return true;
-    if (
-      tileHasKnownExtra(state, player, nIdx, "river") ||
-      tileHasKnownExtra(state, player, nIdx, "irrigation") ||
-      tileHasKnownExtra(state, player, nIdx, "farmland")
-    ) {
+    if (getKnownTerrain(state, player, nIdx) === "lake") return true;
+    if (tileHasKnownExtra(state, player, nIdx, "irrigation") || tileHasKnownExtra(state, player, nIdx, "farmland")) {
       return true;
     }
-    if (allCityTiles.has(nIdx)) return true;
   }
   return false;
 }

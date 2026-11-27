@@ -1,6 +1,7 @@
 import type { EffectiveUnitPlan, UnitView } from "@arete/engine";
 import { SINGLE_MOVE, UNIT_TYPES } from "@arete/shared";
 import type { DrawTextFn } from "./city-modal";
+import { getUnitStatusTag } from "./renderer";
 import type { Sdl3Context } from "./sdl3";
 
 export interface StackPanelHit {
@@ -110,11 +111,8 @@ export class StackPanelRenderer {
       const plan = unitPlans.get(u.id);
       const badges: string[] = [];
       if (u.veteranLevel > 0) badges.push(`V${u.veteranLevel}`);
-      if (u.fortified) badges.push("F");
-      if (u.workerTask) badges.push("W");
-      if (plan?.autoMode === "explore") badges.push("AE");
-      else if (plan?.autoMode === "worker") badges.push("AW");
-      else if (plan && plan.path.length > 0) badges.push("G");
+      const statusTag = getUnitStatusTag(u, plan);
+      if (statusTag) badges.push(statusTag.label);
       if (u.cargoIds.length > 0) badges.push(`C:${u.cargoIds.length}`);
 
       const moves = (u.movesLeft / SINGLE_MOVE).toFixed(1);

@@ -1,4 +1,5 @@
 import {
+  hexNeighbors,
   BARBARIAN_RANSOM_GOLD,
   BUILDINGS,
   canResearchTech,
@@ -74,6 +75,20 @@ import { recomputePlayerVision } from "./visibility";
 import { canBuildBuildingInCity, canBuildUnitInCity, hasActiveWonder } from "./wonders";
 
 export type ActionExecResult = { readonly ok: true } | { readonly ok: false; readonly reason: string };
+
+/**
+ * Irrigation water-source rule: the tile has a river, or a neighbor is a lake,
+ * or a neighbor is irrigated. A neighboring river alone does not count, and
+ * city centers are not a source for their neighbors.
+ */
+export function hasIrrigationSource(state: GameState, coord: HexCoord): boolean {
+  if (state.tiles[hexToIndex(coord, state.topology)]!.extras.has("river")) return true;
+  for (const n of hexNeighbors(coord, state.topology)) {
+    const nt = state.tiles[hexToIndex(n, state.topology)]!;
+    if (nt.terrain === "lake" || nt.extras.has("irrigation") || nt.extras.has("farmland")) return true;
+  }
+  return false;
+}
 
 export function hasNonAlliedForeignUnitsAt(state: GameState, coord: HexCoord, playerId: number): boolean {
   for (const u of state.units.values()) {
@@ -504,6 +519,12 @@ export function execWorkTile(
   } else if (task === "irrigation") {
     if (tile.extras.has("irrigation")) return { ok: false, reason: "Tile already has irrigation" };
     if (!tDef.canIrrigate) return { ok: false, reason: `Cannot irrigate ${tile.terrain}` };
+    if (!hasIrrigationSource(state, unit)) {
+      return {
+        ok: false,
+        reason: "Irrigation needs a river on the tile, an adjacent lake, or an adjacent irrigated tile",
+      };
+    }
     turns = tDef.irrigationTurns;
   } else if (task === "farmland") {
     if (tile.extras.has("farmland")) return { ok: false, reason: "Tile already has farmland" };

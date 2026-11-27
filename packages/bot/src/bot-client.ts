@@ -366,7 +366,13 @@ export class HeuristicAgent implements PlayerAgent {
           draft.setUnitOrder({ unitId: unit.id, action: { kind: "work_tile", task: "clean_fallout" } });
           return;
         }
-        if (tDef.canIrrigate && !extras.includes("irrigation") && (tile.terrain === "grassland" || tile.terrain === "plains")) {
+        const canIrrigateHere =
+          extras.includes("river") ||
+          hexNeighbors(here, view.topology).some((h) => {
+            const nt = view.tiles[hexToIndex(h, view.topology)];
+            return nt?.terrain === "lake" || !!nt?.extras?.includes("irrigation") || !!nt?.extras?.includes("farmland");
+          });
+        if (canIrrigateHere && tDef.canIrrigate && !extras.includes("irrigation") && (tile.terrain === "grassland" || tile.terrain === "plains")) {
           draft.setUnitOrder({ unitId: unit.id, action: { kind: "work_tile", task: "irrigation" } });
           return;
         }

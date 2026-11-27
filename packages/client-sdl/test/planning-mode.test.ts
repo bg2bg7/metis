@@ -12,7 +12,7 @@ import {
   projectPathMovement,
 } from "../src/index";
 import { InputHandler } from "../src/input";
-import { ClientRenderer } from "../src/renderer";
+import { ClientRenderer, getUnitStatusTag } from "../src/renderer";
 import { SDLK_V, Sdl3Context } from "../src/sdl3";
 
 const ASSETS_ROOT = resolve(import.meta.dir, "../../../assets/hexemplio");
@@ -139,5 +139,49 @@ describe("Move + Act Planning Mode & Transparent Planning Arrows", () => {
       atlas.destroy();
       sdl.destroy();
     }
+  });
+
+  it("maintains clear ongoing status tags for active worker tasks, goto, and move+act orders", async () => {
+    const { c1 } = await createSession();
+    const view = c1.view!;
+    const baseUnit = view.units.find((u) => u.ownerId === view.self.id && u.type === "workers")!;
+
+    // Active multi-turn worker task -> shows task name + turns left
+    const workingUnit = { ...baseUnit, workerTask: { kind: "irrigation" as const, turnsRemaining: 3 } };
+    expect(getUnitStatusTag(workingUnit)?.label).toBe("IRRIG 3t");
+
+    // Ongoing standing Goto + chained action
+    const gotoActUnit = {
+      ...baseUnit,
+      standingOrder: {
+        path: [{ col: baseUnit.col + 1, row: baseUnit.row }],
+        action: { kind: "work_tile" as const, task: "road" as const },
+      },
+    };
+    expect(getUnitStatusTag(gotoActUnit)?.label).toBe("GOTO>ROAD");
+
+    // Plain standing Goto
+    const gotoUnit = {
+      ...baseUnit,
+      standingOrder: { path: [{ col: baseUnit.col + 1, row: baseUnit.row }] },
+    };
+    expect(getUnitStatusTag(gotoUnit)?.label).toBe("GOTO");
+
+    // Carried-over zero-move arrival action
+    const pendingActUnit = {
+      ...baseUnit,
+      standingOrder: { path: [], action: { kind: "work_tile" as const, task: "mine" as const } },
+    };
+    expect(getUnitStatusTag(pendingActUnit)?.label).toBe("MINE");
+
+    // Queued Move + Irrigate in current draft plan
+    expect(
+      getUnitStatusTag(baseUnit, {
+        unitId: baseUnit.id,
+        path: [{ col: baseUnit.col + 1, row: baseUnit.row }],
+        action: { kind: "work_tile", task: "irrigation" },
+        isStanding: false,
+      })?.label,
+    ).toBe("GOTO>IRRIG");
   });
 });

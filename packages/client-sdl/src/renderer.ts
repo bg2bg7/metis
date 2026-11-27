@@ -1,5 +1,23 @@
-import type { CityView, PlayerView, TileView, UnitView } from "@arete/engine";
-import { BUILDINGS, GOVERNMENTS, hexToIndex, NATIONS, SINGLE_MOVE, TECHS, TERRAINS, UNIT_TYPES, wrapCoord } from "@arete/shared";
+import type {
+  CityView,
+  EffectiveUnitPlan,
+  PlayerView,
+  TileView,
+  UnitOrderAction,
+  UnitView,
+  WorkerTaskKind,
+} from "@arete/engine";
+import {
+  BUILDINGS,
+  GOVERNMENTS,
+  hexToIndex,
+  NATIONS,
+  SINGLE_MOVE,
+  TECHS,
+  TERRAINS,
+  UNIT_TYPES,
+  wrapCoord,
+} from "@arete/shared";
 import type { Pointer } from "bun:ffi";
 import {
   HexemplioAtlas,
@@ -116,6 +134,152 @@ export function getUnitFlagCode(ownerId: number, view: PlayerView): string {
     return NATIONS[p.nationId].name.slice(0, 2).toUpperCase();
   }
   return `P${ownerId}`;
+}
+
+export function formatWorkerTaskShort(task: WorkerTaskKind): string {
+  switch (task) {
+    case "irrigation":
+      return "IRRIG";
+    case "farmland":
+      return "FARM";
+    case "mine":
+      return "MINE";
+    case "road":
+      return "ROAD";
+    case "railroad":
+      return "RAIL";
+    case "maglev":
+      return "MAG";
+    case "fortress":
+      return "FORT";
+    case "airbase":
+      return "AIRB";
+    case "buoy":
+      return "BUOY";
+    case "clear_terrain":
+      return "CLR";
+    case "plant_forest":
+      return "PLNT";
+    case "transform_terrain":
+      return "XFRM";
+    case "clean_pollution":
+    case "clean_fallout":
+      return "CLN";
+  }
+}
+
+export function formatOrderActionShort(action: UnitOrderAction): string {
+  switch (action.kind) {
+    case "attack":
+      return "ATK";
+    case "bombard":
+      return "BMD";
+    case "found_city":
+      return "CITY";
+    case "fortify":
+      return "FRT";
+    case "work_tile":
+      return formatWorkerTaskShort(action.task);
+    case "upgrade":
+      return "UPG";
+    case "load":
+      return "LOAD";
+    case "unload":
+      return "UNLD";
+    case "paradrop":
+      return "DROP";
+    case "detonate_nuke":
+      return "NUKE";
+    case "diplomat_action":
+      return "SPY";
+    case "establish_trade_route":
+      return "TRD";
+    case "establish_embassy":
+      return "EMB";
+    case "auto_explore":
+      return "A-E";
+    case "auto_worker":
+      return "A-W";
+    case "skip":
+      return "SKIP";
+  }
+}
+
+export interface UnitStatusTag {
+  readonly label: string;
+  readonly bg: readonly [number, number, number];
+  readonly border: readonly [number, number, number];
+  readonly text: readonly [number, number, number];
+}
+
+/**
+ * Computes a clear, ongoing status badge for a unit on the map or in the stack panel:
+ * active worker tasks (with turns left), auto-explore/worker, active/queued goto
+ * (including chained Move+Act), pending next-turn actions, or fortified state.
+ */
+export function getUnitStatusTag(unit: UnitView, plan?: EffectiveUnitPlan): UnitStatusTag | null {
+  // 1. Active multi-turn worker task in progress
+  if (unit.workerTask) {
+    const short = formatWorkerTaskShort(unit.workerTask.kind);
+    return {
+      label: `${short} ${unit.workerTask.turnsRemaining}t`,
+      bg: [56, 44, 18],
+      border: [240, 196, 86],
+      text: [255, 238, 172],
+    };
+  }
+
+  // 2. Automation mode (standing or queued)
+  const autoMode = plan?.autoMode ?? unit.standingOrder?.autoMode;
+  if (autoMode === "explore" || autoMode === "worker") {
+    return {
+      label: autoMode === "explore" ? "A-E" : "A-W",
+      bg: [22, 48, 34],
+      border: [124, 224, 152],
+      text: [205, 250, 218],
+    };
+  }
+
+  // 3. Ongoing standing Goto or newly planned Goto (with optional chained action)
+  const activePath =
+    plan && plan.path.length > 0
+      ? plan.path
+      : unit.standingOrder && unit.standingOrder.path.length > 0
+        ? unit.standingOrder.path
+        : null;
+  const activeAction = plan?.action ?? unit.standingOrder?.action;
+  if (activePath) {
+    const label = activeAction ? `GOTO>${formatOrderActionShort(activeAction)}` : "GOTO";
+    return {
+      label,
+      bg: [22, 36, 58],
+      border: [120, 200, 248],
+      text: [200, 236, 255],
+    };
+  }
+
+  // 4. Pending next-turn carried-over or queued in-place action (e.g. work_tile, found_city)
+  if (activeAction && activeAction.kind !== "skip") {
+    const isWork = activeAction.kind === "work_tile";
+    return {
+      label: formatOrderActionShort(activeAction),
+      bg: isWork ? [56, 44, 18] : [26, 42, 66],
+      border: isWork ? [240, 196, 86] : [140, 205, 248],
+      text: isWork ? [255, 238, 172] : [215, 240, 255],
+    };
+  }
+
+  // 5. Fortified
+  if (unit.fortified) {
+    return {
+      label: "FRT",
+      bg: [30, 38, 52],
+      border: [150, 175, 210],
+      text: [218, 228, 244],
+    };
+  }
+
+  return null;
 }
 
 interface CachedText {
@@ -1021,7 +1185,7 @@ export class ClientRenderer {
     for (const d of visibleDraws) {
       if (d.unitsHere && d.unitsHere.length > 0) {
         const topUnit = d.unitsHere.find((u) => u.id === controller.selectedUnitId) ?? d.unitsHere[0]!;
-        this.drawUnitBadge(view, topUnit, d.unitsHere.length, d.sx, d.sy, tileW, tileH);
+        this.drawUnitBadge(view, topUnit, d.unitsHere.length, d.sx, d.sy, tileW, tileH, unitPlans.get(topUnit.id));
       }
       if (d.city) {
         this.drawCityLabel(view, d.city, d.sx, d.sy, tileW, tileH, controller.selectedCityId === d.city.id);
@@ -1320,6 +1484,7 @@ export class ClientRenderer {
     sy: number,
     w: number,
     h: number,
+    plan?: EffectiveUnitPlan,
   ): void {
     const uy = sy - h * 0.12;
     const [r, g, b] = playerColor(unit.ownerId, view);
@@ -1414,26 +1579,17 @@ export class ClientRenderer {
       const stars = "*".repeat(Math.min(3, unit.veteranLevel));
       this.drawText(stars, barX + 2, barY - 14, 255, 224, 110, "small");
     }
-    const orderTag =
-      unit.standingOrder?.autoMode === "explore"
-        ? "A-E"
-        : unit.standingOrder?.autoMode === "worker"
-          ? "A-W"
-          : unit.standingOrder && unit.standingOrder.path.length > 0
-            ? "GOTO"
-            : unit.fortified
-              ? "FRT"
-              : null;
-    if (orderTag) {
-      const tagW = Math.max(24, Math.ceil(measureText(this.drawText, orderTag, "small").w) + 12);
+    const statusTag = getUnitStatusTag(unit, plan);
+    if (statusTag) {
+      const tagW = Math.max(26, Math.ceil(measureText(this.drawText, statusTag.label, "small").w) + 12);
       drawPillBadge(
         this.sdl,
         barX + Math.floor((barW - tagW) / 2),
         barY - 20,
-        orderTag,
-        [22, 34, 54],
-        [135, 195, 248],
-        [195, 232, 255],
+        statusTag.label,
+        statusTag.bg,
+        statusTag.border,
+        statusTag.text,
         this.drawText,
       );
     }

@@ -251,7 +251,6 @@ describe("Trailing movement icons", () => {
       mapGen: DEFAULT_MAPGEN_PARAMS,
       maxTurns: 20,
       barbarians: false,
-      difficulty: "prince",
       slots: [{ nationId: "rome" }, { nationId: "greece" }],
     });
 

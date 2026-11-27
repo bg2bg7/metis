@@ -40,6 +40,7 @@ export type UnitRole =
   | "worker"
   | "settler"
   | "transport"
+  | "carrier"
   | "naval_escort"
   | "air_fighter"
   | "air_bomber"
@@ -91,6 +92,13 @@ export function classifyUnitRoles(def: UnitTypeDef): UnitRole[] {
   if (isSeaClass(def.unitClass)) {
     if (def.cargoCapacity > 0 && def.cargoClasses?.some((c) => isLandClass(c))) {
       roles.push("transport");
+    }
+    if (
+      def.cargoCapacity > 0 &&
+      (def.cargoClasses?.some(isAirClass) ?? false) &&
+      !(def.cargoClasses?.some(isLandClass) ?? false)
+    ) {
+      roles.push("carrier");
     }
     if (def.attack >= 2 && (def.cargoCapacity === 0 || !def.cargoClasses?.some((c) => isLandClass(c)))) {
       roles.push("naval_escort");
@@ -196,6 +204,12 @@ export function scoreUnitForRole(
       if (!def.cargoClasses?.some((c) => isLandClass(c))) return 0;
       const triremePenalty = def.unitClass === "trireme" ? 0.65 : 1.0;
       return (def.cargoCapacity * def.moveRate * durability * triremePenalty) / Math.pow(cost, 0.3);
+    }
+    case "carrier": {
+      if (!isSeaClass(def.unitClass) || def.cargoCapacity <= 0) return 0;
+      if (!(def.cargoClasses?.some(isAirClass) ?? false)) return 0;
+      if (def.cargoClasses?.some(isLandClass) ?? false) return 0;
+      return (def.cargoCapacity * def.moveRate * durability) / Math.pow(cost, 0.3);
     }
     case "naval_escort": {
       if (!isSeaClass(def.unitClass) || def.attack <= 0) return 0;

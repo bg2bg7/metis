@@ -1,10 +1,7 @@
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import {
-  DEFAULT_DIFFICULTY,
   DEFAULT_MAPGEN_PARAMS,
-  DIFFICULTY_IDS,
-  DIFFICULTY_PRESETS,
   getLeadersForNation,
   getMapDimensionsForShape,
   LEADERS,
@@ -23,7 +20,6 @@ import {
   WORLD_AGE_IDS,
   WORLD_SHAPE_IDS,
   WORLD_SHAPE_META,
-  type DifficultyId,
   type LeaderId,
   type MapGenParams,
   type MapScriptId,
@@ -82,7 +78,6 @@ export type LobbyLaunchAction =
       readonly width: number;
       readonly height: number;
       readonly bots: number;
-      readonly difficulty: DifficultyId;
       readonly mapGen: MapGenParams;
       readonly maxTurns: number;
       readonly barbarians: boolean;
@@ -96,7 +91,6 @@ export type LobbyLaunchAction =
       readonly port: number;
       readonly totalPlayers: number;
       readonly bots: number;
-      readonly difficulty: DifficultyId;
       readonly seed: number;
       readonly width: number;
       readonly height: number;
@@ -130,7 +124,6 @@ export type LobbyLaunchAction =
       readonly mapGen: MapGenParams;
       readonly maxTurns: number;
       readonly barbarians: boolean;
-      readonly difficulty: DifficultyId;
       readonly slots: readonly { readonly nationId?: NationId; readonly leaderId?: LeaderId }[];
     };
 
@@ -153,8 +146,6 @@ export type LobbyHit =
   | { readonly kind: "start_balance"; readonly value: StartBalanceId }
   | { readonly kind: "toggle_barbarians" }
   | { readonly kind: "cycle_max_turns" }
-  | { readonly kind: "difficulty"; readonly value: DifficultyId }
-  | { readonly kind: "cycle_difficulty"; readonly delta: number }
   | { readonly kind: "cycle_nation"; readonly delta: number }
   | { readonly kind: "cycle_leader"; readonly delta: number }
   | { readonly kind: "bots_delta"; readonly delta: number }
@@ -223,7 +214,6 @@ export class LobbyController {
 
   // Match Rules
   bots = 3;
-  difficulty: DifficultyId = DEFAULT_DIFFICULTY;
   maxTurns = 250;
   barbarians = true;
 
@@ -281,7 +271,6 @@ export class LobbyController {
     this.resources = p.resources;
     this.startBalance = p.startBalance;
     this.bots = p.bots;
-    this.difficulty = p.difficulty;
     this.maxTurns = p.maxTurns;
     this.barbarians = p.barbarians;
   }
@@ -296,7 +285,6 @@ export class LobbyController {
     this.seaLevel = p.seaLevel;
     this.resources = p.resources;
     this.startBalance = p.startBalance;
-    this.difficulty = p.difficulty;
     this.maxTurns = p.maxTurns;
     this.barbarians = p.barbarians;
     this.tournamentPlayers = p.tournamentPlayers;
@@ -319,7 +307,6 @@ export class LobbyController {
         resources: this.resources,
         startBalance: this.startBalance,
         bots: this.bots,
-        difficulty: this.difficulty,
         maxTurns: this.maxTurns,
         barbarians: this.barbarians,
       };
@@ -335,7 +322,6 @@ export class LobbyController {
         seaLevel: this.seaLevel,
         resources: this.resources,
         startBalance: this.startBalance,
-        difficulty: this.difficulty,
         maxTurns: this.maxTurns,
         barbarians: this.barbarians,
         tournamentPlayers: this.tournamentPlayers,
@@ -468,12 +454,6 @@ export class LobbyController {
     this.maxTurns = MAX_TURN_PRESETS[nextIdx]!;
   }
 
-  cycleDifficulty(delta: number): void {
-    const idx = DIFFICULTY_IDS.indexOf(this.difficulty);
-    const nextIdx = (idx + delta + DIFFICULTY_IDS.length) % DIFFICULTY_IDS.length;
-    this.difficulty = DIFFICULTY_IDS[nextIdx]!;
-  }
-
   cycleNation(delta: number): void {
     const options: Array<NationId | null> = [null, ...NATION_IDS];
     const idx = options.indexOf(this.nationId);
@@ -571,7 +551,6 @@ export class LobbyController {
         width: dims.width,
         height: dims.height,
         bots: this.bots,
-        difficulty: this.difficulty,
         mapGen,
         maxTurns: this.maxTurns,
         barbarians: this.barbarians,
@@ -593,7 +572,6 @@ export class LobbyController {
         mapGen,
         maxTurns: this.maxTurns,
         barbarians: this.barbarians,
-        difficulty: this.difficulty,
         slots,
       };
     }
@@ -611,7 +589,6 @@ export class LobbyController {
         port,
         totalPlayers: this.hostTotalPlayers,
         bots: this.hostBots,
-        difficulty: this.difficulty,
         seed,
         width: dims.width,
         height: dims.height,
@@ -665,14 +642,6 @@ export class LobbyController {
         return { quit: false, launch: null };
       case "map_script":
         this.mapScript = hit.script;
-        this.persistCurrentScreenPrefs();
-        return { quit: false, launch: null };
-      case "difficulty":
-        this.difficulty = hit.value;
-        this.persistCurrentScreenPrefs();
-        return { quit: false, launch: null };
-      case "cycle_difficulty":
-        this.cycleDifficulty(hit.delta);
         this.persistCurrentScreenPrefs();
         return { quit: false, launch: null };
       case "map_size":
@@ -1300,13 +1269,6 @@ export class LobbyRenderer {
       this.drawBtn(leftX + 236, y, 32, 26, "+", [48, 58, 78], [130, 155, 195], { kind: "bots_delta", delta: 1 }, drawText, 10);
       y += 32;
 
-      const diffPreset = DIFFICULTY_PRESETS[lobby.difficulty];
-      drawText("Difficulty:", leftX, y + 5, 190, 208, 232);
-      this.drawBtn(leftX + 118, y, 28, 26, "<", [48, 58, 78], [130, 155, 195], { kind: "cycle_difficulty", delta: -1 }, drawText, 9);
-      drawText(diffPreset.name, leftX + 154, y + 5, 250, 225, 130);
-      this.drawBtn(leftX + leftW - 28, y, 28, 26, ">", [48, 58, 78], [130, 155, 195], { kind: "cycle_difficulty", delta: 1 }, drawText, 9);
-      y += 34;
-
       drawText("Turn Limit:", leftX, y + 5, 190, 208, 232);
       this.drawBtn(
         leftX + 118,
@@ -1375,11 +1337,6 @@ export class LobbyRenderer {
       this.drawBtn(leftX + 92, y, 28, 24, "-", [48, 58, 78], [130, 155, 195], { kind: "tournament_players_delta", delta: -1 }, drawText, 10);
       drawText(`${lobby.tournamentPlayers}`, leftX + 128, y + 4, 240, 245, 255);
       this.drawBtn(leftX + 150, y, 28, 24, "+", [48, 58, 78], [130, 155, 195], { kind: "tournament_players_delta", delta: 1 }, drawText, 10);
-
-      const diffPreset = DIFFICULTY_PRESETS[lobby.difficulty];
-      this.drawBtn(leftX + 190, y, 24, 24, "<", [48, 58, 78], [130, 155, 195], { kind: "cycle_difficulty", delta: -1 }, drawText, 8);
-      drawText(diffPreset.name, leftX + 218, y + 4, 250, 225, 130, "small", { maxWidth: Math.max(40, leftW - 246), align: "center" });
-      this.drawBtn(leftX + leftW - 24, y, 24, 24, ">", [48, 58, 78], [130, 155, 195], { kind: "cycle_difficulty", delta: 1 }, drawText, 8);
       y += 30;
 
       this.drawBtn(leftX, y, Math.floor(leftW * 0.48), 24, `Turns: ${lobby.maxTurns}`, [42, 54, 76], [115, 145, 195], { kind: "cycle_max_turns" }, drawText, 8);
@@ -1475,12 +1432,6 @@ export class LobbyRenderer {
         drawText(`${lobby.hostBots}`, leftX + 164, y + 5, 240, 245, 255);
         this.drawBtn(leftX + 196, y, 32, 28, "+", [48, 58, 78], [130, 155, 195], { kind: "bots_delta", delta: 1 }, drawText, 10);
         y += 40;
-
-        const hostDiffPreset = DIFFICULTY_PRESETS[lobby.difficulty];
-        drawText("Difficulty:", leftX, y + 5, 190, 208, 232);
-        this.drawBtn(leftX + 118, y, 28, 26, "<", [48, 58, 78], [130, 155, 195], { kind: "cycle_difficulty", delta: -1 }, drawText, 9);
-        drawText(hostDiffPreset.name, leftX + 154, y + 5, 250, 225, 130);
-        this.drawBtn(leftX + leftW - 28, y, 28, 26, ">", [48, 58, 78], [130, 155, 195], { kind: "cycle_difficulty", delta: 1 }, drawText, 9);
 
         this.renderMapGenPanel(lobby, rightX, subY, rightW, drawText);
       } else {

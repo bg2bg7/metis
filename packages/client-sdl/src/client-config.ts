@@ -1,9 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import {
-  DEFAULT_DIFFICULTY,
   DEFAULT_MAPGEN_PARAMS,
-  DIFFICULTY_IDS,
   LEADERS,
   MAP_SCRIPT_IDS,
   MAP_SIZE_IDS,
@@ -16,7 +14,6 @@ import {
   TEMPERATURE_IDS,
   WORLD_AGE_IDS,
   WORLD_SHAPE_IDS,
-  type DifficultyId,
   type LeaderId,
   type MapScriptId,
   type MapSizeId,
@@ -145,7 +142,6 @@ export interface NewGamePrefs extends MapSetupPrefs {
   readonly nationId: NationId | null;
   readonly leaderId: LeaderId | null;
   readonly bots: number;
-  readonly difficulty: DifficultyId;
   readonly maxTurns: number;
   readonly barbarians: boolean;
 }
@@ -156,7 +152,6 @@ export interface TournamentSlotPref {
 }
 
 export interface TournamentPrefs extends MapSetupPrefs {
-  readonly difficulty: DifficultyId;
   readonly maxTurns: number;
   readonly barbarians: boolean;
   readonly tournamentPlayers: number;
@@ -193,14 +188,12 @@ export const DEFAULT_NEW_GAME_PREFS: Readonly<NewGamePrefs> = {
   nationId: null,
   leaderId: null,
   bots: 3,
-  difficulty: DEFAULT_DIFFICULTY,
   maxTurns: 250,
   barbarians: true,
 };
 
 export const DEFAULT_TOURNAMENT_PREFS: Readonly<TournamentPrefs> = {
   ...DEFAULT_MAP_SETUP,
-  difficulty: DEFAULT_DIFFICULTY,
   maxTurns: 250,
   barbarians: true,
   tournamentPlayers: 4,
@@ -283,7 +276,6 @@ export function loadSetupPrefs(explicitPath?: string): SetupPrefs {
         typeof rawNg?.bots === "number" && Number.isInteger(rawNg.bots)
           ? Math.max(1, Math.min(7, rawNg.bots))
           : defaults.newGame.bots,
-      difficulty: pickOneOf(rawNg?.difficulty, DIFFICULTY_IDS, defaults.newGame.difficulty),
       maxTurns:
         typeof rawNg?.maxTurns === "number" && Number.isInteger(rawNg.maxTurns) && rawNg.maxTurns >= 50
           ? Math.min(2000, rawNg.maxTurns)
@@ -300,7 +292,6 @@ export function loadSetupPrefs(explicitPath?: string): SetupPrefs {
     });
     const tournament: TournamentPrefs = {
       ...parseMapSetup(rawT),
-      difficulty: pickOneOf(rawT?.difficulty, DIFFICULTY_IDS, defaults.tournament.difficulty),
       maxTurns:
         typeof rawT?.maxTurns === "number" && Number.isInteger(rawT.maxTurns) && rawT.maxTurns >= 50
           ? Math.min(2000, rawT.maxTurns)

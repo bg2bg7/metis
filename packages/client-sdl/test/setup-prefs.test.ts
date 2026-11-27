@@ -26,7 +26,7 @@ describe("Persisted Setup Preferences & Reset Defaults (New Game, AI Tournament,
       lobby1.handleHit({ kind: "map_size", size: "large" });
       lobby1.handleHit({ kind: "world_shape", value: "hex_wrap" });
       lobby1.handleHit({ kind: "bots_delta", delta: 2 });
-      lobby1.handleHit({ kind: "difficulty", value: "emperor" });
+      lobby1.handleHit({ kind: "cycle_max_turns" });
       lobby1.handleHit({ kind: "toggle_barbarians" });
 
       // 2. Switch to AI Tournament and set distinct settings + slot nation
@@ -46,7 +46,7 @@ describe("Persisted Setup Preferences & Reset Defaults (New Game, AI Tournament,
       expect(lobby2.mapSize).toBe("large");
       expect(lobby2.worldShape).toBe("hex_wrap");
       expect(lobby2.bots).toBe(5);
-      expect(lobby2.difficulty).toBe("emperor");
+      expect(lobby2.maxTurns).not.toBe(DEFAULT_NEW_GAME_PREFS.maxTurns);
       expect(lobby2.barbarians).toBe(false);
 
       lobby2.navigate("ai_tournament");
@@ -74,6 +74,7 @@ describe("Persisted Setup Preferences & Reset Defaults (New Game, AI Tournament,
       expect(lobby2.mapSize).toBe(DEFAULT_NEW_GAME_PREFS.mapSize);
       expect(lobby2.worldShape).toBe(DEFAULT_NEW_GAME_PREFS.worldShape);
       expect(lobby2.bots).toBe(DEFAULT_NEW_GAME_PREFS.bots);
+      expect(lobby2.maxTurns).toBe(DEFAULT_NEW_GAME_PREFS.maxTurns);
       expect(lobby2.barbarians).toBe(DEFAULT_NEW_GAME_PREFS.barbarians);
     } finally {
       rmSync(dir, { recursive: true, force: true });

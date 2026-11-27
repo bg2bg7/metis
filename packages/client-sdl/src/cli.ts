@@ -2,11 +2,9 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import {
   DEFAULT_MAPGEN_PARAMS,
-  DIFFICULTY_PRESETS,
-  resolveDifficultyId,
   resolveMapScriptId,
 } from "@metis/shared";
-import { HeuristicBot, StrategicBot } from "@metis/bot";
+import { StrategicBot } from "@metis/bot";
 import { parseReplayLog } from "@metis/engine";
 import { createMemoryTransportPair, WebSocketClientTransport, type ClientTransport } from "@metis/protocol";
 import { GameRoom, loadRoomFromSaveFile, startWebSocketServer, type MetisWsServer } from "@metis/server";
@@ -75,19 +73,18 @@ function launchSession(
     localRoom.attachConnection(humanPair.server);
     transport = humanPair.client;
 
-    const loadedBrain = DIFFICULTY_PRESETS[resolveDifficultyId(loaded.config.difficulty ?? "prince")].botBrain;
     for (const bp of loaded.players.filter((p) => p.isBot)) {
       const botPair = createMemoryTransportPair(`bot-${bp.id}`);
       localRoom.attachConnection(botPair.server);
-      const bot =
-        loadedBrain === "heuristic"
-          ? new HeuristicBot(bp.name, botPair.client)
-          : new StrategicBot(bp.name, botPair.client);
+      const bot = new StrategicBot(bp.name, botPair.client, {
+        ...(bp.nationId ? { nationId: bp.nationId } : {}),
+        ...(bp.leaderId ? { leaderId: bp.leaderId } : {}),
+      });
       bot.start();
     }
   } else if (action.kind === "host_server") {
     console.log(
-      `[Metis Client] Hosting WebSocket server on port ${action.port} (${action.totalPlayers} players, ${action.bots} bots, difficulty=${action.difficulty})...`,
+      `[Metis Client] Hosting WebSocket server on port ${action.port} (${action.totalPlayers} players, ${action.bots} bots)...`,
     );
     hostedServer = startWebSocketServer(action.port, {
       minPlayers: action.totalPlayers,
@@ -101,7 +98,6 @@ function launchSession(
         turnMode: "wego",
         maxTurns: action.maxTurns,
         barbarians: action.barbarians,
-        difficulty: action.difficulty,
         mapGen: action.mapGen,
       },
     });
@@ -110,19 +106,15 @@ function launchSession(
     hostedServer.room.attachConnection(hostPair.server);
     transport = hostPair.client;
 
-    const hostBrain = DIFFICULTY_PRESETS[resolveDifficultyId(action.difficulty)].botBrain;
     for (let i = 1; i <= action.bots; i++) {
       const botPair = createMemoryTransportPair(`bot-${i}`);
       hostedServer.room.attachConnection(botPair.server);
-      const bot =
-        hostBrain === "heuristic"
-          ? new HeuristicBot(`Bot-${i}`, botPair.client)
-          : new StrategicBot(`Bot-${i}`, botPair.client);
+      const bot = new StrategicBot(`Bot-${i}`, botPair.client);
       bot.start();
     }
   } else {
     console.log(
-      `[Metis Client] Starting local WeGo quick-play (seed=${action.seed}, bots=${action.bots}, difficulty=${action.difficulty}, ${action.width}x${action.height})...`,
+      `[Metis Client] Starting local WeGo quick-play (seed=${action.seed}, bots=${action.bots}, ${action.width}x${action.height})...`,
     );
     localRoom = new GameRoom({
       minPlayers: 1 + action.bots,
@@ -136,7 +128,6 @@ function launchSession(
         turnMode: "wego",
         maxTurns: action.maxTurns,
         barbarians: action.barbarians,
-        difficulty: action.difficulty,
         mapGen: action.mapGen,
       },
     });
@@ -145,14 +136,10 @@ function launchSession(
     localRoom.attachConnection(humanPair.server);
     transport = humanPair.client;
 
-    const localBrain = DIFFICULTY_PRESETS[resolveDifficultyId(action.difficulty)].botBrain;
     for (let i = 1; i <= action.bots; i++) {
       const botPair = createMemoryTransportPair(`bot-${i}`);
       localRoom.attachConnection(botPair.server);
-      const bot =
-        localBrain === "heuristic"
-          ? new HeuristicBot(`Bot-${i}`, botPair.client)
-          : new StrategicBot(`Bot-${i}`, botPair.client);
+      const bot = new StrategicBot(`Bot-${i}`, botPair.client);
       bot.start();
     }
   }
@@ -231,7 +218,6 @@ async function main(): Promise<void> {
   const width = Number(getArg("width", "32"));
   const height = Number(getArg("height", "22"));
   const scriptArg = resolveMapScriptId(getArg("script", "pangaea"));
-  const difficultyArg = resolveDifficultyId(getArg("difficulty", "prince"));
   const directMapGen = {
     ...DEFAULT_MAPGEN_PARAMS,
     script: scriptArg,
@@ -342,7 +328,6 @@ async function main(): Promise<void> {
       mapGen: directMapGen,
       maxTurns: 250,
       barbarians: true,
-      difficulty: difficultyArg,
       slots: Array.from({ length: aiCount }, () => ({})),
       saveDir,
     });
@@ -364,7 +349,6 @@ async function main(): Promise<void> {
           width,
           height,
           bots: botCount,
-          difficulty: difficultyArg,
           mapGen: directMapGen,
           maxTurns: 250,
           barbarians: true,
@@ -565,7 +549,6 @@ async function main(): Promise<void> {
               mapGen: res.launch.mapGen,
               maxTurns: res.launch.maxTurns,
               barbarians: res.launch.barbarians,
-              difficulty: res.launch.difficulty,
               slots: res.launch.slots,
               saveDir,
             });

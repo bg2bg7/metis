@@ -24,6 +24,7 @@ import {
   type HexCoord,
 } from "@metis/shared";
 import { ownsWonder } from "./strategy";
+import type { WarPlan } from "./war-planner";
 
 /**
  * Fog-safe analytical combat win probability estimator operating strictly on `PlayerView`.
@@ -254,8 +255,111 @@ export function pathSeaToward(
   return path.slice(0, maxSteps);
 }
 
+export interface SeaFleet {
+  readonly troopTransports: readonly UnitView[];
+  readonly carriers: readonly UnitView[];
+  readonly missileSubs: readonly UnitView[];
+  readonly escorts: readonly UnitView[];
+}
+
+/** Buckets own sea units by cargo role. Every ship lands in exactly one bucket. */
+export function classifySeaFleet(ownUnits: readonly UnitView[]): SeaFleet {
+  const sea = ownUnits.filter((u) => isSeaClass(UNIT_TYPES[u.type].unitClass));
+  const hasLandCargo = (u: UnitView): boolean =>
+    UNIT_TYPES[u.type].cargoClasses?.some(isLandClass) ?? false;
+  const missileSubs = sea.filter((u) => {
+    const classes = UNIT_TYPES[u.type].cargoClasses ?? [];
+    return (
+      UNIT_TYPES[u.type].cargoCapacity > 0 &&
+      classes.includes("missile") &&
+      !classes.some(isLandClass) &&
+      !classes.includes("air") &&
+      !classes.includes("heli")
+    );
+  });
+  const missileIds = new Set(missileSubs.map((u) => u.id));
+  const troopTransports = sea.filter(
+    (u) => UNIT_TYPES[u.type].cargoCapacity > 0 && hasLandCargo(u) && !missileIds.has(u.id),
+  );
+  const carriers = sea.filter(
+    (u) =>
+      UNIT_TYPES[u.type].cargoCapacity > 0 &&
+      !hasLandCargo(u) &&
+      !missileIds.has(u.id) &&
+      (UNIT_TYPES[u.type].cargoClasses?.some(isAirClass) ?? false),
+  );
+  const escorts = sea.filter((u) => UNIT_TYPES[u.type].cargoCapacity === 0 && UNIT_TYPES[u.type].attack > 0);
+  return { troopTransports, carriers, missileSubs, escorts };
+}
+
+/** Picks a deterministic landing beach within 2 hexes of `objective`. */
+export function pickLandingBeach(
+  view: PlayerView,
+  ship: UnitView,
+  objective: HexCoord,
+  enemyUnits: readonly UnitView[],
+  enemyCities: readonly CityView[],
+): { readonly water: HexCoord; readonly land: HexCoord } | null {
+  let best: { water: HexCoord; land: HexCoord; score: number } | null = null;
+  for (const land of hexSpiral(objective, 2, view.topology)) {
+    const landIdx = hexToIndex(land, view.topology);
+    const t = view.tiles[landIdx];
+    if (!t?.terrain) continue;
+    const tDef = TERRAINS[t.terrain];
+    if (tDef.isWater || tDef.isImpassable) continue;
+    const water = hexNeighbors(land, view.topology).find((n) =>
+      isSafeSeaTileForUnit(view, ship, hexToIndex(n, view.topology)),
+    );
+    if (!water) continue;
+    const enemiesWithin1 = enemyUnits.filter((e) => hexDistance(e, land, view.topology) <= 1).length;
+    const enemyCityOnLand = enemyCities.some((c) => c.col === land.col && c.row === land.row);
+    const score =
+      -hexDistance(ship, water, view.topology) -
+      6 * enemiesWithin1 -
+      3 * (enemyCityOnLand ? 1 : 0) +
+      tDef.defenseBonusPct * 0.05;
+    if (
+      !best ||
+      score > best.score ||
+      (score === best.score &&
+        (water.col < best.water.col ||
+          (water.col === best.water.col &&
+            (water.row < best.water.row ||
+              (water.row === best.water.row &&
+                (land.col < best.land.col ||
+                  (land.col === best.land.col && land.row < best.land.row)))))))
+    ) {
+      best = { water, land: { col: land.col, row: land.row }, score };
+    }
+  }
+  return best ? { water: best.water, land: best.land } : null;
+}
+
+/** Picks the own coastal city closest to `objective` (tie: city id). */
+export function pickNavalPickupCity(
+  view: PlayerView,
+  ownCities: readonly CityView[],
+  objective: HexCoord,
+): CityView | null {
+  let best: CityView | null = null;
+  let bestDist = Infinity;
+  for (const city of [...ownCities].sort((a, b) => a.id - b.id)) {
+    const coastal = hexNeighbors(city, view.topology).some((n) => {
+      const t = view.tiles[hexToIndex(n, view.topology)];
+      return t?.terrain !== undefined && TERRAINS[t.terrain].isWater;
+    });
+    if (!coastal) continue;
+    const d = hexDistance(city, objective, view.topology);
+    if (d < bestDist) {
+      bestDist = d;
+      best = city;
+    }
+  }
+  return best;
+}
+
 /**
- * Coordinates naval transports, embarked cargo unloading, naval escorts, and land embarkation.
+ * Coordinates naval transports, embarked cargo unloading, naval escorts, carriers, and land embarkation.
  * Returns the set of unit IDs that have already been issued naval/embarkation orders this turn.
  */
 export function planNavalOperations(
@@ -266,8 +370,19 @@ export function planNavalOperations(
   ownUnits: readonly UnitView[],
   enemyUnits: readonly UnitView[],
   enemyCities: readonly CityView[],
+  warPlan: WarPlan | null,
 ): Set<number> {
   const ordered = new Set<number>();
+  const fleet = classifySeaFleet(ownUnits);
+  if (
+    fleet.troopTransports.length === 0 &&
+    fleet.carriers.length === 0 &&
+    fleet.missileSubs.length === 0 &&
+    fleet.escorts.length === 0
+  ) {
+    return ordered;
+  }
+
   const ownLandIds = new Set<number>();
   for (const c of ownCities) {
     const id = landmasses[hexToIndex(c, view.topology)] ?? 0;
@@ -288,7 +403,7 @@ export function planNavalOperations(
     return null;
   };
 
-  // Find a landing coast on a remote landmass (prefer near remote enemy cities, else any remote land)
+  // Peaceful overseas colonization keeps its "any remote landmass" landing path.
   const findRemoteLandingCoast = (ship: UnitView): { water: HexCoord; land: HexCoord } | null => {
     const candidates: HexCoord[] = [];
     for (const ec of remoteEnemyCities) {
@@ -326,17 +441,45 @@ export function planNavalOperations(
     return best;
   };
 
-  const seaUnits = ownUnits.filter((u) => isSeaClass(UNIT_TYPES[u.type].unitClass));
-  const transports = seaUnits.filter((u) => UNIT_TYPES[u.type].cargoCapacity > 0);
-  const escorts = seaUnits.filter((u) => UNIT_TYPES[u.type].cargoCapacity === 0);
+  // Remote active front drives a coordinated amphibious landing.
+  const remoteFront =
+    (warPlan?.fronts ?? [])
+      .filter((f) => f.role === "offensive" && f.phase === "active" && f.requiresNaval)
+      .sort((a, b) => a.targetPlayerId - b.targetPlayerId)[0] ?? null;
+  const objective = remoteFront?.objective.coord ?? null;
+  const beachShip = fleet.troopTransports[0] ?? fleet.escorts[0] ?? fleet.carriers[0] ?? null;
+  const beach =
+    objective && beachShip
+      ? pickLandingBeach(view, beachShip, objective, enemyUnits, enemyCities)
+      : null;
 
-  // 1. Handle cargo units already embarked on transports: unload if adjacent to remote land
+  // 1. Loaded troop transports: unload on the beach, else sail toward it (repeat-wave ferry).
   const unitById = new Map(ownUnits.map((u) => [u.id, u]));
-  for (const ship of transports) {
+  for (const ship of fleet.troopTransports) {
+    if (ordered.has(ship.id)) continue;
     const cargo = ship.cargoIds.map((cid) => unitById.get(cid)).filter((u): u is UnitView => Boolean(u));
     if (cargo.length === 0) continue;
 
-    // Check if ship is adjacent to a valid remote land hex
+    if (beach && hexDistance(ship, beach.land, view.topology) === 1) {
+      for (const cUnit of cargo) {
+        draft.setUnitOrder({ unitId: cUnit.id, action: { kind: "unload", to: beach.land } });
+        ordered.add(cUnit.id);
+      }
+      draft.setUnitOrder({ unitId: ship.id, action: { kind: "skip" } });
+      ordered.add(ship.id);
+      continue;
+    }
+
+    if (beach) {
+      const path = pathSeaToward(view, ship, beach.water, enemyUnits);
+      if (path && path.length > 0) {
+        draft.setUnitOrder({ unitId: ship.id, path });
+        ordered.add(ship.id);
+        continue;
+      }
+    }
+
+    // Peaceful overseas colonization accepts a remote landmass of any kind.
     const unloadLand = hexNeighbors(ship, view.topology).find((n) => {
       const idx = hexToIndex(n, view.topology);
       const t = view.tiles[idx];
@@ -345,7 +488,6 @@ export function planNavalOperations(
       const occupiedByEnemy = enemyUnits.some((e) => e.col === n.col && e.row === n.row);
       return !occupiedByEnemy && lm > 0 && !ownLandIds.has(lm);
     });
-
     if (unloadLand) {
       for (const cUnit of cargo) {
         draft.setUnitOrder({ unitId: cUnit.id, action: { kind: "unload", to: unloadLand } });
@@ -355,8 +497,6 @@ export function planNavalOperations(
       ordered.add(ship.id);
       continue;
     }
-
-    // Otherwise sail toward a remote landing coast
     const landing = findRemoteLandingCoast(ship);
     if (landing) {
       const path = pathSeaToward(view, ship, landing.water, enemyUnits);
@@ -368,7 +508,7 @@ export function planNavalOperations(
     }
   }
 
-  // 2. Empty/partially loaded transports: stage at a coastal pickup tile and embark available land troops
+  // 2. Empty transports: hold offshore for reinforcements, else stage at a pickup city and embark.
   const ownCityCoords = new Set(ownCities.map((c) => hexToIndex(c, view.topology)));
   const candidatesForEmbark = ownUnits
     .filter((u) => {
@@ -385,7 +525,6 @@ export function planNavalOperations(
       }
       return true;
     })
-    // Prioritize Settlers for peaceful overseas colonization when no remote enemy cities are targeted
     .sort((a, b) => {
       if (remoteEnemyCities.length === 0) {
         const aSet = UNIT_TYPES[a.type].canFoundCity ? 0 : 1;
@@ -396,14 +535,43 @@ export function planNavalOperations(
     });
 
   const enemySetForEmbark = new Set(enemyUnits.map((e) => hexToIndex(e, view.topology)));
+  const pickupObjective = objective ?? (remoteEnemyCities[0] ? { col: remoteEnemyCities[0].col, row: remoteEnemyCities[0].row } : null);
+  const pickupCity = pickupObjective ? pickNavalPickupCity(view, ownCities, pickupObjective) : null;
+  const pickupShip = fleet.troopTransports[0];
+  const pickupWater = pickupCity && pickupShip ? findAdjacentWater(pickupCity, pickupShip) : null;
 
-  for (const ship of transports) {
+  for (const ship of fleet.troopTransports) {
     if (ordered.has(ship.id)) continue;
     const cap = UNIT_TYPES[ship.type].cargoCapacity;
     const freeSlots = cap - ship.cargoIds.length;
     if (freeSlots <= 0) continue;
 
-    // Any land candidate on the same tile or adjacent tile? Load them!
+    // Repeat wave: stay at the beach while land reinforcements walk to the shore.
+    if (remoteFront && beach) {
+      const reinforcementsNear = ownUnits.some(
+        (u) =>
+          u.transportId === null &&
+          isLandClass(UNIT_TYPES[u.type].unitClass) &&
+          UNIT_TYPES[u.type].attack > 0 &&
+          !UNIT_TYPES[u.type].canFoundCity &&
+          hexDistance(u, beach.land, view.topology) <= 8,
+      );
+      if (reinforcementsNear) {
+        if (ship.col !== beach.water.col || ship.row !== beach.water.row) {
+          const path = pathSeaToward(view, ship, beach.water, enemyUnits);
+          if (path && path.length > 0) {
+            draft.setUnitOrder({ unitId: ship.id, path });
+            ordered.add(ship.id);
+            continue;
+          }
+        }
+        draft.setUnitOrder({ unitId: ship.id, action: { kind: "skip" } });
+        ordered.add(ship.id);
+        continue;
+      }
+    }
+
+    // Load any land candidate on the same or adjacent tile.
     let loadedAny = false;
     let remaining = freeSlots;
     for (const cand of candidatesForEmbark) {
@@ -431,7 +599,7 @@ export function planNavalOperations(
       continue;
     }
 
-    // If ship is adjacent to an own landmass and has free slots, call nearby Settlers/troops to walk to the pickup coast
+    // Call nearby land troops to walk to the pickup coast.
     const adjLand = hexNeighbors(ship, view.topology).find((n) => {
       const idx = hexToIndex(n, view.topology);
       const t = view.tiles[idx];
@@ -471,49 +639,171 @@ export function planNavalOperations(
       }
     }
 
-    // Move empty transport toward a coastal city or near an embark candidate
-    const coastalCity = ownCities.find((c) => findAdjacentWater(c, ship) !== null);
-    if (coastalCity) {
-      const pickupWater = findAdjacentWater(coastalCity, ship);
-      if (pickupWater && (pickupWater.col !== ship.col || pickupWater.row !== ship.row)) {
-        const path = pathSeaToward(view, ship, pickupWater, enemyUnits);
-        if (path && path.length > 0) {
-          draft.setUnitOrder({ unitId: ship.id, path });
-          ordered.add(ship.id);
-          continue;
-        }
-      }
-    }
-
-    // Fallback: naval exploration
-    exploreSeaStep(draft, view, ship, enemyUnits);
-    ordered.add(ship.id);
-  }
-
-  // 3. Naval combat escorts: attack adjacent enemy ships, escort loaded transports, or explore oceans
-  for (const ship of escorts) {
-    if (ordered.has(ship.id)) continue;
-    const adjEnemy = enemyUnits.find(
-      (e) => hexDistance(ship, e, view.topology) === 1 && isSeaClass(UNIT_TYPES[e.type].unitClass),
-    );
-    if (adjEnemy && estimateViewCombatWinProb(view, ship, adjEnemy) >= 0.45) {
-      draft.setUnitOrder({ unitId: ship.id, action: { kind: "attack", target: { col: adjEnemy.col, row: adjEnemy.row } } });
-      ordered.add(ship.id);
-      continue;
-    }
-
-    const loadedTransport = transports.find((t) => t.cargoIds.length > 0);
-    if (loadedTransport && hexDistance(ship, loadedTransport, view.topology) > 1) {
-      const path = pathSeaToward(view, ship, { col: loadedTransport.col, row: loadedTransport.row }, enemyUnits);
+    // Sail to the pickup water (front objective first, else nearest coastal city).
+    if (pickupWater && (pickupWater.col !== ship.col || pickupWater.row !== ship.row)) {
+      const path = pathSeaToward(view, ship, pickupWater, enemyUnits);
       if (path && path.length > 0) {
         draft.setUnitOrder({ unitId: ship.id, path });
         ordered.add(ship.id);
         continue;
       }
     }
+    if (!pickupCity) {
+      const coastalCity = ownCities.find((c) => findAdjacentWater(c, ship) !== null);
+      if (coastalCity) {
+        const water = findAdjacentWater(coastalCity, ship);
+        if (water && (water.col !== ship.col || water.row !== ship.row)) {
+          const path = pathSeaToward(view, ship, water, enemyUnits);
+          if (path && path.length > 0) {
+            draft.setUnitOrder({ unitId: ship.id, path });
+            ordered.add(ship.id);
+            continue;
+          }
+        }
+      }
+    }
 
     exploreSeaStep(draft, view, ship, enemyUnits);
     ordered.add(ship.id);
+  }
+
+  // 3. Escorts: one-to-one assignments to loaded transports, then loaded carriers, else explore.
+  const escortPool = [...fleet.escorts, ...fleet.missileSubs].sort((a, b) => a.id - b.id);
+  const assignedEscorts = new Set<number>();
+  const loadedTransports = fleet.troopTransports
+    .filter((t) => t.cargoIds.length > 0)
+    .sort((a, b) => a.id - b.id);
+  const loadedCarriers = fleet.carriers.filter((c) => c.cargoIds.length > 0);
+
+  const orderEscort = (ship: UnitView, escorted: UnitView): void => {
+    const adjEnemy = enemyUnits.find(
+      (e) =>
+        hexDistance(ship, e, view.topology) === 1 &&
+        isSeaClass(UNIT_TYPES[e.type].unitClass) &&
+        estimateViewCombatWinProb(view, ship, e) >= 0.5,
+    );
+    if (adjEnemy) {
+      draft.setUnitOrder({ unitId: ship.id, action: { kind: "attack", target: { col: adjEnemy.col, row: adjEnemy.row } } });
+      ordered.add(ship.id);
+      return;
+    }
+    if (hexDistance(ship, escorted, view.topology) > 1) {
+      const path = pathSeaToward(view, ship, { col: escorted.col, row: escorted.row }, enemyUnits);
+      if (path && path.length > 0) {
+        draft.setUnitOrder({ unitId: ship.id, path });
+        ordered.add(ship.id);
+        return;
+      }
+    }
+    draft.setUnitOrder({ unitId: ship.id, action: { kind: "skip" } });
+    ordered.add(ship.id);
+  };
+
+  for (const transport of loadedTransports) {
+    const escort = escortPool
+      .filter((e) => !assignedEscorts.has(e.id) && !ordered.has(e.id))
+      .sort(
+        (a, b) =>
+          hexDistance(a, transport, view.topology) - hexDistance(b, transport, view.topology) ||
+          a.id - b.id,
+      )[0];
+    if (!escort) continue;
+    assignedEscorts.add(escort.id);
+    orderEscort(escort, transport);
+  }
+  for (const escort of escortPool) {
+    if (assignedEscorts.has(escort.id) || ordered.has(escort.id)) continue;
+    const carrierTarget = loadedCarriers.sort(
+      (a, b) =>
+        hexDistance(escort, a, view.topology) - hexDistance(escort, b, view.topology) || a.id - b.id,
+    )[0];
+    const emptyTransport = fleet.troopTransports
+      .filter((t) => t.cargoIds.length === 0)
+      .sort(
+        (a, b) =>
+          hexDistance(escort, a, view.topology) - hexDistance(escort, b, view.topology) || a.id - b.id,
+      )[0];
+    const target = carrierTarget ?? emptyTransport;
+    if (target) {
+      orderEscort(escort, target);
+      continue;
+    }
+    const adjEnemy = enemyUnits.find(
+      (e) =>
+        hexDistance(escort, e, view.topology) === 1 &&
+        isSeaClass(UNIT_TYPES[e.type].unitClass) &&
+        estimateViewCombatWinProb(view, escort, e) >= 0.5,
+    );
+    if (adjEnemy) {
+      draft.setUnitOrder({ unitId: escort.id, action: { kind: "attack", target: { col: adjEnemy.col, row: adjEnemy.row } } });
+      ordered.add(escort.id);
+      continue;
+    }
+    exploreSeaStep(draft, view, escort, enemyUnits);
+    ordered.add(escort.id);
+  }
+
+  // 4. Carriers: hold as refuel stations when aircraft are airborne, else stage near the front.
+  const airUnits = ownUnits.filter((u) => isAirClass(UNIT_TYPES[u.type].unitClass));
+  const maxAirFuel = airUnits.reduce((acc, u) => Math.max(acc, UNIT_TYPES[u.type].fuel), 0);
+  for (const carrier of fleet.carriers) {
+    if (ordered.has(carrier.id)) continue;
+    const refueling = airUnits.some(
+      (u) =>
+        u.transportId === null &&
+        !ownCities.some((c) => c.col === u.col && c.row === u.row) &&
+        hexDistance(u, carrier, view.topology) <= UNIT_TYPES[u.type].fuel + 1,
+    );
+    if (refueling) {
+      draft.setUnitOrder({ unitId: carrier.id, action: { kind: "skip" } });
+      ordered.add(carrier.id);
+      continue;
+    }
+
+    if (objective) {
+      const radius = 2 + maxAirFuel * 2;
+      const staging = hexSpiral(objective, radius, view.topology)
+        .filter((h) => isSafeSeaTileForUnit(view, carrier, hexToIndex(h, view.topology)))
+        .sort(
+          (a, b) =>
+            hexDistance(carrier, a, view.topology) - hexDistance(carrier, b, view.topology) ||
+            a.col - b.col ||
+            a.row - b.row,
+        )[0];
+      if (staging) {
+        const path = pathSeaToward(view, carrier, staging, enemyUnits);
+        if (path && path.length > 0) {
+          draft.setUnitOrder({ unitId: carrier.id, path });
+          ordered.add(carrier.id);
+          continue;
+        }
+      }
+      draft.setUnitOrder({ unitId: carrier.id, action: { kind: "skip" } });
+      ordered.add(carrier.id);
+      continue;
+    }
+
+    const homedAir = airUnits
+      .filter((u) => u.transportId === null)
+      .sort((a, b) => a.id - b.id)[0];
+    const homeCity = homedAir
+      ? [...ownCities].sort(
+          (a, b) =>
+            hexDistance(a, homedAir, view.topology) - hexDistance(b, homedAir, view.topology) ||
+            a.id - b.id,
+        )[0]
+      : null;
+    const homeWater = homeCity ? findAdjacentWater(homeCity, carrier) : null;
+    if (homeWater && (homeWater.col !== carrier.col || homeWater.row !== carrier.row)) {
+      const path = pathSeaToward(view, carrier, homeWater, enemyUnits);
+      if (path && path.length > 0) {
+        draft.setUnitOrder({ unitId: carrier.id, path });
+        ordered.add(carrier.id);
+        continue;
+      }
+    }
+    exploreSeaStep(draft, view, carrier, enemyUnits);
+    ordered.add(carrier.id);
   }
 
   return ordered;

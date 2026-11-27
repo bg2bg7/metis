@@ -31,7 +31,7 @@ import {
   type UnitState,
 } from "./state";
 
-export const SAVE_FORMAT_VERSION = 1;
+export const SAVE_FORMAT_VERSION = 2;
 
 export interface SerializedTile {
   readonly col: number;

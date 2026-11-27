@@ -16,6 +16,7 @@ import {
   TERRAINS,
   UNIT_TYPES,
   type HexCoord,
+  type TechId,
 } from "@metis/shared";
 import {
   estimateViewCombatWinProb,
@@ -25,11 +26,16 @@ import {
   shouldHoldForSiegeSupport,
   slicePathByMoveBudget,
 } from "./tactics";
+import { findAirBase, selectAirMission } from "./air-ops";
 import type { CityRole, UnitRole } from "./valuation";
-import type { WarPlan } from "./war-planner";
+import { findWarFront, type WarFront, type WarPlan } from "./war-planner";
 
-export type UnitGroupKind = "garrison" | "defense_reserve" | "assault" | "naval_invasion" | "air_wing";
+export type UnitGroupKind = "garrison" | "defense_reserve" | "assault" | "air_wing";
 export type UnitGroupState = "forming" | "advancing" | "besieging" | "regrouping";
+
+const ASSAULT_MIN_ATTACK_ODDS = 0.38;
+const RETREAT_HP_PCT = 0.4;
+const REGROUP_HP_PCT = 0.6;
 
 export interface UnitGroup {
   readonly id: number;
@@ -40,6 +46,8 @@ export interface UnitGroup {
   objective: HexCoord;
   targetCityId: number | null;
   targetPlayerId: number | null;
+  targetAssaultSize: number;
+  regroupCoord: HexCoord;
 }
 
 export interface MilitaryRoleDeficit {
@@ -48,10 +56,15 @@ export interface MilitaryRoleDeficit {
   readonly siege: number;
   readonly raider: number;
   readonly transport: number;
+  readonly carrier: number;
   readonly naval_escort: number;
+  readonly air_fighter: number;
+  readonly air_bomber: number;
   readonly desiredAttacker?: number;
   readonly desiredRaider?: number;
   readonly desiredSiege?: number;
+  readonly desiredAirFighter?: number;
+  readonly desiredAirBomber?: number;
 }
 
 function buildEnemyZocSet(view: PlayerView, enemyUnits: readonly UnitView[]): Set<number> {
@@ -216,6 +229,7 @@ export class UnitGroupManager {
     ownUnits: readonly UnitView[],
     warPlan: WarPlan | null,
     hasRemoteTargets: boolean,
+    knownTechs: ReadonlySet<TechId>,
   ): MilitaryRoleDeficit {
     let desiredDefenders = 0;
     for (const c of ownCities) {
@@ -234,7 +248,10 @@ export class UnitGroupManager {
     const curRaiders = landMil.filter((u) => UNIT_TYPES[u.type].attack >= 2 && UNIT_TYPES[u.type].moveRate >= 4 && UNIT_TYPES[u.type].bombardRate === 0).length;
     const curAttackers = landMil.filter((u) => UNIT_TYPES[u.type].attack >= 2 && UNIT_TYPES[u.type].moveRate <= 2 && UNIT_TYPES[u.type].bombardRate === 0).length;
 
-    const assaultSize = warPlan ? warPlan.targetAssaultSize : Math.max(3, Math.floor(ownCities.length * 0.75));
+    const assaultSize = warPlan
+      ? Math.max(...warPlan.fronts.map((f) => f.targetAssaultSize), 0)
+      : Math.max(3, Math.floor(ownCities.length * 0.75));
+    const requiresNaval = warPlan?.fronts.some((f) => f.requiresNaval) ?? false;
     const desiredSiege = Math.max(
       warPlan ? Math.max(2, Math.round(assaultSize * 0.3)) : 1,
       Math.floor(ownCities.length * 0.45),
@@ -247,13 +264,32 @@ export class UnitGroupManager {
 
     const seaUnits = ownUnits.filter((u) => isSeaClass(UNIT_TYPES[u.type].unitClass));
     const curTransports = seaUnits.filter((u) => UNIT_TYPES[u.type].cargoCapacity > 0).length;
+    const curCarriers = seaUnits.filter((u) => {
+      const def = UNIT_TYPES[u.type];
+      return (
+        def.cargoCapacity > 0 &&
+        (def.cargoClasses?.some(isAirClass) ?? false) &&
+        !(def.cargoClasses?.some(isLandClass) ?? false)
+      );
+    }).length;
     const curEscorts = seaUnits.filter((u) => UNIT_TYPES[u.type].cargoCapacity === 0 && UNIT_TYPES[u.type].attack >= 2).length;
+    const curFighters = ownUnits.filter((u) => UNIT_TYPES[u.type].isFighter).length;
+    const curBombers = ownUnits.filter((u) => {
+      const def = UNIT_TYPES[u.type];
+      return isAirClass(def.unitClass) && def.attack >= 4 && !def.isMissile && !def.isNuclear;
+    }).length;
     const desiredTransports = hasRemoteTargets
-      ? warPlan?.requiresNaval
+      ? requiresNaval
         ? 3
         : Math.min(2, Math.max(1, Math.floor(ownCities.length / 2)))
       : 0;
-    const desiredEscorts = hasRemoteTargets ? Math.max(curTransports, warPlan?.requiresNaval ? 2 : 1) : 0;
+    const desiredEscorts = hasRemoteTargets ? Math.max(curTransports, requiresNaval ? 2 : 1) : 0;
+    const desiredCarriers =
+      hasRemoteTargets && warPlan !== null && knownTechs.has("advanced_flight") ? 1 : 0;
+    const desiredAirFighters =
+      warPlan !== null && knownTechs.has("flight") ? Math.max(1, Math.floor(ownCities.length / 4)) : 0;
+    const desiredAirBombers =
+      warPlan !== null && knownTechs.has("advanced_flight") ? Math.max(1, Math.floor(ownCities.length / 5)) : 0;
 
     return {
       defender: Math.max(0, desiredDefenders - curDefenders),
@@ -261,25 +297,31 @@ export class UnitGroupManager {
       siege: Math.max(0, desiredSiege - curSiege),
       raider: Math.max(0, desiredRaiders - curRaiders),
       transport: Math.max(0, desiredTransports - curTransports),
+      carrier: Math.max(0, desiredCarriers - curCarriers),
       naval_escort: Math.max(0, desiredEscorts - curEscorts),
+      air_fighter: Math.max(0, desiredAirFighters - curFighters),
+      air_bomber: Math.max(0, desiredAirBombers - curBombers),
       desiredAttacker: desiredAttackers,
       desiredRaider: desiredRaiders,
       desiredSiege: desiredSiege,
+      desiredAirFighter: desiredAirFighters,
+      desiredAirBomber: desiredAirBombers,
     };
   }
 
   /**
-   * Returns true if our primary assault group is rallied and ready to declare war.
+   * Returns true when the assault group for `front` is rallied and ready to declare war.
    */
-  isAssaultGroupReady(view: PlayerView, warPlan: WarPlan | null): boolean {
-    if (!warPlan) return false;
-    const assault = this.groups.find((g) => g.kind === "assault");
+  isFrontReady(view: PlayerView, front: WarFront): boolean {
+    const assault = this.groups.find(
+      (g) => g.kind === "assault" && g.targetPlayerId === front.targetPlayerId,
+    );
     if (!assault) return false;
     const unitMap = new Map(view.units.filter((u) => u.ownerId === view.self.id).map((u) => [u.id, u]));
     const readyMembers = assault.memberIds
       .map((id) => unitMap.get(id))
-      .filter((u): u is UnitView => u !== undefined && hexDistance(u, warPlan.rallyCoord, view.topology) <= 5);
-    return readyMembers.length >= Math.max(3, Math.ceil(warPlan.targetAssaultSize * 0.6));
+      .filter((u): u is UnitView => u !== undefined && hexDistance(u, front.rallyCoord, view.topology) <= 5);
+    return readyMembers.length >= Math.max(3, Math.ceil(front.targetAssaultSize * 0.6));
   }
 
   /**
@@ -305,11 +347,18 @@ export class UnitGroupManager {
     const ownUnitSet = new Set(ownUnits.filter((u) => u.transportId === null).map((u) => hexToIndex(u, view.topology)));
     const zocOpts = { avoidEnemyZoc: true, enemyZocSet, ownCitySet, ownUnitSet } as const;
 
-    // 1. Prune dead/missing units from existing groups
+    // 1. Prune dead/missing units from existing groups, then reconcile groups with WarPlan fronts
     for (const g of this.groups) {
       g.memberIds = g.memberIds.filter((id) => ownUnitMap.has(id) && !explorerIds.has(id));
     }
-    this.groups = this.groups.filter((g) => g.memberIds.length > 0 || g.kind === "assault");
+    this.syncGroups(view, warPlan, ownCities, ownUnits);
+    this.groups = this.groups.filter(
+      (g) =>
+        g.memberIds.length > 0 ||
+        g.kind === "assault" ||
+        g.kind === "defense_reserve" ||
+        g.kind === "air_wing",
+    );
 
     // 2. Naval operations (transports, embarkation, escorts) handled first
     const navalOrdered = planNavalOperations(
@@ -320,11 +369,12 @@ export class UnitGroupManager {
       ownUnits,
       enemyUnits,
       enemyCities,
+      warPlan,
     );
     for (const id of navalOrdered) ordered.add(id);
 
     // 3. Air wing operations
-    this.orderAirUnits(draft, view, ownCities, ownUnits, enemyUnits, enemyCities, ordered);
+    this.orderAirWing(draft, view, ownCities, ownUnits, enemyUnits, enemyCities, ordered);
 
     // 4. Garrison assignment: lock minimum defenders in each owned city & track deficits
     const garrisonUnitIds = new Set<number>();
@@ -471,8 +521,8 @@ export class UnitGroupManager {
         if (ordered.has(unit.id) || unit.movesLeft <= 0) continue;
         const uDef = UNIT_TYPES[unit.type];
 
-        // Retreat severely wounded field units (< 45% HP) to nearest friendly city to heal
-        if (unit.hp < uDef.hitpoints * 0.45 && ownCities.length > 0) {
+        // Retreat severely wounded field units to nearest friendly city to heal
+        if (unit.hp < uDef.hitpoints * RETREAT_HP_PCT && ownCities.length > 0) {
           const nearestOwn = [...ownCities].sort(
             (a, b) => hexDistance(unit, a, view.topology) - hexDistance(unit, b, view.topology),
           )[0]!;
@@ -565,63 +615,34 @@ export class UnitGroupManager {
       }
     }
 
-    // 7. Primary Assault Group (synchronized with WarPlan)
-    let assault = this.groups.find((g) => g.kind === "assault");
-    if (warPlan) {
-      if (!assault) {
-        assault = {
-          id: this.nextGroupId++,
-          kind: "assault",
-          state: warPlan.phase === "active" ? "advancing" : "forming",
-          memberIds: [],
-          rallyCoord: warPlan.rallyCoord,
-          objective: warPlan.primaryObjective.coord,
-          targetCityId: warPlan.primaryObjective.targetCityId,
-          targetPlayerId: warPlan.targetPlayerId,
-        };
-        this.groups.push(assault);
-      } else {
-        assault.rallyCoord = warPlan.rallyCoord;
-        assault.objective = warPlan.primaryObjective.coord;
-        assault.targetCityId = warPlan.primaryObjective.targetCityId;
-        assault.targetPlayerId = warPlan.targetPlayerId;
-      }
-
-      // Recruit unassigned mobile combat units into the assault group
-      const inAssault = new Set(assault.memberIds);
-      for (const u of mobileCombatUnits) {
-        if (ordered.has(u.id) || inAssault.has(u.id)) continue;
-        // Skip units that belong to a different landmass than the objective if naval transport isn't needed
-        assault.memberIds.push(u.id);
-        inAssault.add(u.id);
-      }
-
-      // Transition assault group state
-      const members = assault.memberIds
+    // 7. One task force per WarFront: deterministic assignment + regroup/retreat state
+    this.assignFrontMembers(view, landmasses, warPlan, mobileCombatUnits, ordered);
+    const frontGroups = this.groups
+      .filter((g) => g.kind === "assault" || g.kind === "defense_reserve")
+      .sort(
+        (a, b) =>
+          (a.kind === b.kind ? 0 : a.kind === "defense_reserve" ? -1 : 1) ||
+          (a.targetPlayerId ?? 0) - (b.targetPlayerId ?? 0) ||
+          a.id - b.id,
+      );
+    for (const group of frontGroups) {
+      const front =
+        group.targetPlayerId === null || !warPlan
+          ? null
+          : findWarFront(
+              warPlan,
+              group.targetPlayerId,
+              group.kind === "assault" ? "offensive" : "defensive",
+            );
+      if (!front) continue;
+      const members = group.memberIds
         .map((id) => ownUnitMap.get(id))
         .filter((u): u is UnitView => u !== undefined && !ordered.has(u.id) && u.transportId === null);
-
-      const ralliedCount = members.filter(
-        (u) => hexDistance(u, assault!.rallyCoord, view.topology) <= 4,
-      ).length;
-      const nearObjCount = members.filter(
-        (u) => hexDistance(u, assault!.objective, view.topology) <= 2,
-      ).length;
-
-      if (warPlan.phase === "mobilize") {
-        assault.state = "forming";
-      } else if (nearObjCount >= 1) {
-        assault.state = "besieging";
-      } else if (ralliedCount >= Math.min(2, members.length) || members.length >= 2) {
-        assault.state = "advancing";
-      } else {
-        assault.state = "forming";
-      }
-
+      group.state = this.nextGroupState(view, group, members, front);
       this.orderAssaultGroup(
         draft,
         view,
-        assault,
+        group,
         members,
         ownCities,
         ownUnits,
@@ -680,8 +701,8 @@ export class UnitGroupManager {
       if (ordered.has(u.id) || u.movesLeft <= 0) continue;
       const uDef = UNIT_TYPES[u.type];
 
-      // Retreat severely wounded units (< 45% HP) to nearest friendly city to heal
-      if (u.hp < uDef.hitpoints * 0.45 && ownCities.length > 0) {
+      // Retreat severely wounded units to nearest friendly city to heal
+      if (u.hp < uDef.hitpoints * RETREAT_HP_PCT && ownCities.length > 0) {
         const nearestOwn = [...ownCities].sort(
           (a, b) => hexDistance(u, a, view.topology) - hexDistance(u, b, view.topology),
         )[0]!;
@@ -873,6 +894,180 @@ export class UnitGroupManager {
     return ordered;
   }
 
+  /**
+   * Reconciles assault/defense_reserve groups with `WarPlan.fronts`: creates missing groups,
+   * refreshes their objectives, anchors `regroupCoord` on the nearest own city, and deletes
+   * groups whose `(kind, targetPlayerId)` no longer has a front.
+   */
+  private syncGroups(
+    view: PlayerView,
+    warPlan: WarPlan | null,
+    ownCities: readonly CityView[],
+    ownUnits: readonly UnitView[],
+  ): void {
+    const fronts = warPlan?.fronts ?? [];
+    const wanted = new Set(
+      fronts.map((f) => `${f.role === "offensive" ? "assault" : "defense_reserve"}:${f.targetPlayerId}`),
+    );
+    this.groups = this.groups.filter(
+      (g) =>
+        (g.kind !== "assault" && g.kind !== "defense_reserve") ||
+        wanted.has(`${g.kind}:${g.targetPlayerId}`),
+    );
+    for (const front of fronts) {
+      const kind: UnitGroupKind = front.role === "offensive" ? "assault" : "defense_reserve";
+      let group = this.groups.find((g) => g.kind === kind && g.targetPlayerId === front.targetPlayerId);
+      if (!group) {
+        group = {
+          id: this.nextGroupId++,
+          kind,
+          state: front.phase === "mobilize" ? "forming" : "advancing",
+          memberIds: [],
+          rallyCoord: front.rallyCoord,
+          objective: front.objective.coord,
+          targetCityId: front.objective.targetCityId,
+          targetPlayerId: front.targetPlayerId,
+          targetAssaultSize: front.targetAssaultSize,
+          regroupCoord: front.rallyCoord,
+        };
+        this.groups.push(group);
+      } else {
+        group.rallyCoord = front.rallyCoord;
+        group.objective = front.objective.coord;
+        group.targetCityId = front.objective.targetCityId;
+        group.targetAssaultSize = front.targetAssaultSize;
+      }
+      let nearest: CityView | null = null;
+      let bestDist = Infinity;
+      for (const c of [...ownCities].sort((a, b) => a.id - b.id)) {
+        const d = hexDistance(c, front.objective.coord, view.topology);
+        if (d < bestDist) {
+          bestDist = d;
+          nearest = c;
+        }
+      }
+      group.regroupCoord = nearest ? { col: nearest.col, row: nearest.row } : front.rallyCoord;
+    }
+
+    // One air wing when an active front exists; otherwise aircraft return/hold at their bases.
+    const airUnits = ownUnits.filter((u) => isAirClass(UNIT_TYPES[u.type].unitClass));
+    const activeFronts = fronts.filter((f) => f.phase === "active");
+    const wingFront = activeFronts.find((f) => f.role === "offensive") ?? activeFronts[0];
+    if (airUnits.length === 0 || !wingFront) {
+      this.groups = this.groups.filter((g) => g.kind !== "air_wing");
+      return;
+    }
+    const wingObjective = wingFront.objective.coord;
+    const base = findAirBase(view, airUnits[0]!, ownCities, ownUnits, wingObjective);
+    const rally = base ? base.coord : { col: airUnits[0]!.col, row: airUnits[0]!.row };
+    let wing = this.groups.find((g) => g.kind === "air_wing");
+    if (!wing) {
+      wing = {
+        id: this.nextGroupId++,
+        kind: "air_wing",
+        state: "advancing",
+        memberIds: [],
+        rallyCoord: rally,
+        objective: wingObjective,
+        targetCityId: wingFront.objective.targetCityId,
+        targetPlayerId: wingFront.targetPlayerId,
+        targetAssaultSize: airUnits.length,
+        regroupCoord: rally,
+      };
+      this.groups.push(wing);
+    }
+    wing.memberIds = airUnits.map((u) => u.id);
+    wing.rallyCoord = rally;
+    wing.regroupCoord = rally;
+    wing.objective = wingObjective;
+    wing.targetCityId = wingFront.objective.targetCityId;
+    wing.targetPlayerId = wingFront.targetPlayerId;
+    wing.targetAssaultSize = wing.memberIds.length;
+  }
+
+  /**
+   * Deterministically rebuilds front group membership each turn. Units join the nearest group
+   * with spare capacity on their own landmass (unless the front is amphibious).
+   */
+  private assignFrontMembers(
+    view: PlayerView,
+    landmasses: Int32Array,
+    warPlan: WarPlan | null,
+    mobileCombatUnits: readonly UnitView[],
+    ordered: ReadonlySet<number>,
+  ): void {
+    const groups = this.groups
+      .filter((g) => g.kind === "assault" || g.kind === "defense_reserve")
+      .sort(
+        (a, b) =>
+          (a.kind === b.kind ? 0 : a.kind === "defense_reserve" ? -1 : 1) ||
+          (a.targetPlayerId ?? 0) - (b.targetPlayerId ?? 0) ||
+          a.id - b.id,
+      );
+    for (const g of groups) g.memberIds = [];
+    if (!warPlan) return;
+
+    for (const unit of [...mobileCombatUnits].sort((a, b) => a.id - b.id)) {
+      if (ordered.has(unit.id)) continue;
+      const uLm = landmasses[hexToIndex(unit, view.topology)] ?? 0;
+      let best: UnitGroup | null = null;
+      let bestDist = Infinity;
+      for (const g of groups) {
+        if (g.targetPlayerId === null) continue;
+        if (g.memberIds.length >= g.targetAssaultSize) continue;
+        const front = findWarFront(
+          warPlan,
+          g.targetPlayerId,
+          g.kind === "assault" ? "offensive" : "defensive",
+        );
+        if (!front) continue;
+        if (!front.requiresNaval && uLm > 0) {
+          const gLm = landmasses[hexToIndex(g.rallyCoord, view.topology)] ?? 0;
+          if (gLm > 0 && gLm !== uLm) continue;
+        }
+        const d = hexDistance(unit, g.rallyCoord, view.topology);
+        if (!Number.isFinite(d)) continue;
+        if (d < bestDist) {
+          bestDist = d;
+          best = g;
+        }
+      }
+      if (best) best.memberIds.push(unit.id);
+    }
+  }
+
+  /** Regroup/retreat state machine for a front group. */
+  private nextGroupState(
+    view: PlayerView,
+    group: UnitGroup,
+    members: readonly UnitView[],
+    front: WarFront,
+  ): UnitGroupState {
+    const target = Math.max(1, group.targetAssaultSize);
+    let hpSum = 0;
+    for (const u of members) {
+      hpSum += u.hp / Math.max(1, UNIT_TYPES[u.type].hitpoints);
+    }
+    const avgHp = members.length > 0 ? hpSum / members.length : 0;
+
+    if (group.state === "regrouping") {
+      const gathered = members.every(
+        (u) => hexDistance(u, group.regroupCoord, view.topology) <= 4,
+      );
+      if (members.length >= Math.ceil(target * 0.6) && avgHp >= REGROUP_HP_PCT && gathered) {
+        return front.phase === "mobilize" ? "forming" : "advancing";
+      }
+      return "regrouping";
+    }
+
+    if (members.length < Math.max(2, Math.ceil(target * 0.4)) || avgHp < RETREAT_HP_PCT) {
+      return "regrouping";
+    }
+    if (front.phase === "mobilize") return "forming";
+    if (members.some((u) => hexDistance(u, group.objective, view.topology) <= 2)) return "besieging";
+    return "advancing";
+  }
+
   private orderAssaultGroup(
     draft: OrderDraft,
     view: PlayerView,
@@ -886,15 +1081,20 @@ export class UnitGroupManager {
     ordered: Set<number>,
     zocOpts?: { readonly avoidEnemyZoc?: boolean; readonly enemyZocSet?: ReadonlySet<number>; readonly ownCitySet?: ReadonlySet<number>; readonly ownUnitSet?: ReadonlySet<number> },
   ): void {
-    const dest = group.state === "forming" ? group.rallyCoord : group.objective;
+    const dest =
+      group.state === "forming"
+        ? group.rallyCoord
+        : group.state === "regrouping"
+          ? group.regroupCoord
+          : group.objective;
     const claimedFlankIdx = new Set<number>();
 
     for (const unit of members) {
       if (ordered.has(unit.id) || unit.movesLeft <= 0) continue;
       const uDef = UNIT_TYPES[unit.type];
 
-      // Retreat severely wounded units (< 40% HP) to nearest friendly city to heal
-      if (unit.hp < uDef.hitpoints * 0.4 && ownCities.length > 0) {
+      // Retreat severely wounded units to nearest friendly city to heal
+      if (unit.hp < uDef.hitpoints * RETREAT_HP_PCT && ownCities.length > 0) {
         const nearestOwn = [...ownCities].sort(
           (a, b) => hexDistance(unit, a, view.topology) - hexDistance(unit, b, view.topology),
         )[0]!;
@@ -914,7 +1114,8 @@ export class UnitGroupManager {
 
       // Flanking-ZoC Maneuvers for fast mobile units (moveRate >= 4, non-siege):
       // Snipe wounded/exposed targets, or maneuver onto retreat/reinforcement cutoff hexes behind the objective.
-      const isFlanker = uDef.moveRate >= 4 && uDef.bombardRate === 0 && group.state !== "forming";
+      const isFlanker =
+        uDef.moveRate >= 4 && uDef.bombardRate === 0 && group.state !== "forming" && group.state !== "regrouping";
       if (isFlanker) {
         const adjEnemies = enemyUnits.filter((e) => hexDistance(unit, e, view.topology) === 1);
         const softTarget = adjEnemies.find((e) => {
@@ -963,7 +1164,7 @@ export class UnitGroupManager {
       // Engage adjacent or Move+Attack reachable hostiles during active war (stack-safe: always evaluate against tile's best defender)
       if (group.state !== "forming") {
         // 1. Opportunistically walk into any adjacent undefended enemy city immediately
-        if (uDef.attack > 0 && !uDef.noCityCapture && uDef.bombardRate === 0) {
+        if (uDef.attack > 0 && !uDef.noCityCapture && uDef.bombardRate === 0 && group.state !== "regrouping") {
           const emptyAdjCity = enemyCities.find(
             (ec) =>
               hexDistance(unit, ec, view.topology) === 1 &&
@@ -1009,7 +1210,9 @@ export class UnitGroupManager {
             ordered.add(unit.id);
             continue;
           }
-          if (bestProb >= 0.38 || bestEnemy.hp <= 4) {
+          const requiredOdds =
+            group.state === "regrouping" ? 0.55 : ASSAULT_MIN_ATTACK_ODDS;
+          if (bestProb >= requiredOdds || bestEnemy.hp <= 4) {
             draft.setUnitOrder({
               unitId: unit.id,
               action: { kind: "attack", target: { col: bestEnemy.col, row: bestEnemy.row } },
@@ -1017,7 +1220,7 @@ export class UnitGroupManager {
             ordered.add(unit.id);
             continue;
           }
-        } else if (uDef.bombardRate === 0 && uDef.attack > 0) {
+        } else if (group.state !== "regrouping" && uDef.bombardRate === 0 && uDef.attack > 0) {
           // 3. Same-turn Move + Attack against a reachable enemy stack/city with favorable odds
           const maxRange = Math.min(6, uDef.moveRate * 2 + 1);
           const candTileKeys = new Set<number>();
@@ -1054,8 +1257,9 @@ export class UnitGroupManager {
         }
       }
 
-      // Move toward rally point or war objective
-      if (hexDistance(unit, dest, view.topology) > (group.state === "forming" ? 2 : 0)) {
+      // Move toward rally point, regroup city, or war objective
+      const destSlack = group.state === "forming" ? 2 : group.state === "regrouping" ? 1 : 0;
+      if (hexDistance(unit, dest, view.topology) > destSlack) {
         const path = pathLandToward(view, unit, dest, enemyUnits, zocOpts);
         if (path && path.length > 0) {
           draft.setUnitOrder({ unitId: unit.id, path });
@@ -1071,7 +1275,7 @@ export class UnitGroupManager {
     }
   }
 
-  private orderAirUnits(
+  private orderAirWing(
     draft: OrderDraft,
     view: PlayerView,
     ownCities: readonly CityView[],
@@ -1080,75 +1284,33 @@ export class UnitGroupManager {
     enemyCities: readonly CityView[],
     ordered: Set<number>,
   ): void {
-    const airUnits = ownUnits.filter(
-      (u) => !ordered.has(u.id) && u.movesLeft > 0 && isAirClass(UNIT_TYPES[u.type].unitClass),
-    );
+    const airUnits = ownUnits.filter((u) => isAirClass(UNIT_TYPES[u.type].unitClass));
+    if (airUnits.length === 0) return;
+    const wing = this.groups.find((g) => g.kind === "air_wing") ?? null;
+    const objective = wing?.objective ?? null;
+    const memberSet = wing ? new Set(wing.memberIds) : null;
+
     for (const unit of airUnits) {
-      const def = UNIT_TYPES[unit.type];
-      const fuelLeft = unit.fuelLeft ?? def.fuel;
-      const onRefuel = ownCities.some((c) => c.col === unit.col && c.row === unit.row);
-
-      // Return to nearest friendly city if low on fuel
-      if (def.fuel > 0 && fuelLeft <= 1 && !onRefuel && ownCities.length > 0) {
-        const nearestHome = [...ownCities].sort(
-          (a, b) => hexDistance(unit, a, view.topology) - hexDistance(unit, b, view.topology),
-        )[0]!;
-        const path = findHexPath(
-          { col: unit.col, row: unit.row },
-          { col: nearestHome.col, row: nearestHome.row },
-          unit.type,
-          view.topology,
-          (idx) => {
-            const t = view.tiles[idx]!;
-            return { terrain: t.terrain, extras: t.extras, blocked: false };
-          },
-          40,
-        );
-        if (path && path.length > 0) {
-          draft.setUnitOrder({ unitId: unit.id, path: path.slice(0, def.moveRate) });
-          ordered.add(unit.id);
-          continue;
-        }
-      }
-
-      // Strike adjacent hostile unit if win prob is decent
-      const adjEnemy = enemyUnits.find(
-        (e) => hexDistance(unit, e, view.topology) === 1 && estimateViewCombatWinProb(view, unit, e) >= 0.5,
-      );
-      if (adjEnemy && !def.isNuclear) {
+      if (ordered.has(unit.id) || unit.movesLeft <= 0) continue;
+      if (memberSet && !memberSet.has(unit.id)) continue;
+      const base =
+        findAirBase(view, unit, ownCities, ownUnits, objective) ?? {
+          coord: { col: unit.col, row: unit.row },
+          cityId: null,
+          carrierId: null,
+        };
+      const mission = selectAirMission(view, unit, base, enemyUnits, enemyCities, objective);
+      if (mission.kind === "attack" || mission.kind === "bombard") {
         draft.setUnitOrder({
           unitId: unit.id,
-          action: { kind: "attack", target: { col: adjEnemy.col, row: adjEnemy.row } },
+          path: mission.path,
+          action: { kind: mission.kind, target: mission.target! },
         });
-        ordered.add(unit.id);
-        continue;
+      } else if (mission.path.length > 0) {
+        draft.setUnitOrder({ unitId: unit.id, path: mission.path });
+      } else {
+        draft.setUnitOrder({ unitId: unit.id, action: { kind: "skip" } });
       }
-
-      // Otherwise sortie toward enemy within safe fuel radius
-      const maxRange = def.fuel > 0 ? Math.max(1, Math.floor((def.moveRate * fuelLeft) / 2)) : def.moveRate * 2;
-      const target = [...enemyUnits, ...enemyCities]
-        .filter((t) => hexDistance(unit, t, view.topology) <= maxRange)
-        .sort((a, b) => hexDistance(unit, a, view.topology) - hexDistance(unit, b, view.topology))[0];
-      if (target && !def.isNuclear) {
-        const path = findHexPath(
-          { col: unit.col, row: unit.row },
-          { col: target.col, row: target.row },
-          unit.type,
-          view.topology,
-          (idx) => {
-            const t = view.tiles[idx]!;
-            return { terrain: t.terrain, extras: t.extras, blocked: false };
-          },
-          40,
-        );
-        if (path && path.length > 1) {
-          draft.setUnitOrder({ unitId: unit.id, path: path.slice(0, Math.min(def.moveRate, path.length - 1)) });
-          ordered.add(unit.id);
-          continue;
-        }
-      }
-
-      draft.setUnitOrder({ unitId: unit.id, action: { kind: "skip" } });
       ordered.add(unit.id);
     }
   }
@@ -1158,10 +1320,11 @@ export function pickDeficitMilitaryRole(deficit: MilitaryRoleDeficit, role: City
   if (role === "naval_hub") {
     if (deficit.transport > 0) return "transport";
     if (deficit.naval_escort > 0) return "naval_escort";
+    if (deficit.carrier > 0) return "carrier";
   }
   if (deficit.defender > 0 && (role === "frontier" || role === "fringe")) return "defender";
 
-  // Proportional combined-arms selection across attacker, raider, and siege
+  // Proportional combined-arms selection across attacker, raider, siege, and air roles
   const assaultCandidates: Array<{ role: UnitRole; ratio: number }> = [];
   if (deficit.attacker > 0) {
     assaultCandidates.push({ role: "attacker", ratio: deficit.attacker / Math.max(1, deficit.desiredAttacker ?? 3) });
@@ -1176,6 +1339,18 @@ export function pickDeficitMilitaryRole(deficit: MilitaryRoleDeficit, role: City
     assaultCandidates.push({
       role: "siege",
       ratio: (deficit.siege / Math.max(1, deficit.desiredSiege ?? 2)) * (role === "core" ? 1.12 : 0.9),
+    });
+  }
+  if (deficit.air_bomber > 0) {
+    assaultCandidates.push({
+      role: "air_bomber",
+      ratio: deficit.air_bomber / Math.max(1, deficit.desiredAirBomber ?? 1),
+    });
+  }
+  if (deficit.air_fighter > 0) {
+    assaultCandidates.push({
+      role: "air_fighter",
+      ratio: deficit.air_fighter / Math.max(1, deficit.desiredAirFighter ?? 1),
     });
   }
   if (assaultCandidates.length > 0) {
@@ -1293,7 +1468,7 @@ function selectKeyTerrainOutposts(
     const nearestEnemyCity = enemyCities
       .filter((ec) => (landmasses[hexToIndex(ec, topo)] ?? 0) === fcLm)
       .sort((a, b) => hexDistance(fc, a, topo) - hexDistance(fc, b, topo))[0];
-    const focusCoord = warPlan?.rallyCoord ?? (nearestEnemyCity ? { col: nearestEnemyCity.col, row: nearestEnemyCity.row } : null);
+    const focusCoord = warPlan?.fronts[0]?.rallyCoord ?? (nearestEnemyCity ? { col: nearestEnemyCity.col, row: nearestEnemyCity.row } : null);
 
     // Inspect ring 2..4 around frontier cities
     for (let idx = 0; idx < view.tiles.length; idx++) {

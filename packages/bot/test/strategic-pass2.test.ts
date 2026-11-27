@@ -108,7 +108,7 @@ describe("Milestone 13 — Strategic AI Pass 2 (Multi-Front, Naval Deficit & Lea
 
     const plan = updateWarPlan(null, augmentedView, landmasses, ownCities, ownUnits, neighbors);
     expect(plan).not.toBeNull();
-    expect(plan!.targetPlayerId).toBe(3);
+    expect(plan!.fronts[0]!.targetPlayerId).toBe(3);
   });
 
   test("UnitGroupManager scales naval transport and escort deficits when remote targets exist", () => {
@@ -128,7 +128,7 @@ describe("Milestone 13 — Strategic AI Pass 2 (Multi-Front, Naval Deficit & Lea
       [4, "core"],
     ]);
 
-    const peaceRemote = gm.computeMilitaryDeficit(dummyCities, roles, [], null, true);
+    const peaceRemote = gm.computeMilitaryDeficit(dummyCities, roles, [], null, true, new Set());
     expect(peaceRemote.transport).toBe(2);
     expect(peaceRemote.naval_escort).toBe(1);
 
@@ -137,15 +137,21 @@ describe("Milestone 13 — Strategic AI Pass 2 (Multi-Front, Naval Deficit & Lea
       roles,
       [],
       {
-        targetPlayerId: 2,
-        phase: "active",
-        startedTurn: 20,
-        rallyCoord: { col: 0, row: 4 },
-        primaryObjective: { targetCityId: 9, targetPlayerId: 2, coord: { col: 15, row: 4 }, priority: 20, requiresNaval: true },
-        requiresNaval: true,
-        targetAssaultSize: 6,
+        fronts: [
+          {
+            targetPlayerId: 2,
+            role: "offensive",
+            phase: "active",
+            startedTurn: 20,
+            rallyCoord: { col: 0, row: 4 },
+            objective: { targetCityId: 9, targetPlayerId: 2, coord: { col: 15, row: 4 }, priority: 20, requiresNaval: true },
+            requiresNaval: true,
+            targetAssaultSize: 6,
+          },
+        ],
       },
       true,
+      new Set(),
     );
     expect(warNaval.transport).toBe(3);
     expect(warNaval.naval_escort).toBe(2);
@@ -532,7 +538,10 @@ describe("Milestone 13 — Strategic AI Pass 2 (Multi-Front, Naval Deficit & Lea
         siege: 0,
         raider: 2,
         transport: 0,
+        carrier: 0,
         naval_escort: 0,
+        air_fighter: 0,
+        air_bomber: 0,
         desiredAttacker: 4,
         desiredRaider: 3,
         desiredSiege: 3,
@@ -990,7 +999,7 @@ describe("Milestone 13 — Strategic AI Pass 2 (Multi-Front, Naval Deficit & Lea
       ownUnits7,
       [],
       ctx,
-      { defender: 0, attacker: 0, siege: 0, raider: 0, transport: 0, naval_escort: 0 },
+      { defender: 0, attacker: 0, siege: 0, raider: 0, transport: 0, carrier: 0, naval_escort: 0, air_fighter: 0, air_bomber: 0 },
       false,
       new Set(),
       0,
@@ -1045,6 +1054,7 @@ describe("Milestone 13 — Strategic AI Pass 2 (Multi-Front, Naval Deficit & Lea
       navView.units.filter((u) => u.ownerId === 1),
       [],
       [],
+      null,
     );
     expect(navOrdered.has(settlerId)).toBe(true);
     const settlerOrder = navDraft.toTurnOrders().units.find((o) => o.unitId === settlerId);

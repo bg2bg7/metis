@@ -1,7 +1,6 @@
 import type {
   AttitudeBreakdown,
   BuildingId,
-  DifficultyId,
   GovernmentId,
   HexCoord,
   LeaderId,
@@ -363,8 +362,6 @@ export interface GameConfig {
   readonly globalWarming?: boolean;
   /** Optional Milestone 9 map generation parameters (defaults to Pangaea + normal/balanced presets). */
   readonly mapGen?: Partial<MapGenParams>;
-  /** Optional Milestone 13 AI difficulty tier (defaults to "prince"). */
-  readonly difficulty?: DifficultyId;
 }
 
 export interface GameState {
@@ -716,7 +713,6 @@ export function hashGameState(state: GameState): string {
   };
 
   const mg = resolveMapGenParams(state.config.mapGen);
-  const diffTag = state.config.difficulty && state.config.difficulty !== "prince" ? `|DIFF:${state.config.difficulty}` : "";
   const cfgFlags = [
     state.config.maxTurns,
     state.config.victoryConquest === false ? 0 : 1,
@@ -730,7 +726,7 @@ export function hashGameState(state: GameState): string {
   const shapeTag = mg.worldShape !== "cylindrical" ? `/${mg.worldShape}` : "";
   const hexTag = state.topology.hexRadius ? `|HEX:${state.topology.hexRadius}:${state.topology.hexWrap ? 1 : 0}` : "";
   mix(
-    `T:${state.turn}|R:${state.rng.getState()}|N:${state.nextUnitId}/${state.nextCityId}/${state.nextTreatyId}|PO:${state.playerOrder.join(",")}|CFG:${cfgFlags}|MG:${mg.script}${shapeTag}/${mg.worldAge}/${mg.temperature}/${mg.rainfall}/${mg.seaLevel}/${mg.resources}/${mg.startBalance}${diffTag}${hexTag}|GO:${state.gameOver}|W:${state.winnerId}|WS:${state.winnerIds.join(",")}|VT:${state.victoryType ?? ""}|GW:${state.globalWarmingCounter}/${state.globalWarmingEvents}|NW:${state.nuclearWinterCounter}/${state.nuclearWinterEvents}`,
+    `T:${state.turn}|R:${state.rng.getState()}|N:${state.nextUnitId}/${state.nextCityId}/${state.nextTreatyId}|PO:${state.playerOrder.join(",")}|CFG:${cfgFlags}|MG:${mg.script}${shapeTag}/${mg.worldAge}/${mg.temperature}/${mg.rainfall}/${mg.seaLevel}/${mg.resources}/${mg.startBalance}${hexTag}|GO:${state.gameOver}|W:${state.winnerId}|WS:${state.winnerIds.join(",")}|VT:${state.victoryType ?? ""}|GW:${state.globalWarmingCounter}/${state.globalWarmingEvents}|NW:${state.nuclearWinterCounter}/${state.nuclearWinterEvents}`,
   );
 
   for (const tile of state.tiles) {

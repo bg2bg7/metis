@@ -4,8 +4,6 @@
  * Verified against `/usr/share/freeciv/civ2civ3/game.ruleset`, `buildings.ruleset`, and `effects.ruleset`.
  */
 
-import type { DifficultyId } from "./difficulty";
-
 export const BARBARIAN_PLAYER_ID = 0;
 export const BARBARIAN_RANSOM_GOLD = 150;
 
@@ -16,37 +14,23 @@ export const BARBARIAN_CAMP_START_TURN = 18;
 export const BARBARIAN_CAMP_MIN_SPACING = 7;
 export const BARBARIAN_CAMP_MIN_CITY_DIST = 6;
 
-export interface BarbarianDifficultyTuning {
+export interface BarbarianTuning {
   readonly animalDensityDivisor: number;
   readonly campDensityDivisor: number;
   readonly campSpawnInterval: number;
   readonly maxUnitsPerCamp: number;
 }
 
-export function getBarbarianDifficultyTuning(difficulty: DifficultyId = "prince"): BarbarianDifficultyTuning {
-  if (difficulty === "chieftain") {
-    return {
-      animalDensityDivisor: 60,
-      campDensityDivisor: 140,
-      campSpawnInterval: 14,
-      maxUnitsPerCamp: 2,
-    };
-  }
-  if (difficulty === "monarch" || difficulty === "emperor") {
-    return {
-      animalDensityDivisor: 36,
-      campDensityDivisor: 90,
-      campSpawnInterval: 9,
-      maxUnitsPerCamp: 2,
-    };
-  }
-  return {
-    animalDensityDivisor: 45,
-    campDensityDivisor: 110,
-    campSpawnInterval: 11,
-    maxUnitsPerCamp: 2,
-  };
-}
+/**
+ * One fixed barbarian tuning for every game. Barbarians are neutral NPCs, never an AI civ,
+ * so no player receives an AI-only bonus.
+ */
+export const BARBARIAN_TUNING: BarbarianTuning = {
+  animalDensityDivisor: 45,
+  campDensityDivisor: 110,
+  campSpawnInterval: 11,
+  maxUnitsPerCamp: 2,
+};
 
 /** Era-scaled gold bounty awarded when conquering a Barbarian Camp. */
 export function getBarbarianCampBounty(maxKnownTechCount: number): number {

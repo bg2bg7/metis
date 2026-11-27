@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { resolveDifficultyId, resolveMapScriptId } from "@metis/shared";
+import { resolveMapScriptId } from "@metis/shared";
 import { deserializeGameState, hashGameState, type GameState } from "@metis/engine";
 import { startWebSocketServer } from "./ws-server";
 
@@ -15,7 +15,6 @@ const height = Number(getArg("height", "24"));
 const minPlayers = Number(getArg("players", "2"));
 const maxTurns = Number(getArg("max-turns", "200"));
 const scriptArg = resolveMapScriptId(getArg("script", "pangaea"));
-const difficulty = resolveDifficultyId(getArg("difficulty", "prince"));
 const loadPath = getArg("load", "");
 const saveDir = getArg("save-dir", "saves");
 
@@ -40,7 +39,6 @@ const srv = startWebSocketServer(port, {
         wrapY: false,
         turnMode: "wego",
         maxTurns,
-        difficulty,
         mapGen: { script: scriptArg },
       },
   initialState,

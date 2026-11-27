@@ -245,7 +245,7 @@ export function computeEmpirePosture(
     return "victory_push";
   }
 
-  if (warPlan?.phase === "mobilize") {
+  if (warPlan?.fronts.some((f) => f.phase === "mobilize")) {
     return "mobilize";
   }
 
@@ -880,15 +880,17 @@ export function chooseCityProductionDynamic(
             ? 24
             : role === "frontier"
               ? 22
-              : role === "naval_hub" && (neededMilRole === "transport" || neededMilRole === "naval_escort")
+              : role === "naval_hub" && (neededMilRole === "transport" || neededMilRole === "naval_escort" || neededMilRole === "carrier")
                 ? 20
                 : 12;
       const turns =
         getEffectiveUnitBuildCost(uId, view.self.nationId) / Math.max(1, details.summary.shieldSurplus);
-      const isNavalRole = neededMilRole === "transport" || neededMilRole === "naval_escort";
+      const isNavalRole = neededMilRole === "transport" || neededMilRole === "naval_escort" || neededMilRole === "carrier";
       const milPersonalityMult = isNavalRole
         ? personalityFactor(ctx.personality?.navalAffinity, 0.28)
-        : personalityFactor(ctx.personality?.aggression, 0.25);
+        : neededMilRole === "air_fighter" || neededMilRole === "air_bomber"
+          ? personalityFactor(ctx.personality?.aggression, 0.2)
+          : personalityFactor(ctx.personality?.aggression, 0.25);
       milScore = (urgency / Math.pow(Math.max(1, turns), 0.35)) * milPersonalityMult;
     }
   }
@@ -1132,11 +1134,22 @@ export function planEconomySpending(
     const def = BUILDINGS[prod.id];
     if (def.isCapitalization) continue;
     const isWonder = def.isGreatWonder || def.isSmallWonder;
-    if (isWonder && prod.id !== "apollo_program") continue;
 
     const effCost = getEffectiveBuildingBuildCost(prod.id, view.self.nationId);
     const rem = Math.max(0, effCost - city.ownDetails.shieldStock);
     if (rem <= 0) continue;
+
+    // Near-complete Great Wonders are worth rushing; other wonders/space parts keep their gates.
+    const isRushWonder = Boolean(def.isGreatWonder) && prod.id !== "apollo_program";
+    if (isWonder && prod.id !== "apollo_program") {
+      if (!isRushWonder) continue;
+      if (
+        rem > city.ownDetails.summary.shieldSurplus * 2 ||
+        city.ownDetails.shieldStock < Math.floor(effCost * 0.5)
+      ) {
+        continue;
+      }
+    }
 
     const isSpaceOrApollo = Boolean(def.isSpacePart) || prod.id === "apollo_program";
     const isHighLeverage =
@@ -1161,7 +1174,10 @@ export function planEconomySpending(
 
     // Priority: Space/Apollo > high-leverage economic/science/growth buildings > standard improvements
     const turnsSaved = rem / Math.max(1, city.ownDetails.summary.shieldSurplus);
-    const priority = (isSpaceOrApollo ? 500 : isHighLeverage ? 120 : 40) + turnsSaved * 4 - cost * 0.05;
+    const priority =
+      (prod.id === "apollo_program" ? 500 : isRushWonder ? 600 : isHighLeverage ? 120 : 40) +
+      turnsSaved * 4 -
+      cost * 0.05;
     buildingCandidates.push({ city, cost, priority });
   }
   buildingCandidates.sort((a, b) => b.priority - a.priority || a.city.id - b.city.id);
@@ -1174,7 +1190,10 @@ export function planEconomySpending(
 
   // 3. Upgrade obsolete units stationed in owned cities, prioritized by combat-power ROI & front-line exposure
   const ownCitySet = new Set(ownCities.map((c) => hexToIndex(c, view.topology)));
-  const upgradeReserve = atWar ? 35 : 60;
+  const upgradeReserve = Math.max(
+    atWar ? 35 : 60,
+    Math.max(0, -view.self.netGoldPerTurn) * 6,
+  );
   const upgradeCandidates: Array<{ unit: UnitView; cost: number; roi: number }> = [];
   for (const unit of ownUnits) {
     if (orderedUnits.has(unit.id) || unit.movesLeft <= 0 || unit.workerTask || unit.transportId !== null) continue;
@@ -1703,11 +1722,19 @@ export function planSmartDiplomacy(
   enemyUnits: readonly UnitView[],
   neighbors: readonly NeighborAssessment[],
   warPlan: WarPlan | null,
-  assaultReady: boolean,
+  readyFronts: ReadonlySet<number>,
   personality?: LeaderPersonality | null,
   victoryGoal?: VictoryGoal,
 ): void {
   const selfScore = Math.max(1, view.self.score);
+  const activeTargetIds = new Set(
+    (warPlan?.fronts ?? []).filter((f) => f.phase === "active").map((f) => f.targetPlayerId),
+  );
+  const mobilizingTargetIds = new Set(
+    (warPlan?.fronts ?? [])
+      .filter((f) => f.role === "offensive" && f.phase === "mobilize")
+      .map((f) => f.targetPlayerId),
+  );
   const activeWarPartners = neighbors.filter((n) => n.relation === "war");
   const currentAllies = neighbors.filter((n) => n.relation === "alliance");
   const neighborById = new Map(neighbors.map((n) => [n.playerId, n]));
@@ -1837,7 +1864,7 @@ export function planSmartDiplomacy(
 
     // Peaceful / trusting leaders proactively seek Cease-Fire/Peace after first contact
     // when not actively targeting this neighbor with a war plan or besieging them
-    const isWarTarget = warPlan?.targetPlayerId === nb.playerId && warPlan.phase === "active";
+    const isWarTarget = activeTargetIds.has(nb.playerId);
     const besiegingNb = enemyCities.some(
       (ec) =>
         ec.ownerId === nb.playerId &&
@@ -1868,7 +1895,7 @@ export function planSmartDiplomacy(
     // Upgrade Cease-Fire to full Peace for trusting/peaceful leaders
     if (
       rel.state === "cease_fire" &&
-      warPlan?.targetPlayerId !== nb.playerId &&
+      !activeTargetIds.has(nb.playerId) &&
       (trust >= 60 || nb.attitudeTier === "pleased" || nb.attitudeTier === "friendly") &&
       view.turn % 5 === view.self.id % 5
     ) {
@@ -1901,9 +1928,8 @@ export function planSmartDiplomacy(
     const friendlyBlock = nb.attitudeTier === "friendly" && agg < 85 && !canBreakFinalAlliance;
     if (
       warPlan &&
-      warPlan.phase === "mobilize" &&
-      warPlan.targetPlayerId === nb.playerId &&
-      assaultReady &&
+      mobilizingTargetIds.has(nb.playerId) &&
+      readyFronts.has(nb.playerId) &&
       !gov.hasSenate &&
       !friendlyBlock &&
       rel.state !== "war" &&

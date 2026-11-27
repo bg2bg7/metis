@@ -116,7 +116,7 @@ The AI is a priority of this project. Two bots share one interface (`PlayerAgent
 | **`StrategicAgent`** | The main priority. It values units, buildings, wonders, governments, techs, and victory paths by return on investment, using real ruleset numbers (`getEffectiveUnitBuildCost()`, city yields, and so on). It has no hardcoded unit/building priority lists; its numeric weights are ROI- and ruleset-derived. |
 | **`HeuristicAgent`** | The baseline for A/B comparisons. It may be tuned with explicit hand-written heuristics. |
 
-**Difficulty:** Chieftain uses the heuristic bot with a 15% handicap. Prince is a level playing field. Monarch and Emperor give the AI production and research bonuses of +15% and +30%. Monarch also starts with +50 gold; Emperor starts with +100 gold and one extra Warrior. There is no fog-of-war cheating at any level.
+**Difficulty:** there is one difficulty, identical for humans and bots. Bot behavior differs only by leader personality, and no AI receives production, research, starting-gold, unit, or fog-of-war advantages.
 
 **Personalities (Civ 4 style).** Each of the 12 nations has two leaders, and each leader has a profile: aggression, expansion, infrastructure, science, wonder affinity, naval affinity, diplomatic trust, and preferred government style. Examples include Conqueror, Fortress Builder, Maritime Merchant, Peaceful Sage, and Sea Raider. Each leader's numbers shift the ROI scoring. They do not replace it. For example, aggression scales military scores by up to about ±25%, and trust scales how much gold the AI will pay for peace. Personalities also pick each empire's victory focus (conquest, space race, culture, or allied) and the pace of expansion.
 

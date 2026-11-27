@@ -1,5 +1,4 @@
 import {
-  DEFAULT_DIFFICULTY,
   DEFAULT_MAPGEN_PARAMS,
   getHexWrapShifts,
   getMapDimensionsForShape,
@@ -425,7 +424,6 @@ export class WorldGenController {
       width: dims.width,
       height: dims.height,
       bots: Math.max(1, this.players - 1),
-      difficulty: DEFAULT_DIFFICULTY,
       mapGen: this.getMapGenParams(),
       maxTurns: 250,
       barbarians: true,

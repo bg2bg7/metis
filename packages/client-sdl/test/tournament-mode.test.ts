@@ -59,7 +59,6 @@ describe("AI Tournament Mode", () => {
         mapGen: { ...DEFAULT_MAPGEN_PARAMS, script: "pangaea" },
         maxTurns: 40,
         barbarians: false,
-        difficulty: "prince",
         slots: [{ nationId: "rome", leaderId: "julius_caesar" }, { nationId: "greece", leaderId: "alexander" }, {}],
         saveDir: tmpDir,
       });
@@ -130,7 +129,6 @@ describe("AI Tournament Mode", () => {
         mapGen: DEFAULT_MAPGEN_PARAMS,
         maxTurns: 30,
         barbarians: false,
-        difficulty: "prince",
         slots: [{}, {}, {}],
       });
       await t.stepTurn();
@@ -177,7 +175,6 @@ describe("AI Tournament Mode", () => {
         mapGen: DEFAULT_MAPGEN_PARAMS,
         maxTurns: 40,
         barbarians: true,
-        difficulty: "prince",
         slots: [{}, {}],
       });
       // Advance 3 turns so early wild animals spawn and Barbarian vision updates
@@ -263,7 +260,6 @@ describe("AI Tournament Mode", () => {
         mapGen: DEFAULT_MAPGEN_PARAMS,
         maxTurns: 40,
         barbarians: false,
-        difficulty: "prince",
         slots: [{ nationId: "rome", leaderId: "julius_caesar" }, { nationId: "greece", leaderId: "alexander" }],
       });
 

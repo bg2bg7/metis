@@ -15,13 +15,10 @@ import {
   type TurnOrders,
 } from "@metis/engine";
 import {
-  DIFFICULTY_PRESETS,
   getTechDepth,
   LEADERS,
   MAP_SIZE_PRESETS,
-  resolveDifficultyId,
   resolveMapScriptId,
-  type DifficultyId,
   type LeaderId,
   type MapGenParams,
   type MapScriptId,
@@ -41,7 +38,6 @@ export interface HeadlessSimOptions {
   readonly width?: number;
   readonly height?: number;
   readonly mapGen?: Partial<MapGenParams>;
-  readonly difficulty?: DifficultyId;
   /** Optional explicit per-seat Nation/Leader assignments (used by `--benchmark-leaders`). */
   readonly seatLeaders?: readonly { readonly nationId?: NationId; readonly leaderId?: LeaderId }[];
   /** Defaults to `"strategic"` (Milestone 10 AI). Optionally pass per-seat array for A/B benchmarks. */
@@ -67,7 +63,6 @@ export async function runHeadlessSimulationWithReplay(
         wrapY: false,
         turnMode: "wego",
         maxTurns: options.turns,
-        difficulty: options.difficulty,
         mapGen: options.mapGen,
       },
       onGameOver(finalState) {
@@ -78,9 +73,7 @@ export async function runHeadlessSimulationWithReplay(
       },
     });
 
-    const defaultBrain: BotKind = options.difficulty
-      ? DIFFICULTY_PRESETS[resolveDifficultyId(options.difficulty)].botBrain
-      : "strategic";
+    const defaultBrain: BotKind = "strategic";
 
     for (let i = 1; i <= options.botCount; i++) {
       const pair = createMemoryTransportPair(`bot-${i}`);
@@ -229,6 +222,111 @@ export interface LeaderBenchmarkRow {
   readonly avgWonders: number;
 }
 
+export interface BenchmarkGateOptions {
+  readonly minWinRate?: number;
+  readonly minScoreRatio?: number;
+  readonly maxMsPerTurn?: number;
+}
+
+export interface BenchmarkGateResult {
+  readonly passed: boolean;
+  readonly matches: number;
+  readonly strategicWins: number;
+  readonly winRate: number;
+  readonly strategicAvgScore: number;
+  readonly heuristicAvgScore: number;
+  readonly scoreRatio: number;
+  readonly msPerTurn: number;
+  readonly failures: readonly string[];
+}
+
+/** Strict pass/fail gate for the StrategicBot-vs-HeuristicBot A/B benchmark. */
+export function evaluateBenchmarkGate(
+  summaries: readonly BenchmarkSeedSummary[],
+  elapsedMs: number,
+  turns: number,
+  opts: BenchmarkGateOptions = {},
+): BenchmarkGateResult {
+  const minWinRate = opts.minWinRate ?? 0.6;
+  const minScoreRatio = opts.minScoreRatio ?? 1.0;
+  const maxMsPerTurn = opts.maxMsPerTurn ?? 120;
+  const matches = summaries.length;
+  const strategicWins = summaries.filter((s) => s.winnerName.startsWith("Strat")).length;
+  const winRate = matches > 0 ? strategicWins / matches : 0;
+  const strategicAvgScore =
+    matches > 0 ? summaries.reduce((a, s) => a + s.strategicAvgScore, 0) / matches : 0;
+  const heuristicAvgScore =
+    matches > 0 ? summaries.reduce((a, s) => a + s.heuristicAvgScore, 0) / matches : 0;
+  const scoreRatio =
+    heuristicAvgScore > 0 ? strategicAvgScore / heuristicAvgScore : strategicAvgScore > 0 ? Infinity : 1;
+  const msPerTurn = elapsedMs / Math.max(1, matches * turns);
+
+  const failures: string[] = [];
+  if (winRate < minWinRate) {
+    failures.push(
+      `win rate ${(winRate * 100).toFixed(1)}% < ${(minWinRate * 100).toFixed(1)}%`,
+    );
+  }
+  if (strategicAvgScore < heuristicAvgScore * minScoreRatio) {
+    failures.push(
+      `score ratio ${scoreRatio.toFixed(2)} < ${minScoreRatio.toFixed(2)} (Strategic ${strategicAvgScore.toFixed(1)} vs Heuristic ${heuristicAvgScore.toFixed(1)})`,
+    );
+  }
+  if (msPerTurn > maxMsPerTurn) {
+    failures.push(`${msPerTurn.toFixed(1)} ms/turn > ${maxMsPerTurn} ms/turn`);
+  }
+  return {
+    passed: failures.length === 0,
+    matches,
+    strategicWins,
+    winRate,
+    strategicAvgScore,
+    heuristicAvgScore,
+    scoreRatio,
+    msPerTurn,
+    failures,
+  };
+}
+
+export interface LeaderGateResult {
+  readonly passed: boolean;
+  readonly games: number;
+  readonly scoreSpreadPct: number;
+  readonly msPerTurn: number;
+  readonly failures: readonly string[];
+}
+
+/** Strict pass/fail gate for leader-personality differentiation and CPU budget. */
+export function evaluateLeaderGate(
+  rows: readonly LeaderBenchmarkRow[],
+  elapsedMs: number,
+  turns: number,
+  opts: { readonly minScoreSpreadPct?: number; readonly maxMsPerTurn?: number } = {},
+): LeaderGateResult {
+  const minScoreSpreadPct = opts.minScoreSpreadPct ?? 0.03;
+  const maxMsPerTurn = opts.maxMsPerTurn ?? 120;
+  const games = rows[0]?.games ?? 0;
+  const scores = rows.map((r) => r.avgScore);
+  const minScore = scores.length > 0 ? Math.min(...scores) : 0;
+  const maxScore = scores.length > 0 ? Math.max(...scores) : 0;
+  const scoreSpreadPct = minScore > 0 ? (maxScore - minScore) / minScore : 0;
+  const msPerTurn = elapsedMs / Math.max(1, games * turns);
+
+  const failures: string[] = [];
+  if (rows.some((r) => r.games === 0)) {
+    failures.push("one or more leaders played zero games");
+  }
+  if (scoreSpreadPct < minScoreSpreadPct) {
+    failures.push(
+      `score spread ${(scoreSpreadPct * 100).toFixed(1)}% < ${(minScoreSpreadPct * 100).toFixed(1)}%`,
+    );
+  }
+  if (msPerTurn > maxMsPerTurn) {
+    failures.push(`${msPerTurn.toFixed(1)} ms/turn > ${maxMsPerTurn} ms/turn`);
+  }
+  return { passed: failures.length === 0, games, scoreSpreadPct, msPerTurn, failures };
+}
+
 /**
  * Runs multi-seed leader personality benchmarks pitting 6 contrasting leaders
  * (`StrategicBot`) across Pangaea & Lakes (Large 64x42) and aggregates per-leader telemetry.
@@ -336,7 +434,6 @@ export interface ProfileMilestoneSnapshot {
 export interface PerformanceProfileResult {
   readonly script: MapScriptId;
   readonly seed: number;
-  readonly difficulty: DifficultyId;
   readonly botKind: BotKind;
   readonly width: number;
   readonly height: number;
@@ -364,7 +461,6 @@ export function runPerformanceProfile(options: {
   readonly width?: number;
   readonly height?: number;
   readonly script?: MapScriptId;
-  readonly difficulty?: DifficultyId;
   readonly botKind?: BotKind;
   readonly milestoneTurns?: readonly number[];
 }): PerformanceProfileResult {
@@ -372,8 +468,7 @@ export function runPerformanceProfile(options: {
   const width = options.width ?? 40;
   const height = options.height ?? 28;
   const script = options.script ?? "pangaea";
-  const difficulty = options.difficulty ?? "prince";
-  const botKind = options.botKind ?? DIFFICULTY_PRESETS[difficulty].botBrain;
+  const botKind = options.botKind ?? "strategic";
   const milestoneSet = new Set(options.milestoneTurns ?? [50, 100, 150, 200]);
 
   const tStart = performance.now();
@@ -386,7 +481,6 @@ export function runPerformanceProfile(options: {
       wrapY: false,
       turnMode: "wego",
       maxTurns: options.turns,
-      difficulty,
       mapGen: { script },
     },
     Array.from({ length: botCount }, (_, i) => ({ id: i + 1, name: `Bot-${i + 1}`, isBot: true })),
@@ -498,7 +592,6 @@ export function runPerformanceProfile(options: {
   return {
     script,
     seed: options.seed,
-    difficulty,
     botKind,
     width,
     height,
@@ -526,8 +619,9 @@ if (import.meta.main) {
   const explicitScript = process.argv.includes("--script");
   const script = resolveMapScriptId(getArg("script", "pangaea"));
   const benchmarkScripts: readonly MapScriptId[] = explicitScript ? [script] : DEFAULT_BENCHMARK_SCRIPTS;
-  const difficulty = resolveDifficultyId(getArg("difficulty", "prince"));
   const turns = Number(getArg("turns", "50"));
+  const gate = hasFlag("gate");
+  const maxMsPerTurn = Number(getArg("max-ms-per-turn", "120"));
 
   if (hasFlag("profile")) {
     const seedsStr = getArg("seeds", "11,42");
@@ -541,7 +635,7 @@ if (import.meta.main) {
     const explicitBot = process.argv.includes("--bot");
     const botKind = explicitBot
       ? ((getArg("bot", "strategic") === "heuristic" ? "heuristic" : "strategic") as BotKind)
-      : DIFFICULTY_PRESETS[difficulty].botBrain;
+      : "strategic";
     const jsonOut = hasFlag("json");
 
     const results: PerformanceProfileResult[] = [];
@@ -554,7 +648,6 @@ if (import.meta.main) {
           width,
           height,
           script,
-          difficulty,
           botKind,
         }),
       );
@@ -565,7 +658,7 @@ if (import.meta.main) {
     } else {
       console.log(`\n=== Metis AI & CPU Performance Profile ===`);
       console.log(
-        `Map: ${script} (${width}x${height}) | Civs: ${bots} | Difficulty: ${difficulty} | AI: ${botKind} | Turns: ${turns} | Seeds: ${seeds.join(", ")}\n`,
+        `Map: ${script} (${width}x${height}) | Civs: ${bots} | AI: ${botKind} | Turns: ${turns} | Seeds: ${seeds.join(", ")}\n`,
       );
       for (const r of results) {
         console.log(
@@ -579,6 +672,17 @@ if (import.meta.main) {
             `    T${String(m.turn).padStart(3)}: techs=${String(m.leaderTechs).padStart(2)} (avg ${m.avgTechs.toFixed(1)}, d${m.maxTechDepth}) | sci=${m.leaderSciencePerTurn}/t (avg ${m.avgSciencePerTurn.toFixed(0)}) | cities=${m.totalCities} pop=${m.totalPop} units=${m.totalUnits} | lib=${m.totalLibraries} uni=${m.totalUniversities} wnd=${m.totalWonders} | gov=[${m.governments.join(",")}]`,
           );
         }
+      }
+    }
+    if (gate) {
+      const failures = results
+        .filter((r) => r.msPerTurn > maxMsPerTurn)
+        .map((r) => `seed ${r.seed}: ${r.msPerTurn.toFixed(2)} ms/turn > ${maxMsPerTurn} ms/turn`);
+      if (failures.length > 0) {
+        for (const failure of failures) console.log(`FAIL: ${failure}`);
+        process.exitCode = 1;
+      } else {
+        console.log(`\nGATE PASSED: every seed <= ${maxMsPerTurn} ms/turn`);
       }
     }
   } else if (hasFlag("benchmark-leaders")) {
@@ -602,6 +706,17 @@ if (import.meta.main) {
       console.log(
         `  ${r.leaderName.padEnd(14)} (${r.archetype.padEnd(20)}) | Wins:${r.wins}/${r.games} | Score:${r.avgScore.toFixed(0).padStart(4)} | Cities:${r.avgCities.toFixed(1)} | Pop:${r.avgPop.toFixed(1)} | Techs:${r.avgTechs.toFixed(1)} | Wonders:${r.avgWonders.toFixed(1)}`,
       );
+    }
+    if (gate) {
+      const gateResult = evaluateLeaderGate(rows, Number(elapsedMs), turns, { maxMsPerTurn });
+      if (gateResult.passed) {
+        console.log(
+          `\nGATE PASSED: score spread ${(gateResult.scoreSpreadPct * 100).toFixed(1)}%, ${gateResult.msPerTurn.toFixed(1)} ms/turn`,
+        );
+      } else {
+        for (const failure of gateResult.failures) console.log(`FAIL: ${failure}`);
+        process.exitCode = 1;
+      }
     }
   } else if (hasFlag("benchmark")) {
     const seedsStr = getArg("seeds", "11,22,33,44");
@@ -634,13 +749,24 @@ if (import.meta.main) {
     console.log(
       `\nSummary: StrategicBot won ${stratWins}/${results.length} matches | Avg Score: ${(totalSScore / Math.max(1, results.length)).toFixed(1)} vs ${(totalHScore / Math.max(1, results.length)).toFixed(1)}`,
     );
+    if (gate) {
+      const gateResult = evaluateBenchmarkGate(results, Number(elapsedMs), turns, { maxMsPerTurn });
+      if (gateResult.passed) {
+        console.log(
+          `GATE PASSED: win rate ${(gateResult.winRate * 100).toFixed(1)}%, score ratio ${gateResult.scoreRatio.toFixed(2)}, ${gateResult.msPerTurn.toFixed(1)} ms/turn`,
+        );
+      } else {
+        for (const failure of gateResult.failures) console.log(`FAIL: ${failure}`);
+        process.exitCode = 1;
+      }
+    }
   } else {
     const seed = Number(getArg("seed", "42"));
     const bots = Number(getArg("bots", "4"));
     const explicitBot = process.argv.includes("--bot");
     const botKind = explicitBot
       ? ((getArg("bot", "strategic") === "heuristic" ? "heuristic" : "strategic") as BotKind)
-      : DIFFICULTY_PRESETS[difficulty].botBrain;
+      : "strategic";
     const saveReplayPath = getArg("save-replay", "");
     const saveSnapshotPath = getArg("save-snapshot", "");
 
@@ -650,13 +776,12 @@ if (import.meta.main) {
       turns,
       botCount: bots,
       botKinds: botKind,
-      difficulty,
       mapGen: { script },
     });
     const elapsedMs = (performance.now() - t0).toFixed(1);
 
     console.log(`\n=== Metis Headless WeGo Simulation Complete ===`);
-    console.log(`Seed: ${seed} | Map: ${script} | Difficulty: ${difficulty} | AI: ${botKind} | Turns: ${finalState.turn - 1} | Time: ${elapsedMs}ms`);
+    console.log(`Seed: ${seed} | Map: ${script} | AI: ${botKind} | Turns: ${finalState.turn - 1} | Time: ${elapsedMs}ms`);
     console.log(`Final State Hash: ${hashGameState(finalState)} | Winner: Player ${finalState.winnerId ?? "None"}\n`);
 
     if (saveReplayPath && replayLog) {

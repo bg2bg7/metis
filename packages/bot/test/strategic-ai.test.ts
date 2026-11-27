@@ -257,7 +257,7 @@ describe("Milestone 10 — Competent Ruleset-Driven StrategicAgent", () => {
       ownUnits,
       [],
       ctx,
-      { defender: 0, attacker: 0, siege: 0, raider: 0, transport: 0, naval_escort: 0 },
+      { defender: 0, attacker: 0, siege: 0, raider: 0, transport: 0, carrier: 0, naval_escort: 0, air_fighter: 0, air_bomber: 0 },
       true,
       new Set(),
       0,
@@ -375,7 +375,7 @@ describe("Milestone 10 — Competent Ruleset-Driven StrategicAgent", () => {
     ];
 
     const draft = new OrderDraft(view.turn);
-    planSmartDiplomacy(draft, augmentedView, [], [], [], [], neighbors, null, false, null, "space_race");
+    planSmartDiplomacy(draft, augmentedView, [], [], [], [], neighbors, null, new Set(), null, "space_race");
     const resp = draft.toTurnOrders().diplomacy?.respondTreaties?.find((r) => r.treatyId === 99);
     expect(resp?.accept).toBe(false);
   });

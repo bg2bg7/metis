@@ -1,17 +1,13 @@
-import { HeuristicAgent, StrategicAgent } from "@metis/bot";
+import { StrategicAgent } from "@metis/bot";
 import type { GameConfig, GameEvent, PlayerView } from "@metis/engine";
 import { createMemoryTransportPair, ManualAgentClient, type PlayerAgent } from "@metis/protocol";
 import { GameRoom } from "@metis/server";
 import {
   BARBARIAN_PLAYER_ID,
   BUILDINGS,
-  DEFAULT_DIFFICULTY,
-  DIFFICULTY_PRESETS,
   GOVERNMENTS,
   LEADERS,
   NATIONS,
-  resolveDifficultyId,
-  type DifficultyId,
   type LeaderId,
   type MapGenParams,
   type NationId,
@@ -60,7 +56,6 @@ export interface TournamentConfig {
   readonly mapGen: MapGenParams;
   readonly maxTurns: number;
   readonly barbarians: boolean;
-  readonly difficulty: DifficultyId;
   readonly slots: readonly TournamentSlotConfig[];
   readonly saveDir?: string;
 }
@@ -270,7 +265,6 @@ export class TournamentController {
   private constructor(
     config: TournamentConfig,
     room: GameRoom,
-    difficulty: DifficultyId,
     slotCount: number,
   ) {
     this.config = config;
@@ -289,7 +283,6 @@ export class TournamentController {
 
     this.room.subscribeObserver(({ view, events }) => this.handleObserverUpdate(view, events));
 
-    const botBrain = DIFFICULTY_PRESETS[difficulty].botBrain;
     const drivers: ManualAgentClient[] = [];
     for (let i = 0; i < slotCount; i++) {
       const slot = config.slots[i];
@@ -297,13 +290,10 @@ export class TournamentController {
       const leaderName = slot?.leaderId ? LEADERS[slot.leaderId].name : undefined;
       const nationName = slot?.nationId ? NATIONS[slot.nationId].name : undefined;
       const agentName = slot?.name ?? (leaderName && nationName ? `${leaderName} (${nationName})` : `AI-${pid}`);
-      const brain =
-        botBrain === "heuristic"
-          ? new HeuristicAgent(agentName)
-          : new StrategicAgent(agentName, {
-              ...(slot?.nationId ? { nationId: slot.nationId } : {}),
-              ...(slot?.leaderId ? { leaderId: slot.leaderId } : {}),
-            });
+      const brain = new StrategicAgent(agentName, {
+        ...(slot?.nationId ? { nationId: slot.nationId } : {}),
+        ...(slot?.leaderId ? { leaderId: slot.leaderId } : {}),
+      });
       // Slot nation/leader ride on the hello message, so they must reach the server for either brain.
       const agent: PlayerAgent = {
         name: agentName,
@@ -318,7 +308,7 @@ export class TournamentController {
     }
     this.drivers = drivers;
 
-    this.statusMessage = `AI Tournament (${slotCount} civs, ${DIFFICULTY_PRESETS[difficulty].name}) — Paused [Space to Play]`;
+    this.statusMessage = `AI Tournament (${slotCount} civs) — Paused [Space to Play]`;
   }
 
   /**
@@ -326,7 +316,6 @@ export class TournamentController {
    * Resolves once the room has started and published the first spectator view.
    */
   static async create(config: TournamentConfig): Promise<TournamentController> {
-    const difficulty = resolveDifficultyId(config.difficulty ?? DEFAULT_DIFFICULTY);
     const slotCount = Math.max(2, Math.min(8, config.slots.length));
     const gameConfig: GameConfig = {
       seed: config.seed,
@@ -337,7 +326,6 @@ export class TournamentController {
       turnMode: "wego",
       maxTurns: config.maxTurns,
       barbarians: config.barbarians,
-      difficulty,
       mapGen: config.mapGen,
     };
     const room = new GameRoom({
@@ -346,7 +334,7 @@ export class TournamentController {
       saveDir: config.saveDir ?? defaultSaveDir(),
       autoStartWhenAllReady: true,
     });
-    const controller = new TournamentController(config, room, difficulty, slotCount);
+    const controller = new TournamentController(config, room, slotCount);
     for (const driver of controller.drivers) driver.start();
     await controller.readyPromise;
     controller.lastCivPov = controller.getAvailablePovs().find((p): p is number => typeof p === "number") ?? 1;

@@ -180,6 +180,7 @@ export class HeuristicAgent implements PlayerAgent {
       ownUnits,
       enemyUnits,
       enemyCities,
+      null,
     );
 
     // 9. Combined-arms siege bombardments (resolved first so assault units can coordinate)

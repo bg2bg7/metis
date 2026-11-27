@@ -1,7 +1,7 @@
 {
   "format": "metis-replay",
-  "version": 1,
-  "createdAt": "2026-11-27T19:29:05.222Z",
+  "version": 2,
+  "createdAt": "2026-11-27T23:10:25.804Z",
   "config": {
     "seed": 42,
     "width": 28,
@@ -10,7 +10,6 @@
     "wrapY": false,
     "turnMode": "wego",
     "maxTurns": 5,
-    "difficulty": "prince",
     "mapGen": {
       "script": "pangaea"
     }

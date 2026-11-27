@@ -21,14 +21,33 @@ export interface WarObjective {
   readonly requiresNaval: boolean;
 }
 
-export interface WarPlan {
+export type WarFrontRole = "offensive" | "defensive";
+
+export interface WarFront {
   readonly targetPlayerId: number;
+  readonly role: WarFrontRole;
   readonly phase: "mobilize" | "active";
   readonly startedTurn: number;
   readonly rallyCoord: HexCoord;
-  readonly primaryObjective: WarObjective;
+  readonly objective: WarObjective;
   readonly requiresNaval: boolean;
   readonly targetAssaultSize: number;
+}
+
+export interface WarPlan {
+  readonly fronts: readonly WarFront[];
+}
+
+/** Finds a front for `playerId`, optionally constrained to a role. */
+export function findWarFront(
+  plan: WarPlan | null,
+  playerId: number,
+  role?: WarFrontRole,
+): WarFront | null {
+  if (!plan) return null;
+  return (
+    plan.fronts.find((f) => f.targetPlayerId === playerId && (role === undefined || f.role === role)) ?? null
+  );
 }
 
 export interface NeighborAssessment {
@@ -184,10 +203,15 @@ export function pickWarObjective(
       const minDist = Math.min(...ownCities.map((oc) => hexDistance(oc, tc, view.topology)));
       const lm = landmasses[hexToIndex(tc, view.topology)] ?? 0;
       const requiresNaval = lm > 0 && !ownLandIds.has(lm);
-      const garrisonCount = knownEnemyUnits.filter(
-        (u) => u.ownerId === targetPlayerId && u.col === tc.col && u.row === tc.row,
-      ).length;
-      const priority = tc.size * 6 - minDist * 2.5 - garrisonCount * 5 - (requiresNaval ? 14 : 0);
+      const garrisonPower = knownEnemyUnits
+        .filter((u) => u.ownerId === targetPlayerId && u.col === tc.col && u.row === tc.row)
+        .reduce((acc, u) => acc + estimateUnitPower(u), 0);
+      const priority =
+        tc.size * 6 -
+        minDist * 2.5 -
+        garrisonPower * 0.5 -
+        (requiresNaval ? 14 : 0) -
+        (tc.hasWalls ? 8 : 0);
       if (!best || priority > best.priority) {
         best = {
           targetCityId: tc.id,
@@ -227,8 +251,44 @@ export function pickWarObjective(
 }
 
 /**
- * Updates or creates the empire's persistent `WarPlan` based on current diplomatic state,
- * neighbor assessments, attitude tiers, leader personality, and military readiness.
+ * Picks the own city most threatened by `targetPlayerId` for a defensive front.
+ * Returns null when that player has no visible unit within 5 hexes of our cities.
+ */
+export function pickDefensiveObjective(
+  view: PlayerView,
+  ownCities: readonly CityView[],
+  enemyUnits: readonly UnitView[],
+  targetPlayerId: number,
+): WarObjective | null {
+  const threats = enemyUnits.filter((u) => u.ownerId === targetPlayerId);
+  let best: WarObjective | null = null;
+  let bestThreats = 0;
+  let bestNearest = Infinity;
+  for (const city of [...ownCities].sort((a, b) => a.id - b.id)) {
+    const near = threats.filter((u) => hexDistance(u, city, view.topology) <= 5);
+    if (near.length === 0) continue;
+    const nearest = Math.min(...near.map((u) => hexDistance(u, city, view.topology)));
+    const better =
+      near.length > bestThreats ||
+      (near.length === bestThreats && nearest < bestNearest);
+    if (better) {
+      bestThreats = near.length;
+      bestNearest = nearest;
+      best = {
+        targetCityId: city.id,
+        targetPlayerId,
+        coord: { col: city.col, row: city.row },
+        priority: near.length,
+        requiresNaval: false,
+      };
+    }
+  }
+  return best;
+}
+
+/**
+ * Updates or creates the empire's persistent multi-front `WarPlan` based on current diplomatic
+ * state, neighbor assessments, threat ranking, and military force size.
  */
 export function updateWarPlan(
   currentPlan: WarPlan | null,
@@ -246,39 +306,106 @@ export function updateWarPlan(
   const activeWars = neighbors.filter((n) => n.relation === "war");
   const allEnemyCities = view.cities.filter((c) => c.ownerId !== view.self.id);
   const allEnemyUnits = view.units.filter((u) => u.ownerId !== view.self.id);
+  const defaultAssaultSize = Math.max(3, Math.min(8, 3 + Math.floor(ownCities.length * 0.6)));
+  const prevStarted = (targetPlayerId: number, role: WarFrontRole): number =>
+    findWarFront(currentPlan, targetPlayerId, role)?.startedTurn ?? view.turn;
 
-  // 1. If already at war with someone, ensure we have an active WarPlan targeting the closest/most urgent war opponent.
-  // Multi-front orchestration: when fighting 2+ wars, dynamically prioritize the opponent threatening our cities closest.
+  // 1. Active wars: build the multi-front plan.
   if (activeWars.length > 0) {
-    let targetId = activeWars[0]!.playerId;
-    if (activeWars.length >= 2) {
-      const ranked = [...activeWars].sort((a, b) => {
-        const aThreat = allEnemyUnits.some(
-          (u) => u.ownerId === a.playerId && ownCities.some((c) => hexDistance(u, c, view.topology) <= 5),
+    const ranked = [...activeWars].sort((a, b) => {
+      const aThreat = allEnemyUnits.some(
+        (u) => u.ownerId === a.playerId && ownCities.some((c) => hexDistance(u, c, view.topology) <= 5),
+      );
+      const bThreat = allEnemyUnits.some(
+        (u) => u.ownerId === b.playerId && ownCities.some((c) => hexDistance(u, c, view.topology) <= 5),
+      );
+      if (aThreat !== bThreat) return aThreat ? -1 : 1;
+      return a.nearestDist - b.nearestDist || a.playerId - b.playerId;
+    });
+
+    const primaryTargetId = ranked[0]!.playerId;
+    const primaryObj = pickWarObjective(
+      view,
+      landmasses,
+      ownCities,
+      primaryTargetId,
+      allEnemyCities,
+      allEnemyUnits,
+    );
+    if (!primaryObj) return null;
+    const primarySize = defaultAssaultSize;
+    const fronts: WarFront[] = [
+      {
+        targetPlayerId: primaryTargetId,
+        role: "offensive",
+        phase: "active",
+        startedTurn: prevStarted(primaryTargetId, "offensive"),
+        rallyCoord: pickRallyCoord(view, ownCities, primaryObj.coord),
+        objective: primaryObj,
+        requiresNaval: primaryObj.requiresNaval,
+        targetAssaultSize: primarySize,
+      },
+    ];
+
+    const landMilitary = ownUnits.filter(
+      (u) =>
+        isLandClass(UNIT_TYPES[u.type].unitClass) &&
+        UNIT_TYPES[u.type].attack > 0 &&
+        !UNIT_TYPES[u.type].canFoundCity &&
+        !UNIT_TYPES[u.type].canWorkTiles,
+    );
+
+    // Secondary offensive front only with enough force to avoid weakening the primary.
+    if (activeWars.length >= 2 && landMilitary.length >= primarySize * 1.6) {
+      const secondary = ranked.find((w) => w.playerId !== primaryTargetId);
+      if (secondary) {
+        const secObj = pickWarObjective(
+          view,
+          landmasses,
+          ownCities,
+          secondary.playerId,
+          allEnemyCities,
+          allEnemyUnits,
         );
-        const bThreat = allEnemyUnits.some(
-          (u) => u.ownerId === b.playerId && ownCities.some((c) => hexDistance(u, c, view.topology) <= 5),
-        );
-        if (aThreat !== bThreat) return aThreat ? -1 : 1;
-        return a.nearestDist - b.nearestDist || a.playerId - b.playerId;
-      });
-      targetId = ranked[0]!.playerId;
-    } else if (currentPlan && activeWars.some((w) => w.playerId === currentPlan.targetPlayerId)) {
-      targetId = currentPlan.targetPlayerId;
+        if (secObj) {
+          fronts.push({
+            targetPlayerId: secondary.playerId,
+            role: "offensive",
+            phase: "active",
+            startedTurn: prevStarted(secondary.playerId, "offensive"),
+            rallyCoord: pickRallyCoord(view, ownCities, secObj.coord),
+            objective: secObj,
+            requiresNaval: secObj.requiresNaval,
+            targetAssaultSize: Math.max(2, Math.floor(primarySize * 0.75)),
+          });
+        }
+      }
     }
-    const obj = pickWarObjective(view, landmasses, ownCities, targetId, allEnemyCities, allEnemyUnits);
-    if (!obj) return null;
-    const rallyCoord = pickRallyCoord(view, ownCities, obj.coord);
-    const targetAssaultSize = Math.max(3, Math.min(8, 3 + Math.floor(ownCities.length * 0.6)));
-    return {
-      targetPlayerId: targetId,
-      phase: "active",
-      startedTurn: currentPlan?.targetPlayerId === targetId ? currentPlan.startedTurn : view.turn,
-      rallyCoord,
-      primaryObjective: obj,
-      requiresNaval: obj.requiresNaval,
-      targetAssaultSize,
-    };
+
+    // Remaining wars get a defensive front anchored on the threatened city.
+    const engaged = new Set(fronts.map((f) => f.targetPlayerId));
+    for (const war of ranked) {
+      if (engaged.has(war.playerId)) continue;
+      const defObj = pickDefensiveObjective(view, ownCities, allEnemyUnits, war.playerId);
+      if (!defObj) continue;
+      const threatCount = allEnemyUnits.filter(
+        (u) =>
+          u.ownerId === war.playerId &&
+          hexDistance(u, defObj.coord, view.topology) <= 5,
+      ).length;
+      fronts.push({
+        targetPlayerId: war.playerId,
+        role: "defensive",
+        phase: "active",
+        startedTurn: prevStarted(war.playerId, "defensive"),
+        rallyCoord: defObj.coord,
+        objective: defObj,
+        requiresNaval: false,
+        targetAssaultSize: Math.max(2, 1 + threatCount),
+      });
+    }
+
+    return { fronts };
   }
 
   // Personality-scaled war thresholds (tighter for Conquest victory push)
@@ -292,23 +419,28 @@ export function updateWarPlan(
   const canTargetFinalAlly = victoryGoal === "conquest" && view.turn >= 80 && !hasNonAllied;
 
   // 2. If currently mobilizing against a target, validate or cancel
-  if (currentPlan && currentPlan.phase === "mobilize") {
-    const target = neighbors.find((n) => n.playerId === currentPlan.targetPlayerId);
+  const mobilizeFront = currentPlan?.fronts.find((f) => f.role === "offensive" && f.phase === "mobilize");
+  if (mobilizeFront) {
+    const target = neighbors.find((n) => n.playerId === mobilizeFront.targetPlayerId);
     const blockedByFriendly = target?.attitudeTier === "friendly" && agg < 85 && !canTargetFinalAlly;
     if (
       target &&
       (target.relation !== "alliance" || canTargetFinalAlly) &&
       !blockedByFriendly &&
       target.powerRatio >= keepRatio &&
-      view.turn - currentPlan.startedTurn <= 20
+      view.turn - mobilizeFront.startedTurn <= 20
     ) {
       const obj = pickWarObjective(view, landmasses, ownCities, target.playerId, allEnemyCities, allEnemyUnits);
       if (obj) {
         return {
-          ...currentPlan,
-          primaryObjective: obj,
-          rallyCoord: pickRallyCoord(view, ownCities, obj.coord),
-          requiresNaval: obj.requiresNaval,
+          fronts: [
+            {
+              ...mobilizeFront,
+              objective: obj,
+              rallyCoord: pickRallyCoord(view, ownCities, obj.coord),
+              requiresNaval: obj.requiresNaval,
+            },
+          ],
         };
       }
     }
@@ -357,12 +489,17 @@ export function updateWarPlan(
   if (!obj) return null;
 
   return {
-    targetPlayerId: candidate.playerId,
-    phase: "mobilize",
-    startedTurn: view.turn,
-    rallyCoord: pickRallyCoord(view, ownCities, obj.coord),
-    primaryObjective: obj,
-    requiresNaval: obj.requiresNaval,
-    targetAssaultSize: Math.max(3, Math.min(8, 3 + Math.floor(ownCities.length * 0.6))),
+    fronts: [
+      {
+        targetPlayerId: candidate.playerId,
+        role: "offensive",
+        phase: "mobilize",
+        startedTurn: prevStarted(candidate.playerId, "offensive"),
+        rallyCoord: pickRallyCoord(view, ownCities, obj.coord),
+        objective: obj,
+        requiresNaval: obj.requiresNaval,
+        targetAssaultSize: defaultAssaultSize,
+      },
+    ],
   };
 }

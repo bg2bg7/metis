@@ -5,6 +5,7 @@ import {
   BARBARIAN_CAMP_MIN_SPACING,
   BARBARIAN_CAMP_START_TURN,
   BARBARIAN_PLAYER_ID,
+  BARBARIAN_TUNING,
   BASE_CITY_POLLUTION,
   BUILDINGS,
   CLIMATE_TRANSFORMS,
@@ -12,13 +13,11 @@ import {
   CULTURE_VICTORY_MIN_POINTS,
   evaluateSpaceship,
   getBarbarianCampBounty,
-  getBarbarianDifficultyTuning,
   hexDistance,
   hexNeighbors,
   hexSpiral,
   hexToIndex,
   isLandClass,
-  resolveDifficultyId,
   SINGLE_MOVE,
   SPACESHIP_LIMITS,
   TERRAINS,
@@ -578,7 +577,7 @@ export function spawnBarbarianCampAt(
   if (tDef.isWater || tDef.isImpassable) return null;
   if (findCityAt(state, coord)) return null;
 
-  const tuning = getBarbarianDifficultyTuning(resolveDifficultyId(state.config.difficulty));
+  const tuning = BARBARIAN_TUNING;
   tile.extras.add("barb_camp");
   tile.campNextSpawnTurn = state.turn + tuning.campSpawnInterval;
   const garrisonType = chooseBarbarianGarrisonType(state);
@@ -737,7 +736,7 @@ export function processBarbarianTurn(state: GameState, events: GameEvent[]): voi
   const barb = state.players.get(BARBARIAN_PLAYER_ID);
   if (!barb) return;
 
-  const tuning = getBarbarianDifficultyTuning(resolveDifficultyId(state.config.difficulty));
+  const tuning = BARBARIAN_TUNING;
 
   // Count unowned passable land tiles and existing camps
   let unownedLandCount = 0;

@@ -1,7 +1,7 @@
 {
   "format": "metis-save",
-  "version": 1,
-  "savedAt": "2026-11-27T19:29:05.333Z",
+  "version": 2,
+  "savedAt": "2026-11-27T23:10:25.900Z",
   "stateHash": "769d7ba5",
   "config": {
     "seed": 42,
@@ -11,7 +11,6 @@
     "wrapY": false,
     "turnMode": "wego",
     "maxTurns": 5,
-    "difficulty": "prince",
     "mapGen": {
       "script": "pangaea"
     }

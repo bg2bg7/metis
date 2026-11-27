@@ -176,7 +176,7 @@ describe("Leader AI Personalities & Attitude-Aware Diplomacy (Milestone 12)", ()
     const alexPlan = updateWarPlan(null, viewWithEnemyCity, landmasses, threeCities, sixAttackers, syntheticNeighbors, LEADERS.alexander.personality);
     const gandhiPlan = updateWarPlan(null, viewWithEnemyCity, landmasses, threeCities, sixAttackers, syntheticNeighbors, LEADERS.gandhi.personality);
     expect(alexPlan).not.toBeNull();
-    expect(alexPlan!.phase).toBe("mobilize");
+    expect(alexPlan!.fronts[0]!.phase).toBe("mobilize");
     expect(gandhiPlan).toBeNull();
 
     // Friendly neighbor blocks mobilization for moderate-aggression leader (Julius Caesar, agg 80 < 85)
@@ -215,7 +215,7 @@ describe("Leader AI Personalities & Attitude-Aware Diplomacy (Milestone 12)", ()
     }));
 
     const draft = new OrderDraft(view.turn);
-    planSmartDiplomacy(draft, view, ownCities, ownUnits, [], [], neighbors, null, false, LEADERS.gandhi.personality);
+    planSmartDiplomacy(draft, view, ownCities, ownUnits, [], [], neighbors, null, new Set(), LEADERS.gandhi.personality);
     const orders = draft.toTurnOrders();
     const resp = orders.diplomacy?.respondTreaties?.find((o) => o.treatyId === 1);
     expect(resp).toBeDefined();

@@ -116,7 +116,6 @@ export async function runSelfTest(): Promise<SelfTestResult> {
       mapGen: { ...DEFAULT_MAPGEN_PARAMS, script: "pangaea" },
       maxTurns: 5,
       barbarians: false,
-      difficulty: "prince",
       slots: [{}, {}],
       saveDir: defaultSaveDir(),
     });

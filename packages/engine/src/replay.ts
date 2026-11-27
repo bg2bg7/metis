@@ -4,7 +4,7 @@ import { resolveTurn } from "./resolution";
 import { deserializeGameState, serializeGameState, type GameSaveSnapshot } from "./serialization";
 import { hashGameState, type GameConfig, type GameEvent, type GameState } from "./state";
 
-export const REPLAY_FORMAT_VERSION = 1;
+export const REPLAY_FORMAT_VERSION = 2;
 
 export interface ReplayTurnEntry {
   readonly turn: number;

@@ -111,7 +111,7 @@ export class StrategicAgent implements PlayerAgent {
     );
     const warPlan = this.memory.warPlan;
     const activeWars = view.diplomacy.filter((d) => d.state === "war").length;
-    const warIntensity = activeWars > 0 ? activeWars : warPlan?.phase === "mobilize" ? 0.5 : 0;
+    const warIntensity = activeWars > 0 ? activeWars : warPlan?.fronts.some((f) => f.phase === "mobilize") ? 0.5 : 0;
 
     // 3. Check whether viable expansion sites exist across the known map (own landmasses + overseas if transports unlocked)
     const allCityCoords: HexCoord[] = view.cities.map((c) => ({ col: c.col, row: c.row }));
@@ -178,8 +178,13 @@ export class StrategicAgent implements PlayerAgent {
     // 8. Dynamic Tax / Luxury / Science Rates
     planDynamicTaxRates(draft, view, ownCities);
 
-    // 9. Diplomacy & War Declaration (synchronized with Assault Group readiness)
-    const assaultReady = this.groupManager.isAssaultGroupReady(view, warPlan);
+    // 9. Diplomacy & War Declaration (synchronized with per-front assault readiness)
+    const readyFronts = new Set<number>();
+    for (const front of warPlan?.fronts ?? []) {
+      if (front.role === "offensive" && front.phase === "mobilize" && this.groupManager.isFrontReady(view, front)) {
+        readyFronts.add(front.targetPlayerId);
+      }
+    }
     planSmartDiplomacy(
       draft,
       view,
@@ -189,7 +194,7 @@ export class StrategicAgent implements PlayerAgent {
       enemyUnits,
       neighbors,
       warPlan,
-      assaultReady,
+      readyFronts,
       personality,
       victoryGoal,
     );
@@ -201,6 +206,7 @@ export class StrategicAgent implements PlayerAgent {
       ownUnits,
       warPlan,
       remoteTargets,
+      known,
     );
     const topProdCity = [...ownCities]
       .filter((c) => c.ownDetails && !c.ownDetails.summary.inDisorder && cityRoles.get(c.id) === "core")

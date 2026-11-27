@@ -27,7 +27,7 @@ import {
   type GameState,
 } from "../src/index";
 
-function createEarlyGameState(seed = 1818, difficulty: "chieftain" | "prince" | "monarch" | "emperor" = "prince"): GameState {
+function createEarlyGameState(seed = 1818): GameState {
   return createGameState(
     {
       seed,
@@ -38,7 +38,6 @@ function createEarlyGameState(seed = 1818, difficulty: "chieftain" | "prince" | 
       turnMode: "wego",
       maxTurns: 100,
       barbarians: true,
-      difficulty,
     },
     [
       { id: 1, name: "Rome", isBot: false },

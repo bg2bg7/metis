@@ -384,7 +384,28 @@ export class UnitGroupManager {
       );
     }
 
-    // 8. Any remaining idle military units: reinforce under-garrisoned cities or hunt nearby barbarians/enemies
+    // 8. Any remaining idle military units: reinforce under-garrisoned cities, escort exposed Settlers, or clear Barbarian Camps
+    const knownCampCoords: HexCoord[] = [];
+    for (const t of view.tiles) {
+      if (t.extras?.includes("barb_camp")) {
+        knownCampCoords.push({ col: t.col, row: t.row });
+      }
+    }
+    const exposedSettlers = ownUnits.filter((s) => {
+      if (!UNIT_TYPES[s.type].canFoundCity || s.transportId !== null) return false;
+      const st = view.tiles[hexToIndex(s, view.topology)];
+      if (st?.ownerId === view.self.id) return false;
+      const hasEscort = ownUnits.some(
+        (o) =>
+          o.id !== s.id &&
+          UNIT_TYPES[o.type].attack > 0 &&
+          !UNIT_TYPES[o.type].canFoundCity &&
+          hexDistance(o, s, view.topology) <= 1,
+      );
+      return !hasEscort;
+    });
+    const escortedSettlerIds = new Set<number>();
+
     for (const u of mobileCombatUnits) {
       if (ordered.has(u.id) || u.movesLeft <= 0) continue;
 
@@ -419,6 +440,58 @@ export class UnitGroupManager {
           draft.setUnitOrder({ unitId: u.id, path });
           ordered.add(u.id);
           continue;
+        }
+      }
+
+      // Escort an exposed Settler outside cultural borders
+      const settlerToEscort = exposedSettlers.find(
+        (s) => !escortedSettlerIds.has(s.id) && hexDistance(u, s, view.topology) <= 6,
+      );
+      if (settlerToEscort) {
+        const path = pathLandToward(view, u, { col: settlerToEscort.col, row: settlerToEscort.row }, enemyUnits);
+        if (path && path.length > 0) {
+          draft.setUnitOrder({ unitId: u.id, path });
+          ordered.add(u.id);
+          escortedSettlerIds.add(settlerToEscort.id);
+          continue;
+        }
+      }
+
+      // Hunt & clear nearby Barbarian Camps for gold bounty and border safety
+      if (knownCampCoords.length > 0 && u.hp >= Math.ceil(UNIT_TYPES[u.type].hitpoints * 0.6)) {
+        const uLm = landmasses[hexToIndex(u, view.topology)] ?? 0;
+        let nearestCamp: HexCoord | null = null;
+        let nearestCampDist = 11;
+        for (const camp of knownCampCoords) {
+          const cLm = landmasses[hexToIndex(camp, view.topology)] ?? 0;
+          if (uLm > 0 && cLm > 0 && uLm !== cLm) continue;
+          const d = hexDistance(u, camp, view.topology);
+          if (d < nearestCampDist) {
+            nearestCampDist = d;
+            nearestCamp = camp;
+          }
+        }
+        if (nearestCamp) {
+          if (nearestCampDist === 1) {
+            const campDef = enemyUnits.find((e) => e.col === nearestCamp!.col && e.row === nearestCamp!.row);
+            if (!campDef) {
+              draft.setUnitOrder({ unitId: u.id, path: [nearestCamp] });
+              ordered.add(u.id);
+              continue;
+            }
+            if (estimateViewCombatWinProb(view, u, campDef) >= 0.48) {
+              draft.setUnitOrder({ unitId: u.id, action: { kind: "attack", target: nearestCamp } });
+              ordered.add(u.id);
+              continue;
+            }
+          } else {
+            const path = pathLandToward(view, u, nearestCamp, enemyUnits);
+            if (path && path.length > 0) {
+              draft.setUnitOrder({ unitId: u.id, path });
+              ordered.add(u.id);
+              continue;
+            }
+          }
         }
       }
 

@@ -89,7 +89,6 @@ describe("World Generator screen", () => {
         turnMode: "wego",
         maxTurns: res.launch.maxTurns,
         barbarians: res.launch.barbarians,
-        goodyHuts: res.launch.goodyHuts,
         mapGen: res.launch.mapGen,
       },
       [
@@ -126,6 +125,65 @@ describe("World Generator screen", () => {
     expect(c.view.zoom).toBeGreaterThan(1);
     const l2 = computeWorldGenLayout(width, height, c.mapRect, c.view);
     expect(pickWorldGenTile(l2, width, height, x, y)).toEqual({ col, row });
+
+    // World wrap picking wraps East/West across seam when wrapX=true, returns null when wrapX=false
+    const wrappedX = x + width * layout.cw;
+    expect(pickWorldGenTile(layout, width, height, wrappedX, y, true)).toEqual({ col, row });
+    expect(pickWorldGenTile(layout, width, height, wrappedX, y, false)).toBeNull();
+  });
+
+  test("World Shape cycles Cylindrical, Flat, Hex (All-Wrap), and Hex (Ice Wall) and propagates to Play This World", () => {
+    const c = new WorldGenController({ seed: 4242, mapSize: "small", players: 3 });
+    expect(c.worldShape).toBe("cylindrical");
+    expect(c.preview.wrapX).toBe(true);
+
+    // Cycle to Flat
+    c.handleHit({ kind: "cycle", field: "worldShape", delta: 1 });
+    expect(c.worldShape).toBe("flat");
+    expect(c.preview.wrapX).toBe(false);
+    expect(c.seed).toBe(4242);
+
+    // Cycle to Hex (All-Wrap)
+    c.handleHit({ kind: "cycle", field: "worldShape", delta: 1 });
+    expect(c.worldShape).toBe("hex_wrap");
+    expect(c.preview.hexRadius).toBe(14);
+    expect(c.preview.hexWrap).toBe(true);
+    expect(c.preview.width).toBe(29);
+    expect(c.preview.height).toBe(29);
+
+    const wrapRes = c.handleHit({ kind: "play" });
+    expect(wrapRes.launch?.kind).toBe("start_local");
+    if (wrapRes.launch?.kind !== "start_local") throw new Error("expected start_local");
+    const wrapState = createGameState(
+      {
+        seed: wrapRes.launch.seed,
+        width: wrapRes.launch.width,
+        height: wrapRes.launch.height,
+        wrapX: wrapRes.launch.wrapX ?? false,
+        wrapY: false,
+        turnMode: "wego",
+        maxTurns: wrapRes.launch.maxTurns,
+        barbarians: wrapRes.launch.barbarians,
+        mapGen: wrapRes.launch.mapGen,
+      },
+      [
+        { id: 1, name: "A", isBot: false },
+        { id: 2, name: "B", isBot: true },
+        { id: 3, name: "C", isBot: true },
+      ],
+    );
+    expect(wrapState.topology.hexRadius).toBe(14);
+    expect(wrapState.topology.hexWrap).toBe(true);
+    expect(wrapState.tiles.map((t) => WORLDGEN_TERRAIN_ORDER.indexOf(t.terrain))).toEqual([...c.preview.terrain]);
+
+    // Cycle to Hex (Ice Wall)
+    c.handleHit({ kind: "cycle", field: "worldShape", delta: 1 });
+    expect(c.worldShape).toBe("hex_ice_wall");
+    expect(c.preview.hexRadius).toBe(14);
+    expect(c.preview.hexWrap).toBe(false);
+    // Rim tiles must be impassable ice wall ("inaccessible")
+    const northRimIdx = 0 * c.preview.width + 14;
+    expect(WORLDGEN_TERRAIN_ORDER[c.preview.terrain[northRimIdx]!]).toBe("inaccessible");
   });
 
   test("renders every stage headlessly with start markers and overlays", () => {

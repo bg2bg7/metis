@@ -3,7 +3,6 @@ import type {
   BuildingId,
   CityDisasterKind,
   DifficultyId,
-  GoodyHutOutcome,
   GovernmentId,
   HexCoord,
   LeaderId,
@@ -217,6 +216,8 @@ export interface TileState {
   fortressOwnerId: number | null;
   /** Connected landmass ID (0 for water, 1..N for land continents). */
   continentId: number;
+  /** Next turn a Barbarian Camp on this tile will spawn a raider (undefined if no camp). */
+  campNextSpawnTurn?: number;
 }
 
 export interface UnitState {
@@ -242,6 +243,8 @@ export interface UnitState {
   paradroppedThisTurn?: boolean;
   /** Persistent multi-turn goto path + optional terminal action. */
   standingOrder?: UnitStandingOrder | null;
+  /** True for Barbarian units assigned to hold a Barbarian Camp tile. */
+  isCampGarrison?: boolean;
 }
 
 export interface CityState {
@@ -352,7 +355,6 @@ export interface GameConfig {
   readonly victorySpaceRace?: boolean;
   readonly victoryCulture?: boolean;
   readonly victoryScore?: boolean;
-  readonly goodyHuts?: boolean;
   readonly barbarians?: boolean;
   readonly disasters?: boolean;
   readonly globalWarming?: boolean;
@@ -656,13 +658,36 @@ export type GameEvent =
   | { readonly type: "tile_polluted"; readonly coord: HexCoord; readonly extra: "pollution" | "fallout" }
   | { readonly type: "global_warming"; readonly changedTiles: number; readonly eventCount: number }
   | { readonly type: "nuclear_winter"; readonly changedTiles: number; readonly eventCount: number }
-  | { readonly type: "hut_entered"; readonly playerId: number; readonly coord: HexCoord; readonly outcome: GoodyHutOutcome; readonly detail: string }
+  | { readonly type: "barbarian_camp_spawned"; readonly coord: HexCoord }
+  | { readonly type: "barbarian_camp_cleared"; readonly playerId: number; readonly gold: number; readonly coord: HexCoord }
+  | { readonly type: "tile_pillaged"; readonly coord: HexCoord; readonly extra: TileExtraId; readonly pillagerId: number }
   | { readonly type: "barbarian_uprising"; readonly coord: HexCoord; readonly count: number; readonly isSea: boolean }
   | { readonly type: "barbarian_ransom"; readonly playerId: number; readonly gold: number; readonly coord: HexCoord }
   | { readonly type: "city_disaster"; readonly cityId: number; readonly ownerId: number; readonly coord: HexCoord; readonly kind: CityDisasterKind; readonly detail: string }
   | { readonly type: "player_eliminated"; readonly playerId: number }
   | { readonly type: "turn_started"; readonly turn: number }
   | { readonly type: "game_over"; readonly winnerId: number | null; readonly winnerIds: readonly number[]; readonly victoryType: VictoryType | null };
+
+export function resolveTopologyFromConfig(config: GameConfig): MapTopology {
+  const mg = resolveMapGenParams(config.mapGen);
+  if (mg.worldShape === "hex_wrap" || mg.worldShape === "hex_ice_wall") {
+    const hexRadius = Math.max(4, Math.floor((Math.min(config.width, config.height) - 1) / 2));
+    return {
+      width: config.width,
+      height: config.height,
+      wrapX: false,
+      wrapY: false,
+      hexRadius,
+      hexWrap: mg.worldShape === "hex_wrap",
+    };
+  }
+  return {
+    width: config.width,
+    height: config.height,
+    wrapX: mg.worldShape === "flat" ? false : config.wrapX,
+    wrapY: config.wrapY,
+  };
+}
 
 /**
  * Computes a deterministic 32-bit FNV-1a hash of the authoritative game state.
@@ -686,19 +711,20 @@ export function hashGameState(state: GameState): string {
     state.config.victorySpaceRace === false ? 0 : 1,
     state.config.victoryCulture === false ? 0 : 1,
     state.config.victoryScore === false ? 0 : 1,
-    state.config.goodyHuts === false ? 0 : 1,
     state.config.barbarians === false ? 0 : 1,
     state.config.disasters === false ? 0 : 1,
     state.config.globalWarming === false ? 0 : 1,
     state.config.disasterFrequency ?? 10,
   ].join(",");
+  const shapeTag = mg.worldShape !== "cylindrical" ? `/${mg.worldShape}` : "";
+  const hexTag = state.topology.hexRadius ? `|HEX:${state.topology.hexRadius}:${state.topology.hexWrap ? 1 : 0}` : "";
   mix(
-    `T:${state.turn}|R:${state.rng.getState()}|N:${state.nextUnitId}/${state.nextCityId}/${state.nextTreatyId}|PO:${state.playerOrder.join(",")}|CFG:${cfgFlags}|MG:${mg.script}/${mg.worldAge}/${mg.temperature}/${mg.rainfall}/${mg.seaLevel}/${mg.resources}/${mg.startBalance}${diffTag}|GO:${state.gameOver}|W:${state.winnerId}|WS:${state.winnerIds.join(",")}|VT:${state.victoryType ?? ""}|GW:${state.globalWarmingCounter}/${state.globalWarmingEvents}|NW:${state.nuclearWinterCounter}/${state.nuclearWinterEvents}`,
+    `T:${state.turn}|R:${state.rng.getState()}|N:${state.nextUnitId}/${state.nextCityId}/${state.nextTreatyId}|PO:${state.playerOrder.join(",")}|CFG:${cfgFlags}|MG:${mg.script}${shapeTag}/${mg.worldAge}/${mg.temperature}/${mg.rainfall}/${mg.seaLevel}/${mg.resources}/${mg.startBalance}${diffTag}${hexTag}|GO:${state.gameOver}|W:${state.winnerId}|WS:${state.winnerIds.join(",")}|VT:${state.victoryType ?? ""}|GW:${state.globalWarmingCounter}/${state.globalWarmingEvents}|NW:${state.nuclearWinterCounter}/${state.nuclearWinterEvents}`,
   );
 
   for (const tile of state.tiles) {
     const extras = [...tile.extras].sort().join(",");
-    mix(`|t:${tile.col},${tile.row},${tile.terrain},${tile.resource ?? ""},${extras},${tile.ownerId ?? ""},${tile.fortressOwnerId ?? ""},${tile.continentId}`);
+    mix(`|t:${tile.col},${tile.row},${tile.terrain},${tile.resource ?? ""},${extras},${tile.ownerId ?? ""},${tile.fortressOwnerId ?? ""},${tile.continentId},${tile.campNextSpawnTurn ?? ""}`);
   }
 
   const sortedPlayers = [...state.players.values()].sort((a, b) => a.id - b.id);
@@ -768,7 +794,7 @@ export function hashGameState(state: GameState): string {
       ? `${u.standingOrder.path.map((h) => `${h.col},${h.row}`).join(";")}:${u.standingOrder.action?.kind ?? ""}:${u.standingOrder.autoMode ?? ""}`
       : "";
     mix(
-      `|u:${u.id},${u.type},${u.ownerId},${u.col},${u.row},${u.hp},${u.movesLeft},${u.veteranLevel},${u.fortified},${u.actedThisTurn ? 1 : 0},${u.homeCityId ?? ""},${u.fuelLeft ?? 0},${u.transportId ?? ""},[${cargo}],${u.paradroppedThisTurn ? 1 : 0},${u.workerTask?.kind ?? ""}:${u.workerTask?.turnsRemaining ?? 0},so=[${standing}]`,
+      `|u:${u.id},${u.type},${u.ownerId},${u.col},${u.row},${u.hp},${u.movesLeft},${u.veteranLevel},${u.fortified},${u.actedThisTurn ? 1 : 0},${u.homeCityId ?? ""},${u.fuelLeft ?? 0},${u.transportId ?? ""},[${cargo}],${u.paradroppedThisTurn ? 1 : 0},${u.isCampGarrison ? 1 : 0},${u.workerTask?.kind ?? ""}:${u.workerTask?.turnsRemaining ?? 0},so=[${standing}]`,
     );
   }
 

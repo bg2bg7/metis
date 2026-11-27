@@ -1,4 +1,9 @@
 import {
+  ANIMAL_SPAWN_END_TURN,
+  ANIMAL_SPAWN_START_TURN,
+  BARBARIAN_CAMP_MIN_CITY_DIST,
+  BARBARIAN_CAMP_MIN_SPACING,
+  BARBARIAN_CAMP_START_TURN,
   BARBARIAN_PLAYER_ID,
   BASE_CITY_POLLUTION,
   BUILDINGS,
@@ -7,24 +12,26 @@ import {
   CULTURE_VICTORY_MIN_POINTS,
   DISASTER_BASE_FREQUENCY,
   evaluateSpaceship,
-  getAvailableTechs,
-  getTechBulbCost,
+  getBarbarianCampBounty,
+  getBarbarianDifficultyTuning,
   hexDistance,
   hexNeighbors,
   hexSpiral,
   hexToIndex,
-  isAirClass,
   isLandClass,
   MEDICINE_HEALTH_PCT,
   PLAGUE_MIN_CITY_SIZE,
   PLAGUE_POLLUTION_FACTOR,
   PLAGUE_TRADE_INFECTION_PCT,
+  resolveDifficultyId,
   SINGLE_MOVE,
   SPACESHIP_LIMITS,
   TERRAINS,
   UNIT_TYPES,
   type BuildingId,
   type HexCoord,
+  type TerrainId,
+  type TileExtraId,
   type UnitTypeId,
 } from "@arete/shared";
 import { findCityAt, resolveCombat, selectBestDefender } from "./combat";
@@ -629,23 +636,77 @@ export function ensureBarbarianPlayer(state: GameState): PlayerState {
   return barb;
 }
 
-function chooseBarbarianUnitType(state: GameState): UnitTypeId {
-  // Scale barbarian strength with the most advanced normal player's techs
+function collectWorldKnownTechs(state: GameState): { allTechs: Set<string>; maxKnownCount: number } {
   const allTechs = new Set<string>();
+  let maxKnownCount = 0;
   for (const pid of state.playerOrder) {
     const p = state.players.get(pid);
     if (!p || !p.alive || p.isBarbarian) continue;
+    if (p.knownTechs.size > maxKnownCount) maxKnownCount = p.knownTechs.size;
     for (const t of p.knownTechs) allTechs.add(t);
   }
+  return { allTechs, maxKnownCount };
+}
+
+function chooseBarbarianUnitType(state: GameState): UnitTypeId {
+  const { allTechs } = collectWorldKnownTechs(state);
   if (allTechs.has("conscription")) return "riflemen";
   if (allTechs.has("gunpowder")) return "musketeers";
   if (allTechs.has("chivalry")) return "knights";
   if (allTechs.has("iron_working")) return "legion";
   if (allTechs.has("horseback_riding")) return "horsemen";
+  if (allTechs.has("warrior_code")) return "archers";
   return "warriors";
 }
 
-function createBarbarianUnit(state: GameState, type: UnitTypeId, coord: HexCoord): UnitState {
+function chooseBarbarianGarrisonType(state: GameState): UnitTypeId {
+  const { allTechs } = collectWorldKnownTechs(state);
+  if (allTechs.has("conscription")) return "riflemen";
+  if (allTechs.has("gunpowder")) return "musketeers";
+  if (allTechs.has("feudalism")) return "pikemen";
+  if (allTechs.has("iron_working")) return "legion";
+  if (allTechs.has("bronze_working")) return "phalanx";
+  return "warriors";
+}
+
+function chooseAnimalForTerrain(terrain: TerrainId, state: GameState): UnitTypeId {
+  switch (terrain) {
+    case "jungle":
+      return "panther";
+    case "tundra":
+    case "glacier":
+      return state.rng.nextInt(0, 1) === 0 ? "bear" : "wolf";
+    case "hills":
+      return "bear";
+    case "forest": {
+      const r = state.rng.nextInt(0, 2);
+      return r === 0 ? "wolf" : r === 1 ? "panther" : "bear";
+    }
+    case "desert":
+    case "grassland":
+      return "lion";
+    case "plains":
+      return state.rng.nextInt(0, 1) === 0 ? "lion" : "wolf";
+    default:
+      return "wolf";
+  }
+}
+
+function isTileVisibleToAnyNormalPlayer(state: GameState, tileIdx: number): boolean {
+  for (const pid of state.playerOrder) {
+    const p = state.players.get(pid);
+    if (!p || !p.alive || p.isBarbarian) continue;
+    if ((p.vision.levels[tileIdx] ?? 0) === 2) return true;
+  }
+  return false;
+}
+
+function createBarbarianUnit(
+  state: GameState,
+  type: UnitTypeId,
+  coord: HexCoord,
+  opts?: { isCampGarrison?: boolean; fortified?: boolean },
+): UnitState {
   const def = UNIT_TYPES[type];
   const unit: UnitState = {
     id: state.nextUnitId++,
@@ -656,7 +717,7 @@ function createBarbarianUnit(state: GameState, type: UnitTypeId, coord: HexCoord
     hp: def.hitpoints,
     movesLeft: def.moveRate * SINGLE_MOVE,
     veteranLevel: 0,
-    fortified: false,
+    fortified: opts?.fortified ?? false,
     actedThisTurn: false,
     homeCityId: null,
     workerTask: null,
@@ -665,9 +726,68 @@ function createBarbarianUnit(state: GameState, type: UnitTypeId, coord: HexCoord
     cargoIds: [],
     paradroppedThisTurn: false,
     standingOrder: null,
+    ...(opts?.isCampGarrison ? { isCampGarrison: true } : {}),
   };
   state.units.set(unit.id, unit);
   return unit;
+}
+
+/**
+ * Spawns a Barbarian Camp on `coord` with a fortified garrison defender.
+ */
+export function spawnBarbarianCampAt(
+  state: GameState,
+  coord: HexCoord,
+  events: GameEvent[],
+): UnitState | null {
+  if (state.config.barbarians === false) return null;
+  ensureBarbarianPlayer(state);
+  const idx = hexToIndex(coord, state.topology);
+  const tile = state.tiles[idx];
+  if (!tile) return null;
+  const tDef = TERRAINS[tile.terrain];
+  if (tDef.isWater || tDef.isImpassable) return null;
+  if (findCityAt(state, coord)) return null;
+
+  const tuning = getBarbarianDifficultyTuning(resolveDifficultyId(state.config.difficulty));
+  tile.extras.add("barb_camp");
+  tile.campNextSpawnTurn = state.turn + tuning.campSpawnInterval;
+  const garrisonType = chooseBarbarianGarrisonType(state);
+  const garrison = createBarbarianUnit(state, garrisonType, coord, {
+    isCampGarrison: true,
+    fortified: true,
+  });
+  events.push({ type: "barbarian_camp_spawned", coord });
+  return garrison;
+}
+
+/**
+ * Resolves a non-barbarian land unit entering/capturing a Barbarian Camp tile,
+ * destroying the camp and awarding an era-scaled gold bounty.
+ */
+export function resolveBarbarianCampCapture(
+  state: GameState,
+  unit: UnitState,
+  events: GameEvent[],
+): void {
+  const tile = state.tiles[hexToIndex(unit, state.topology)]!;
+  if (!tile.extras.has("barb_camp")) return;
+  const owner = state.players.get(unit.ownerId);
+  if (!owner || owner.isBarbarian) return;
+  if (!isLandClass(UNIT_TYPES[unit.type].unitClass)) return;
+
+  tile.extras.delete("barb_camp");
+  delete tile.campNextSpawnTurn;
+
+  const { maxKnownCount } = collectWorldKnownTechs(state);
+  const gold = getBarbarianCampBounty(maxKnownCount);
+  owner.gold += gold;
+  events.push({
+    type: "barbarian_camp_cleared",
+    playerId: owner.id,
+    gold,
+    coord: { col: unit.col, row: unit.row },
+  });
 }
 
 export function spawnBarbariansAt(
@@ -685,7 +805,7 @@ export function spawnBarbariansAt(
   const unitType = chooseBarbarianUnitType(state);
   const landSpots: HexCoord[] = [];
   const centerTile = state.tiles[hexToIndex(coord, state.topology)]!;
-  if (!TERRAINS[centerTile.terrain].isWater && !findCityAt(state, coord)) {
+  if (!TERRAINS[centerTile.terrain].isWater && !TERRAINS[centerTile.terrain].isImpassable && !findCityAt(state, coord)) {
     const hasForeign = [...state.units.values()].some(
       (u) => u.col === coord.col && u.row === coord.row && u.ownerId !== BARBARIAN_PLAYER_ID,
     );
@@ -693,7 +813,7 @@ export function spawnBarbariansAt(
   }
   for (const n of hexNeighbors(coord, state.topology)) {
     const nt = state.tiles[hexToIndex(n, state.topology)]!;
-    if (TERRAINS[nt.terrain].isWater || findCityAt(state, n)) continue;
+    if (TERRAINS[nt.terrain].isWater || TERRAINS[nt.terrain].isImpassable || findCityAt(state, n)) continue;
     const hasForeign = [...state.units.values()].some(
       (u) => u.col === n.col && u.row === n.row && u.ownerId !== BARBARIAN_PLAYER_ID,
     );
@@ -717,45 +837,210 @@ export function spawnBarbariansAt(
   return spawned;
 }
 
+const PILLAGE_PRIORITY: readonly TileExtraId[] = ["farmland", "irrigation", "mine", "railroad", "road"];
+
+function tryBarbarianPillage(state: GameState, unit: UnitState, events: GameEvent[]): boolean {
+  const tile = state.tiles[hexToIndex(unit, state.topology)]!;
+  if (tile.ownerId === null || tile.ownerId === BARBARIAN_PLAYER_ID) return false;
+  if (findCityAt(state, unit)) return false;
+  for (const extra of PILLAGE_PRIORITY) {
+    if (tile.extras.has(extra)) {
+      tile.extras.delete(extra);
+      unit.movesLeft = 0;
+      events.push({
+        type: "tile_pillaged",
+        coord: { col: unit.col, row: unit.row },
+        extra,
+        pillagerId: unit.id,
+      });
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
- * Deterministic Phase 6b Barbarian AI:
- * - Moves and attacks nearest normal unit or city within 8 hexes.
- * - Periodically spawns land uprisings on unowned/unoccupied land tiles after turn 15.
+ * Deterministic Phase 6b Wild Animal & Barbarian AI (Civ 4 / Civ 5 hybrid):
+ * - Turns 2..17: Biome Wild Animals spawn on unowned, unseen land and harass units strictly outside cultural borders.
+ * - Turn 18+: Animals cease spawning (unseen animals gradually despawn) and fog-spawning Barbarian Camps appear,
+ *   each guarded by a fortified garrison and periodically spawning roaming raiders that hunt, pillage, and capture cities.
  */
 export function processBarbarianTurn(state: GameState, events: GameEvent[]): void {
   if (state.config.barbarians === false) return;
   const barb = state.players.get(BARBARIAN_PLAYER_ID);
   if (!barb) return;
 
-  // Periodic uprising chance after turn 15 (roughly every ~25 turns, capped at 12 active barbarians)
-  const existingBarbs = [...state.units.values()]
-    .filter((u) => u.ownerId === BARBARIAN_PLAYER_ID)
-    .sort((a, b) => a.id - b.id);
+  const tuning = getBarbarianDifficultyTuning(resolveDifficultyId(state.config.difficulty));
 
-  if (state.turn >= 15 && existingBarbs.length < 12 && state.rng.nextInt(1, 25) === 1) {
-    const candidates: TileState[] = [];
-    for (const t of state.tiles) {
-      if (TERRAINS[t.terrain].isWater || t.terrain === "glacier" || t.terrain === "mountains") continue;
-      if (t.ownerId !== null) continue;
-      if (findCityAt(state, t)) continue;
-      // Not directly adjacent to any normal unit
-      let tooClose = false;
-      for (const u of state.units.values()) {
-        if (u.ownerId !== BARBARIAN_PLAYER_ID && hexDistance(t, u, state.topology) <= 2) {
-          tooClose = true;
-          break;
-        }
-      }
-      if (!tooClose) candidates.push(t);
+  // Count unowned passable land tiles and existing camps
+  let unownedLandCount = 0;
+  const campTiles: TileState[] = [];
+  for (const t of state.tiles) {
+    const tDef = TERRAINS[t.terrain];
+    if (!tDef.isWater && !tDef.isImpassable && t.ownerId === null) {
+      unownedLandCount++;
     }
-    if (candidates.length > 0) {
-      const spot = candidates[state.rng.nextInt(0, candidates.length - 1)]!;
-      const count = state.rng.nextInt(2, 3);
-      spawnBarbariansAt(state, { col: spot.col, row: spot.row }, count, true, events, false);
+    if (t.extras.has("barb_camp")) {
+      campTiles.push(t);
     }
   }
 
-  // Move/attack with all barbarian units
+  // 1. Wild Animals (Turns 2..17) — Civ 4 model
+  const existingBarbs = [...state.units.values()]
+    .filter((u) => u.ownerId === BARBARIAN_PLAYER_ID)
+    .sort((a, b) => a.id - b.id);
+  const existingAnimals = existingBarbs.filter((u) => UNIT_TYPES[u.type].isAnimal);
+
+  if (state.turn >= ANIMAL_SPAWN_START_TURN && state.turn <= ANIMAL_SPAWN_END_TURN) {
+    const maxAnimals = Math.max(4, Math.floor(unownedLandCount / tuning.animalDensityDivisor));
+    if (existingAnimals.length < maxAnimals) {
+      const candidates: TileState[] = [];
+      for (let idx = 0; idx < state.tiles.length; idx++) {
+        const t = state.tiles[idx]!;
+        const tDef = TERRAINS[t.terrain];
+        if (tDef.isWater || tDef.isImpassable || t.terrain === "mountains") continue;
+        if (t.ownerId !== null) continue;
+        if (findCityAt(state, t)) continue;
+        if (isTileVisibleToAnyNormalPlayer(state, idx)) continue;
+        let tooClose = false;
+        for (const c of state.cities.values()) {
+          if (hexDistance(t, c, state.topology) < 3) {
+            tooClose = true;
+            break;
+          }
+        }
+        if (tooClose) continue;
+        for (const u of state.units.values()) {
+          if (hexDistance(t, u, state.topology) <= 2) {
+            tooClose = true;
+            break;
+          }
+        }
+        if (!tooClose) candidates.push(t);
+      }
+
+      const toSpawn = Math.min(2, maxAnimals - existingAnimals.length, candidates.length);
+      for (let s = 0; s < toSpawn; s++) {
+        const pickIdx = state.rng.nextInt(0, candidates.length - 1);
+        const spot = candidates.splice(pickIdx, 1)[0]!;
+        const animalType = chooseAnimalForTerrain(spot.terrain, state);
+        createBarbarianUnit(state, animalType, { col: spot.col, row: spot.row });
+      }
+    }
+  } else if (state.turn >= BARBARIAN_CAMP_START_TURN) {
+    // Gradually despawn remaining unseen wild animals once Barbarian Camps emerge
+    for (const animal of existingAnimals) {
+      const idx = hexToIndex(animal, state.topology);
+      if (!isTileVisibleToAnyNormalPlayer(state, idx) && state.rng.nextInt(1, 4) === 1) {
+        state.units.delete(animal.id);
+      }
+    }
+  }
+
+  // 2. Barbarian Camps (Turn 18+) — Civ 5 model
+  if (state.turn >= BARBARIAN_CAMP_START_TURN) {
+    const maxCamps = Math.max(2, Math.floor(unownedLandCount / tuning.campDensityDivisor));
+    const shouldTrySpawnCamp =
+      campTiles.length < maxCamps &&
+      (state.turn === BARBARIAN_CAMP_START_TURN || state.rng.nextInt(1, 3) === 1);
+
+    if (shouldTrySpawnCamp) {
+      const candidates: TileState[] = [];
+      for (let idx = 0; idx < state.tiles.length; idx++) {
+        const t = state.tiles[idx]!;
+        const tDef = TERRAINS[t.terrain];
+        if (tDef.isWater || tDef.isImpassable || t.terrain === "mountains" || t.terrain === "glacier") continue;
+        if (t.ownerId !== null) continue;
+        if (t.extras.has("barb_camp")) continue;
+        if (findCityAt(state, t)) continue;
+        if (isTileVisibleToAnyNormalPlayer(state, idx)) continue;
+
+        let blocked = false;
+        for (const camp of campTiles) {
+          if (hexDistance(t, camp, state.topology) < BARBARIAN_CAMP_MIN_SPACING) {
+            blocked = true;
+            break;
+          }
+        }
+        if (blocked) continue;
+        for (const c of state.cities.values()) {
+          if (hexDistance(t, c, state.topology) < BARBARIAN_CAMP_MIN_CITY_DIST) {
+            blocked = true;
+            break;
+          }
+        }
+        if (blocked) continue;
+        for (const u of state.units.values()) {
+          if (u.ownerId !== BARBARIAN_PLAYER_ID && hexDistance(t, u, state.topology) <= 2) {
+            blocked = true;
+            break;
+          }
+        }
+        if (!blocked) candidates.push(t);
+      }
+
+      const campsToPlace =
+        state.turn === BARBARIAN_CAMP_START_TURN
+          ? Math.min(2, maxCamps - campTiles.length)
+          : 1;
+      for (let k = 0; k < campsToPlace && candidates.length > 0; k++) {
+        const pickIdx = state.rng.nextInt(0, candidates.length - 1);
+        const spot = candidates.splice(pickIdx, 1)[0]!;
+        if (campTiles.some((c) => hexDistance(spot, c, state.topology) < BARBARIAN_CAMP_MIN_SPACING)) {
+          continue;
+        }
+        const garrison = spawnBarbarianCampAt(state, { col: spot.col, row: spot.row }, events);
+        if (garrison) campTiles.push(spot);
+      }
+    }
+
+    // Periodic raider spawning from active camps
+    let activeNonAnimalBarbs = [...state.units.values()].filter(
+      (u) => u.ownerId === BARBARIAN_PLAYER_ID && !UNIT_TYPES[u.type].isAnimal,
+    ).length;
+    const maxBarbs = Math.max(8, maxCamps * tuning.maxUnitsPerCamp);
+
+    for (const camp of campTiles) {
+      if (state.turn < (camp.campNextSpawnTurn ?? state.turn + 1)) continue;
+      camp.campNextSpawnTurn = state.turn + tuning.campSpawnInterval;
+      if (activeNonAnimalBarbs >= maxBarbs) continue;
+
+      const campCoord: HexCoord = { col: camp.col, row: camp.row };
+      const hasGarrison = [...state.units.values()].some(
+        (u) => u.ownerId === BARBARIAN_PLAYER_ID && u.col === camp.col && u.row === camp.row && u.isCampGarrison,
+      );
+      if (!hasGarrison) {
+        const gType = chooseBarbarianGarrisonType(state);
+        createBarbarianUnit(state, gType, campCoord, { isCampGarrison: true, fortified: true });
+        activeNonAnimalBarbs++;
+        continue;
+      }
+
+      // Spawn a roaming raider on the camp or an adjacent free passable land hex
+      const raiderType = chooseBarbarianUnitType(state);
+      const spawnCandidates: HexCoord[] = [campCoord];
+      for (const n of hexNeighbors(campCoord, state.topology)) {
+        const nt = state.tiles[hexToIndex(n, state.topology)]!;
+        const ntDef = TERRAINS[nt.terrain];
+        if (ntDef.isWater || ntDef.isImpassable || findCityAt(state, n)) continue;
+        const hasForeign = [...state.units.values()].some(
+          (u) => u.col === n.col && u.row === n.row && u.ownerId !== BARBARIAN_PLAYER_ID,
+        );
+        if (!hasForeign) spawnCandidates.push(n);
+      }
+      const spot = spawnCandidates[state.rng.nextInt(0, spawnCandidates.length - 1)]!;
+      createBarbarianUnit(state, raiderType, spot);
+      activeNonAnimalBarbs++;
+      events.push({
+        type: "barbarian_uprising",
+        coord: spot,
+        count: 1,
+        isSea: false,
+      });
+    }
+  }
+
+  // 3. Move/attack/pillage with all barbarian & wild animal units
   const barbUnits = [...state.units.values()]
     .filter((u) => u.ownerId === BARBARIAN_PLAYER_ID)
     .sort((a, b) => a.id - b.id);
@@ -765,351 +1050,171 @@ export function processBarbarianTurn(state: GameState, events: GameEvent[]): voi
     const uDef = UNIT_TYPES[unit.type];
     unit.movesLeft = uDef.moveRate * SINGLE_MOVE;
 
-    // Barbarian Leader stays put / does not attack
+    // Non-combatant (e.g. Barbarian Leader) stays put
     if (uDef.attack === 0) continue;
 
-    // Find nearest normal city or unit within range 8
-    let bestTarget: HexCoord | null = null;
-    let bestDist = 9;
-    for (const c of state.cities.values()) {
-      if (c.ownerId === BARBARIAN_PLAYER_ID) continue;
-      const d = hexDistance(unit, c, state.topology);
-      if (d < bestDist) {
-        bestDist = d;
-        bestTarget = { col: c.col, row: c.row };
+    // Camp garrison stays fortified on its camp tile
+    if (unit.isCampGarrison) {
+      const curTile = state.tiles[hexToIndex(unit, state.topology)]!;
+      if (curTile.extras.has("barb_camp")) {
+        unit.fortified = true;
+        continue;
       }
-    }
-    for (const other of state.units.values()) {
-      if (other.ownerId === BARBARIAN_PLAYER_ID) continue;
-      const d = hexDistance(unit, other, state.topology);
-      if (d < bestDist) {
-        bestDist = d;
-        bestTarget = { col: other.col, row: other.row };
-      }
+      unit.isCampGarrison = false;
+      unit.fortified = false;
     }
 
-    const neighbors = hexNeighbors(unit, state.topology);
-    if (bestTarget && bestDist === 1) {
-      // Attack adjacent enemy unit or capture undefended city
-      const defenders = [...state.units.values()].filter(
-        (u) => u.col === bestTarget!.col && u.row === bestTarget!.row && u.ownerId !== BARBARIAN_PLAYER_ID,
-      );
-      if (defenders.length > 0) {
-        const defender = selectBestDefender(state, bestTarget, BARBARIAN_PLAYER_ID, unit);
-        if (defender) {
-          const res = resolveCombat(state, unit, defender);
-          events.push({
-            type: "combat_resolved",
-            attackerId: unit.id,
-            defenderId: defender.id,
-            attackerWon: res.attackerWon,
-            attackerHpLeft: res.attackerHpLeft,
-            defenderHpLeft: res.defenderHpLeft,
-            coord: bestTarget,
-          });
-          if (!res.attackerWon) {
-            state.units.delete(unit.id);
-          } else {
-            state.units.delete(defender.id);
-            const stillDefended = [...state.units.values()].some(
-              (u) => u.col === bestTarget!.col && u.row === bestTarget!.row && u.ownerId !== BARBARIAN_PLAYER_ID,
-            );
-            if (!stillDefended) {
-              unit.col = bestTarget.col;
-              unit.row = bestTarget.row;
-              const city = findCityAt(state, bestTarget);
-              if (city && city.ownerId !== BARBARIAN_PLAYER_ID) {
-                const oldOwner = city.ownerId;
-                const hadPalace = city.buildings.has("palace");
-                city.ownerId = BARBARIAN_PLAYER_ID;
-                city.buildings.delete("palace");
-                if (hadPalace) destroyPlayerSpaceship(state, oldOwner, "capital_lost", events);
-                events.push({
-                  type: "city_captured",
-                  cityId: city.id,
-                  oldOwnerId: oldOwner,
-                  newOwnerId: BARBARIAN_PLAYER_ID,
-                });
+    const isAnimal = Boolean(uDef.isAnimal);
+    const maxSteps = Math.max(1, uDef.moveRate);
+
+    for (let stepIdx = 0; stepIdx < maxSteps; stepIdx++) {
+      if (!state.units.has(unit.id) || unit.movesLeft <= 0) break;
+
+      const searchRange = isAnimal ? 6 : 10;
+      let bestTarget: HexCoord | null = null;
+      let bestDist = searchRange + 1;
+
+      if (!isAnimal) {
+        for (const c of state.cities.values()) {
+          if (c.ownerId === BARBARIAN_PLAYER_ID) continue;
+          const d = hexDistance(unit, c, state.topology);
+          if (d < bestDist) {
+            bestDist = d;
+            bestTarget = { col: c.col, row: c.row };
+          }
+        }
+      }
+
+      for (const other of state.units.values()) {
+        if (other.ownerId === BARBARIAN_PLAYER_ID) continue;
+        if (isAnimal) {
+          // Animals strictly respect cultural borders and never attack into owned tiles or cities
+          const ot = state.tiles[hexToIndex(other, state.topology)]!;
+          if (ot.ownerId !== null || findCityAt(state, other)) continue;
+        }
+        const d = hexDistance(unit, other, state.topology);
+        if (d < bestDist) {
+          bestDist = d;
+          bestTarget = { col: other.col, row: other.row };
+        }
+      }
+
+      const neighbors = hexNeighbors(unit, state.topology);
+      if (bestTarget && bestDist === 1) {
+        const targetTile = state.tiles[hexToIndex(bestTarget, state.topology)]!;
+        if (isAnimal && (targetTile.ownerId !== null || findCityAt(state, bestTarget))) {
+          break;
+        }
+        const defenders = [...state.units.values()].filter(
+          (u) => u.col === bestTarget!.col && u.row === bestTarget!.row && u.ownerId !== BARBARIAN_PLAYER_ID,
+        );
+        if (defenders.length > 0) {
+          const defender = selectBestDefender(state, bestTarget, BARBARIAN_PLAYER_ID, unit);
+          if (defender) {
+            const res = resolveCombat(state, unit, defender);
+            events.push({
+              type: "combat_resolved",
+              attackerId: unit.id,
+              defenderId: defender.id,
+              attackerWon: res.attackerWon,
+              attackerHpLeft: res.attackerHpLeft,
+              defenderHpLeft: res.defenderHpLeft,
+              coord: bestTarget,
+            });
+            if (!res.attackerWon) {
+              state.units.delete(unit.id);
+            } else {
+              state.units.delete(defender.id);
+              const stillDefended = [...state.units.values()].some(
+                (u) => u.col === bestTarget!.col && u.row === bestTarget!.row && u.ownerId !== BARBARIAN_PLAYER_ID,
+              );
+              if (!stillDefended && (!isAnimal || (targetTile.ownerId === null && !findCityAt(state, bestTarget)))) {
+                unit.col = bestTarget.col;
+                unit.row = bestTarget.row;
+                if (!isAnimal) {
+                  const city = findCityAt(state, bestTarget);
+                  if (city && city.ownerId !== BARBARIAN_PLAYER_ID) {
+                    const oldOwner = city.ownerId;
+                    const hadPalace = city.buildings.has("palace");
+                    city.ownerId = BARBARIAN_PLAYER_ID;
+                    city.buildings.delete("palace");
+                    if (hadPalace) destroyPlayerSpaceship(state, oldOwner, "capital_lost", events);
+                    events.push({
+                      type: "city_captured",
+                      cityId: city.id,
+                      oldOwnerId: oldOwner,
+                      newOwnerId: BARBARIAN_PLAYER_ID,
+                    });
+                  }
+                }
               }
             }
           }
+          unit.movesLeft = 0;
+          break;
         }
-        continue;
-      }
-      // Undefended city capture
-      const targetTile = state.tiles[hexToIndex(bestTarget, state.topology)]!;
-      if (!TERRAINS[targetTile.terrain].isWater) {
-        const from = { col: unit.col, row: unit.row };
-        unit.col = bestTarget.col;
-        unit.row = bestTarget.row;
-        events.push({ type: "unit_moved", unitId: unit.id, from, to: bestTarget });
-        const city = findCityAt(state, bestTarget);
-        if (city && city.ownerId !== BARBARIAN_PLAYER_ID) {
-          const oldOwner = city.ownerId;
-          const hadPalace = city.buildings.has("palace");
-          city.ownerId = BARBARIAN_PLAYER_ID;
-          city.buildings.delete("palace");
-          if (hadPalace) destroyPlayerSpaceship(state, oldOwner, "capital_lost", events);
-          events.push({
-            type: "city_captured",
-            cityId: city.id,
-            oldOwnerId: oldOwner,
-            newOwnerId: BARBARIAN_PLAYER_ID,
-          });
+        // Undefended city capture (barbarian raiders only)
+        if (!isAnimal && !TERRAINS[targetTile.terrain].isWater && !TERRAINS[targetTile.terrain].isImpassable) {
+          const from = { col: unit.col, row: unit.row };
+          unit.col = bestTarget.col;
+          unit.row = bestTarget.row;
+          unit.movesLeft = 0;
+          events.push({ type: "unit_moved", unitId: unit.id, from, to: bestTarget });
+          const city = findCityAt(state, bestTarget);
+          if (city && city.ownerId !== BARBARIAN_PLAYER_ID) {
+            const oldOwner = city.ownerId;
+            const hadPalace = city.buildings.has("palace");
+            city.ownerId = BARBARIAN_PLAYER_ID;
+            city.buildings.delete("palace");
+            if (hadPalace) destroyPlayerSpaceship(state, oldOwner, "capital_lost", events);
+            events.push({
+              type: "city_captured",
+              cityId: city.id,
+              oldOwnerId: oldOwner,
+              newOwnerId: BARBARIAN_PLAYER_ID,
+            });
+          }
+          break;
         }
-        continue;
       }
-    }
 
-    // Step toward bestTarget (or wander randomly on land)
-    const validSteps = neighbors.filter((n) => {
-      const nt = state.tiles[hexToIndex(n, state.topology)]!;
-      if (TERRAINS[nt.terrain].isWater) return false;
-      return ![...state.units.values()].some(
-        (u) => u.col === n.col && u.row === n.row && u.ownerId !== BARBARIAN_PLAYER_ID,
-      );
-    });
-    if (validSteps.length === 0) continue;
-
-    let step: HexCoord;
-    if (bestTarget) {
-      validSteps.sort(
-        (a, b) =>
-          hexDistance(a, bestTarget!, state.topology) - hexDistance(b, bestTarget!, state.topology) ||
-          a.col - b.col ||
-          a.row - b.row,
-      );
-      step = validSteps[0]!;
-    } else {
-      step = validSteps[state.rng.nextInt(0, validSteps.length - 1)]!;
-    }
-
-    const from = { col: unit.col, row: unit.row };
-    unit.col = step.col;
-    unit.row = step.row;
-    unit.movesLeft = 0;
-    events.push({ type: "unit_moved", unitId: unit.id, from, to: step });
-  }
-}
-
-// ============================================================================
-// Goody Huts (Freeciv 3.2 default.lua exact 14-slot table)
-// ============================================================================
-
-export function seedGoodyHuts(state: GameState, startPositions: readonly HexCoord[]): void {
-  if (state.config.goodyHuts === false) return;
-
-  const eligible: TileState[] = [];
-  for (const t of state.tiles) {
-    if (
-      TERRAINS[t.terrain].isWater ||
-      t.terrain === "glacier" ||
-      t.terrain === "mountains"
-    ) {
-      continue;
-    }
-    if (startPositions.some((s) => hexDistance(s, t, state.topology) < 3)) continue;
-    eligible.push(t);
-  }
-  // Place ~1 hut per 35 eligible land tiles, minimum spacing 3 hexes
-  const targetHuts = Math.max(2, Math.floor(eligible.length / 35));
-  const placed: HexCoord[] = [];
-  let attempts = 0;
-  while (placed.length < targetHuts && eligible.length > 0 && attempts++ < eligible.length * 2) {
-    const idx = state.rng.nextInt(0, eligible.length - 1);
-    const tile = eligible.splice(idx, 1)[0]!;
-    if (placed.some((p) => hexDistance(p, tile, state.topology) < 3)) continue;
-    tile.extras.add("hut");
-    placed.push({ col: tile.col, row: tile.row });
-  }
-}
-
-function revealRadiusFromHut(state: GameState, player: PlayerState, center: HexCoord, radius: number): void {
-  const ring = hexSpiral(center, radius, state.topology);
-  for (const h of ring) {
-    const idx = hexToIndex(h, state.topology);
-    if (player.vision.levels[idx] === 0) {
-      player.vision.levels[idx] = 1; // VIS_FOGGED
-    }
-    const tile = state.tiles[idx]!;
-    const city = findCityAt(state, h);
-    player.vision.memory.set(idx, {
-      terrain: tile.terrain,
-      resource: tile.resource,
-      extras: [...tile.extras],
-      ownerId: tile.ownerId,
-      citySummary: city
-        ? { id: city.id, name: city.name, ownerId: city.ownerId, size: city.size }
-        : null,
-    });
-  }
-}
-
-/**
- * Resolves entering a Goody Hut tile using Freeciv 3.2 `default.lua`'s 14-slot roll (0..13):
- * - Air units frighten the tribe (hut vanishes).
- * - Land units roll 0..13:
- *   0: 25g | 1..3: 50g | 4: 100g | 5..7: cheapest available tech (fallback 25g)
- *   8..9: mercenary unit | 10: barbarians (unless disabled or near a city)
- *   11: friendly city or settlers (fallback 25g) | 12..13: reveal map radius 5
- */
-export function resolveGoodyHutEntry(
-  state: GameState,
-  unit: UnitState,
-  events: GameEvent[],
-): void {
-  const tile = state.tiles[hexToIndex(unit, state.topology)]!;
-  if (!tile.extras.has("hut")) return;
-  const owner = state.players.get(unit.ownerId);
-  if (!owner || owner.isBarbarian) return;
-
-  tile.extras.delete("hut");
-  const coord: HexCoord = { col: unit.col, row: unit.row };
-  const uDef = UNIT_TYPES[unit.type];
-
-  if (isAirClass(uDef.unitClass)) {
-    events.push({
-      type: "hut_entered",
-      playerId: owner.id,
-      coord,
-      outcome: "frightened",
-      detail: "Overflight frightened the minor tribe; they scattered.",
-    });
-    return;
-  }
-
-  if (!isLandClass(uDef.unitClass)) return;
-
-  const giveGold = (amount: number) => {
-    owner.gold += amount;
-    events.push({
-      type: "hut_entered",
-      playerId: owner.id,
-      coord,
-      outcome: "gold",
-      detail: `Found ${amount} gold in the village!`,
-    });
-  };
-
-  const roll = state.rng.nextInt(0, 13);
-  if (roll === 0) {
-    giveGold(25);
-    return;
-  }
-  if (roll >= 1 && roll <= 3) {
-    giveGold(50);
-    return;
-  }
-  if (roll === 4) {
-    giveGold(100);
-    return;
-  }
-  if (roll >= 5 && roll <= 7) {
-    const avail = getAvailableTechs(owner.knownTechs);
-    if (avail.length > 0) {
-      // civ2civ3 free_tech_method = "Cheapest"
-      avail.sort(
-        (a, b) =>
-          getTechBulbCost(a, owner.knownTechs.size) - getTechBulbCost(b, owner.knownTechs.size) ||
-          a.localeCompare(b),
-      );
-      const tech = avail[0]!;
-      owner.knownTechs.add(tech);
-      if (owner.currentResearch === tech) {
-        owner.currentResearch = null;
-        owner.researchBulbs = 0;
+      // Roaming barbarian raiders pillage undefended enemy tile improvements if no adjacent target
+      if (!isAnimal && tryBarbarianPillage(state, unit, events)) {
+        break;
       }
-      events.push({ type: "tech_researched", playerId: owner.id, techId: tech });
-      events.push({
-        type: "hut_entered",
-        playerId: owner.id,
-        coord,
-        outcome: "tech",
-        detail: `Discovered ${tech} in ancient scrolls!`,
-      });
-    } else {
-      giveGold(25);
-    }
-    return;
-  }
-  if (roll === 8 || roll === 9) {
-    const mercType: UnitTypeId = owner.knownTechs.has("horseback_riding")
-      ? "horsemen"
-      : owner.knownTechs.has("iron_working")
-        ? "legion"
-        : "warriors";
-    const mDef = UNIT_TYPES[mercType];
-    const merc: UnitState = {
-      id: state.nextUnitId++,
-      type: mercType,
-      ownerId: owner.id,
-      col: coord.col,
-      row: coord.row,
-      hp: mDef.hitpoints,
-      movesLeft: mDef.moveRate * SINGLE_MOVE,
-      veteranLevel: 0,
-      fortified: false,
-      actedThisTurn: false,
-      homeCityId: unit.homeCityId,
-      workerTask: null,
-      fuelLeft: mDef.fuel,
-      transportId: null,
-      cargoIds: [],
-      paradroppedThisTurn: false,
-      standingOrder: null,
-    };
-    state.units.set(merc.id, merc);
-    events.push({
-      type: "hut_entered",
-      playerId: owner.id,
-      coord,
-      outcome: "mercenary",
-      detail: `Friendly ${mDef.name} mercenaries joined your cause!`,
-    });
-    return;
-  }
-  if (roll === 10) {
-    const nearCity = [...state.cities.values()].some(
-      (c) => hexDistance(c, coord, state.topology) <= 2,
-    );
-    if (state.config.barbarians === false || nearCity) {
-      events.push({
-        type: "hut_entered",
-        playerId: owner.id,
-        coord,
-        outcome: "abandoned",
-        detail: "An abandoned village was found.",
-      });
-      return;
-    }
-    const spawned = spawnBarbariansAt(state, coord, 2, true, events, false);
-    events.push({
-      type: "hut_entered",
-      playerId: owner.id,
-      coord,
-      outcome: spawned.length > 0 ? "barbarians" : "abandoned",
-      detail:
-        spawned.length > 0
-          ? `Unleashed ${spawned.length} barbarians from the village!`
-          : "An abandoned village was found.",
-    });
-    return;
-  }
-  if (roll === 11) {
-    // Arete balance: replace instant city/settlers RNG snowball with a 75g treasury bonus
-    giveGold(75);
-    return;
-  }
 
-  // 12..13: Reveal map around hut
-  revealRadiusFromHut(state, owner, coord, 5);
-  events.push({
-    type: "hut_entered",
-    playerId: owner.id,
-    coord,
-    outcome: "map",
-    detail: "Found an ancient map revealing the surrounding terrain!",
-  });
+      // Step toward bestTarget (or wander randomly on valid land)
+      const validSteps = neighbors.filter((n) => {
+        const nt = state.tiles[hexToIndex(n, state.topology)]!;
+        const ntDef = TERRAINS[nt.terrain];
+        if (ntDef.isWater || ntDef.isImpassable) return false;
+        if (isAnimal && (nt.ownerId !== null || findCityAt(state, n))) return false;
+        return ![...state.units.values()].some(
+          (u) => u.col === n.col && u.row === n.row && u.ownerId !== BARBARIAN_PLAYER_ID,
+        );
+      });
+      if (validSteps.length === 0) break;
+
+      let step: HexCoord;
+      if (bestTarget) {
+        validSteps.sort(
+          (a, b) =>
+            hexDistance(a, bestTarget!, state.topology) - hexDistance(b, bestTarget!, state.topology) ||
+            a.col - b.col ||
+            a.row - b.row,
+        );
+        step = validSteps[0]!;
+      } else {
+        step = validSteps[state.rng.nextInt(0, validSteps.length - 1)]!;
+      }
+
+      const from = { col: unit.col, row: unit.row };
+      unit.col = step.col;
+      unit.row = step.row;
+      unit.movesLeft = Math.max(0, unit.movesLeft - SINGLE_MOVE);
+      events.push({ type: "unit_moved", unitId: unit.id, from, to: step });
+    }
+  }
 }
 
 // ============================================================================

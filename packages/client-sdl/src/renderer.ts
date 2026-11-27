@@ -11,6 +11,7 @@ import {
   BUILDINGS,
   GOVERNMENTS,
   hexToIndex,
+  isInsideHexWorld,
   NATIONS,
   SINGLE_MOVE,
   TECHS,
@@ -36,6 +37,7 @@ import { EventFeedRenderer } from "./event-feed";
 import { GovModalRenderer } from "./gov-modal";
 import {
   Camera,
+  getHexWrapPixelShifts,
   HEX_COL_STEP,
   HEX_TILE_H,
   HEX_TILE_W,
@@ -804,6 +806,10 @@ export class ClientRenderer {
     }
 
     const wrapShifts = topology.wrapX ? [-mapPixelW, 0, mapPixelW] : [0];
+    const tileWrapOffsets: readonly { readonly x: number; readonly y: number }[] =
+      topology.hexRadius && topology.hexRadius > 0 && topology.hexWrap
+        ? [{ x: 0, y: 0 }, ...getHexWrapPixelShifts(topology.hexRadius)]
+        : wrapShifts.map((x) => ({ x, y: 0 }));
 
     // Collect culled visible tiles once in north-to-south painter's order
     const visibleDraws: Array<{
@@ -818,6 +824,7 @@ export class ClientRenderer {
     for (let row = 0; row < topology.height; row++) {
       for (let parity = 0; parity <= 1; parity++) {
         for (let col = parity; col < topology.width; col += 2) {
+          if (topology.hexRadius && !isInsideHexWorld({ col, row }, topology)) continue;
           const idx = row * topology.width + col;
           const tile = view.tiles[idx]!;
           if (tile.visibility === "unknown") continue;
@@ -826,9 +833,9 @@ export class ClientRenderer {
           const city = cityByIdx.get(idx);
           const unitsHere = unitsByIdx.get(idx);
 
-          for (const shift of wrapShifts) {
-            const sx = Math.floor((tl.x + shift - camera.x) * z);
-            const sy = Math.floor((tl.y - camera.y) * z);
+          for (const shift of tileWrapOffsets) {
+            const sx = Math.floor((tl.x + shift.x - camera.x) * z);
+            const sy = Math.floor((tl.y + shift.y - camera.y) * z);
             if (sx + tileW < 0 || sx > camera.viewportW || sy + tileH < TOP_BAR_H || sy > camera.viewportH - BOTTOM_BAR_H) {
               continue;
             }
@@ -1303,20 +1310,31 @@ export class ClientRenderer {
     if (!tile.terrain) return;
     const tint = tile.visibility === "fogged" ? 135 : 255;
 
-    const baseSprite = this.atlas.getSprite(TERRAIN_LAYER0_TAG[tile.terrain]);
+    const isIceWallRim =
+      tile.terrain === "inaccessible" &&
+      Boolean(view.topology.hexRadius && !view.topology.hexWrap && isInsideHexWorld(tile, view.topology));
+    const renderTerrain = isIceWallRim ? "glacier" : tile.terrain;
+    const baseSprite = this.atlas.getSprite(TERRAIN_LAYER0_TAG[renderTerrain]);
     if (baseSprite) {
-      if (tile.terrain === "deep_ocean") {
+      if (renderTerrain === "deep_ocean") {
         this.sdl.setTextureColorMod(
           baseSprite.tex,
           Math.floor(tint * 0.55),
           Math.floor(tint * 0.68),
           Math.floor(tint * 0.92),
         );
-      } else if (tile.terrain === "lake") {
+      } else if (renderTerrain === "lake") {
         this.sdl.setTextureColorMod(
           baseSprite.tex,
           Math.floor(tint * 0.8),
           Math.floor(tint * 0.96),
+          tint,
+        );
+      } else if (isIceWallRim) {
+        this.sdl.setTextureColorMod(
+          baseSprite.tex,
+          Math.floor(tint * 0.82),
+          Math.floor(tint * 0.92),
           tint,
         );
       } else {
@@ -1337,7 +1355,7 @@ export class ClientRenderer {
       );
     }
 
-    const l1 = TERRAIN_LAYER1_TAG[tile.terrain];
+    const l1 = TERRAIN_LAYER1_TAG[renderTerrain];
     if (l1) {
       this.drawSpriteAt(l1, sx, sy, w, h, tint);
     }
@@ -1428,8 +1446,17 @@ export class ClientRenderer {
     if (extras.includes("fallout")) {
       this.drawSpriteAt("tx.fallout", sx, sy, w, h, tint);
     }
-    if (extras.includes("hut")) {
+    if (extras.includes("barb_camp")) {
       this.drawSpriteAt("tx.village", sx, sy, w, h, tint);
+      // Crimson camp indicator bar so Barbarian Camps are unmistakably distinct from cities
+      const cx = Math.floor(sx + w * 0.36);
+      const cy = Math.floor(sy + h * 0.14);
+      const cw = Math.max(10, Math.floor(w * 0.28));
+      const ch = Math.max(4, Math.floor(h * 0.08));
+      this.sdl.setDrawColor(168, 28, 36, tint);
+      this.sdl.fillRect(cx, cy, cw, ch);
+      this.sdl.setDrawColor(245, 190, 95, tint);
+      this.sdl.drawRect(cx, cy, cw, ch);
     }
 
     if (tile.resource) {

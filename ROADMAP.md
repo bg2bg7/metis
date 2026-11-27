@@ -15,7 +15,7 @@ Source of truth on disk: `/usr/share/freeciv/civ2civ3/*.ruleset` and `README.civ
 | Terrains | 14 | **14 / 14** (100%) |
 | Resources | 20 | **20 / 20** (100%) |
 | Governments | 9 | **9 / 9** (100%) |
-| Units | 57 | **57 / 57** (100%) |
+| Units | 57 | **57 / 57** (100%) + 4 Wild Animals |
 | Buildings & Wonders | 73 | **73 / 73** (100%) |
 | Nations, Traits & Leaders | Arete Custom | **8 Traits / 12 Nations / 24 Leaders** |
 
@@ -143,3 +143,9 @@ Source of truth on disk: `/usr/share/freeciv/civ2civ3/*.ruleset` and `README.civ
 - [x] **Idle Unit Cycling & Automatic Camera Re-Centering**: Upgraded `cycleIdleUnit(+1 / -1)` to filter out queued, standing-order, worker-task, and fortified units (with clean fallback), bound `Tab`/`W`/`.` (Next), `Shift+Tab`/`,` (Prev), `Space`/`S` (Skip + Next), and `C` (Center on Selection), automatically re-centering the camera on every unit switch.
 - [x] **Audio Controls & Local Client Config Persistence**: Bound `MIX_SetMixerGain` in `AudioManager` for `0%–100%` master volume, added an interactive Volume slider + Mute toggle + Test Sound button in Options (`options-modal.ts`), a compact top-HUD `SFX`/`MUTE` toggle + `Ctrl+M` hotkey, and JSON persistence to `~/.config/arete/client.json` (`client-config.ts`).
 - [x] **Turn-1 Single-Player Regenerate World**: Added **Regenerate Map** (`Ctrl+Shift+R` & Options button, gated strictly to Turn 1 local single-player games) that immediately rerolls a fresh random seed while preserving all map, difficulty, bot, and nation/leader settings.
+
+### Milestone 18 — Hostile Early Game, Wild Animals, Barbarian Camps & Aggressive AI `[COMPLETED]`
+- [x] **No Starting Explorer & Goody Huts Removed**: Removed the Turn-1 starting Explorer (starting roster is now 2 Settlers, 1 Worker, 2 Warriors) so the map feels larger and forces early scouting vs. escort tradeoffs; completely removed Goody Huts from mapgen, gameplay, `auto_explore`, and New Game/Host UI.
+- [x] **Wild Animals (Civ 4 Early-Game Harassment)**: Added 4 biome-specific unbuildable Wild Animal units (`Wolf`, `Lion`, `Panther`, `Bear`) with self-contained Freeciv `amplio2` sprites and Civilopedia lore; animals spawn on unowned, unseen land tiles during Turns 2–17, harass units outside cultural borders (strictly never entering cultural borders), and cease spawning / gradually despawn once the Barbarian era begins.
+- [x] **Barbarian Camps & Pillaging (Civ 5 Spawner Model)**: Replaced random open-field uprisings with fog-spawning **Barbarian Camps** (`barb_camp` extra) starting Turn 18; each camp spawns a fortified tech-scaled garrison plus periodic roaming raiders that hunt units, pillage undefended tile improvements, and threaten cities, and clearing a camp awards an era-scaled gold bounty (`75g` Ancient / `100g` Medieval / `150g` Industrial+).
+- [x] **Aggressive Early AI & Barbarian Tuning (`@arete/bot`)**: Upgraded `StrategicAgent` (and `HeuristicAgent`) to escort Settlers outside borders, retreat vulnerable civilians from animals/barbarians, actively hunt and clear nearby Barbarian Camps for gold, prioritize early military/defense techs under pressure, and lower early mobilization/rush thresholds for a more assertive early game, paired with difficulty-tuned barbarian/animal pacing.

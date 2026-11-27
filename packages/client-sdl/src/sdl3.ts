@@ -378,10 +378,14 @@ export class Sdl3Context {
     dw: number,
     dh: number,
   ): void {
-    srcRectBuf[0] = sx;
-    srcRectBuf[1] = sy;
-    srcRectBuf[2] = sw;
-    srcRectBuf[3] = sh;
+    // Tiny source-rect inset prevents GPU NEAREST UV interpolation from landing on
+    // the 1px bright-green Freeciv sprite-sheet cell borders at fractional zoom/pan.
+    const insetX = sw > 2 ? 0.02 : 0;
+    const insetY = sh > 2 ? 0.02 : 0;
+    srcRectBuf[0] = sx + insetX;
+    srcRectBuf[1] = sy + insetY;
+    srcRectBuf[2] = sw - insetX * 2;
+    srcRectBuf[3] = sh - insetY * 2;
     dstRectBuf[0] = dx;
     dstRectBuf[1] = dy;
     dstRectBuf[2] = dw;

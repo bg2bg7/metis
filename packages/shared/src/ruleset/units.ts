@@ -69,7 +69,11 @@ export type UnitTypeId =
   | "leader"
   | "barbarian_leader"
   | "awacs"
-  | "storm";
+  | "storm"
+  | "wolf"
+  | "lion"
+  | "panther"
+  | "bear";
 
 export type UnitClass =
   | "land"
@@ -158,6 +162,8 @@ export interface UnitTypeDef {
   readonly isSubmarine?: boolean;
   /** Destroyer / AEGIS / AWACS can detect submarines at full vision radius. */
   readonly isAntiSub?: boolean;
+  /** Early-game wild animal (unbuildable, respects cultural borders, despawns in barbarian era). */
+  readonly isAnimal?: boolean;
   /** Non-buildable special unit (leader, barbarian_leader, storm). */
   readonly unbuildable?: boolean;
   /** Cannot be bribed by Diplomat/Spy. */
@@ -1602,6 +1608,114 @@ export const UNIT_TYPES: Record<UnitTypeId, UnitTypeDef> = {
     foodUpkeep: 0,
     unbuildable: true,
     unbribable: true,
+  },
+  wolf: {
+    id: "wolf",
+    name: "Wolf",
+    unitClass: "land",
+    techReq: null,
+    obsoleteBy: null,
+    buildCost: 10,
+    popCost: 0,
+    attack: 1,
+    defense: 1,
+    hitpoints: 10,
+    firepower: 1,
+    moveRate: 2,
+    visionRadius: 2,
+    cargoCapacity: 0,
+    fuel: 0,
+    canFoundCity: false,
+    canWorkTiles: false,
+    bombardRate: 0,
+    igTer: false,
+    noCityCapture: true,
+    shieldUpkeep: 0,
+    foodUpkeep: 0,
+    unbuildable: true,
+    unbribable: true,
+    isAnimal: true,
+  },
+  lion: {
+    id: "lion",
+    name: "Lion",
+    unitClass: "land",
+    techReq: null,
+    obsoleteBy: null,
+    buildCost: 15,
+    popCost: 0,
+    attack: 2,
+    defense: 1,
+    hitpoints: 10,
+    firepower: 1,
+    moveRate: 1,
+    visionRadius: 2,
+    cargoCapacity: 0,
+    fuel: 0,
+    canFoundCity: false,
+    canWorkTiles: false,
+    bombardRate: 0,
+    igTer: false,
+    noCityCapture: true,
+    shieldUpkeep: 0,
+    foodUpkeep: 0,
+    unbuildable: true,
+    unbribable: true,
+    isAnimal: true,
+  },
+  panther: {
+    id: "panther",
+    name: "Panther",
+    unitClass: "land",
+    techReq: null,
+    obsoleteBy: null,
+    buildCost: 15,
+    popCost: 0,
+    attack: 2,
+    defense: 1,
+    hitpoints: 10,
+    firepower: 1,
+    moveRate: 2,
+    visionRadius: 2,
+    cargoCapacity: 0,
+    fuel: 0,
+    canFoundCity: false,
+    canWorkTiles: false,
+    bombardRate: 0,
+    igTer: false,
+    noCityCapture: true,
+    shieldUpkeep: 0,
+    foodUpkeep: 0,
+    unbuildable: true,
+    unbribable: true,
+    isAnimal: true,
+  },
+  bear: {
+    id: "bear",
+    name: "Bear",
+    unitClass: "land",
+    techReq: null,
+    obsoleteBy: null,
+    buildCost: 20,
+    popCost: 0,
+    attack: 2,
+    defense: 2,
+    hitpoints: 15,
+    firepower: 1,
+    moveRate: 1,
+    visionRadius: 2,
+    cargoCapacity: 0,
+    fuel: 0,
+    canFoundCity: false,
+    canWorkTiles: false,
+    bombardRate: 0,
+    igTer: false,
+    noCityCapture: true,
+    shieldUpkeep: 0,
+    foodUpkeep: 0,
+    unbuildable: true,
+    unbribable: true,
+    isAnimal: true,
   },
 };
 

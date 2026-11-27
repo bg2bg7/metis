@@ -21,7 +21,6 @@ const BASE_CONFIG: GameConfig = {
   turnMode: "wego",
   maxTurns: 100,
   barbarians: false,
-  goodyHuts: false,
   disasters: false,
 };
 

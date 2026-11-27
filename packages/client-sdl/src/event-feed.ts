@@ -227,12 +227,28 @@ export function formatGameEvent(ev: GameEvent, view: PlayerView, id: number): Ev
         text: ev.detail,
         coord: ev.coord,
       };
-    case "hut_entered":
+    case "barbarian_camp_spawned":
+      return {
+        id,
+        turn,
+        category: "combat",
+        text: "A new Barbarian Camp has been spotted!",
+        coord: ev.coord,
+      };
+    case "barbarian_camp_cleared":
       return {
         id,
         turn,
         category: "world",
-        text: `Village: ${ev.detail}`,
+        text: `Barbarian Camp cleared: +${ev.gold}g bounty!`,
+        coord: ev.coord,
+      };
+    case "tile_pillaged":
+      return {
+        id,
+        turn,
+        category: "combat",
+        text: `Tile improvement (${ev.extra}) pillaged!`,
         coord: ev.coord,
       };
     case "barbarian_uprising":

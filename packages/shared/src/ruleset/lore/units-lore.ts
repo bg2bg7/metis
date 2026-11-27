@@ -265,7 +265,7 @@ export const UNIT_LORE: Record<UnitTypeId, LoreEntry> = {
   explorer: {
     tagline: "Pathfinders charting unknown continents ahead of the flag.",
     history: "Fearless surveyors and cartographers crossed jungles, mountains, and rivers to reveal the world's hidden corners.",
-    tip: "Ignores terrain movement costs, triggers Goody Huts safely, and can establish embassies.",
+    tip: "Ignores terrain movement costs and can establish embassies at foreign cities.",
   },
   leader: {
     tagline: "A realm's supreme commander inspecting the front.",
@@ -286,5 +286,25 @@ export const UNIT_LORE: Record<UnitTypeId, LoreEntry> = {
     tagline: "Nature's untamed fury sweeping across the world.",
     history: "Violent tempests and environmental hazards reminded even advanced empires of nature's power.",
     tip: "Special environmental/scenario unit (unbuildable in standard play).",
+  },
+  wolf: {
+    tagline: "Swift wilderness packs stalking unguarded travelers.",
+    history: "Before roads and palisades tamed the frontier, roaming wolf packs preyed on isolated scouts and wandering colonists across northern forests and plains.",
+    tip: "Fast early-game wild animal (2 moves); cannot enter cultural borders.",
+  },
+  lion: {
+    tagline: "Apex savanna hunters prowling the open plains.",
+    history: "Fierce prides dominated the ancient grasslands and scrublands, forcing early expeditions to travel armed and in formation.",
+    tip: "Strong early-game wild animal (2 attack); defend on forests or hills and never leave Settlers unescorted.",
+  },
+  panther: {
+    tagline: "Silent ambush predators of dense jungle canopies.",
+    history: "Elusive big cats haunted tropical forests and jungles, striking swiftly before vanishing back into the undergrowth.",
+    tip: "Fast and deadly (2 moves, 2 attack) in forests and jungles; strictly stays outside cultural borders.",
+  },
+  bear: {
+    tagline: "Massive frontier beasts that shrug off primitive spears.",
+    history: "Towering bears ruled the deep woods, hills, and tundra of the ancient world, turning careless scouting parties back in disarray.",
+    tip: "Toughest wild animal (2 attack, 2 defense, 15 HP); avoid open-ground fights with green Warriors.",
   },
 };

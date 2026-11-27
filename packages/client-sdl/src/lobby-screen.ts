@@ -6,6 +6,7 @@ import {
   DIFFICULTY_IDS,
   DIFFICULTY_PRESETS,
   getLeadersForNation,
+  getMapDimensionsForShape,
   LEADERS,
   MAP_SCRIPT_IDS,
   MAP_SCRIPT_META,
@@ -20,6 +21,8 @@ import {
   TEMPERATURE_IDS,
   TRAITS,
   WORLD_AGE_IDS,
+  WORLD_SHAPE_IDS,
+  WORLD_SHAPE_META,
   type DifficultyId,
   type LeaderId,
   type MapGenParams,
@@ -32,6 +35,7 @@ import {
   type StartBalanceId,
   type TemperatureId,
   type WorldAgeId,
+  type WorldShapeId,
 } from "@arete/shared";
 import type { DrawTextFn } from "./city-modal";
 import { SDLK_BACKSPACE, SDLK_ESCAPE, SDLK_F1, SDLK_RETURN, type SdlEvent, type Sdl3Context } from "./sdl3";
@@ -72,7 +76,7 @@ export type LobbyLaunchAction =
       readonly mapGen: MapGenParams;
       readonly maxTurns: number;
       readonly barbarians: boolean;
-      readonly goodyHuts: boolean;
+      readonly wrapX?: boolean;
     }
   | {
       readonly kind: "host_server";
@@ -89,7 +93,7 @@ export type LobbyLaunchAction =
       readonly mapGen: MapGenParams;
       readonly maxTurns: number;
       readonly barbarians: boolean;
-      readonly goodyHuts: boolean;
+      readonly wrapX?: boolean;
     }
   | {
       readonly kind: "join_server";
@@ -118,6 +122,7 @@ export type LobbyHit =
   | { readonly kind: "randomize_seed" }
   | { readonly kind: "map_script"; readonly script: MapScriptId }
   | { readonly kind: "map_size"; readonly size: MapSizeId }
+  | { readonly kind: "world_shape"; readonly value: WorldShapeId }
   | { readonly kind: "world_age"; readonly value: WorldAgeId }
   | { readonly kind: "temperature"; readonly value: TemperatureId }
   | { readonly kind: "rainfall"; readonly value: RainfallId }
@@ -125,7 +130,6 @@ export type LobbyHit =
   | { readonly kind: "resources"; readonly value: ResourceDensityId }
   | { readonly kind: "start_balance"; readonly value: StartBalanceId }
   | { readonly kind: "toggle_barbarians" }
-  | { readonly kind: "toggle_goody_huts" }
   | { readonly kind: "cycle_max_turns" }
   | { readonly kind: "difficulty"; readonly value: DifficultyId }
   | { readonly kind: "cycle_difficulty"; readonly delta: number }
@@ -183,6 +187,7 @@ export class LobbyController {
   // Map Generation parameters
   mapScript: MapScriptId = DEFAULT_MAPGEN_PARAMS.script;
   mapSize: MapSizeId = "medium";
+  worldShape: WorldShapeId = DEFAULT_MAPGEN_PARAMS.worldShape;
   worldAge: WorldAgeId = DEFAULT_MAPGEN_PARAMS.worldAge;
   temperature: TemperatureId = DEFAULT_MAPGEN_PARAMS.temperature;
   rainfall: RainfallId = DEFAULT_MAPGEN_PARAMS.rainfall;
@@ -195,7 +200,6 @@ export class LobbyController {
   difficulty: DifficultyId = DEFAULT_DIFFICULTY;
   maxTurns = 250;
   barbarians = true;
-  goodyHuts = true;
 
   // Multiplayer
   hostPortText = "7777";
@@ -225,6 +229,7 @@ export class LobbyController {
   getMapGenParams(): MapGenParams {
     return {
       script: this.mapScript,
+      worldShape: this.worldShape,
       worldAge: this.worldAge,
       temperature: this.temperature,
       rainfall: this.rainfall,
@@ -391,7 +396,7 @@ export class LobbyController {
     if (this.screen === "main_menu") return null;
 
     const name = this.playerName.trim() || "Player";
-    const dims = MAP_SIZE_PRESETS[this.mapSize];
+    const dims = getMapDimensionsForShape(this.mapSize, this.worldShape);
     const parsedSeed = Number.parseInt(this.seedText.trim(), 10);
     const seed =
       Number.isInteger(parsedSeed) && parsedSeed >= 1
@@ -417,7 +422,7 @@ export class LobbyController {
         mapGen,
         maxTurns: this.maxTurns,
         barbarians: this.barbarians,
-        goodyHuts: this.goodyHuts,
+        wrapX: dims.wrapX,
       };
     }
 
@@ -441,7 +446,7 @@ export class LobbyController {
         mapGen,
         maxTurns: this.maxTurns,
         barbarians: this.barbarians,
-        goodyHuts: this.goodyHuts,
+        wrapX: dims.wrapX,
       };
     }
 
@@ -498,6 +503,9 @@ export class LobbyController {
       case "map_size":
         this.mapSize = hit.size;
         return { quit: false, launch: null };
+      case "world_shape":
+        this.worldShape = hit.value;
+        return { quit: false, launch: null };
       case "world_age":
         this.worldAge = hit.value;
         return { quit: false, launch: null };
@@ -518,9 +526,6 @@ export class LobbyController {
         return { quit: false, launch: null };
       case "toggle_barbarians":
         this.barbarians = !this.barbarians;
-        return { quit: false, launch: null };
-      case "toggle_goody_huts":
-        this.goodyHuts = !this.goodyHuts;
         return { quit: false, launch: null };
       case "cycle_max_turns":
         this.cycleMaxTurns();
@@ -877,6 +882,21 @@ export class LobbyRenderer {
       (value) => ({ kind: "start_balance", value }),
       drawText,
     );
+    y += 38;
+
+    // World Shape
+    this.drawOptionRow(
+      x,
+      y,
+      w,
+      labelW,
+      "World Shape:",
+      WORLD_SHAPE_IDS,
+      lobby.worldShape,
+      (id) => WORLD_SHAPE_META[id].shortLabel,
+      (value) => ({ kind: "world_shape", value }),
+      drawText,
+    );
   }
 
   private renderMainMenu(
@@ -1087,21 +1107,6 @@ export class LobbyRenderer {
         lobby.barbarians ? [42, 86, 76] : [58, 38, 46],
         lobby.barbarians ? [115, 224, 178] : [185, 110, 120],
         { kind: "toggle_barbarians" },
-        drawText,
-        12,
-      );
-      y += 34;
-
-      drawText("Goody Huts:", leftX, y + 5, 190, 208, 232);
-      this.drawBtn(
-        leftX + 118,
-        y,
-        150,
-        26,
-        lobby.goodyHuts ? "Enabled" : "Disabled",
-        lobby.goodyHuts ? [42, 86, 76] : [58, 38, 46],
-        lobby.goodyHuts ? [115, 224, 178] : [185, 110, 120],
-        { kind: "toggle_goody_huts" },
         drawText,
         12,
       );

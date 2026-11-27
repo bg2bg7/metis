@@ -28,7 +28,8 @@ import {
   processCityDisastersAndPlague,
   processCityTurn,
   processClimateDegradation,
-  resolveGoodyHutEntry,
+  resolveBarbarianCampCapture,
+  spawnBarbarianCampAt,
   resolveTurn,
   setDiplomaticRelation,
   spawnBarbariansAt,
@@ -70,7 +71,7 @@ function foundFirstCityFor(state: GameState, playerId: number): number {
 
 describe("Milestone 5 — Space Race & All 5 Victory Modes", () => {
   test("Space Race enforces Apollo + 4 city buildings, auto-balances parts, launches, and wins on arrival", () => {
-    const state = createTwoPlayerState({ barbarians: false, goodyHuts: false, disasters: false });
+    const state = createTwoPlayerState({ barbarians: false, disasters: false });
     const p1 = state.players.get(1)!;
     const cityId = foundFirstCityFor(state, 1);
     const city = state.cities.get(cityId)!;
@@ -142,7 +143,7 @@ describe("Milestone 5 — Space Race & All 5 Victory Modes", () => {
   });
 
   test("Capturing a player's capital destroys their spaceship", () => {
-    const state = createTwoPlayerState({ barbarians: false, goodyHuts: false, disasters: false });
+    const state = createTwoPlayerState({ barbarians: false, disasters: false });
     const p1 = state.players.get(1)!;
     const capId = foundFirstCityFor(state, 1);
     const cap = state.cities.get(capId)!;
@@ -185,7 +186,7 @@ describe("Milestone 5 — Space Race & All 5 Victory Modes", () => {
   });
 
   test("Allied Victory triggers when all remaining alive normal players are mutually allied", () => {
-    const state = createTwoPlayerState({ barbarians: true, goodyHuts: false, disasters: false });
+    const state = createTwoPlayerState({ barbarians: true, disasters: false });
     // Even with Barbarians alive in players map, Allied Victory counts only normal players
     setDiplomaticRelation(state, 1, 2, "alliance", 0);
     const events: GameEvent[] = [];
@@ -197,7 +198,7 @@ describe("Milestone 5 — Space Race & All 5 Victory Modes", () => {
   });
 
   test("Culture Victory requires >= 12,000 culture AND >= 1.5x second-best player", () => {
-    const state = createTwoPlayerState({ barbarians: false, goodyHuts: false, disasters: false });
+    const state = createTwoPlayerState({ barbarians: false, disasters: false });
     const p1 = state.players.get(1)!;
     const p2 = state.players.get(2)!;
 
@@ -218,7 +219,7 @@ describe("Milestone 5 — Space Race & All 5 Victory Modes", () => {
   });
 
   test("Turn-Limit Score Victory crowns highest-scoring normal player", () => {
-    const state = createTwoPlayerState({ maxTurns: 5, barbarians: false, goodyHuts: false, disasters: false });
+    const state = createTwoPlayerState({ maxTurns: 5, barbarians: false, disasters: false });
     const p1 = state.players.get(1)!;
     p1.knownTechs.add("pottery");
     p1.knownTechs.add("writing");
@@ -235,7 +236,7 @@ describe("Milestone 5 — Space Race & All 5 Victory Modes", () => {
 
 describe("Milestone 5 — Pollution, Global Warming & Nuclear Winter", () => {
   test("computes exact civ2civ3 city pollution and allows Transport to clean ocean pollution", () => {
-    const state = createTwoPlayerState({ barbarians: false, goodyHuts: false, disasters: false });
+    const state = createTwoPlayerState({ barbarians: false, disasters: false });
     const p1 = state.players.get(1)!;
     const cityId = foundFirstCityFor(state, 1);
     const city = state.cities.get(cityId)!;
@@ -282,7 +283,7 @@ describe("Milestone 5 — Pollution, Global Warming & Nuclear Winter", () => {
   });
 
   test("triggers Global Warming from pollution and Nuclear Winter from fallout", () => {
-    const state = createTwoPlayerState({ barbarians: false, goodyHuts: false, disasters: false });
+    const state = createTwoPlayerState({ barbarians: false, disasters: false });
 
     // Place pollution on 25 tiles to cross map warming threshold in 1 turn
     let added = 0;
@@ -315,49 +316,36 @@ describe("Milestone 5 — Pollution, Global Warming & Nuclear Winter", () => {
   });
 });
 
-describe("Milestone 5 — Goody Huts, Barbarians & City Disasters", () => {
-  test("Goody Huts seed deterministically, resolve on entry, and frighten on air overflight", () => {
-    const state = createTwoPlayerState({ goodyHuts: true, barbarians: true, disasters: false });
-    const huts = state.tiles.filter((t) => t.extras.has("hut"));
-    expect(huts.length).toBeGreaterThanOrEqual(2);
+describe("Milestone 5 — Barbarian Camps, Barbarians & City Disasters", () => {
+  test("Barbarian Camps spawn with garrison and award gold bounty when cleared by a land unit", () => {
+    const state = createTwoPlayerState({ barbarians: true, disasters: false });
+    const p1 = state.players.get(1)!;
+    const startGold = p1.gold;
+    const warrior = [...state.units.values()].find((u) => u.ownerId === 1 && u.type === "warriors")!;
+    const adjLand = hexNeighbors(warrior, state.topology).find(
+      (h) => !["ocean", "deep_ocean", "lake"].includes(state.tiles[hexToIndex(h, state.topology)]!.terrain),
+    )!;
 
-    // Land unit enters hut -> hut consumed and hut_entered event emitted
-    const hutTile = huts[0]!;
-    const explorer = [...state.units.values()].find((u) => u.ownerId === 1 && u.type === "explorer")!;
-    explorer.col = hutTile.col;
-    explorer.row = hutTile.row;
-    const events: GameEvent[] = [];
-    resolveGoodyHutEntry(state, explorer, events);
-    expect(hutTile.extras.has("hut")).toBe(false);
-    expect(events.some((e) => e.type === "hut_entered" && e.playerId === 1)).toBe(true);
+    const spawnEvents: GameEvent[] = [];
+    const garrison = spawnBarbarianCampAt(state, adjLand, spawnEvents);
+    expect(garrison).not.toBeNull();
+    expect(garrison!.isCampGarrison).toBe(true);
+    expect(state.tiles[hexToIndex(adjLand, state.topology)]!.extras.has("barb_camp")).toBe(true);
+    expect(spawnEvents.some((e) => e.type === "barbarian_camp_spawned")).toBe(true);
 
-    // Air unit overflight frightens tribe
-    const hutTile2 = huts[1]!;
-    const fighterId = state.nextUnitId++;
-    const fighter = {
-      id: fighterId,
-      type: "fighter" as const,
-      ownerId: 1,
-      col: hutTile2.col,
-      row: hutTile2.row,
-      hp: UNIT_TYPES.fighter.hitpoints,
-      movesLeft: UNIT_TYPES.fighter.moveRate * SINGLE_MOVE,
-      veteranLevel: 0,
-      fortified: false,
-      actedThisTurn: false,
-      homeCityId: null,
-      workerTask: null,
-      fuelLeft: 1,
-    };
-    state.units.set(fighterId, fighter);
-    const airEvents: GameEvent[] = [];
-    resolveGoodyHutEntry(state, fighter, airEvents);
-    expect(hutTile2.extras.has("hut")).toBe(false);
-    expect(airEvents.some((e) => e.type === "hut_entered" && e.outcome === "frightened")).toBe(true);
+    // Clear garrison and enter camp -> camp destroyed & gold bounty awarded
+    state.units.delete(garrison!.id);
+    warrior.col = adjLand.col;
+    warrior.row = adjLand.row;
+    const clearEvents: GameEvent[] = [];
+    resolveBarbarianCampCapture(state, warrior, clearEvents);
+    expect(state.tiles[hexToIndex(adjLand, state.topology)]!.extras.has("barb_camp")).toBe(false);
+    expect(p1.gold).toBe(startGold + 75);
+    expect(clearEvents.some((e) => e.type === "barbarian_camp_cleared" && e.playerId === 1 && e.gold === 75)).toBe(true);
   });
 
   test("Engine-owned Barbarians (playerId=0) are excluded from playerOrder and award 100g leader ransom", () => {
-    const state = createTwoPlayerState({ barbarians: true, goodyHuts: false, disasters: false });
+    const state = createTwoPlayerState({ barbarians: true, disasters: false });
     expect(state.playerOrder).toEqual([1, 2]);
     expect(state.players.get(BARBARIAN_PLAYER_ID)?.isBarbarian).toBe(true);
 
@@ -386,7 +374,6 @@ describe("Milestone 5 — Goody Huts, Barbarians & City Disasters", () => {
     // High disasterFrequency to guarantee deterministic trigger in test
     const state = createTwoPlayerState({
       barbarians: false,
-      goodyHuts: false,
       disasters: true,
       disasterFrequency: 100000,
     });
@@ -439,7 +426,7 @@ describe("Milestone 5 — Goody Huts, Barbarians & City Disasters", () => {
 
   test("All Milestone 5 systems preserve bit-identical determinism via hashGameState()", () => {
     const runSim = () => {
-      const s = createTwoPlayerState({ seed: 777, goodyHuts: true, barbarians: true, disasters: true, globalWarming: true });
+      const s = createTwoPlayerState({ seed: 777, barbarians: true, disasters: true, globalWarming: true });
       for (let t = 0; t < 10; t++) {
         resolveTurn(
           s,

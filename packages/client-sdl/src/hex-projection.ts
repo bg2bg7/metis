@@ -1,4 +1,13 @@
-import { hexNeighbors, wrapCoord, type HexCoord, type MapTopology } from "@arete/shared";
+import {
+  getHexWrapShifts,
+  hexNeighbors,
+  hexWorldCenterAxial,
+  isInsideHexWorld,
+  offsetToAxial,
+  wrapCoord,
+  type HexCoord,
+  type MapTopology,
+} from "@arete/shared";
 
 /**
  * Exact flat-top Hexemplio iso-hex sprite geometry measured from `terrain.png`:
@@ -62,11 +71,43 @@ function distSqToHexCenter(wx: number, wy: number, c: HexCoord): number {
   return nx * nx + ny * ny;
 }
 
+/** Exact linear pixel shift vectors for the 6 periodic Eisenstein mirror copies of a radius-R hex world. */
+export function getHexWrapPixelShifts(hexRadius: number): readonly WorldPoint[] {
+  return getHexWrapShifts(hexRadius).map((s) => ({
+    x: s.q * HEX_COL_STEP,
+    y: (s.r + s.q * 0.5) * HEX_ROW_STEP,
+  }));
+}
+
 /**
  * Converts world pixel coordinates to the nearest valid flat-top odd-q HexCoord,
- * handling odd/even column stagger and horizontal cylindrical X-wrap.
+ * handling odd/even column stagger, horizontal cylindrical X-wrap, and 6-way hex-torus wrap.
  */
 export function worldToHex(wx: number, wy: number, topology: MapTopology): HexCoord | null {
+  if (topology.hexRadius && topology.hexRadius > 0) {
+    const approxCol = Math.round((wx - HEX_TILE_W * 0.5) / HEX_COL_STEP);
+    const colParity = ((approxCol % 2) + 2) % 2;
+    const approxRow = Math.round((wy - HEX_TILE_H * 0.5) / HEX_ROW_STEP - colParity * 0.5);
+    const wrapped = wrapCoord({ col: approxCol, row: approxRow }, topology);
+    if (!wrapped) return null;
+    const candidates: HexCoord[] = [wrapped, ...hexNeighbors(wrapped, topology)];
+    const shifts: readonly WorldPoint[] = topology.hexWrap
+      ? [{ x: 0, y: 0 }, ...getHexWrapPixelShifts(topology.hexRadius)]
+      : [{ x: 0, y: 0 }];
+    let best: HexCoord | null = null;
+    let bestDist = Number.POSITIVE_INFINITY;
+    for (const cand of candidates) {
+      for (const sh of shifts) {
+        const d = distSqToHexCenter(wx - sh.x, wy - sh.y, cand);
+        if (d < bestDist) {
+          bestDist = d;
+          best = cand;
+        }
+      }
+    }
+    return bestDist <= 1.35 && best && isInsideHexWorld(best, topology) ? best : null;
+  }
+
   const mapPixelW = topology.width * HEX_COL_STEP;
   let normX = wx;
   if (topology.wrapX) {
@@ -155,6 +196,39 @@ export class Camera {
   }
 
   clamp(topology: MapTopology): void {
+    if (topology.hexRadius && topology.hexRadius > 0 && topology.hexWrap) {
+      // Wrap camera center back into the fundamental radius-R hexagon across all 6 edges
+      const R = topology.hexRadius;
+      const centerAx = hexWorldCenterAxial(R);
+      const centerPx = hexToWorldCenter({ col: R, row: R });
+      const shifts = getHexWrapPixelShifts(R);
+      for (let iter = 0; iter < 6; iter++) {
+        const cx = this.x + this.viewportW / (2 * this.zoom);
+        const cy = this.y + this.viewportH / (2 * this.zoom);
+        const approxCol = Math.round((cx - HEX_TILE_W * 0.5) / HEX_COL_STEP);
+        const colParity = ((approxCol % 2) + 2) % 2;
+        const approxRow = Math.round((cy - HEX_TILE_H * 0.5) / HEX_ROW_STEP - colParity * 0.5);
+        const ax = offsetToAxial({ col: approxCol, row: approxRow });
+        const dq = ax.q - centerAx.q;
+        const dr = ax.r - centerAx.r;
+        const dist = (Math.abs(dq) + Math.abs(dr) + Math.abs(-dq - dr)) / 2;
+        if (dist <= R) break;
+        let bestShift: WorldPoint | null = null;
+        let bestD2 = (cx - centerPx.x) ** 2 + (cy - centerPx.y) ** 2;
+        for (const s of shifts) {
+          const d2 = (cx - s.x - centerPx.x) ** 2 + (cy - s.y - centerPx.y) ** 2;
+          if (d2 < bestD2) {
+            bestD2 = d2;
+            bestShift = s;
+          }
+        }
+        if (!bestShift) break;
+        this.x -= bestShift.x;
+        this.y -= bestShift.y;
+      }
+      return;
+    }
+
     const mapPixelW = topology.width * HEX_COL_STEP;
     const mapPixelH = topology.height * HEX_ROW_STEP + HEX_TILE_H;
     if (topology.wrapX) {

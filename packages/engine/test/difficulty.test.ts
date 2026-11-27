@@ -47,8 +47,8 @@ describe("Milestone 13 — AI Difficulty Tiers (Chieftain, Prince, Monarch, Empe
 
     const humanUnits = [...state.units.values()].filter((u) => u.ownerId === 1);
     const botUnits = [...state.units.values()].filter((u) => u.ownerId === 2);
-    expect(humanUnits.length).toBe(6);
-    expect(botUnits.length).toBe(7);
+    expect(humanUnits.length).toBe(5);
+    expect(botUnits.length).toBe(6);
     expect(botUnits.filter((u) => u.type === "warriors").length).toBe(3);
   });
 

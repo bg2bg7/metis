@@ -494,9 +494,12 @@ export class ClientController {
           } else if (ev.type === "unit_crashed_fuel") {
             cueSfx("combat");
             this.statusMessage = `Air unit ran out of fuel and crashed!`;
-          } else if (ev.type === "hut_entered" && ev.playerId === this.playerId) {
+          } else if (ev.type === "barbarian_camp_cleared" && ev.playerId === this.playerId) {
             cueSfx("complete");
-            this.statusMessage = `Village: ${ev.detail}`;
+            this.statusMessage = `Barbarian Camp conquered! Plundered +${ev.gold}g!`;
+          } else if (ev.type === "tile_pillaged") {
+            cueSfx("combat");
+            this.statusMessage = `Barbarians pillaged ${ev.extra}!`;
           } else if (ev.type === "spaceship_launched") {
             cueSfx("fanfare");
             this.statusMessage = `Player ${ev.playerId} launched a spaceship (ETA Turn ${ev.arrivalTurn})!`;

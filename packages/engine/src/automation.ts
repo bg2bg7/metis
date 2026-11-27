@@ -358,11 +358,10 @@ export function planAutoExplore(
         }
         if (unknownCache) unknownCache[curIdx] = unknownCount;
       }
-      const hasHut = isLandClass(uDef.unitClass) && tileHasKnownExtra(state, player, curIdx, "hut");
+      const hasCamp = isLandClass(uDef.unitClass) && tileHasKnownExtra(state, player, curIdx, "barb_camp");
 
-      if (unknownCount > 0 || hasHut) {
+      if (unknownCount > 0 && !hasCamp) {
         let score = 500 - minCost * 14 + unknownCount * 11;
-        if (hasHut) score += 185;
         if (reservedTargets?.has(curIdx)) score -= 240;
 
         // Spread multiple explorers toward distinct frontiers

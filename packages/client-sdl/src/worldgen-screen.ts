@@ -1,7 +1,10 @@
 import {
   DEFAULT_DIFFICULTY,
   DEFAULT_MAPGEN_PARAMS,
+  getHexWrapShifts,
+  getMapDimensionsForShape,
   hexSpiral,
+  isInsideHexWorld,
   MAP_SCRIPT_IDS,
   MAP_SIZE_IDS,
   MAP_SIZE_PRESETS,
@@ -11,6 +14,9 @@ import {
   START_BALANCE_IDS,
   TEMPERATURE_IDS,
   WORLD_AGE_IDS,
+  WORLD_SHAPE_IDS,
+  WORLD_SHAPE_META,
+  wrapCoord,
   type MapGenParams,
   type MapScriptId,
   type MapSizeId,
@@ -22,6 +28,7 @@ import {
   type TemperatureId,
   type TerrainId,
   type WorldAgeId,
+  type WorldShapeId,
 } from "@arete/shared";
 import {
   generateWorldPreview,
@@ -66,6 +73,7 @@ import { UI_THEME } from "./ui-theme";
 export type WorldGenField =
   | "script"
   | "size"
+  | "worldShape"
   | "worldAge"
   | "temperature"
   | "rainfall"
@@ -156,9 +164,26 @@ export function pickWorldGenTile(
   mapH: number,
   x: number,
   y: number,
+  wrapX = false,
+  hexRadius?: number,
+  hexWrap?: boolean,
 ): { col: number; row: number } | null {
-  const col = Math.floor((x - layout.ox) / layout.cw);
-  if (col < 0 || col >= mapW) return null;
+  const rawCol = Math.floor((x - layout.ox) / layout.cw);
+  if (hexRadius && hexRadius > 0) {
+    const colParity = ((rawCol % 2) + 2) % 2;
+    const localY = y - layout.oy - (colParity === 1 ? layout.ch / 2 : 0);
+    const rawRow = Math.floor(localY / layout.ch);
+    const topology: MapTopology = { width: mapW, height: mapH, wrapX: false, wrapY: false, hexRadius, hexWrap };
+    const wrapped = wrapCoord({ col: rawCol, row: rawRow }, topology);
+    return wrapped && isInsideHexWorld(wrapped, topology) ? wrapped : null;
+  }
+
+  let col = rawCol;
+  if (wrapX) {
+    col = ((rawCol % mapW) + mapW) % mapW;
+  } else if (col < 0 || col >= mapW) {
+    return null;
+  }
   const localY = y - layout.oy - (col % 2 === 1 ? layout.ch / 2 : 0);
   const row = Math.floor(localY / layout.ch);
   if (row < 0 || row >= mapH) return null;
@@ -185,6 +210,7 @@ export interface WorldGenInit {
   readonly seed?: number;
   readonly mapGen?: Partial<MapGenParams>;
   readonly mapSize?: MapSizeId;
+  readonly worldShape?: WorldShapeId;
   readonly players?: number;
   readonly playerName?: string;
 }
@@ -192,6 +218,7 @@ export interface WorldGenInit {
 export class WorldGenController {
   mapScript: MapScriptId = DEFAULT_MAPGEN_PARAMS.script;
   mapSize: MapSizeId = "medium";
+  worldShape: WorldShapeId = DEFAULT_MAPGEN_PARAMS.worldShape;
   worldAge: WorldAgeId = DEFAULT_MAPGEN_PARAMS.worldAge;
   temperature: TemperatureId = DEFAULT_MAPGEN_PARAMS.temperature;
   rainfall: RainfallId = DEFAULT_MAPGEN_PARAMS.rainfall;
@@ -224,6 +251,7 @@ export class WorldGenController {
   constructor(init: WorldGenInit = {}) {
     if (init.mapGen) {
       this.mapScript = init.mapGen.script ?? this.mapScript;
+      this.worldShape = init.mapGen.worldShape ?? this.worldShape;
       this.worldAge = init.mapGen.worldAge ?? this.worldAge;
       this.temperature = init.mapGen.temperature ?? this.temperature;
       this.rainfall = init.mapGen.rainfall ?? this.rainfall;
@@ -232,6 +260,7 @@ export class WorldGenController {
       this.startBalance = init.mapGen.startBalance ?? this.startBalance;
     }
     this.mapSize = init.mapSize ?? this.mapSize;
+    this.worldShape = init.worldShape ?? this.worldShape;
     this.players = init.players ?? MAP_SIZE_PRESETS[this.mapSize].recommendedPlayers;
     this.playerName = init.playerName ?? "Player";
     this.seed = init.seed ?? randomSeed();
@@ -242,6 +271,7 @@ export class WorldGenController {
   getMapGenParams(): MapGenParams {
     return {
       script: this.mapScript,
+      worldShape: this.worldShape,
       worldAge: this.worldAge,
       temperature: this.temperature,
       rainfall: this.rainfall,
@@ -253,17 +283,16 @@ export class WorldGenController {
 
   /** Mirrors the config the local "New Game" launch builds, so Play This World reproduces this map. */
   buildConfig(): GameConfig {
-    const dims = MAP_SIZE_PRESETS[this.mapSize];
+    const dims = getMapDimensionsForShape(this.mapSize, this.worldShape);
     return {
       seed: this.seed,
       width: dims.width,
       height: dims.height,
-      wrapX: true,
+      wrapX: dims.wrapX,
       wrapY: false,
       turnMode: "wego",
       maxTurns: 250,
       barbarians: true,
-      goodyHuts: true,
       mapGen: this.getMapGenParams(),
     } as GameConfig;
   }
@@ -329,7 +358,7 @@ export class WorldGenController {
   }
 
   buildLaunchAction(): LobbyLaunchAction {
-    const dims = MAP_SIZE_PRESETS[this.mapSize];
+    const dims = getMapDimensionsForShape(this.mapSize, this.worldShape);
     return {
       kind: "start_local",
       playerName: this.playerName.trim() || "Player",
@@ -341,7 +370,7 @@ export class WorldGenController {
       mapGen: this.getMapGenParams(),
       maxTurns: 250,
       barbarians: true,
-      goodyHuts: true,
+      wrapX: dims.wrapX,
     };
   }
 
@@ -353,6 +382,9 @@ export class WorldGenController {
       case "size":
         this.mapSize = cycleIn(MAP_SIZE_IDS, this.mapSize, delta);
         this.players = Math.min(this.players, 8);
+        break;
+      case "worldShape":
+        this.worldShape = cycleIn(WORLD_SHAPE_IDS, this.worldShape, delta);
         break;
       case "worldAge":
         this.worldAge = cycleIn(WORLD_AGE_IDS, this.worldAge, delta);
@@ -465,6 +497,36 @@ export class WorldGenController {
         if (this.dragging && (ev.buttons & 1) !== 0) {
           this.view.panX += ev.dx;
           this.view.panY += ev.dy;
+          if (this.preview.hexRadius && this.preview.hexWrap) {
+            const layout = computeWorldGenLayout(this.preview.width, this.preview.height, this.mapRect, this.view);
+            const shifts = getHexWrapShifts(this.preview.hexRadius).map((s) => ({
+              dx: s.q * layout.cw,
+              dy: (s.r + s.q * 0.5) * layout.ch,
+            }));
+            for (let iter = 0; iter < 4; iter++) {
+              let bestD2 = this.view.panX * this.view.panX + this.view.panY * this.view.panY;
+              let bestShift: { dx: number; dy: number } | null = null;
+              for (const s of shifts) {
+                const nx = this.view.panX - s.dx;
+                const ny = this.view.panY - s.dy;
+                const d2 = nx * nx + ny * ny;
+                if (d2 < bestD2) {
+                  bestD2 = d2;
+                  bestShift = s;
+                }
+              }
+              if (!bestShift) break;
+              this.view.panX -= bestShift.dx;
+              this.view.panY -= bestShift.dy;
+            }
+          } else if (this.preview.wrapX) {
+            const layout = computeWorldGenLayout(this.preview.width, this.preview.height, this.mapRect, this.view);
+            const wrapW = this.preview.width * layout.cw;
+            if (wrapW > 0) {
+              while (this.view.panX > wrapW / 2) this.view.panX -= wrapW;
+              while (this.view.panX < -wrapW / 2) this.view.panX += wrapW;
+            }
+          }
         } else if (this.dragging) {
           this.dragging = false;
         }
@@ -530,7 +592,16 @@ export class WorldGenController {
       return;
     }
     const layout = computeWorldGenLayout(this.preview.width, this.preview.height, this.mapRect, this.view);
-    this.hover = pickWorldGenTile(layout, this.preview.width, this.preview.height, x, y);
+    this.hover = pickWorldGenTile(
+      layout,
+      this.preview.width,
+      this.preview.height,
+      x,
+      y,
+      this.preview.wrapX,
+      this.preview.hexRadius,
+      this.preview.hexWrap,
+    );
   }
 }
 
@@ -709,17 +780,42 @@ export class WorldGenRenderer {
     if (!stage) return;
 
     const { width, height } = preview;
+    const topology: MapTopology = {
+      width,
+      height,
+      wrapX: preview.wrapX,
+      wrapY: false,
+      ...(preview.hexRadius ? { hexRadius: preview.hexRadius } : {}),
+      ...(preview.hexWrap !== undefined ? { hexWrap: preview.hexWrap } : {}),
+    };
     const layout = computeWorldGenLayout(width, height, rect, ctrl.view);
     const { cw, ch, ox, oy } = layout;
+    const wrapW = width * cw;
     const clipL = rect.x + 1;
     const clipT = rect.y + 1;
     const clipR = rect.x + rect.w - 1;
     const clipB = rect.y + rect.h - 1;
 
-    const cellRect = (col: number, row: number): { x: number; y: number; w: number; h: number } | null => {
-      const x0 = Math.floor(ox + col * cw);
-      const x1 = Math.floor(ox + (col + 1) * cw);
-      const yBase = oy + row * ch + (col % 2 === 1 ? ch / 2 : 0);
+    const copyOffsets: Array<{ dx: number; dy: number }> = [];
+    if (preview.hexRadius && preview.hexWrap) {
+      copyOffsets.push({ dx: 0, dy: 0 });
+      for (const s of getHexWrapShifts(preview.hexRadius)) {
+        copyOffsets.push({ dx: s.q * cw, dy: (s.r + s.q * 0.5) * ch });
+      }
+    } else if (preview.wrapX && wrapW > 0) {
+      const minCopy = Math.floor((clipL - ox - cw) / wrapW);
+      const maxCopy = Math.ceil((clipR - ox + cw) / wrapW);
+      for (let copy = minCopy; copy <= maxCopy; copy++) {
+        copyOffsets.push({ dx: copy * wrapW, dy: 0 });
+      }
+    } else {
+      copyOffsets.push({ dx: 0, dy: 0 });
+    }
+
+    const cellRect = (col: number, row: number, offsetX = 0, offsetY = 0): { x: number; y: number; w: number; h: number } | null => {
+      const x0 = Math.floor(ox + offsetX + col * cw);
+      const x1 = Math.floor(ox + offsetX + (col + 1) * cw);
+      const yBase = oy + offsetY + row * ch + (col % 2 === 1 ? ch / 2 : 0);
       const y0 = Math.floor(yBase);
       const y1 = Math.floor(yBase + ch);
       const cx0 = Math.max(x0, clipL);
@@ -733,50 +829,60 @@ export class WorldGenRenderer {
     const showRivers = Boolean(stage.riverMask);
     const showResources = Boolean(stage.resourceMask);
     const useSprites = Boolean(this.atlas && stage.terrain && ch >= 14);
+    const isHexIceWall = Boolean(preview.hexRadius && !preview.hexWrap);
+    const snapSw = Math.ceil(cw * 2);
+    const snapCh = Math.ceil(ch);
     if (useSprites) {
       sdl.setClipRect(clipL, clipT, clipR - clipL, clipB - clipT);
     }
-    for (let row = 0; row < height; row++) {
-      for (let col = 0; col < width; col++) {
-        const r = cellRect(col, row);
-        if (!r) continue;
-        const idx = row * width + col;
-        if (useSprites && this.atlas && stage.terrain) {
-          const terrain = WORLDGEN_TERRAIN_ORDER[stage.terrain[idx]!] ?? "ocean";
-          const sx = ox + col * cw - cw * 0.5;
-          const sy = oy + row * ch + (col % 2 === 1 ? ch / 2 : 0);
-          const sw = cw * 2;
-          const base = this.atlas.getSprite(TERRAIN_LAYER0_TAG[terrain]);
-          if (base) {
-            if (terrain === "deep_ocean") {
-              sdl.setTextureColorMod(base.tex, 140, 173, 235);
-            } else if (terrain === "lake") {
-              sdl.setTextureColorMod(base.tex, 204, 245, 255);
-            } else {
-              sdl.setTextureColorMod(base.tex, 255, 255, 255);
+    for (const off of copyOffsets) {
+      for (let row = 0; row < height; row++) {
+        for (let col = 0; col < width; col++) {
+          if (preview.hexRadius && !isInsideHexWorld({ col, row }, topology)) continue;
+          const r = cellRect(col, row, off.dx, off.dy);
+          if (!r) continue;
+          const idx = row * width + col;
+          if (useSprites && this.atlas && stage.terrain) {
+            const rawTerrain = WORLDGEN_TERRAIN_ORDER[stage.terrain[idx]!] ?? "ocean";
+            const isRimIce = isHexIceWall && rawTerrain === "inaccessible";
+            const terrain = isRimIce ? "glacier" : rawTerrain;
+            const sx = Math.floor(ox + off.dx + col * cw - cw * 0.5);
+            const sy = Math.floor(oy + off.dy + row * ch + (col % 2 === 1 ? ch / 2 : 0));
+            const base = this.atlas.getSprite(TERRAIN_LAYER0_TAG[terrain]);
+            if (base) {
+              if (terrain === "deep_ocean") {
+                sdl.setTextureColorMod(base.tex, 140, 173, 235);
+              } else if (terrain === "lake") {
+                sdl.setTextureColorMod(base.tex, 204, 245, 255);
+              } else if (isRimIce) {
+                sdl.setTextureColorMod(base.tex, 205, 232, 255);
+              } else {
+                sdl.setTextureColorMod(base.tex, 255, 255, 255);
+              }
+              sdl.drawTexture(base.tex, base.rect.x, base.rect.y, base.rect.w, base.rect.h, sx - 1, sy, snapSw + 2, snapCh + 1);
             }
-            sdl.drawTexture(base.tex, base.rect.x, base.rect.y, base.rect.w, base.rect.h, sx - 1, sy, sw + 2, ch + 1);
+            const l1 = TERRAIN_LAYER1_TAG[terrain];
+            if (l1) this.drawSpriteAt(l1, sx, sy, snapSw, snapCh);
+            const l2 = TERRAIN_LAYER2_ISOLATED_TAG[terrain];
+            if (l2) this.drawSpriteAt(l2, sx, sy, snapSw, snapCh);
+          } else {
+            const rawTerrain = stage.terrain ? (WORLDGEN_TERRAIN_ORDER[stage.terrain[idx]!] ?? "ocean") : null;
+            const c = isHexIceWall && rawTerrain === "inaccessible" ? ([205, 230, 248] as const) : stageTileColor(stage, idx);
+            sdl.setDrawColor(c[0], c[1], c[2], 255);
+            sdl.fillRect(r.x, r.y, r.w, r.h);
           }
-          const l1 = TERRAIN_LAYER1_TAG[terrain];
-          if (l1) this.drawSpriteAt(l1, sx, sy, sw, ch);
-          const l2 = TERRAIN_LAYER2_ISOLATED_TAG[terrain];
-          if (l2) this.drawSpriteAt(l2, sx, sy, sw, ch);
-        } else {
-          const c = stageTileColor(stage, idx);
-          sdl.setDrawColor(c[0], c[1], c[2], 255);
-          sdl.fillRect(r.x, r.y, r.w, r.h);
-        }
-        if (showRivers && stage.riverMask![idx] === 1 && r.w >= 3 && r.h >= 3) {
-          const ix = Math.floor(r.w * 0.3);
-          const iy = Math.floor(r.h * 0.3);
-          sdl.setDrawColor(70, 190, 255, 255);
-          sdl.fillRect(r.x + ix, r.y + iy, Math.max(1, r.w - ix * 2), Math.max(1, r.h - iy * 2));
-        }
-        if (showResources && stage.resourceMask![idx] === 1 && r.w >= 6 && r.h >= 6) {
-          const ix = Math.floor(r.w * 0.38);
-          const iy = Math.floor(r.h * 0.38);
-          sdl.setDrawColor(255, 220, 60, 255);
-          sdl.fillRect(r.x + ix, r.y + iy, Math.max(1, r.w - ix * 2), Math.max(1, r.h - iy * 2));
+          if (showRivers && stage.riverMask![idx] === 1 && r.w >= 3 && r.h >= 3) {
+            const ix = Math.floor(r.w * 0.3);
+            const iy = Math.floor(r.h * 0.3);
+            sdl.setDrawColor(70, 190, 255, 255);
+            sdl.fillRect(r.x + ix, r.y + iy, Math.max(1, r.w - ix * 2), Math.max(1, r.h - iy * 2));
+          }
+          if (showResources && stage.resourceMask![idx] === 1 && r.w >= 6 && r.h >= 6) {
+            const ix = Math.floor(r.w * 0.38);
+            const iy = Math.floor(r.h * 0.38);
+            sdl.setDrawColor(255, 220, 60, 255);
+            sdl.fillRect(r.x + ix, r.y + iy, Math.max(1, r.w - ix * 2), Math.max(1, r.h - iy * 2));
+          }
         }
       }
     }
@@ -786,29 +892,30 @@ export class WorldGenRenderer {
 
     const showStarts = Boolean(stage.starts) || ctrl.alwaysShowStarts;
     if (showStarts) {
-      const topology: MapTopology = { width, height, wrapX: preview.wrapX, wrapY: false };
-      if (ctrl.showRadius) {
-        sdl.setDrawColor(255, 240, 120, 255);
-        for (const s of preview.starts) {
-          for (const h of hexSpiral(s, 2, topology)) {
-            const r = cellRect(h.col, h.row);
-            if (r) sdl.drawRect(r.x, r.y, r.w, r.h);
+      for (const off of copyOffsets) {
+        if (ctrl.showRadius) {
+          sdl.setDrawColor(255, 240, 120, 255);
+          for (const s of preview.starts) {
+            for (const h of hexSpiral(s, 2, topology)) {
+              const r = cellRect(h.col, h.row, off.dx, off.dy);
+              if (r) sdl.drawRect(r.x, r.y, r.w, r.h);
+            }
           }
         }
+        preview.starts.forEach((s, i) => {
+          const xCenter = ox + off.dx + s.col * cw + cw / 2;
+          const yCenter = oy + off.dy + s.row * ch + (s.col % 2 === 1 ? ch / 2 : 0) + ch / 2;
+          const size = Math.max(10, Math.min(28, Math.round(ch * 1.1)));
+          const x = Math.round(xCenter - size / 2);
+          const y = Math.round(yCenter - size / 2);
+          if (x < clipL || y < clipT || x + size > clipR || y + size > clipB) return;
+          sdl.setDrawColor(224, 52, 52, 255);
+          sdl.fillRect(x, y, size, size);
+          sdl.setDrawColor(255, 255, 255, 255);
+          sdl.drawRect(x, y, size, size);
+          drawText(String(i + 1), x, y, 255, 255, 255, "small", { align: "center", maxWidth: size, centerHeight: size });
+        });
       }
-      preview.starts.forEach((s, i) => {
-        const xCenter = ox + s.col * cw + cw / 2;
-        const yCenter = oy + s.row * ch + (s.col % 2 === 1 ? ch / 2 : 0) + ch / 2;
-        const size = Math.max(10, Math.min(28, Math.round(ch * 1.1)));
-        const x = Math.round(xCenter - size / 2);
-        const y = Math.round(yCenter - size / 2);
-        if (x < clipL || y < clipT || x + size > clipR || y + size > clipB) return;
-        sdl.setDrawColor(224, 52, 52, 255);
-        sdl.fillRect(x, y, size, size);
-        sdl.setDrawColor(255, 255, 255, 255);
-        sdl.drawRect(x, y, size, size);
-        drawText(String(i + 1), x, y, 255, 255, 255, "small", { align: "center", maxWidth: size, centerHeight: size });
-      });
     }
   }
 
@@ -854,6 +961,7 @@ export class WorldGenRenderer {
     const rows: Array<{ label: string; value: string; field: WorldGenField }> = [
       { label: "Script", value: pretty(ctrl.mapScript), field: "script" },
       { label: "Size", value: MAP_SIZE_PRESETS[ctrl.mapSize].shortLabel, field: "size" },
+      { label: "World Shape", value: WORLD_SHAPE_META[ctrl.worldShape].shortLabel, field: "worldShape" },
       { label: "World Age", value: pretty(ctrl.worldAge), field: "worldAge" },
       { label: "Temperature", value: pretty(ctrl.temperature), field: "temperature" },
       { label: "Rainfall", value: pretty(ctrl.rainfall), field: "rainfall" },
@@ -926,13 +1034,13 @@ export class WorldGenRenderer {
     drawText("World Stats", x, y, 240, 232, 170, "heading");
     y += 34;
     const lines: string[] = [
-      `Size: ${r.width} x ${r.height}   Attempts: ${ctrl.preview.attempts}`,
+      `Size: ${r.width} x ${r.height}  (${WORLD_SHAPE_META[ctrl.worldShape].shortLabel})`,
+      `Attempts: ${ctrl.preview.attempts}   Gen: ${ctrl.generationMs} ms`,
       `Land ${r.landPct}%  Ocean ${r.oceanPct}%`,
       `Deep ${r.deepOceanPct}%  Lakes ${r.lakePct}%`,
       `River tiles: ${r.riverTiles}`,
       `Resources: ${r.resourceCount}`,
       `Continents: ${r.continentCount}  (largest ${r.largestContinentSharePct}%)`,
-      `Gen time: ${ctrl.generationMs} ms`,
     ];
     for (const line of lines) {
       drawText(line, x, y, 205, 215, 232, "small", { maxWidth: RIGHT_W - 24 });

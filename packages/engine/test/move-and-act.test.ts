@@ -13,7 +13,6 @@ function makeMoveActState() {
       turnMode: "wego",
       maxTurns: 50,
       barbarians: false,
-      goodyHuts: false,
     },
     [
       { id: 1, name: "P1", isBot: false },

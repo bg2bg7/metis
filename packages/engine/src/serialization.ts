@@ -41,6 +41,7 @@ export interface SerializedTile {
   readonly ownerId: number | null;
   readonly fortressOwnerId: number | null;
   readonly continentId: number;
+  readonly campNextSpawnTurn?: number;
 }
 
 export interface SerializedPlayer {
@@ -149,6 +150,7 @@ function cloneUnit(u: UnitState): UnitState {
     ...(u.transportId !== undefined ? { transportId: u.transportId } : {}),
     ...(u.cargoIds !== undefined ? { cargoIds: [...u.cargoIds] } : {}),
     ...(u.paradroppedThisTurn !== undefined ? { paradroppedThisTurn: u.paradroppedThisTurn } : {}),
+    ...(u.isCampGarrison !== undefined ? { isCampGarrison: u.isCampGarrison } : {}),
     ...(u.standingOrder !== undefined
       ? {
           standingOrder: u.standingOrder
@@ -176,6 +178,7 @@ export function serializeGameState(state: GameState, savedAt = new Date().toISOS
     ownerId: t.ownerId,
     fortressOwnerId: t.fortressOwnerId,
     continentId: t.continentId,
+    ...(t.campNextSpawnTurn !== undefined ? { campNextSpawnTurn: t.campNextSpawnTurn } : {}),
   }));
 
   const players: SerializedPlayer[] = [...state.players.values()]
@@ -356,10 +359,11 @@ export function deserializeGameState(raw: unknown): GameState {
     row: t.row,
     terrain: t.terrain,
     resource: t.resource,
-    extras: new Set<TileExtraId>(t.extras),
+    extras: new Set<TileExtraId>(t.extras.filter((e: TileExtraId) => (e as string) !== "hut")),
     ownerId: t.ownerId,
     fortressOwnerId: t.fortressOwnerId,
     continentId: t.continentId,
+    ...(t.campNextSpawnTurn !== undefined ? { campNextSpawnTurn: t.campNextSpawnTurn } : {}),
   }));
 
   const players = new Map<number, PlayerState>();

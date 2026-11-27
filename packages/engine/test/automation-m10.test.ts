@@ -30,7 +30,6 @@ function makeTestState(seed = 101) {
       turnMode: "wego",
       maxTurns: 40,
       barbarians: false,
-      goodyHuts: false,
       disasters: false,
     },
     [
@@ -180,22 +179,22 @@ describe("Milestone 10 — Shared Engine Automation", () => {
     expect(reserved.size).toBe(2);
   });
 
-  test("Coordinated Auto-Explore prioritizes Goody Huts and spreads multiple explorers apart", () => {
+  test("Coordinated Auto-Explore avoids Barbarian Camps and spreads multiple explorers apart", () => {
     const state = makeTestState(99);
     const city = [...state.cities.values()].find((c) => c.ownerId === 1)!;
 
-    // Make sure ring 2 has passable land and place a Goody Hut on a known tile
+    // Make sure ring 2 has passable land and place a Barbarian Camp on one tile
     const ring = hexSpiral(city, 2, state.topology);
-    let hutTileIdx = -1;
+    let campTileIdx = -1;
     for (const h of ring) {
       const idx = hexToIndex(h, state.topology);
       const t = state.tiles[idx]!;
       if (h.col === city.col && h.row === city.row) continue;
       t.terrain = "grassland";
       t.extras = new Set();
-      if (hutTileIdx === -1) {
-        t.extras.add("hut");
-        hutTileIdx = idx;
+      if (campTileIdx === -1) {
+        t.extras.add("barb_camp");
+        campTileIdx = idx;
       }
     }
     recomputePlayerVision(state, 1);
@@ -228,8 +227,8 @@ describe("Milestone 10 — Shared Engine Automation", () => {
 
     const dest1Idx = hexToIndex(plan1!.path[plan1!.path.length - 1]!, state.topology);
     const dest2Idx = hexToIndex(plan2!.path[plan2!.path.length - 1]!, state.topology);
-    // First explorer targets the Goody Hut; second explorer spreads to a different tile
-    expect(dest1Idx).toBe(hutTileIdx);
+    // Explorers avoid blindly walking onto Barbarian Camps and spread to distinct frontiers
+    expect(dest1Idx).not.toBe(campTileIdx);
     expect(dest2Idx).not.toBe(dest1Idx);
   });
 });

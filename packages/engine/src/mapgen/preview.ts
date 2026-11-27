@@ -1,5 +1,5 @@
 import { resolveMapGenParams, SeededRng, type HexCoord, type MapTopology } from "@arete/shared";
-import type { GameConfig } from "../state";
+import { resolveTopologyFromConfig, type GameConfig } from "../state";
 import { analyzeMapTiles, type MapAuditReport } from "./inspect";
 import {
   generateMap,
@@ -25,6 +25,8 @@ export interface WorldPreview {
   readonly width: number;
   readonly height: number;
   readonly wrapX: boolean;
+  readonly hexRadius?: number;
+  readonly hexWrap?: boolean;
   /** Final terrain per tile as an index into `WORLDGEN_TERRAIN_ORDER`. */
   readonly terrain: Uint8Array;
   readonly riverMask: Uint8Array;
@@ -65,12 +67,7 @@ class RecordingTrace implements WorldGenTrace {
  */
 export function generateWorldPreview(config: GameConfig, playerCount: number): WorldPreview {
   const rng = new SeededRng(config.seed);
-  const topology: MapTopology = {
-    width: config.width,
-    height: config.height,
-    wrapX: config.wrapX,
-    wrapY: config.wrapY,
-  };
+  const topology: MapTopology = resolveTopologyFromConfig(config);
   const trace = new RecordingTrace();
   const result = generateMap(config, topology, playerCount, rng, trace);
 
@@ -93,6 +90,8 @@ export function generateWorldPreview(config: GameConfig, playerCount: number): W
     width: topology.width,
     height: topology.height,
     wrapX: topology.wrapX,
+    ...(topology.hexRadius ? { hexRadius: topology.hexRadius } : {}),
+    ...(topology.hexWrap !== undefined ? { hexWrap: topology.hexWrap } : {}),
     terrain,
     riverMask,
     resourceMask,

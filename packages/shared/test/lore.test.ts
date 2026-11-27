@@ -32,7 +32,7 @@ describe("Milestone 14 — Structured Lore & Civilopedia Index (@arete/shared)",
     }> = [
       { name: "Techs", expectedCount: 87, rulesetKeys: Object.keys(TECHS), loreRecord: TECH_LORE },
       { name: "Buildings & Wonders", expectedCount: 73, rulesetKeys: Object.keys(BUILDINGS), loreRecord: BUILDING_LORE },
-      { name: "Units", expectedCount: 57, rulesetKeys: Object.keys(UNIT_TYPES), loreRecord: UNIT_LORE },
+      { name: "Units", expectedCount: 61, rulesetKeys: Object.keys(UNIT_TYPES), loreRecord: UNIT_LORE },
       { name: "Nations", expectedCount: 12, rulesetKeys: Object.keys(NATIONS), loreRecord: NATION_LORE },
       { name: "Leaders", expectedCount: 24, rulesetKeys: Object.keys(LEADERS), loreRecord: LEADER_LORE },
       { name: "Traits", expectedCount: 8, rulesetKeys: Object.keys(TRAITS), loreRecord: TRAIT_LORE },
@@ -52,7 +52,7 @@ describe("Milestone 14 — Structured Lore & Civilopedia Index (@arete/shared)",
       }
       total += c.expectedCount;
     }
-    expect(total).toBe(284);
+    expect(total).toBe(288);
   });
 
   test("listCivilopediaItems and getLoreEntry cover all 8 categories", () => {
@@ -67,7 +67,7 @@ describe("Milestone 14 — Structured Lore & Civilopedia Index (@arete/shared)",
       }
       totalItems += items.length;
     }
-    expect(totalItems).toBe(284);
+    expect(totalItems).toBe(288);
     expect(getLoreEntry("techs", "nonexistent_tech")).toBeNull();
   });
 

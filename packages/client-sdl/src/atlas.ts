@@ -126,6 +126,10 @@ export const UNIT_TAG: Record<UnitTypeId, string> = {
   barbarian_leader: "u.barbarian_leader_Idle",
   awacs: "u.awacs_Idle",
   storm: "u.storm_Idle",
+  wolf: "u.wolf",
+  lion: "u.lion_Idle",
+  panther: "u.panther_Idle",
+  bear: "u.bear_Idle",
 };
 
 export interface ResolvedSprite {

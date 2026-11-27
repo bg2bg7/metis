@@ -5,6 +5,7 @@
 
 export type MapScriptId = "pangaea" | "lakes" | "continents" | "archipelago" | "fractal";
 export type MapSizeId = "small" | "medium" | "large" | "huge";
+export type WorldShapeId = "cylindrical" | "flat" | "hex_wrap" | "hex_ice_wall";
 export type WorldAgeId = "young" | "normal" | "old";
 export type TemperatureId = "cold" | "temperate" | "hot";
 export type RainfallId = "arid" | "normal" | "wet";
@@ -14,6 +15,7 @@ export type StartBalanceId = "standard" | "balanced" | "legendary";
 
 export interface MapGenParams {
   readonly script: MapScriptId;
+  readonly worldShape: WorldShapeId;
   readonly worldAge: WorldAgeId;
   readonly temperature: TemperatureId;
   readonly rainfall: RainfallId;
@@ -24,6 +26,7 @@ export interface MapGenParams {
 
 export const DEFAULT_MAPGEN_PARAMS: MapGenParams = {
   script: "pangaea",
+  worldShape: "cylindrical",
   worldAge: "normal",
   temperature: "temperate",
   rainfall: "normal",
@@ -32,6 +35,51 @@ export const DEFAULT_MAPGEN_PARAMS: MapGenParams = {
   startBalance: "balanced",
 };
 
+export interface WorldShapeMeta {
+  readonly id: WorldShapeId;
+  readonly label: string;
+  readonly shortLabel: string;
+  readonly description: string;
+}
+
+export const WORLD_SHAPE_META: Record<WorldShapeId, WorldShapeMeta> = {
+  cylindrical: {
+    id: "cylindrical",
+    label: "Cylindrical",
+    shortLabel: "Cylindrical",
+    description: "Classic East-West wrapping globe with polar caps at north and south.",
+  },
+  flat: {
+    id: "flat",
+    label: "Flat",
+    shortLabel: "Flat",
+    description: "Bounded rectangular world with hard edges on all four sides.",
+  },
+  hex_wrap: {
+    id: "hex_wrap",
+    label: "Hex (All-Wrap)",
+    shortLabel: "Hex Wrap",
+    description: "Regular hexagonal world wrapping seamlessly in all 6 directions.",
+  },
+  hex_ice_wall: {
+    id: "hex_ice_wall",
+    label: "Hex (Ice Wall)",
+    shortLabel: "Hex Ice Wall",
+    description: "Hexagonal world ringed by an impassable polar ice wall with radial climate.",
+  },
+};
+
+export const WORLD_SHAPE_IDS: readonly WorldShapeId[] = [
+  "cylindrical",
+  "flat",
+  "hex_wrap",
+  "hex_ice_wall",
+];
+
+export function isWorldShapeId(v: unknown): v is WorldShapeId {
+  return typeof v === "string" && (WORLD_SHAPE_IDS as readonly string[]).includes(v);
+}
+
 export interface MapSizePreset {
   readonly id: MapSizeId;
   readonly label: string;
@@ -39,6 +87,8 @@ export interface MapSizePreset {
   /** Always even to support flat-top odd-q cylindrical X-wrap cleanly. */
   readonly width: number;
   readonly height: number;
+  /** Radius R for hexagonal world shapes (bounding grid is (2R+1)x(2R+1), 3R^2+3R+1 hexes). */
+  readonly hexRadius: number;
   readonly recommendedPlayers: number;
 }
 
@@ -49,6 +99,7 @@ export const MAP_SIZE_PRESETS: Record<MapSizeId, MapSizePreset> = {
     shortLabel: "Small",
     width: 32,
     height: 22,
+    hexRadius: 14,
     recommendedPlayers: 4,
   },
   medium: {
@@ -57,6 +108,7 @@ export const MAP_SIZE_PRESETS: Record<MapSizeId, MapSizePreset> = {
     shortLabel: "Medium",
     width: 48,
     height: 32,
+    hexRadius: 21,
     recommendedPlayers: 6,
   },
   large: {
@@ -65,6 +117,7 @@ export const MAP_SIZE_PRESETS: Record<MapSizeId, MapSizePreset> = {
     shortLabel: "Large",
     width: 64,
     height: 42,
+    hexRadius: 28,
     recommendedPlayers: 8,
   },
   huge: {
@@ -73,9 +126,41 @@ export const MAP_SIZE_PRESETS: Record<MapSizeId, MapSizePreset> = {
     shortLabel: "Huge",
     width: 80,
     height: 52,
+    hexRadius: 35,
     recommendedPlayers: 8,
   },
 };
+
+export function getMapDimensionsForShape(
+  sizeId: MapSizeId,
+  shape: WorldShapeId,
+): {
+  readonly width: number;
+  readonly height: number;
+  readonly wrapX: boolean;
+  readonly wrapY: boolean;
+  readonly hexRadius?: number;
+  readonly hexWrap?: boolean;
+} {
+  const preset = MAP_SIZE_PRESETS[sizeId];
+  if (shape === "hex_wrap" || shape === "hex_ice_wall") {
+    const side = preset.hexRadius * 2 + 1;
+    return {
+      width: side,
+      height: side,
+      wrapX: false,
+      wrapY: false,
+      hexRadius: preset.hexRadius,
+      hexWrap: shape === "hex_wrap",
+    };
+  }
+  return {
+    width: preset.width,
+    height: preset.height,
+    wrapX: shape === "cylindrical",
+    wrapY: false,
+  };
+}
 
 export interface MapScriptMeta {
   readonly id: MapScriptId;
@@ -150,6 +235,7 @@ export function resolveMapGenParams(partial?: Partial<MapGenParams>): MapGenPara
   if (!partial) return { ...DEFAULT_MAPGEN_PARAMS };
   return {
     script: partial.script ?? DEFAULT_MAPGEN_PARAMS.script,
+    worldShape: isWorldShapeId(partial.worldShape) ? partial.worldShape : DEFAULT_MAPGEN_PARAMS.worldShape,
     worldAge: partial.worldAge ?? DEFAULT_MAPGEN_PARAMS.worldAge,
     temperature: partial.temperature ?? DEFAULT_MAPGEN_PARAMS.temperature,
     rainfall: partial.rainfall ?? DEFAULT_MAPGEN_PARAMS.rainfall,

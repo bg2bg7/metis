@@ -55,7 +55,7 @@ export type TileExtraId =
   | "buoy"
   | "pollution"
   | "fallout"
-  | "hut";
+  | "barb_camp";
 
 export const FORTRESS_TECH_REQ: TechId = "construction";
 export const FORTRESS_BUILD_TURNS = 3;
@@ -172,12 +172,12 @@ export const TILE_EXTRAS: Record<TileExtraId, TileExtraDef> = {
     buildTurns: 3,
     defenseBonusPct: 0,
   },
-  hut: {
-    id: "hut",
-    name: "Minor Tribe Village",
+  barb_camp: {
+    id: "barb_camp",
+    name: "Barbarian Camp",
     techReq: null,
     buildTurns: 0,
-    defenseBonusPct: 0,
+    defenseBonusPct: 25,
     landOnly: true,
   },
 };

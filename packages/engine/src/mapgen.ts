@@ -15,9 +15,9 @@ import {
 import { recordTurnSnapshot } from "./analytics";
 import { checkFirstContacts } from "./diplomacy";
 import { generateMap } from "./mapgen/pipeline";
-import type { GameConfig, GameState, PlayerState, UnitState } from "./state";
+import { resolveTopologyFromConfig, type GameConfig, type GameState, type PlayerState, type UnitState } from "./state";
 import { createEmptyVision, recomputePlayerVision } from "./visibility";
-import { createEmptySpaceship, ensureBarbarianPlayer, seedGoodyHuts } from "./world-systems";
+import { createEmptySpaceship, ensureBarbarianPlayer } from "./world-systems";
 
 export interface PlayerSetup {
   readonly id: number;
@@ -29,12 +29,7 @@ export interface PlayerSetup {
 
 export function createGameState(config: GameConfig, playerSetups: readonly PlayerSetup[]): GameState {
   const rng = new SeededRng(config.seed);
-  const topology: MapTopology = {
-    width: config.width,
-    height: config.height,
-    wrapX: config.wrapX,
-    wrapY: config.wrapY,
-  };
+  const topology: MapTopology = resolveTopologyFromConfig(config);
 
   const { tiles, startPositions } = generateMap(config, topology, playerSetups.length, rng);
 
@@ -130,13 +125,12 @@ export function createGameState(config: GameConfig, playerSetups: readonly Playe
     players.set(player.id, player);
     playerOrder.push(player.id);
 
-    // Default start: 2 Settlers + 1 Worker + 2 Warriors + 1 Explorer (+ optional Emperor AI defender)
+    // Default start: 2 Settlers + 1 Worker + 2 Warriors (+ optional Emperor AI defender)
     spawnUnit(player.id, "settlers", start);
     spawnUnit(player.id, "settlers", start);
     spawnUnit(player.id, "workers", start);
     spawnUnit(player.id, "warriors", start);
     spawnUnit(player.id, "warriors", start);
-    spawnUnit(player.id, "explorer", start);
     if (setup.isBot && diffPreset.aiExtraStartingWarriors > 0) {
       for (let w = 0; w < diffPreset.aiExtraStartingWarriors; w++) {
         spawnUnit(player.id, "warriors", start);
@@ -174,9 +168,6 @@ export function createGameState(config: GameConfig, playerSetups: readonly Playe
 
   if (config.barbarians !== false) {
     ensureBarbarianPlayer(state);
-  }
-  if (config.goodyHuts !== false) {
-    seedGoodyHuts(state, startPositions);
   }
 
   for (const playerId of playerOrder) {

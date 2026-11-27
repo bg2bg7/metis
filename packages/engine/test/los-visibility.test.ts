@@ -13,7 +13,6 @@ function makeFlatTestState(width = 16, height = 12) {
       turnMode: "wego",
       maxTurns: 50,
       barbarians: false,
-      goodyHuts: false,
     },
     [
       { id: 1, name: "P1", isBot: false },

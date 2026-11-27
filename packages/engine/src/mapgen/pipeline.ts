@@ -3,6 +3,9 @@ import {
   hexNeighbors,
   hexSpiral,
   hexToIndex,
+  hexWorldCenterAxial,
+  isInsideHexWorld,
+  offsetToAxial,
   resolveMapGenParams,
   RESOURCES,
   SeededRng,
@@ -170,6 +173,38 @@ function generateMapOnce(
   const isLand = new Uint8Array(count);
   const landHeight = new Float64Array(count);
   const relief = new Float64Array(count);
+  const hexR = topology.hexRadius ?? 0;
+  const isHexWorld = hexR > 0;
+  const isHexIceWall = isHexWorld && !topology.hexWrap;
+  const isHexWrap = isHexWorld && Boolean(topology.hexWrap);
+  const hexCenter = isHexWorld ? hexWorldCenterAxial(hexR) : null;
+  const outsideHex = new Uint8Array(count);
+  const iceWallMask = new Uint8Array(count);
+  const iceWallNoise = isHexIceWall ? new GradientNoise3D(rng) : null;
+
+  if (isHexWorld && hexCenter) {
+    for (let row = 0; row < height; row++) {
+      for (let col = 0; col < width; col++) {
+        const idx = row * width + col;
+        if (!isInsideHexWorld({ col, row }, topology)) {
+          outsideHex[idx] = 1;
+          continue;
+        }
+        if (isHexIceWall && iceWallNoise) {
+          const ax = offsetToAxial({ col, row });
+          const dq = ax.q - hexCenter.q;
+          const dr = ax.r - hexCenter.r;
+          const dist = (Math.abs(dq) + Math.abs(dr) + Math.abs(-dq - dr)) / 2;
+          if (dist >= hexR) {
+            iceWallMask[idx] = 1;
+          } else if (dist === hexR - 1) {
+            const n = iceWallNoise.fbm((col + 0.5) / width, (row + 0.5) / height, 6.0, 6.0, false, 2, 2.0, 0.5, 9.1);
+            if (n > 0.62) iceWallMask[idx] = 1;
+          }
+        }
+      }
+    }
+  }
 
   // Measure actual land elevation & ridge dynamic range so every script (including Lakes)
   // utilizes the full [0, 1] relief range for hills and mountains instead of compressing them.
@@ -177,6 +212,7 @@ function generateMapOnce(
   let minLandRidge = Number.POSITIVE_INFINITY;
   let maxLandRidge = Number.NEGATIVE_INFINITY;
   for (let i = 0; i < count; i++) {
+    if (outsideHex[i] || iceWallMask[i]) continue;
     if (elevation[i]! >= seaLevel) {
       isLand[i] = 1;
       if (elevation[i]! > maxLandElev) maxLandElev = elevation[i]!;
@@ -211,15 +247,19 @@ function generateMapOnce(
     const idx = Math.max(0, Math.min(landReliefs.length - 1, Math.floor(landReliefs.length * q)));
     return landReliefs[idx]!;
   };
-  const mtnQuantile = params.worldAge === "young" ? 0.93 : params.worldAge === "old" ? 0.975 : 0.955;
-  const hillQuantile = params.worldAge === "young" ? 0.76 : params.worldAge === "old" ? 0.88 : 0.82;
+  // World Age quantiles (shifted so previous Old is now Normal; fewer mountains & hills overall)
+  const mtnQuantile = params.worldAge === "young" ? 0.955 : params.worldAge === "old" ? 0.985 : 0.975;
+  const hillQuantile = params.worldAge === "young" ? 0.82 : params.worldAge === "old" ? 0.92 : 0.88;
   const mountainThresh = quantile(mtnQuantile);
   const hillThresh = quantile(hillQuantile);
   if (trace) {
     const ls = new Uint8Array(count);
     const landIdx = TERRAIN_INDEX.get("plains") ?? 0;
     const seaIdx = TERRAIN_INDEX.get("ocean") ?? 0;
-    for (let i = 0; i < count; i++) ls[i] = isLand[i] ? landIdx : seaIdx;
+    const voidIdx = TERRAIN_INDEX.get("inaccessible") ?? 0;
+    for (let i = 0; i < count; i++) {
+      ls[i] = outsideHex[i] || iceWallMask[i] ? voidIdx : isLand[i] ? landIdx : seaIdx;
+    }
     trace.stage({ id: "land_sea", label: "Land / Sea", terrain: ls });
   }
 
@@ -231,17 +271,36 @@ function generateMapOnce(
 
   const tempShift =
     params.temperature === "cold" ? -0.14 : params.temperature === "hot" ? 0.14 : 0;
+  // Rainfall shifted so previous Wet (+0.15) is now the Normal baseline
   const rainShift =
-    params.rainfall === "arid" ? -0.15 : params.rainfall === "wet" ? 0.15 : 0;
+    params.rainfall === "arid" ? 0.0 : params.rainfall === "wet" ? 0.28 : 0.15;
 
   const temperature = new Float64Array(count);
+  const latField = new Float64Array(count);
   for (let row = 0; row < height; row++) {
     const ny = (row + 0.5) / height;
-    const lat = Math.abs(ny * 2 - 1); // 0 at equator, 1 at poles
-    const baseTemp = 1 - Math.pow(lat, 1.35);
+    const rectLat = Math.abs(ny * 2 - 1); // 0 at equator, 1 at poles
     for (let col = 0; col < width; col++) {
       const nx = (col + 0.5) / width;
       const idx = row * width + col;
+      let lat = rectLat;
+      let baseTemp: number;
+      if (isHexIceWall && hexCenter) {
+        const ax = offsetToAxial({ col, row });
+        const dq = ax.q - hexCenter.q;
+        const dr = ax.r - hexCenter.r;
+        const dist = (Math.abs(dq) + Math.abs(dr) + Math.abs(-dq - dr)) / 2;
+        lat = Math.min(1, dist / Math.max(1, hexR));
+        baseTemp = 1 - Math.pow(lat, 1.45);
+      } else if (isHexWrap) {
+        // Seamless climate across all 6 wrapping directions (no polar seam)
+        lat = 0.35;
+        const macroClimate = tempNoise.fbm(nx, ny, 2.2, 2.2, false, 3, 2.0, 0.5, 6.7);
+        baseTemp = 0.28 + macroClimate * 0.62;
+      } else {
+        baseTemp = 1 - Math.pow(lat, 1.35);
+      }
+      latField[idx] = lat;
       const n = (tempNoise.fbm(nx, ny, 4.0, 3.0, wrapX, 3, 2.0, 0.5, 1.9) - 0.5) * 0.16;
       const lapse = isLand[idx] ? relief[idx]! * 0.14 : 0;
       temperature[idx] = Math.max(0, Math.min(1, baseTemp + tempShift + n - lapse));
@@ -305,20 +364,21 @@ function generateMapOnce(
   // Build initial TileState array from (isLand, relief, temperature, moisture)
   const tiles: TileState[] = new Array(count);
   for (let row = 0; row < height; row++) {
-    const ny = (row + 0.5) / height;
-    const lat = Math.abs(ny * 2 - 1);
     for (let col = 0; col < width; col++) {
       const idx = row * width + col;
-      const terrain = chooseBiomeTerrain(
-        isLand[idx] === 1,
-        landHeight[idx]!,
-        relief[idx]!,
-        temperature[idx]!,
-        moisture[idx]!,
-        lat,
-        mountainThresh,
-        hillThresh,
-      );
+      const terrain: TerrainId =
+        outsideHex[idx] || iceWallMask[idx]
+          ? "inaccessible"
+          : chooseBiomeTerrain(
+              isLand[idx] === 1,
+              landHeight[idx]!,
+              relief[idx]!,
+              temperature[idx]!,
+              moisture[idx]!,
+              latField[idx]!,
+              mountainThresh,
+              hillThresh,
+            );
       tiles[idx] = {
         col,
         row,
@@ -407,7 +467,7 @@ function chooseBiomeTerrain(
   if (temp < 0.32) {
     if (rel >= mountainThresh) return "mountains";
     if (rel >= hillThresh + 0.04) return "hills";
-    if (moist > 0.58 && temp > 0.22) return "forest";
+    if (moist > 0.72 && temp > 0.22) return "forest";
     return "tundra";
   }
 
@@ -419,16 +479,16 @@ function chooseBiomeTerrain(
   if (temp > 0.75) {
     if (moist < 0.34) return "desert";
     if (moist < 0.48) return "plains";
-    if (moist > 0.76 && landH < 0.24) return "swamp";
-    if (moist > 0.62) return "jungle";
+    if (moist > 0.84 && landH < 0.24) return "swamp";
+    if (moist > 0.78) return "jungle";
     return "grassland";
   }
 
   // Temperate zone
   if (moist < 0.23) return "desert";
   if (moist < 0.41) return "plains";
-  if (moist > 0.78 && landH < 0.22) return "swamp";
-  if (moist > 0.51) return "forest";
+  if (moist > 0.86 && landH < 0.22) return "swamp";
+  if (moist > 0.69) return "forest";
   return "grassland";
 }
 
@@ -472,7 +532,7 @@ function sculptTerrainVariety(
   rng: SeededRng,
 ): void {
   ensureMountainRanges(tiles, relief, topology, rng);
-  breakLargeForestBlobs(tiles, topology, rng, 10);
+  breakLargeForestBlobs(tiles, topology, rng, 8);
   breakLargeOpenSpaces(tiles, moisture, topology, rng, 22);
 }
 
@@ -484,7 +544,7 @@ function ensureMountainRanges(
 ): void {
   let landCount = 0;
   for (const t of tiles) {
-    if (!TERRAINS[t.terrain].isWater) landCount++;
+    if (!TERRAINS[t.terrain].isWater && !TERRAINS[t.terrain].isImpassable) landCount++;
   }
   const minRanges = landCount >= 300 ? 3 : landCount >= 120 ? 2 : 1;
   const existingRanges = findConnectedComponents(tiles, topology, (t) => t.terrain === "mountains").filter(
@@ -501,7 +561,7 @@ function ensureMountainRanges(
   const candidates: Array<{ idx: number; score: number }> = [];
   for (let i = 0; i < tiles.length; i++) {
     const t = tiles[i]!;
-    if (TERRAINS[t.terrain].isWater || t.terrain === "glacier" || t.terrain === "mountains") continue;
+    if (TERRAINS[t.terrain].isWater || TERRAINS[t.terrain].isImpassable || t.terrain === "glacier" || t.terrain === "mountains") continue;
     if (t.row <= 1 || t.row >= topology.height - 2) continue;
     const landNeighbors = hexNeighbors(t, topology).filter(
       (n) => !TERRAINS[tiles[hexToIndex(n, topology)]!.terrain].isWater,
@@ -731,7 +791,7 @@ function classifyWaterBodies(
       if (tiles[i]!.terrain !== "ocean") continue;
       for (const n of hexNeighbors(tiles[i]!, topology)) {
         const nt = tiles[hexToIndex(n, topology)]!;
-        if (!TERRAINS[nt.terrain].isWater) {
+        if (!TERRAINS[nt.terrain].isWater && !TERRAINS[nt.terrain].isImpassable) {
           nearLand[i] = 1;
           break;
         }
@@ -1351,7 +1411,7 @@ function evaluateMapViability(
 ): { viable: boolean; score: number } {
   let landCount = 0;
   for (const t of tiles) {
-    if (!TERRAINS[t.terrain].isWater) landCount++;
+    if (!TERRAINS[t.terrain].isWater && !TERRAINS[t.terrain].isImpassable) landCount++;
   }
   const minRanges = landCount >= 300 ? 3 : landCount >= 120 ? 2 : 1;
   const mountainRanges = findConnectedComponents(tiles, topology, (t) => t.terrain === "mountains").filter(

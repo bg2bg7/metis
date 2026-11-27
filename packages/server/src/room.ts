@@ -423,10 +423,17 @@ export class GameRoom {
       case "spaceship_part_built":
       case "barbarian_ransom":
         return ev.playerId === playerId;
-      case "hut_entered": {
+      case "barbarian_camp_cleared": {
         if (ev.playerId === playerId) return true;
         const p = this.state.players.get(playerId);
         const idx = ev.coord.row * this.state.topology.width + ev.coord.col;
+        return (p?.vision.levels[idx] ?? 0) === 2;
+      }
+      case "tile_pillaged": {
+        const idx = ev.coord.row * this.state.topology.width + ev.coord.col;
+        const tile = this.state.tiles[idx];
+        if (tile?.ownerId === playerId) return true;
+        const p = this.state.players.get(playerId);
         return (p?.vision.levels[idx] ?? 0) === 2;
       }
       case "city_disaster": {
@@ -512,6 +519,7 @@ export class GameRoom {
       case "tile_improved":
       case "terrain_transformed":
       case "tile_polluted":
+      case "barbarian_camp_spawned":
       case "barbarian_uprising": {
         const p = this.state.players.get(playerId);
         const idx = ev.coord.row * this.state.topology.width + ev.coord.col;

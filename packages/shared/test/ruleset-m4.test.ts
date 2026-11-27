@@ -15,7 +15,7 @@ import {
 
 describe("Milestone 4 civ2civ3 complete ruleset tables", () => {
   test("defines all 57 civ2civ3 units and all 73 buildings/wonders", () => {
-    expect(ALL_UNIT_IDS.length).toBe(57);
+    expect(ALL_UNIT_IDS.length).toBe(61);
     expect(ALL_BUILDING_IDS.length).toBe(73);
     expect(Object.keys(TILE_EXTRAS).length).toBe(13);
 

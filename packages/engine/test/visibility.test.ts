@@ -49,18 +49,18 @@ describe("fog of war & PlayerView isolation", () => {
       [{ id: 1, name: "Solo", isBot: false }],
     );
 
-    const explorer = [...state.units.values()].find((u) => u.type === "explorer")!;
+    const scout = [...state.units.values()].find((u) => u.type === "warriors")!;
     for (const u of [...state.units.values()]) {
-      if (u.id !== explorer.id) state.units.delete(u.id);
+      if (u.id !== scout.id) state.units.delete(u.id);
     }
 
-    const landNeighbor = hexNeighbors(explorer, state.topology).find(
+    const landNeighbor = hexNeighbors(scout, state.topology).find(
       (n) => !TERRAINS[state.tiles[hexToIndex(n, state.topology)]!.terrain].isWater,
     );
     expect(landNeighbor).toBeDefined();
 
     const draft = new OrderDraft(state.turn);
-    draft.setUnitOrder({ unitId: explorer.id, path: [landNeighbor!] });
+    draft.setUnitOrder({ unitId: scout.id, path: [landNeighbor!] });
     resolveTurn(state, new Map([[1, draft.toTurnOrders()]]));
 
     const view = buildPlayerView(state, 1);

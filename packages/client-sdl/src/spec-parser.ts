@@ -133,6 +133,8 @@ export const HEXEMPLIO_SPEC_FILES: readonly string[] = [
   "hexemplio/grid.spec",
   "hexemplio/embellishments.spec",
   "amplio2/units.spec",
+  "amplio2/animals.spec",
+  "amplio2/extra_units.spec",
 ];
 
 export function loadHexemplioSpecs(assetsRoot: string): Map<string, SpriteRect> {

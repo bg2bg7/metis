@@ -4,8 +4,56 @@
  * Verified against `/usr/share/freeciv/civ2civ3/game.ruleset`, `buildings.ruleset`, and `effects.ruleset`.
  */
 
+import type { DifficultyId } from "./difficulty";
+
 export const BARBARIAN_PLAYER_ID = 0;
 export const BARBARIAN_RANSOM_GOLD = 150;
+
+/** Early-game Wild Animal & Barbarian Camp rules (Milestone 18: Civ 4 / Civ 5 hybrid). */
+export const ANIMAL_SPAWN_START_TURN = 2;
+export const ANIMAL_SPAWN_END_TURN = 17;
+export const BARBARIAN_CAMP_START_TURN = 18;
+export const BARBARIAN_CAMP_MIN_SPACING = 5;
+export const BARBARIAN_CAMP_MIN_CITY_DIST = 4;
+
+export interface BarbarianDifficultyTuning {
+  readonly animalDensityDivisor: number;
+  readonly campDensityDivisor: number;
+  readonly campSpawnInterval: number;
+  readonly maxUnitsPerCamp: number;
+}
+
+export function getBarbarianDifficultyTuning(difficulty: DifficultyId = "prince"): BarbarianDifficultyTuning {
+  if (difficulty === "chieftain") {
+    return {
+      animalDensityDivisor: 38,
+      campDensityDivisor: 85,
+      campSpawnInterval: 9,
+      maxUnitsPerCamp: 2,
+    };
+  }
+  if (difficulty === "monarch" || difficulty === "emperor") {
+    return {
+      animalDensityDivisor: 26,
+      campDensityDivisor: 60,
+      campSpawnInterval: 6,
+      maxUnitsPerCamp: 3,
+    };
+  }
+  return {
+    animalDensityDivisor: 28,
+    campDensityDivisor: 65,
+    campSpawnInterval: 7,
+    maxUnitsPerCamp: 3,
+  };
+}
+
+/** Era-scaled gold bounty awarded when conquering a Barbarian Camp. */
+export function getBarbarianCampBounty(maxKnownTechCount: number): number {
+  if (maxKnownTechCount >= 45) return 150;
+  if (maxKnownTechCount >= 18) return 100;
+  return 75;
+}
 
 export const CULTURE_VICTORY_MIN_POINTS = 12000;
 export const CULTURE_VICTORY_LEAD_PCT = 50;
@@ -27,17 +75,6 @@ export type CityDisasterKind =
   | "industrial_accident"
   | "nuclear_accident"
   | "plague";
-
-export type GoodyHutOutcome =
-  | "gold"
-  | "tech"
-  | "mercenary"
-  | "city"
-  | "settlers"
-  | "map"
-  | "barbarians"
-  | "abandoned"
-  | "frightened";
 
 export const SPACESHIP_LIMITS = {
   structurals: 32,

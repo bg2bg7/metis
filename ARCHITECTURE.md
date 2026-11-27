@@ -59,7 +59,7 @@ arete/
 │   ├── hexemplio/                  # Self-contained Freeciv 3.2 GPLv2+ .spec & .png sheets
 │   │   ├── CREDITS.txt
 │   │   ├── hexemplio/              # terrain, water1, forests, hills, mountains, rivers, roads, cities, select, grid, embellishments
-│   │   └── amplio2/                # units.{spec,png}
+│   │   └── amplio2/                # units.{spec,png}, animals.{spec,png}, extra_units.{spec,png}
 │   └── sounds/                     # Self-contained Freeciv 3.2 GPLv2+ stdsounds .ogg SFX + CREDITS.txt
 └── packages/
     ├── shared/src/
@@ -96,7 +96,7 @@ arete/
     │   ├── orders.ts               # Serializable TurnOrders, OrderDraft builder & fog-safe previewTurnOrders()
     │   ├── actions.ts              # Reusable single-action executors (combat, city, worker, diplo, espionage)
     │   ├── automation.ts           # Deterministic fog-safe coordinated Auto-Explore & ruleset-driven Auto-Worker planners
-    │   ├── world-systems.ts        # Space Race, All 5 Victory Modes, Pollution/Climate, Huts, Barbarians & Disasters
+    │   ├── world-systems.ts        # Space Race, All 5 Victory Modes, Pollution/Climate, Wild Animals, Barbarian Camps & Disasters
     │   ├── resolution.ts           # Deterministic 7-phase WeGo resolveTurn() with interleaved movement + Phase 6b Barbarians
     │   ├── serialization.ts        # Versioned .arete-save.json full-state serialization & hash integrity verification
     │   └── replay.ts               # Versioned .arete-replay.json ReplayRecorder, verifyReplayLog() & keyframed ReplaySession

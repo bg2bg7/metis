@@ -439,10 +439,19 @@ export function chooseCityProductionDynamic(
     return { kind: "unit", id: bestDefender };
   }
 
-  // 2. Frontier city under immediate enemy threat builds defender
+  // 2. Frontier city under immediate enemy threat (or early barbarian/animal pressure) builds defender
   const immediateThreat = enemyUnits.some((e) => hexDistance(city, e, view.topology) <= 3);
   if (immediateThreat && garrisonHere.length < 2) {
     return { kind: "unit", id: bestDefender };
+  }
+  if (view.turn <= 35 && garrisonHere.length < 2) {
+    const earlyPressure = enemyUnits.some((e) => hexDistance(city, e, view.topology) <= 6);
+    const totalMil = ownUnits.filter(
+      (u) => UNIT_TYPES[u.type].attack > 0 && !UNIT_TYPES[u.type].canFoundCity,
+    ).length;
+    if (earlyPressure && totalMil < ownCities.length + 2) {
+      return { kind: "unit", id: bestAttacker };
+    }
   }
 
   // 2b. Production commitment inertia: avoid thrashing mid-build once >= 25% shields are invested
@@ -821,8 +830,26 @@ export function planCivilianAndAutomationUnits(
 
     if (unit.movesLeft <= 0 || unit.workerTask) continue;
 
-    // 3. Settlers -> found city at best scored site (or explore if none visible yet)
+    // 3. Settlers -> retreat from nearby animals/barbarians if unescorted, else found city at best scored site
     if (def.canFoundCity) {
+      const hasEscort = ownUnits.some(
+        (o) => o.id !== unit.id && o.col === here.col && o.row === here.row && UNIT_TYPES[o.type].defense >= 1 && !UNIT_TYPES[o.type].canFoundCity,
+      );
+      const nearThreat = enemyUnits.some((e) => hexDistance(here, e, view.topology) <= 2);
+      const hereTile = view.tiles[hexToIndex(here, view.topology)];
+      if (nearThreat && !hasEscort && hereTile?.ownerId !== view.self.id && ownCities.length > 0) {
+        const safeCity = [...ownCities].sort(
+          (a, b) => hexDistance(here, a, view.topology) - hexDistance(here, b, view.topology),
+        )[0];
+        if (safeCity && (safeCity.col !== here.col || safeCity.row !== here.row)) {
+          const flee = pathSafe(unit, { col: safeCity.col, row: safeCity.row });
+          if (flee && flee.length > 0) {
+            draft.setUnitOrder({ unitId: unit.id, path: flee });
+            orderedUnits.add(unit.id);
+            continue;
+          }
+        }
+      }
       const hereScore = scoreCitySiteDynamic(view, here, plannedCitySites);
       const mustFoundCapital = ownCities.length === 0 && hereScore > 0;
       const threshold = ownCities.length < 4 ? 20 : 26;

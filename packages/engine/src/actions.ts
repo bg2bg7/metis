@@ -30,7 +30,7 @@ import {
   type TechId,
 } from "@arete/shared";
 import { getCultureExpandableTileIndices, recomputeBorders } from "./borders";
-import { destroyPlayerSpaceship, ensureCityCenterInfra, evaluateVictoryConditions, resolveGoodyHutEntry } from "./world-systems";
+import { destroyPlayerSpaceship, ensureCityCenterInfra, evaluateVictoryConditions, resolveBarbarianCampCapture } from "./world-systems";
 import {
   assignCityWorkers,
   canFoundCityAt,
@@ -272,8 +272,8 @@ export function execMoveUnit(
   }
 
   events.push({ type: "unit_moved", unitId: unit.id, from, to });
-  if (toTile.extras.has("hut")) {
-    resolveGoodyHutEntry(state, unit, events);
+  if (toTile.extras.has("barb_camp")) {
+    resolveBarbarianCampCapture(state, unit, events);
   }
   return { ok: true };
 }
@@ -378,8 +378,8 @@ export function execAttackUnit(
           targetTile.fortressOwnerId = playerId;
           recomputeBorders(state);
         }
-        if (targetTile.extras.has("hut")) {
-          resolveGoodyHutEntry(state, attacker, events);
+        if (targetTile.extras.has("barb_camp")) {
+          resolveBarbarianCampCapture(state, attacker, events);
         }
       }
     }
@@ -704,8 +704,8 @@ export function execParadropUnit(
   unit.paradroppedThisTurn = true;
 
   events.push({ type: "unit_paradropped", unitId: unit.id, from, to });
-  if (toTile.extras.has("hut")) {
-    resolveGoodyHutEntry(state, unit, events);
+  if (toTile.extras.has("barb_camp")) {
+    resolveBarbarianCampCapture(state, unit, events);
   }
   return { ok: true };
 }

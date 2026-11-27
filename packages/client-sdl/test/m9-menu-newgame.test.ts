@@ -64,7 +64,6 @@ describe("Milestone 9 — Main Menu, New Game Setup & Options Return-to-Menu", (
     lobby.handleHit({ kind: "resources", value: "abundant" });
     lobby.handleHit({ kind: "start_balance", value: "legendary" });
     lobby.handleHit({ kind: "toggle_barbarians" });
-    lobby.handleHit({ kind: "toggle_goody_huts" });
     lobby.handleHit({ kind: "cycle_max_turns" });
 
     const action = lobby.buildLaunchAction();
@@ -76,10 +75,10 @@ describe("Milestone 9 — Main Menu, New Game Setup & Options Return-to-Menu", (
       expect(action.width).toBe(MAP_SIZE_PRESETS.large.width);
       expect(action.height).toBe(MAP_SIZE_PRESETS.large.height);
       expect(action.barbarians).toBe(false);
-      expect(action.goodyHuts).toBe(false);
       expect(action.maxTurns).toBe(400);
       expect(action.mapGen).toEqual({
         script: "lakes",
+        worldShape: "cylindrical",
         worldAge: "young",
         temperature: "cold",
         rainfall: "wet",

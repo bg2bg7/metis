@@ -278,11 +278,11 @@ export function updateWarPlan(
     };
   }
 
-  // Personality-scaled war thresholds (balanced ±20-35% competitive range)
-  const keepRatio = Math.max(0.95, 1.05 - ((agg - 50) / 50) * 0.12);
-  const startRatio = Math.max(1.02, 1.25 - ((agg - 50) / 50) * 0.22);
-  const minTurn = Math.max(8, 15 - Math.round(((agg - 50) / 50) * 5));
-  const minCities = agg >= 80 ? 2 : 3;
+  // Personality-scaled war thresholds (Milestone 18: sharper early-game aggression & territory contest)
+  const keepRatio = Math.max(0.92, 1.02 - ((agg - 50) / 50) * 0.12);
+  const startRatio = Math.max(0.98, 1.18 - ((agg - 50) / 50) * 0.22);
+  const minTurn = Math.max(6, 10 - Math.round(((agg - 50) / 50) * 4));
+  const minCities = agg >= 60 ? 2 : 3;
 
   // 2. If currently mobilizing against a target, validate or cancel
   if (currentPlan && currentPlan.phase === "mobilize") {
@@ -313,7 +313,7 @@ export function updateWarPlan(
   const landMilitary = ownUnits.filter(
     (u) => isLandClass(UNIT_TYPES[u.type].unitClass) && UNIT_TYPES[u.type].attack > 0 && !UNIT_TYPES[u.type].canFoundCity,
   );
-  const minMil = Math.max(2, ownCities.length + (agg >= 75 ? 1 : 2));
+  const minMil = Math.max(2, ownCities.length + (agg >= 60 ? 0 : 1));
   if (landMilitary.length < minMil) return null;
 
   const candidates = neighbors

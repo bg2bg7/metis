@@ -66,9 +66,11 @@ export function getDefensePower(
     }
   }
 
-  // Fortress or Airbase defense bonus (+50% in civ2civ3)
+  // Fortress or Airbase defense bonus (+50% in civ2civ3); Barbarian Camp palisade (+25%)
   if (tile.extras.has("fortress") || tile.extras.has("airbase")) {
     power *= 1 + FORTRESS_DEFENSE_BONUS_PCT / 100;
+  } else if (tile.extras.has("barb_camp")) {
+    power *= 1.25;
   }
 
   // Pikemen 2x defense vs mounted units

@@ -153,6 +153,20 @@ export function formatGameEvent(ev: GameEvent, view: PlayerView, id: number): Ev
         ...(coord ? { coord } : {}),
       };
     }
+    case "wonder_race_lost": {
+      const city = view.cities.find((c) => c.id === ev.cityId);
+      const nextName =
+        ev.newProduction.kind === "building"
+          ? BUILDINGS[ev.newProduction.id].name
+          : UNIT_TYPES[ev.newProduction.id].name;
+      return {
+        id,
+        turn,
+        category: "city",
+        text: `${city?.name ?? `City #${ev.cityId}`} lost ${BUILDINGS[ev.buildingId].name} — pivoted to ${nextName}`,
+        ...(city ? { coord: { col: city.col, row: city.row } } : {}),
+      };
+    }
     case "tech_researched":
       return {
         id,

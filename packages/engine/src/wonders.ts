@@ -3,6 +3,7 @@
  */
 
 import {
+  ALL_BUILDING_IDS,
   BUILDINGS,
   getAvailableTechs,
   getUpgradeTarget,
@@ -317,10 +318,53 @@ export function onWonderCompleted(
     }
   }
 
-  // Clear other cities producing this now-claimed Great Wonder
+  // Pivot other cities producing this now-claimed Great Wonder without losing their wonder category/shields
   for (const otherCity of state.cities.values()) {
     if (otherCity.id !== city.id && otherCity.production.kind === "building" && otherCity.production.id === buildingId) {
-      otherCity.production = { kind: "unit", id: "warriors" };
+      const otherOwner = state.players.get(otherCity.ownerId);
+      let nextProd: { kind: "building"; id: BuildingId } | null = null;
+
+      if (otherOwner) {
+        // 1. Prefer the first valid queued Great Wonder in buildQueue
+        const qIdx = otherCity.buildQueue.findIndex(
+          (q) =>
+            q.kind === "building" &&
+            BUILDINGS[q.id].isGreatWonder &&
+            canBuildBuildingInCity(state, otherCity, otherOwner, q.id).ok,
+        );
+        if (qIdx !== -1) {
+          const picked = otherCity.buildQueue.splice(qIdx, 1)[0]!;
+          if (picked.kind === "building") nextProd = { kind: "building", id: picked.id };
+        }
+
+        // 2. Otherwise pick the highest-cost buildable Great Wonder so shields stay in the "wonder" category
+        if (!nextProd) {
+          let bestAlt: BuildingId | null = null;
+          let bestCost = -1;
+          for (const candId of ALL_BUILDING_IDS) {
+            const candDef = BUILDINGS[candId];
+            if (!candDef.isGreatWonder || candId === buildingId) continue;
+            if (!canBuildBuildingInCity(state, otherCity, otherOwner, candId).ok) continue;
+            if (candDef.buildCost > bestCost) {
+              bestCost = candDef.buildCost;
+              bestAlt = candId;
+            }
+          }
+          if (bestAlt) {
+            nextProd = { kind: "building", id: bestAlt };
+          }
+        }
+      }
+
+      // 3. Fallback to Coinage (capitalization) if no other Great Wonder is unlocked (never auto-building a Warrior)
+      otherCity.production = nextProd ?? { kind: "building", id: "capitalization" };
+      events.push({
+        type: "wonder_race_lost",
+        buildingId,
+        cityId: otherCity.id,
+        ownerId: otherCity.ownerId,
+        newProduction: otherCity.production,
+      });
     }
   }
 }

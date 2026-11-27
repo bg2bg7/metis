@@ -645,6 +645,7 @@ export type GameEvent =
   | { readonly type: "unit_upgraded"; readonly unitId: number; readonly ownerId: number; readonly fromType: UnitTypeId; readonly toType: UnitTypeId; readonly costGold: number }
   | { readonly type: "production_bought"; readonly cityId: number; readonly ownerId: number; readonly target: ProductionTarget; readonly costGold: number }
   | { readonly type: "wonder_built"; readonly buildingId: BuildingId; readonly cityId: number; readonly ownerId: number }
+  | { readonly type: "wonder_race_lost"; readonly buildingId: BuildingId; readonly cityId: number; readonly ownerId: number; readonly newProduction: ProductionTarget }
   | { readonly type: "unit_loaded"; readonly unitId: number; readonly transportId: number }
   | { readonly type: "unit_unloaded"; readonly unitId: number; readonly transportId: number; readonly to: HexCoord }
   | { readonly type: "unit_paradropped"; readonly unitId: number; readonly from: HexCoord; readonly to: HexCoord }

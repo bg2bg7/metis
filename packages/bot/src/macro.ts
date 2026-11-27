@@ -762,12 +762,26 @@ export function chooseCityProductionDynamic(
     return { kind: "building", id: bestBuilding };
   }
 
-  // Fallback: prefer Capitalization when at unit cap or running a deficit (avoid bankrupting upkeep), else best attacker
+  // Fallback: prefer Capitalization when at unit cap, running a deficit, or peaceful without deficit;
+  // otherwise rotate into under-represented raiders/siege before building more line attackers.
   if (
-    (atUnitCap || treasuryCrisis || view.self.netGoldPerTurn < 0 || !milUnit) &&
+    (atUnitCap || treasuryCrisis || view.self.netGoldPerTurn < 0 || (!milUnit && ctx.posture !== "war" && ctx.posture !== "mobilize")) &&
     canBuildBuildingInView(view, city, ctx.knownTechs, "capitalization", ctx.builtWondersGlobal)
   ) {
     return { kind: "building", id: "capitalization" };
+  }
+  const landMil = ownUnits.filter(
+    (u) => isLandClass(UNIT_TYPES[u.type].unitClass) && !UNIT_TYPES[u.type].canFoundCity && !UNIT_TYPES[u.type].canWorkTiles,
+  );
+  const curRaiders = landMil.filter((u) => UNIT_TYPES[u.type].attack >= 2 && UNIT_TYPES[u.type].moveRate >= 2 && UNIT_TYPES[u.type].bombardRate === 0).length;
+  const curSiege = landMil.filter((u) => UNIT_TYPES[u.type].bombardRate > 0).length;
+  const bestRaider = pickUnitCached("raider");
+  if (bestRaider && curRaiders < Math.max(2, Math.floor(landMil.length * 0.25))) {
+    return { kind: "unit", id: bestRaider };
+  }
+  const bestSiege = pickUnitCached("siege");
+  if (bestSiege && curSiege < Math.max(2, Math.floor(landMil.length * 0.18))) {
+    return { kind: "unit", id: bestSiege };
   }
   return { kind: "unit", id: bestAttacker };
 }
@@ -1053,6 +1067,74 @@ export function planHomeCityRebalancing(
       orderedUnits.add(unit.id);
       if (oldHome) homedCount.set(oldHome.id, Math.max(0, oldCount - 1));
       homedCount.set(curCity.id, curCount + 1);
+    }
+  }
+}
+
+/**
+ * When near or at sustainable unit cap, recycles excess non-veteran low-tier line defenders
+ * sitting idle inside safe core cities (returning 25% base-cost shields) to free upkeep & cap
+ * for modern raiders, siege, and air units.
+ */
+export function planSurplusDefenderRecycling(
+  draft: OrderDraft,
+  view: PlayerView,
+  ownCities: readonly CityView[],
+  cityRoles: ReadonlyMap<number, CityRole>,
+  ownUnits: readonly UnitView[],
+  enemyUnits: readonly UnitView[],
+  orderedUnits: Set<number>,
+  explorerIds?: ReadonlySet<number>,
+): void {
+  if (ownCities.length === 0) return;
+  const govDef = GOVERNMENTS[view.self.government];
+  const isGoldUpkeep = govDef.unitUpkeepType === "gold";
+  const richTreasury = view.self.netGoldPerTurn >= ownCities.length * 2 && view.self.gold >= 150;
+  const perCityAllowance = isGoldUpkeep
+    ? govDef.freeUnits + (richTreasury ? 1.5 : 0.75)
+    : govDef.freeUnits + 2;
+  const maxSustainableUnits = Math.max(8, Math.floor(ownCities.length * perCityAllowance));
+  if (ownUnits.length < Math.floor(maxSustainableUnits * 0.85)) return;
+
+  for (const city of ownCities) {
+    const role = cityRoles.get(city.id) ?? "core";
+    if (role === "frontier") continue;
+    if (enemyUnits.some((e) => hexDistance(city, e, view.topology) <= 4)) continue;
+    const prod = city.ownDetails?.production;
+    if (prod?.kind === "building" && (BUILDINGS[prod.id].isGreatWonder || BUILDINGS[prod.id].isSmallWonder)) {
+      continue;
+    }
+
+    const minGarrison = 1;
+    const defendersHere = ownUnits
+      .filter(
+        (u) =>
+          !orderedUnits.has(u.id) &&
+          !(explorerIds?.has(u.id) ?? false) &&
+          u.transportId === null &&
+          u.col === city.col &&
+          u.row === city.row &&
+          isLandClass(UNIT_TYPES[u.type].unitClass) &&
+          UNIT_TYPES[u.type].moveRate === 1 &&
+          UNIT_TYPES[u.type].bombardRate === 0 &&
+          UNIT_TYPES[u.type].attack > 0 &&
+          UNIT_TYPES[u.type].defense >= 1 &&
+          !UNIT_TYPES[u.type].canFoundCity &&
+          !UNIT_TYPES[u.type].canWorkTiles,
+      )
+      .sort(
+        (a, b) =>
+          a.veteranLevel - b.veteranLevel ||
+          UNIT_TYPES[a.type].defense + UNIT_TYPES[a.type].attack - (UNIT_TYPES[b.type].defense + UNIT_TYPES[b.type].attack) ||
+          a.id - b.id,
+      );
+
+    if (defendersHere.length > minGarrison + 1) {
+      const candidate = defendersHere[0]!;
+      if (candidate.veteranLevel === 0) {
+        draft.setUnitOrder({ unitId: candidate.id, action: { kind: "disband" } });
+        orderedUnits.add(candidate.id);
+      }
     }
   }
 }

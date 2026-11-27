@@ -449,6 +449,7 @@ export class GameRoom {
       case "unit_upgraded":
       case "unit_disbanded":
       case "unit_home_changed":
+      case "wonder_race_lost":
       case "production_bought":
       case "unit_crashed_fuel":
         return ev.ownerId === playerId;

@@ -311,4 +311,45 @@ describe("Milestone 4 Buildings, Wonders, Rush-Buying & Unit Upgrades", () => {
     expect(execBuyProduction(state, 1, city.id, []).ok).toBe(true);
     expect(p1.gold).toBe(goldBeforeNormalBuy - 2 * remAfterTurn);
   });
+
+  test("pivots losing cities in a Great Wonder race to another Great Wonder (preserving shields) and emits wonder_race_lost", () => {
+    const state = createGameState(
+      { seed: 404, width: 12, height: 10, wrapX: true, wrapY: false, turnMode: "wego", maxTurns: 100, disasters: false, barbarians: false },
+      [
+        { id: 1, name: "P1", isBot: false },
+        { id: 2, name: "P2", isBot: false },
+      ],
+    );
+    const p1 = state.players.get(1)!;
+    const p2 = state.players.get(2)!;
+    p1.knownTechs.add("masonry");
+    p2.knownTechs.add("masonry");
+    p2.knownTechs.add("pottery");
+
+    const s1 = [...state.units.values()].find((u) => u.ownerId === 1 && u.type === "settlers")!;
+    const s2 = [...state.units.values()].find((u) => u.ownerId === 2 && u.type === "settlers")!;
+    execFoundCity(state, 1, s1.id, "P1Cap", []);
+    execFoundCity(state, 2, s2.id, "P2Cap", []);
+    const c1 = [...state.cities.values()].find((c) => c.ownerId === 1)!;
+    const c2 = [...state.cities.values()].find((c) => c.ownerId === 2)!;
+
+    expect(execSetCityProduction(state, 1, c1.id, { kind: "building", id: "pyramids" }).ok).toBe(true);
+    expect(execSetCityProduction(state, 2, c2.id, { kind: "building", id: "pyramids" }).ok).toBe(true);
+    c1.shieldStock = 250; // Completes Pyramids this turn
+    c2.shieldStock = 120; // Losing city
+
+    const res = resolveTurn(
+      state,
+      new Map([
+        [1, createEmptyTurnOrders(state.turn)],
+        [2, createEmptyTurnOrders(state.turn)],
+      ]),
+    );
+
+    expect(c1.buildings.has("pyramids")).toBe(true);
+    // P2 pivots to Hanging Gardens (still a Great Wonder!), keeps 100% shields, and receives wonder_race_lost
+    expect(c2.production).toEqual({ kind: "building", id: "hanging_gardens" });
+    expect(c2.shieldStock).toBeGreaterThanOrEqual(120);
+    expect(res.events.some((e) => e.type === "wonder_race_lost" && e.cityId === c2.id && e.buildingId === "pyramids")).toBe(true);
+  });
 });

@@ -14,6 +14,7 @@ import {
   pickDeficitMilitaryRole,
   planDynamicTaxRates,
   planHomeCityRebalancing,
+  planSurplusDefenderRecycling,
   runLeaderBenchmark,
   scoreBuildingForCity,
   scoreGovernmentForEmpire,
@@ -621,5 +622,70 @@ describe("Milestone 13 — Strategic AI Pass 2 (Multi-Front, Naval Deficit & Lea
     const commPeace = scoreGovernmentForEmpire("communism", view, compactCities, compactUnits, 0, null);
     const demPeace = scoreGovernmentForEmpire("democracy", view, compactCities, compactUnits, 0, null);
     expect(demPeace).toBeGreaterThan(commPeace);
+  });
+
+  test("planSurplusDefenderRecycling disbands excess non-veteran defenders in safe core cities near unit cap", () => {
+    const state = createGameState(
+      { seed: 142, width: 20, height: 16, wrapX: true, wrapY: false, turnMode: "wego", maxTurns: 100, barbarians: false },
+      [
+        { id: 1, name: "P1", isBot: true },
+        { id: 2, name: "P2", isBot: true },
+      ],
+    );
+    for (const t of state.tiles) {
+      t.terrain = "grassland";
+      t.extras.clear();
+    }
+    const events: GameEvent[] = [];
+    const s1 = [...state.units.values()].find((u) => u.ownerId === 1 && u.type === "settlers")!;
+    s1.col = 5;
+    s1.row = 5;
+    execFoundCity(state, 1, s1.id, "CoreCap", events);
+    const cap = [...state.cities.values()].find((c) => c.ownerId === 1)!;
+
+    // Place 8 warriors inside CoreCap (over 85% of cap=8) — 1 should be recycled via disband
+    for (let i = 0; i < 8; i++) {
+      const uid = state.nextUnitId++;
+      state.units.set(uid, {
+        id: uid,
+        type: "warriors",
+        ownerId: 1,
+        col: cap.col,
+        row: cap.row,
+        hp: 10,
+        movesLeft: 3,
+        veteranLevel: 0,
+        fortified: true,
+        actedThisTurn: false,
+        homeCityId: cap.id,
+        fuelLeft: undefined,
+        transportId: null,
+        cargoIds: [],
+        paradroppedThisTurn: false,
+        isCampGarrison: false,
+        workerTask: null,
+        standingOrder: null,
+      });
+    }
+    recomputePlayerVision(state, 1);
+
+    const view = buildPlayerView(state, 1);
+    const ownCities = view.cities.filter((c) => c.ownerId === 1);
+    const ownUnits = view.units.filter((u) => u.ownerId === 1);
+    const draft = new OrderDraft(1);
+    const ordered = new Set<number>();
+
+    planSurplusDefenderRecycling(
+      draft,
+      view,
+      ownCities,
+      new Map([[cap.id, "core"]]),
+      ownUnits,
+      [],
+      ordered,
+    );
+
+    const disbands = draft.toTurnOrders().units.filter((o) => o.action?.kind === "disband");
+    expect(disbands.length).toBe(1);
   });
 });

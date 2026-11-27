@@ -173,9 +173,15 @@ export class UnitGroupManager {
     const curAttackers = landMil.filter((u) => UNIT_TYPES[u.type].attack >= 2 && UNIT_TYPES[u.type].moveRate === 1 && UNIT_TYPES[u.type].bombardRate === 0).length;
 
     const assaultSize = warPlan ? warPlan.targetAssaultSize : Math.max(3, Math.floor(ownCities.length * 0.75));
-    const desiredSiege = warPlan ? Math.max(2, Math.round(assaultSize * 0.3)) : Math.max(1, Math.floor(ownCities.length * 0.3));
+    const desiredSiege = Math.max(
+      warPlan ? Math.max(2, Math.round(assaultSize * 0.3)) : 1,
+      Math.floor(ownCities.length * 0.45),
+    );
     const desiredAttackers = Math.max(2, Math.round(assaultSize * 0.4));
-    const desiredRaiders = warPlan ? Math.max(2, Math.round(assaultSize * 0.3)) : Math.max(1, Math.floor(ownCities.length * 0.35));
+    const desiredRaiders = Math.max(
+      warPlan ? Math.max(2, Math.round(assaultSize * 0.35)) : 2,
+      Math.floor(ownCities.length * 0.6),
+    );
 
     const seaUnits = ownUnits.filter((u) => isSeaClass(UNIT_TYPES[u.type].unitClass));
     const curTransports = seaUnits.filter((u) => UNIT_TYPES[u.type].cargoCapacity > 0).length;

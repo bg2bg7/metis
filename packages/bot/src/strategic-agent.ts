@@ -29,6 +29,7 @@ import {
   planDynamicTaxRates,
   planEconomySpending,
   planHomeCityRebalancing,
+  planSurplusDefenderRecycling,
   planSmartDiplomacy,
   updateMemoryFromEvents,
   type StrategicMemory,
@@ -260,8 +261,9 @@ export class StrategicAgent implements PlayerAgent {
     const orderedUnits = new Set<number>();
     planEconomySpending(draft, view, ownCities, ownUnits, enemyUnits, known, orderedUnits);
 
-    // 12b. Per-city Home Upkeep Balancing (before military groups lock garrisons; does not break fortify)
+    // 12b. Per-city Home Upkeep Balancing & Surplus Core Defender Recycling
     planHomeCityRebalancing(draft, view, ownCities, ownUnits, orderedUnits);
+    planSurplusDefenderRecycling(draft, view, ownCities, cityRoles, ownUnits, enemyUnits, orderedUnits, explorerIds);
 
     // 13. Combined-Arms Military Unit Groups (Naval, Air, Garrison, Defense Reserve, ZoC Outposts, Assault Group)
     const milOrdered = this.groupManager.executeMilitaryGroups(

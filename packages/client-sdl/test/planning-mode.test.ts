@@ -80,7 +80,7 @@ describe("Move + Act Planning Mode & Transparent Planning Arrows", () => {
     startTile.extras = ["road"];
     const proj = projectPathMovement(view, worker, [dest]);
     expect(proj.arrivalTurns).toBe(0);
-    expect(proj.movesLeftOnArrival).toBe(SINGLE_MOVE - 1);
+    expect(proj.movesLeftOnArrival).toBe(worker.movesLeft - 1);
   });
 
   it("toggles Transparent Planning Arrows via [V] and renders thick arrows, ghosts, and pills headlessly", async () => {

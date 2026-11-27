@@ -94,7 +94,7 @@ describe("WeGo Simultaneous Phased Turn Resolution", () => {
     const state = makeFlatWeGoState(888);
     spawn(state, 2, "warriors", 12, 8);
 
-    // Warriors (1 move/turn) ordered 3 hexes south: (4,2) -> (4,3) -> (4,4) -> (4,5)
+    // Warriors (2 moves/turn) ordered 5 hexes south: (4,2) -> (4,3) -> (4,4) -> (4,5) -> (4,6) -> (4,7)
     const w = spawn(state, 1, "warriors", 4, 2);
     const d1 = new OrderDraft(1);
     d1.setUnitOrder({
@@ -103,24 +103,26 @@ describe("WeGo Simultaneous Phased Turn Resolution", () => {
         { col: 4, row: 3 },
         { col: 4, row: 4 },
         { col: 4, row: 5 },
+        { col: 4, row: 6 },
+        { col: 4, row: 7 },
       ],
       action: { kind: "fortify" },
     });
 
-    // Turn 1: moves to (4,3), remaining 2 steps saved as standingOrder
+    // Turn 1: moves 2 hexes to (4,4), remaining 3 steps saved as standingOrder
     resolveTurn(state, new Map([[1, d1.toTurnOrders()], [2, createEmptyTurnOrders(1)]]));
     expect(w.col).toBe(4);
-    expect(w.row).toBe(3);
-    expect(w.standingOrder?.path).toEqual([{ col: 4, row: 4 }, { col: 4, row: 5 }]);
-
-    // Turn 2 (empty orders): automatically continues standingOrder to (4,4)
-    resolveTurn(state, new Map([[1, createEmptyTurnOrders(2)], [2, createEmptyTurnOrders(2)]]));
     expect(w.row).toBe(4);
-    expect(w.standingOrder?.path).toEqual([{ col: 4, row: 5 }]);
+    expect(w.standingOrder?.path).toEqual([{ col: 4, row: 5 }, { col: 4, row: 6 }, { col: 4, row: 7 }]);
 
-    // Turn 3 (empty orders): reaches (4,5) and executes terminal fortify action!
+    // Turn 2 (empty orders): automatically continues standingOrder 2 hexes to (4,6)
+    resolveTurn(state, new Map([[1, createEmptyTurnOrders(2)], [2, createEmptyTurnOrders(2)]]));
+    expect(w.row).toBe(6);
+    expect(w.standingOrder?.path).toEqual([{ col: 4, row: 7 }]);
+
+    // Turn 3 (empty orders): reaches (4,7) and executes terminal fortify action!
     resolveTurn(state, new Map([[1, createEmptyTurnOrders(3)], [2, createEmptyTurnOrders(3)]]));
-    expect(w.row).toBe(5);
+    expect(w.row).toBe(7);
     expect(w.fortified).toBe(true);
     expect(w.standingOrder).toBeNull();
   });

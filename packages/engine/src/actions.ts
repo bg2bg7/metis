@@ -365,7 +365,8 @@ export function execAttackUnit(
   attacker.actedThisTurn = true;
 
   const result = resolveCombat(state, attacker, defender);
-  attacker.movesLeft = Math.max(0, attacker.movesLeft - SINGLE_MOVE);
+  // Hardcode one attack per turn: attacking consumes all remaining movement
+  attacker.movesLeft = 0;
 
   events.push({
     type: "combat_resolved",
@@ -462,6 +463,9 @@ export function execBombardTile(
   }
 
   const damagedUnitIds = resolveBombard(state, attacker, target);
+  // Hardcode one bombard per turn: bombarding consumes all remaining movement
+  attacker.movesLeft = 0;
+  attacker.actedThisTurn = true;
   events.push({ type: "tile_bombarded", attackerId: attacker.id, coord: target, damagedUnitIds });
   return { ok: true };
 }

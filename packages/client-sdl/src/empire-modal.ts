@@ -96,7 +96,7 @@ export function classifyUnitRole(unitTypeId: UnitTypeId): UnitRoleGroup {
   if (isSeaClass(def.unitClass)) return "Naval";
   if (def.bombardRate > 0) return "Siege";
   if (def.attack === 0 && def.defense <= 1) return "Civilian / Support";
-  if (def.moveRate >= 2 && def.attack >= 2) return "Mounted / Armor";
+  if (def.moveRate >= 4 && def.attack >= 2) return "Mounted / Armor";
   return "Infantry";
 }
 

@@ -103,7 +103,7 @@ export function classifyUnitRoles(def: UnitTypeDef): UnitRole[] {
     }
     if (def.attack >= 1 && !def.canFoundCity && !def.canWorkTiles) {
       roles.push("attacker");
-      if (def.moveRate >= 2 && def.attack >= 2 && def.bombardRate === 0) {
+      if (def.moveRate >= 4 && def.attack >= 2 && def.bombardRate === 0) {
         roles.push("raider");
       }
     }
@@ -114,7 +114,7 @@ export function classifyUnitRoles(def: UnitTypeDef): UnitRole[] {
       !def.canFoundCity &&
       !def.canWorkTiles &&
       !def.canEstablishTradeRoute &&
-      (def.igTer || def.visionRadius >= 2 || (def.moveRate >= 2 && def.buildCost <= 40) || def.buildCost <= 20)
+      (def.igTer || def.visionRadius >= 2 || (def.moveRate >= 4 && def.buildCost <= 40) || def.buildCost <= 20)
     ) {
       roles.push("explorer");
     }
@@ -138,7 +138,7 @@ export function scoreUnitForRole(
   switch (role) {
     case "attacker": {
       if (!isLandClass(def.unitClass) || def.attack <= 0 || def.canFoundCity || def.canWorkTiles) return 0;
-      const moveBonus = 1 + Math.min(2, def.moveRate - 1) * 0.14;
+      const moveBonus = 1 + Math.min(2, Math.max(0, (def.moveRate - 2) / 2)) * 0.14;
       const wallBonus = def.igWall ? 1.2 : 1.0;
       const marineBonus = def.marines ? 1.06 : 1.0;
       const capturePenalty = def.noCityCapture ? 0.55 : 1.0;
@@ -161,7 +161,7 @@ export function scoreUnitForRole(
       );
     }
     case "raider": {
-      if (!isLandClass(def.unitClass) || def.attack < 2 || def.moveRate < 2 || def.bombardRate > 0) return 0;
+      if (!isLandClass(def.unitClass) || def.attack < 2 || def.moveRate < 4 || def.bombardRate > 0) return 0;
       return (def.attack * durability * Math.pow(def.moveRate, 0.85)) / Math.pow(cost, 0.35);
     }
     case "siege": {

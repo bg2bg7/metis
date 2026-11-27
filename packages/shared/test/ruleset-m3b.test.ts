@@ -13,12 +13,12 @@ describe("Phase 3B civ2civ3 ruleset tables (Caravan, Freight, Diplomacy)", () =>
     expect(UNIT_TYPES.caravan.techReq).toBe("trade");
     expect(UNIT_TYPES.caravan.obsoleteBy).toBe("freight");
     expect(UNIT_TYPES.caravan.buildCost).toBe(50);
-    expect(UNIT_TYPES.caravan.moveRate).toBe(1);
+    expect(UNIT_TYPES.caravan.moveRate).toBe(2);
     expect(UNIT_TYPES.caravan.canEstablishTradeRoute).toBe(true);
 
     expect(UNIT_TYPES.freight.techReq).toBe("the_corporation");
     expect(UNIT_TYPES.freight.buildCost).toBe(50);
-    expect(UNIT_TYPES.freight.moveRate).toBe(2);
+    expect(UNIT_TYPES.freight.moveRate).toBe(4);
     expect(UNIT_TYPES.freight.canEstablishTradeRoute).toBe(true);
 
     expect(UNIT_TYPES.explorer.canEstablishEmbassy).toBe(true);

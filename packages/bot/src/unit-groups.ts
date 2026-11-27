@@ -169,8 +169,8 @@ export class UnitGroupManager {
       return d.defense >= d.attack && d.defense >= 1 && d.bombardRate === 0;
     }).length;
     const curSiege = landMil.filter((u) => UNIT_TYPES[u.type].bombardRate > 0).length;
-    const curRaiders = landMil.filter((u) => UNIT_TYPES[u.type].attack >= 2 && UNIT_TYPES[u.type].moveRate >= 2 && UNIT_TYPES[u.type].bombardRate === 0).length;
-    const curAttackers = landMil.filter((u) => UNIT_TYPES[u.type].attack >= 2 && UNIT_TYPES[u.type].moveRate === 1 && UNIT_TYPES[u.type].bombardRate === 0).length;
+    const curRaiders = landMil.filter((u) => UNIT_TYPES[u.type].attack >= 2 && UNIT_TYPES[u.type].moveRate >= 4 && UNIT_TYPES[u.type].bombardRate === 0).length;
+    const curAttackers = landMil.filter((u) => UNIT_TYPES[u.type].attack >= 2 && UNIT_TYPES[u.type].moveRate <= 2 && UNIT_TYPES[u.type].bombardRate === 0).length;
 
     const assaultSize = warPlan ? warPlan.targetAssaultSize : Math.max(3, Math.floor(ownCities.length * 0.75));
     const desiredSiege = Math.max(
@@ -831,9 +831,9 @@ export class UnitGroupManager {
         }
       }
 
-      // Flanking-ZoC Maneuvers for fast mobile units (moveRate >= 2, non-siege):
+      // Flanking-ZoC Maneuvers for fast mobile units (moveRate >= 4, non-siege):
       // Snipe wounded/exposed targets, or maneuver onto retreat/reinforcement cutoff hexes behind the objective.
-      const isFlanker = uDef.moveRate >= 2 && uDef.bombardRate === 0 && group.state !== "forming";
+      const isFlanker = uDef.moveRate >= 4 && uDef.bombardRate === 0 && group.state !== "forming";
       if (isFlanker) {
         const adjEnemies = enemyUnits.filter((e) => hexDistance(unit, e, view.topology) === 1);
         const softTarget = adjEnemies.find((e) => {

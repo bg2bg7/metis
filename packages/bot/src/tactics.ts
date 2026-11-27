@@ -38,10 +38,7 @@ export function estimateViewCombatWinProb(
   const aVet = VETERAN_MULTIPLIERS[Math.max(0, Math.min(VETERAN_MULTIPLIERS.length - 1, attacker.veteranLevel))]!;
   const dVet = VETERAN_MULTIPLIERS[Math.max(0, Math.min(VETERAN_MULTIPLIERS.length - 1, defender.veteranLevel))]!;
 
-  let atkPower = aDef.attack * 10 * aVet;
-  if (attacker.movesLeft < SINGLE_MOVE) {
-    atkPower = (atkPower * attacker.movesLeft) / SINGLE_MOVE;
-  }
+  const atkPower = aDef.attack * 10 * aVet;
 
   const tile = view.tiles[hexToIndex(defender, view.topology)];
   const tDef = tile?.terrain ? TERRAINS[tile.terrain] : TERRAINS.grassland;

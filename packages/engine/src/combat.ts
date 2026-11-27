@@ -25,13 +25,7 @@ function getVeteranMultiplier(level: number): number {
 
 export function getAttackPower(unit: UnitState): number {
   const def = UNIT_TYPES[unit.type];
-  let power = def.attack * 10 * getVeteranMultiplier(unit.veteranLevel);
-
-  // Freeciv tired penalty when attacking with < SINGLE_MOVE fragments left
-  if (unit.movesLeft < SINGLE_MOVE) {
-    power = (power * unit.movesLeft) / SINGLE_MOVE;
-  }
-
+  const power = def.attack * 10 * getVeteranMultiplier(unit.veteranLevel);
   return Math.max(0, power);
 }
 

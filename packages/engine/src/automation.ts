@@ -39,6 +39,7 @@ export function isAutoWorkerCapable(unit: UnitState): boolean {
 interface AutomationThreatCache {
   readonly enemyWithin1: ReadonlySet<number>;
   readonly enemyWithin2: ReadonlySet<number>;
+  readonly enemyWithin3: ReadonlySet<number>;
   readonly enemyZocTiles: ReadonlySet<number>;
   readonly foreignUnitTiles: ReadonlySet<number>;
   readonly foreignCityTiles: ReadonlySet<number>;
@@ -168,6 +169,7 @@ function buildThreatCache(state: GameState, player: PlayerState): AutomationThre
   const topo = state.topology;
   const enemyWithin1 = new Set<number>();
   const enemyWithin2 = new Set<number>();
+  const enemyWithin3 = new Set<number>();
   const enemyZocTiles = new Set<number>();
   const foreignUnitTiles = new Set<number>();
   const foreignCityTiles = new Set<number>();
@@ -202,6 +204,7 @@ function buildThreatCache(state: GameState, player: PlayerState): AutomationThre
       visibleHostileCoords.push({ col: other.col, row: other.row });
       for (const h of hexSpiral(other, 1, topo)) enemyWithin1.add(hexToIndex(h, topo));
       for (const h of hexSpiral(other, 2, topo)) enemyWithin2.add(hexToIndex(h, topo));
+      for (const h of hexSpiral(other, 3, topo)) enemyWithin3.add(hexToIndex(h, topo));
     }
   }
 
@@ -218,6 +221,7 @@ function buildThreatCache(state: GameState, player: PlayerState): AutomationThre
   return {
     enemyWithin1,
     enemyWithin2,
+    enemyWithin3,
     enemyZocTiles,
     foreignUnitTiles,
     foreignCityTiles,
@@ -259,7 +263,7 @@ export function isAutomatedWorkerThreatened(
   if (cache.friendlyPortTiles.has(startIdx) || cache.friendlyEscortTiles.has(startIdx)) {
     return false;
   }
-  return cache.enemyWithin2.has(startIdx);
+  return cache.enemyWithin3.has(startIdx);
 }
 
 function planWorkerFlee(
@@ -893,7 +897,7 @@ export function planAutoWorker(
   const totalTiles = topo.width * topo.height;
   const startIdx = hexToIndex(unit, topo);
   const cache = turnCtx?.threatCache ?? buildThreatCache(state, player);
-  if (!cache.friendlyPortTiles.has(startIdx) && !cache.friendlyEscortTiles.has(startIdx) && cache.enemyWithin2.has(startIdx)) {
+  if (!cache.friendlyPortTiles.has(startIdx) && !cache.friendlyEscortTiles.has(startIdx) && cache.enemyWithin3.has(startIdx)) {
     return planWorkerFlee(state, player, unit, cache);
   }
 
@@ -1158,7 +1162,7 @@ export function planAutoConnect(
   const totalTiles = topo.width * topo.height;
   const startIdx = hexToIndex(unit, topo);
   const cache = turnCtx?.threatCache ?? buildThreatCache(state, player);
-  if (!cache.friendlyPortTiles.has(startIdx) && !cache.friendlyEscortTiles.has(startIdx) && cache.enemyWithin2.has(startIdx)) {
+  if (!cache.friendlyPortTiles.has(startIdx) && !cache.friendlyEscortTiles.has(startIdx) && cache.enemyWithin3.has(startIdx)) {
     return planWorkerFlee(state, player, unit, cache);
   }
 

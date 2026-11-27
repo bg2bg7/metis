@@ -773,7 +773,7 @@ export function chooseCityProductionDynamic(
   const landMil = ownUnits.filter(
     (u) => isLandClass(UNIT_TYPES[u.type].unitClass) && !UNIT_TYPES[u.type].canFoundCity && !UNIT_TYPES[u.type].canWorkTiles,
   );
-  const curRaiders = landMil.filter((u) => UNIT_TYPES[u.type].attack >= 2 && UNIT_TYPES[u.type].moveRate >= 2 && UNIT_TYPES[u.type].bombardRate === 0).length;
+  const curRaiders = landMil.filter((u) => UNIT_TYPES[u.type].attack >= 2 && UNIT_TYPES[u.type].moveRate >= 4 && UNIT_TYPES[u.type].bombardRate === 0).length;
   const curSiege = landMil.filter((u) => UNIT_TYPES[u.type].bombardRate > 0).length;
   const bestRaider = pickUnitCached("raider");
   if (bestRaider && curRaiders < Math.max(2, Math.floor(landMil.length * 0.25))) {
@@ -1115,7 +1115,7 @@ export function planSurplusDefenderRecycling(
           u.col === city.col &&
           u.row === city.row &&
           isLandClass(UNIT_TYPES[u.type].unitClass) &&
-          UNIT_TYPES[u.type].moveRate === 1 &&
+          UNIT_TYPES[u.type].moveRate <= 2 &&
           UNIT_TYPES[u.type].bombardRate === 0 &&
           UNIT_TYPES[u.type].attack > 0 &&
           UNIT_TYPES[u.type].defense >= 1 &&
@@ -1249,8 +1249,8 @@ export function planCivilianAndAutomationUnits(
           !UNIT_TYPES[o.type].canWorkTiles &&
           (UNIT_TYPES[o.type].attack > 0 || UNIT_TYPES[o.type].defense >= 1),
       );
-      const enemyNear2 = enemyUnits.some((e) => hexDistance(here, e, view.topology) <= 2);
-      if (!ownCityIdxSet.has(hereIdx) && !hasEscortHere && enemyNear2 && unit.movesLeft > 0) {
+      const enemyNear3 = enemyUnits.some((e) => hexDistance(here, e, view.topology) <= 3);
+      if (!ownCityIdxSet.has(hereIdx) && !hasEscortHere && enemyNear3 && unit.movesLeft > 0) {
         // Emergency flee toward nearest own city (via ZoC-safe path)
         const safeCity = [...ownCities].sort(
           (a, b) => hexDistance(here, a, view.topology) - hexDistance(here, b, view.topology),

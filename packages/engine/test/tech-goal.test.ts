@@ -4,7 +4,7 @@ import { buildPlayerView, createEmptyTurnOrders, createGameState, OrderDraft, re
 describe("engine-backed Tech Goal pathing", () => {
   it("sets a locked goal, auto-selects a root prereq, and auto-advances until goal is reached", () => {
     const state = createGameState(
-      { seed: 12, width: 14, height: 10, wrapX: true, wrapY: false, turnMode: "wego", maxTurns: 50 },
+      { seed: 12, width: 14, height: 10, wrapX: true, wrapY: false, turnMode: "wego", maxTurns: 50, barbarians: false },
       [{ id: 1, name: "Greece", isBot: false }],
     );
 

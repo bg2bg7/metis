@@ -107,6 +107,9 @@ describe("civ2civ3 combat", () => {
 
     const res = execAttackUnit(state, 1, attacker.id, { col: 5, row: 4 }, []);
     expect(res.ok).toBe(true);
+    // Hardcoded one attack per turn: attacker has 0 movesLeft and cannot attack again this turn
+    expect(attacker.movesLeft).toBe(0);
+    expect(execAttackUnit(state, 1, attacker.id, { col: 5, row: 4 }, []).ok).toBe(false);
     // One defender died, the other survived on the stack, and attacker did not occupy the tile yet
     const remainingDefenders = [def1, def2].filter((u) => state.units.has(u.id));
     expect(remainingDefenders).toHaveLength(1);
@@ -122,6 +125,9 @@ describe("civ2civ3 combat", () => {
 
     const res = execBombardTile(state, 1, catapult.id, { col: 5, row: 4 }, []);
     expect(res.ok).toBe(true);
+    // Hardcoded one bombard per turn
+    expect(catapult.movesLeft).toBe(0);
+    expect(execBombardTile(state, 1, catapult.id, { col: 5, row: 4 }, []).ok).toBe(false);
     expect(catapult.hp).toBe(10);
     expect(state.units.has(def1.id)).toBe(true);
     expect(state.units.has(def2.id)).toBe(true);

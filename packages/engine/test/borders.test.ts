@@ -26,6 +26,7 @@ function makeState(seed = 11) {
       wrapY: false,
       turnMode: "wego",
       maxTurns: 50,
+      barbarians: false,
     },
     [
       { id: 1, name: "Rome", isBot: false },

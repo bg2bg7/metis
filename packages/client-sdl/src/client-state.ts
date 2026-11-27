@@ -1231,7 +1231,7 @@ export class ClientController {
     const city = this.view!.cities.find((c) => c.col === defender.col && c.row === defender.row) ?? null;
 
     let atk = aDef.attack * 10 * (VETERAN_MULTS[attacker.veteranLevel] ?? 1);
-    if (attacker.movesLeft < SINGLE_MOVE) atk = (atk * attacker.movesLeft) / SINGLE_MOVE;
+    // No tired-attack penalty in WeGo (all units with movesLeft > 0 attack at full strength)
 
     let def = dDef.defense * 10 * (VETERAN_MULTS[defender.veteranLevel] ?? 1);
     if (tile.terrain) def *= 1 + TERRAINS[tile.terrain].defenseBonusPct / 100;

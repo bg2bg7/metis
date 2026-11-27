@@ -8,6 +8,7 @@ import {
   execSetCityGovernorFocus,
   hashGameState,
   OrderDraft,
+  planAutoConnect,
   planAutoExplore,
   planAutoWorker,
   previewTurnOrders,
@@ -230,5 +231,182 @@ describe("Milestone 10 — Shared Engine Automation", () => {
     // Explorers avoid blindly walking onto Barbarian Camps and spread to distinct frontiers
     expect(dest1Idx).not.toBe(campTileIdx);
     expect(dest2Idx).not.toBe(dest1Idx);
+  });
+
+  test("cooperative worker labor pools on same tile and disband removes unit cleanly", () => {
+    const state = makeTestState(105);
+    const s1 = [...state.units.values()].find((u) => u.ownerId === 1 && u.type === "settlers")!;
+    const cityCoord = { col: s1.col, row: s1.row };
+    const workCoord = hexNeighbors(cityCoord, state.topology)[0]!;
+    const workTile = state.tiles[hexToIndex(workCoord, state.topology)]!;
+    workTile.terrain = "hills";
+    workTile.extras.clear();
+
+    const w1Id = state.nextUnitId++;
+    const w2Id = state.nextUnitId++;
+    state.units.set(w1Id, {
+      id: w1Id,
+      type: "workers",
+      ownerId: 1,
+      col: workCoord.col,
+      row: workCoord.row,
+      hp: 10,
+      movesLeft: SINGLE_MOVE,
+      veteranLevel: 0,
+      fortified: false,
+      actedThisTurn: false,
+      homeCityId: null,
+      fuelLeft: undefined,
+      transportId: null,
+      cargoIds: [],
+      paradroppedThisTurn: false,
+      isCampGarrison: false,
+      workerTask: null,
+      standingOrder: null,
+    });
+    state.units.set(w2Id, {
+      id: w2Id,
+      type: "workers",
+      ownerId: 1,
+      col: workCoord.col,
+      row: workCoord.row,
+      hp: 10,
+      movesLeft: SINGLE_MOVE,
+      veteranLevel: 0,
+      fortified: false,
+      actedThisTurn: false,
+      homeCityId: null,
+      fuelLeft: undefined,
+      transportId: null,
+      cargoIds: [],
+      paradroppedThisTurn: false,
+      isCampGarrison: false,
+      workerTask: null,
+      standingOrder: null,
+    });
+
+    // Hills mine normally takes 10 turns; 2 workers pooling labor should finish in 5 turns (10 -> 8 -> 6 -> 4 -> 2 -> done)
+    const d1 = new OrderDraft(1);
+    d1.setUnitOrder({ unitId: w1Id, action: { kind: "work_tile", task: "mine" } });
+    d1.setUnitOrder({ unitId: w2Id, action: { kind: "work_tile", task: "mine" } });
+    resolveTurn(state, new Map<number, TurnOrders>([[1, d1.toTurnOrders()]]));
+    expect(workTile.extras.has("mine")).toBe(false);
+    expect(state.units.get(w1Id)!.workerTask?.turnsRemaining).toBe(8);
+
+    for (let i = 0; i < 3; i++) {
+      resolveTurn(state, new Map());
+    }
+    expect(workTile.extras.has("mine")).toBe(false);
+    expect(state.units.get(w1Id)!.workerTask?.turnsRemaining).toBe(2);
+
+    resolveTurn(state, new Map());
+    expect(workTile.extras.has("mine")).toBe(true);
+    expect(state.units.get(w1Id)!.workerTask).toBeNull();
+    expect(state.units.get(w2Id)!.workerTask).toBeNull();
+
+    // Disband w2 inside an own city and verify 25% base-cost shield refund (rounded down, ignoring traits)
+    const city = [...state.cities.values()].find((c) => c.ownerId === 1)!;
+    city.production = { kind: "building", id: "granary" };
+    const w2 = state.units.get(w2Id)!;
+    w2.col = city.col;
+    w2.row = city.row;
+    const shieldsBefore = city.shieldStock;
+    const dDisband = new OrderDraft(1);
+    dDisband.setUnitOrder({ unitId: w2Id, action: { kind: "disband" } });
+    const res = resolveTurn(state, new Map<number, TurnOrders>([[1, dDisband.toTurnOrders()]]));
+    expect(state.units.has(w2Id)).toBe(false);
+    expect(res.events.some((e) => e.type === "unit_disbanded" && e.unitId === w2Id)).toBe(true);
+    // Workers base cost 20 -> floor(20 / 4) = 5 shields refunded (plus turn production)
+    expect(city.shieldStock).toBeGreaterThanOrEqual(shieldsBefore + 5);
+
+    // Disbanding inside a city producing a Great Wonder refunds 0 shields
+    city.production = { kind: "building", id: "pyramids" };
+    const w1 = state.units.get(w1Id)!;
+    w1.col = city.col;
+    w1.row = city.row;
+    // Also test set_home_city before disbanding w1
+    const dHome = new OrderDraft(1);
+    dHome.setUnitOrder({ unitId: w1Id, action: { kind: "set_home_city" } });
+    const homeRes = resolveTurn(state, new Map<number, TurnOrders>([[1, dHome.toTurnOrders()]]));
+    expect(state.units.get(w1Id)!.homeCityId).toBe(city.id);
+    expect(homeRes.events.some((e) => e.type === "unit_home_changed" && e.unitId === w1Id && e.cityId === city.id)).toBe(true);
+
+    const shieldsBeforeWonder = city.shieldStock;
+    const prodPerTurn = evaluateCity(state, city).shieldSurplus;
+    const dDisbandWonder = new OrderDraft(1);
+    dDisbandWonder.setUnitOrder({ unitId: w1Id, action: { kind: "disband" } });
+    resolveTurn(state, new Map<number, TurnOrders>([[1, dDisbandWonder.toTurnOrders()]]));
+    expect(state.units.has(w1Id)).toBe(false);
+    expect(city.shieldStock).toBe(shieldsBeforeWonder + Math.max(0, prodPerTurn));
+  });
+
+  test("planAutoConnect targets missing road links between cities and friendly fortresses", () => {
+    const state = makeTestState(106);
+    for (const tile of state.tiles) {
+      tile.terrain = "grassland";
+      tile.extras.clear();
+    }
+    const c1 = { col: 4, row: 4 };
+    const c2 = { col: 7, row: 4 };
+    const fort = { col: 4, row: 6 };
+    for (const [idx, coord] of [c1, c2].entries()) {
+      const cid = state.nextCityId++;
+      state.cities.set(cid, {
+        id: cid,
+        name: `C${idx + 1}`,
+        ownerId: 1,
+        col: coord.col,
+        row: coord.row,
+        size: 2,
+        foodStock: 0,
+        shieldStock: 0,
+        production: { kind: "unit", id: "warriors" },
+        buildQueue: [],
+        buildings: new Set(),
+        workedTileIndices: [hexToIndex(coord, state.topology)],
+        manualWorkers: false,
+        governorFocus: "balanced",
+        specialists: { entertainer: 0, taxman: 0, scientist: 0 },
+        disorderTurns: 0,
+        celebrating: false,
+        inDisorder: false,
+        boughtThisTurn: false,
+        culture: 0,
+        cultureTargetTileIdx: null,
+        tradeRoutes: [],
+      });
+    }
+    const fortTile = state.tiles[hexToIndex(fort, state.topology)]!;
+    fortTile.extras.add("fortress");
+    fortTile.fortressOwnerId = 1;
+
+    const wId = state.nextUnitId++;
+    const worker = {
+      id: wId,
+      type: "workers" as const,
+      ownerId: 1,
+      col: c1.col,
+      row: c1.row,
+      hp: 10,
+      movesLeft: SINGLE_MOVE,
+      veteranLevel: 0,
+      fortified: false,
+      actedThisTurn: false,
+      homeCityId: null,
+      fuelLeft: undefined,
+      transportId: null,
+      cargoIds: [],
+      paradroppedThisTurn: false,
+      isCampGarrison: false,
+      workerTask: null,
+      standingOrder: null,
+    };
+    state.units.set(wId, worker);
+    recomputeBorders(state);
+    recomputePlayerVision(state, 1);
+
+    const plan = planAutoConnect(state, worker);
+    expect(plan).not.toBeNull();
+    expect(plan!.action).toEqual({ kind: "work_tile", task: "road" });
   });
 });

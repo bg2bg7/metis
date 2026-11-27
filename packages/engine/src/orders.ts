@@ -174,6 +174,9 @@ function isUnitOrderAction(v: unknown): v is UnitOrderAction {
     case "upgrade":
     case "auto_explore":
     case "auto_worker":
+    case "auto_connect":
+    case "disband":
+    case "set_home_city":
     case "skip":
       return true;
     case "found_city":
@@ -650,7 +653,9 @@ export function previewTurnOrders(view: PlayerView, orders: TurnOrders): Plannin
             ? "explore"
             : uo.action?.kind === "auto_worker"
               ? "worker"
-              : undefined;
+              : uo.action?.kind === "auto_connect"
+                ? "connect"
+                : undefined;
         unitPlans.set(u.id, {
           unitId: u.id,
           path: uo.path ?? [],

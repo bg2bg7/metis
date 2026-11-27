@@ -39,7 +39,7 @@ describe("Milestone 8 — Arete Canonical Ruleset & Balance Pass", () => {
     expect(GOVERNMENTS.tribal.outputPenaltyThreshold).toBe(3);
     expect(GOVERNMENTS.anarchy.outputPenaltyThreshold).toBe(3);
     expect(GOVERNMENTS.despotism.empireSizeStep).toBe(8);
-    expect(GOVERNMENTS.monarchy.freeUnits).toBe(4);
+    expect(GOVERNMENTS.monarchy.freeUnits).toBe(5);
     expect(GOVERNMENTS.monarchy.baseWastePct).toBe(10);
     expect(GOVERNMENTS.monarchy.empireSizeStep).toBe(12);
     expect(GOVERNMENTS.republic.baseCorruptionPct).toBe(30);

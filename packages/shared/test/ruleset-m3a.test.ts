@@ -25,7 +25,7 @@ describe("Phase 3A civ2civ3 ruleset tables", () => {
     expect(GOVERNMENTS.despotism.palaceGoldBonusPct).toBe(75);
     expect(GOVERNMENTS.despotism.empireSizeBase).toBe(10);
 
-    expect(GOVERNMENTS.monarchy.freeUnits).toBe(4);
+    expect(GOVERNMENTS.monarchy.freeUnits).toBe(5);
     expect(GOVERNMENTS.monarchy.palaceGoldBonusPct).toBe(50);
     expect(GOVERNMENTS.monarchy.celebrateTradeBonus).toBe(true);
 

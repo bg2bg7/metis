@@ -447,6 +447,8 @@ export class GameRoom {
       case "spy_action":
         return ev.actorPlayerId === playerId || ev.targetPlayerId === playerId;
       case "unit_upgraded":
+      case "unit_disbanded":
+      case "unit_home_changed":
       case "production_bought":
       case "unit_crashed_fuel":
         return ev.ownerId === playerId;

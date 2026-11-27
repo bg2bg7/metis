@@ -535,6 +535,15 @@ export class InputHandler {
               case "toggle_auto":
                 controller.toggleUnitAutomation();
                 break;
+              case "auto_connect":
+                controller.toggleAutoConnect();
+                break;
+              case "disband_unit":
+                controller.disbandSelectedUnit();
+                break;
+              case "set_home_city":
+                controller.setSelectedUnitHomeCity();
+                break;
               case "irrigate":
                 controller.issueUnitOrder("irrigate");
                 break;

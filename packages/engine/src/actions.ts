@@ -581,9 +581,64 @@ export function execWorkTile(
 
   const speed = uDef.workSpeedMultiplier ?? 1;
   const adjustedTurns = Math.max(1, Math.ceil(turns / speed));
-  unit.workerTask = { kind: task, turnsRemaining: adjustedTurns };
+  // Sync with any co-located friendly worker already performing the same task
+  let syncedTurns = adjustedTurns;
+  for (const other of state.units.values()) {
+    if (
+      other.id !== unit.id &&
+      other.ownerId === playerId &&
+      other.col === unit.col &&
+      other.row === unit.row &&
+      other.workerTask?.kind === task
+    ) {
+      syncedTurns = Math.min(syncedTurns, other.workerTask.turnsRemaining);
+    }
+  }
+  unit.workerTask = { kind: task, turnsRemaining: syncedTurns };
   unit.movesLeft = 0;
   unit.actedThisTurn = true;
+  return { ok: true };
+}
+
+export function execDisbandUnit(
+  state: GameState,
+  playerId: number,
+  unitId: number,
+  events: GameEvent[],
+): ActionExecResult {
+  const unit = getOwnedUnit(state, playerId, unitId);
+  if (!unit) return { ok: false, reason: "Unit not found" };
+  const unitType = unit.type;
+  const city = findCityAt(state, unit);
+  if (city && city.ownerId === playerId) {
+    const isWonder =
+      city.production.kind === "building" &&
+      (BUILDINGS[city.production.id].genus === "great_wonder" ||
+        BUILDINGS[city.production.id].genus === "small_wonder");
+    if (!isWonder) {
+      const refund = Math.floor(UNIT_TYPES[unitType].buildCost / 4);
+      city.shieldStock += refund;
+    }
+  }
+  removeUnitAndCargo(state, unit.id);
+  events.push({ type: "unit_disbanded", unitId, ownerId: playerId, unitType });
+  return { ok: true };
+}
+
+export function execSetHomeCity(
+  state: GameState,
+  playerId: number,
+  unitId: number,
+  events: GameEvent[],
+): ActionExecResult {
+  const unit = getOwnedUnit(state, playerId, unitId);
+  if (!unit) return { ok: false, reason: "Unit not found" };
+  const city = findCityAt(state, unit);
+  if (!city || city.ownerId !== playerId) {
+    return { ok: false, reason: "Unit must be inside a friendly city to change home city" };
+  }
+  unit.homeCityId = city.id;
+  events.push({ type: "unit_home_changed", unitId, ownerId: playerId, cityId: city.id });
   return { ok: true };
 }
 

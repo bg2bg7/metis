@@ -52,7 +52,8 @@ interface WorkerContextCache {
   readonly cityByTile: ReadonlyMap<number, CityState>;
   readonly corridorSet: ReadonlySet<number>;
   readonly candidateIndices: ReadonlySet<number>;
-  readonly taskByTile: Map<number, { task: WorkerTaskKind; score: number } | null>;
+  readonly taskByTile: Map<number, { task: WorkerTaskKind; score: number; turns: number } | null>;
+  connectCorridorSet?: ReadonlySet<number>;
 }
 
 /**
@@ -532,7 +533,7 @@ function pickBestWorkerTask(
   corridorSet: ReadonlySet<number>,
   isCityCenter: boolean,
   allCityTiles: ReadonlySet<number>,
-): { task: WorkerTaskKind; score: number } | null {
+): { task: WorkerTaskKind; score: number; turns: number } | null {
   const idx = hexToIndex(coord, state.topology);
   const tile = state.tiles[idx]!;
   const terrain = getKnownTerrain(state, player, idx);
@@ -543,8 +544,8 @@ function pickBestWorkerTask(
   const extras = new Set<TileExtraId>(getKnownExtras(state, player, idx));
 
   // 1. Pollution & Fallout cleanup are always top priority
-  if (extras.has("pollution")) return { task: "clean_pollution", score: 160 };
-  if (extras.has("fallout")) return { task: "clean_fallout", score: 155 };
+  if (extras.has("pollution")) return { task: "clean_pollution", score: 160, turns: 3 };
+  if (extras.has("fallout")) return { task: "clean_fallout", score: 155, turns: 3 };
 
   const yieldOpts = buildCityYieldOptions(state, player, owningCity);
   const baseScore = simulateTileScore(tile, terrain, extras, player, owningCity, yieldOpts);
@@ -553,16 +554,18 @@ function pickBestWorkerTask(
 
   let bestTask: WorkerTaskKind | null = null;
   let bestScore = 0;
+  let bestTurns = 1;
 
   const consider = (task: WorkerTaskKind, gain: number, turns: number) => {
     const score = (gain / Math.max(1, turns * 0.55)) * 18;
     if (score > bestScore) {
       bestScore = score;
       bestTask = task;
+      bestTurns = Math.max(1, turns);
     }
   };
 
-  // 2. Road / Railroad / Maglev (evaluates both exact yield delta AND logistics/trade-network value)
+  // 2. Road / Railroad / Maglev (for Auto-Worker improvements: worked tiles + inter-city corridors only; no carpeting unworked tiles)
   if (
     !extras.has("road") &&
     !extras.has("railroad") &&
@@ -573,13 +576,14 @@ function pickBestWorkerTask(
     nextExtras.add("road");
     const yieldDelta =
       (simulateTileScore(tile, terrain, nextExtras, player, owningCity, yieldOpts) - baseScore) * workedMult;
-    // Account for road trade synergy (enables Republic/Democracy +1 trade bonus on worked tiles)
     const roadTradeSynergy =
       workedSet.has(idx) && tDef.roadTradeBonus > 0
         ? (player.knownTechs.has("the_republic") || player.knownTechs.has("democracy") ? 2.2 : 1.2)
         : 0;
-    const logisticsBonus = (isCorridor ? 3.8 : workedSet.has(idx) ? 2.0 : 0.7) + roadTradeSynergy;
-    consider("road", yieldDelta + logisticsBonus, Math.max(1, tDef.roadTurns));
+    const logisticsBonus = (isCorridor ? 3.2 : workedSet.has(idx) ? 2.0 : 0) + roadTradeSynergy;
+    if (yieldDelta + logisticsBonus > 0.25) {
+      consider("road", yieldDelta + logisticsBonus, Math.max(1, tDef.roadTurns));
+    }
   } else if (
     extras.has("road") &&
     !extras.has("railroad") &&
@@ -590,19 +594,17 @@ function pickBestWorkerTask(
     nextExtras.add("railroad");
     const yieldDelta =
       (simulateTileScore(tile, terrain, nextExtras, player, owningCity, yieldOpts) - baseScore) * workedMult;
-    const logisticsBonus = isCorridor ? 4.4 : workedSet.has(idx) ? 2.2 : 0.9;
-    consider("railroad", yieldDelta + logisticsBonus, Math.max(1, tDef.roadTurns));
+    const logisticsBonus = isCorridor ? 3.8 : workedSet.has(idx) ? 2.2 : 0;
+    if (yieldDelta + logisticsBonus > 0.25) {
+      consider("railroad", yieldDelta + logisticsBonus, Math.max(1, tDef.roadTurns));
+    }
   } else if (
     extras.has("railroad") &&
     !extras.has("maglev") &&
-    player.knownTechs.has("superconductors")
+    player.knownTechs.has("superconductors") &&
+    isCorridor
   ) {
-    const nextExtras = new Set(extras);
-    nextExtras.add("maglev");
-    const logisticsBonus = isCorridor ? 3.2 : 0.6;
-    if (isCorridor) {
-      consider("maglev", logisticsBonus, Math.max(1, tDef.roadTurns));
-    }
+    consider("maglev", 3.2, Math.max(1, tDef.roadTurns));
   }
 
   // City center tiles don't take irrigation/mine/clear
@@ -670,7 +672,51 @@ function pickBestWorkerTask(
     }
   }
 
-  return bestTask && bestScore > 0 ? { task: bestTask, score: bestScore } : null;
+  return bestTask && bestScore > 0 ? { task: bestTask, score: bestScore, turns: bestTurns } : null;
+}
+
+interface ActiveTileWorkInfo {
+  readonly kind: WorkerTaskKind;
+  readonly minTurnsRemaining: number;
+  readonly totalSpeed: number;
+}
+
+function buildActiveTileWorkMap(state: GameState, playerId: number, excludeUnitId: number): Map<number, ActiveTileWorkInfo> {
+  const topo = state.topology;
+  const map = new Map<number, ActiveTileWorkInfo>();
+  for (const other of state.units.values()) {
+    if (other.id === excludeUnitId || other.ownerId !== playerId || other.workerTask === null) continue;
+    const idx = hexToIndex(other, topo);
+    const speed = UNIT_TYPES[other.type].workSpeedMultiplier ?? 1;
+    const existing = map.get(idx);
+    if (!existing) {
+      map.set(idx, {
+        kind: other.workerTask.kind,
+        minTurnsRemaining: other.workerTask.turnsRemaining,
+        totalSpeed: speed,
+      });
+    } else if (existing.kind === other.workerTask.kind) {
+      map.set(idx, {
+        kind: existing.kind,
+        minTurnsRemaining: Math.min(existing.minTurnsRemaining, other.workerTask.turnsRemaining),
+        totalSpeed: existing.totalSpeed + speed,
+      });
+    }
+  }
+  return map;
+}
+
+function computeCoopTurnsSaved(
+  active: ActiveTileWorkInfo,
+  task: WorkerTaskKind,
+  mySpeed: number,
+  travelTurns: number,
+): number {
+  if (active.kind !== task) return 0;
+  const turnsWithoutMe = Math.ceil(active.minTurnsRemaining / Math.max(1, active.totalSpeed));
+  const turnsWithMe = Math.ceil(active.minTurnsRemaining / Math.max(1, active.totalSpeed + mySpeed));
+  const saved = turnsWithoutMe - turnsWithMe;
+  return saved > travelTurns ? saved : 0;
 }
 
 function buildWorkerContextCache(state: GameState, player: PlayerState): WorkerContextCache {
@@ -746,13 +792,11 @@ export function planAutoWorker(
   const { ownCities, workedSet, cityCenterSet, cityByTile, corridorSet, candidateIndices } = wCache;
   if (ownCities.length === 0) return null;
 
-  // Exclude tiles already reserved or where another owned worker is busy
-  const busyTileIndices = new Set<number>(reservedTargets ?? []);
-  for (const other of state.units.values()) {
-    if (other.id !== unit.id && other.ownerId === player.id && other.workerTask !== null) {
-      busyTileIndices.add(hexToIndex(other, topo));
-    }
-  }
+  // Exclude tiles already reserved by walking workers; allow joining active work only when cooperative speedup > travelTurns
+  const reservedSet = new Set<number>(reservedTargets ?? []);
+  const activeWorkMap = buildActiveTileWorkMap(state, player.id, unit.id);
+  const mySpeed = UNIT_TYPES[unit.type].workSpeedMultiplier ?? 1;
+  const myMoveRate = Math.max(1, UNIT_TYPES[unit.type].moveRate);
 
   // Dijkstra over explored passable land tiles from unit's current tile
   const distArr = new Float64Array(totalTiles);
@@ -778,7 +822,6 @@ export function planAutoWorker(
 
     if (
       candidateIndices.has(curIdx) &&
-      !busyTileIndices.has(curIdx) &&
       !cache.enemyWithin2.has(curIdx)
     ) {
       let picked = wCache.taskByTile.get(curIdx);
@@ -796,16 +839,288 @@ export function planAutoWorker(
         wCache.taskByTile.set(curIdx, picked);
       }
       if (picked) {
-        const score = picked.score - minCost * 7;
-        if (score > bestScore || (score === bestScore && (bestIdx === null || curIdx < bestIdx))) {
-          bestScore = score;
-          bestIdx = curIdx;
-          bestTask = picked.task;
+        const active = activeWorkMap.get(curIdx);
+        const isReserved = reservedSet.has(curIdx);
+        let eligible = !isReserved && !active;
+        let coopBonus = 0;
+        if (!eligible && active) {
+          const travelTurns = minCost <= 0 ? 0 : Math.ceil(minCost / myMoveRate);
+          const isHighValueCoop =
+            picked.turns >= 4 ||
+            picked.task === "clean_pollution" ||
+            picked.task === "clean_fallout" ||
+            picked.task === "fortress";
+          if (isHighValueCoop) {
+            const saved = computeCoopTurnsSaved(active, picked.task, mySpeed, travelTurns);
+            if (saved > 0) {
+              eligible = true;
+              coopBonus = saved * 4;
+            }
+          }
+        }
+        if (eligible) {
+          const score = picked.score + coopBonus - minCost * 7;
+          if (score > bestScore || (score === bestScore && (bestIdx === null || curIdx < bestIdx))) {
+            bestScore = score;
+            bestIdx = curIdx;
+            bestTask = picked.task;
+          }
         }
       }
     }
 
     if (minCost >= MAX_COST) continue;
+    for (const n of hexNeighbors(curCoord, topo)) {
+      const nIdx = hexToIndex(n, topo);
+      if (closed[nIdx] === 1) continue;
+      if (cache.enemyWithin1.has(nIdx)) continue;
+      if (!isExploredTilePassable(state, player, unit, n, cache, false)) continue;
+      const nextCost = minCost + stepMoveCost(state, player, unit, curIdx, nIdx);
+      if (nextCost > MAX_COST) continue;
+      if (nextCost < distArr[nIdx]!) {
+        distArr[nIdx] = nextCost;
+        cameFrom[nIdx] = curIdx;
+        heap.push(nIdx, nextCost);
+      }
+    }
+  }
+
+  if (bestIdx === null || bestTask === null) return null;
+  reservedTargets?.add(bestIdx);
+  if (bestIdx === startIdx) {
+    return { path: [], action: { kind: "work_tile", task: bestTask } };
+  }
+  const path = reconstructPathArr(cameFrom, startIdx, bestIdx, topo.width);
+  return { path, action: { kind: "work_tile", task: bestTask } };
+}
+
+function getTargetNetworkTier(player: PlayerState): "road" | "railroad" | "maglev" {
+  if (player.knownTechs.has("superconductors")) return "maglev";
+  if (player.knownTechs.has("railroad")) return "railroad";
+  return "road";
+}
+
+function getNeededConnectTask(
+  extras: readonly TileExtraId[],
+  targetTier: "road" | "railroad" | "maglev",
+  hasBridgeBuilding: boolean,
+): WorkerTaskKind | null {
+  if (extras.includes("river") && !hasBridgeBuilding && !extras.includes("road") && !extras.includes("railroad") && !extras.includes("maglev")) {
+    return null;
+  }
+  if (!extras.includes("road") && !extras.includes("railroad") && !extras.includes("maglev")) {
+    return "road";
+  }
+  if ((targetTier === "railroad" || targetTier === "maglev") && extras.includes("road") && !extras.includes("railroad") && !extras.includes("maglev")) {
+    return "railroad";
+  }
+  if (targetTier === "maglev" && extras.includes("railroad") && !extras.includes("maglev")) {
+    return "maglev";
+  }
+  return null;
+}
+
+/**
+ * Computes the road-aware minimum-cost corridor set connecting own cities, friendly fortresses,
+ * and optional strategic rally/chokepoint targets.
+ */
+function computeConnectCorridors(
+  state: GameState,
+  player: PlayerState,
+  ownCities: readonly CityState[],
+  extraTargets?: readonly HexCoord[],
+): Set<number> {
+  const corridors = new Set<number>();
+  const topo = state.topology;
+  const targetTier = getTargetNetworkTier(player);
+  const hasBridge = player.knownTechs.has("bridge_building");
+
+  const nodes: HexCoord[] = ownCities.map((c) => ({ col: c.col, row: c.row }));
+  for (let idx = 0; idx < state.tiles.length; idx++) {
+    const t = state.tiles[idx]!;
+    if ((player.vision.levels[idx] ?? 0) === 0) continue;
+    if (t.extras.has("fortress") && t.fortressOwnerId === player.id) {
+      nodes.push({ col: t.col, row: t.row });
+    }
+  }
+  if (extraTargets) {
+    for (const et of extraTargets) {
+      const idx = hexToIndex(et, topo);
+      if ((player.vision.levels[idx] ?? 0) > 0) {
+        nodes.push({ col: et.col, row: et.row });
+      }
+    }
+  }
+  if (nodes.length < 2) return corridors;
+
+  const totalTiles = topo.width * topo.height;
+  // Connect each node to its nearest 2 other nodes within 22 hexes using road-aware Dijkstra
+  const pairSeen = new Set<string>();
+  for (let i = 0; i < nodes.length; i++) {
+    const a = nodes[i]!;
+    const aIdx = hexToIndex(a, topo);
+    const neighbors = nodes
+      .map((b, j) => ({ b, j, d: hexDistance(a, b, topo) }))
+      .filter((x) => x.j !== i && x.d > 0 && x.d <= 22)
+      .sort((x, y) => x.d - y.d || x.j - y.j)
+      .slice(0, 2);
+
+    for (const { b } of neighbors) {
+      const bIdx = hexToIndex(b, topo);
+      const key = aIdx < bIdx ? `${aIdx}:${bIdx}` : `${bIdx}:${aIdx}`;
+      if (pairSeen.has(key)) continue;
+      pairSeen.add(key);
+
+      const dist = new Float64Array(totalTiles);
+      dist.fill(Number.POSITIVE_INFINITY);
+      dist[aIdx] = 0;
+      const cameFrom = new Int32Array(totalTiles);
+      cameFrom.fill(-1);
+      const closed = new Uint8Array(totalTiles);
+      const heap = new DijkstraMinHeap();
+      heap.push(aIdx, 0);
+
+      let reached = false;
+      while (heap.size > 0) {
+        const { idx: curIdx, cost: curCost } = heap.pop();
+        if (curIdx === bIdx) {
+          reached = true;
+          break;
+        }
+        if (closed[curIdx] === 1) continue;
+        closed[curIdx] = 1;
+        if (curCost > 60) continue;
+
+        const curCoord: HexCoord = { col: curIdx % topo.width, row: Math.floor(curIdx / topo.width) };
+        for (const nb of hexNeighbors(curCoord, topo)) {
+          const nbIdx = hexToIndex(nb, topo);
+          if (closed[nbIdx] === 1) continue;
+          const terr = getKnownTerrain(state, player, nbIdx);
+          if (!terr || TERRAINS[terr].isWater || TERRAINS[terr].isImpassable) continue;
+          const extras = getKnownExtras(state, player, nbIdx);
+          if (extras.includes("river") && !hasBridge && !extras.includes("road") && !extras.includes("railroad") && !extras.includes("maglev")) {
+            continue;
+          }
+          const needed = getNeededConnectTask(extras, targetTier, hasBridge);
+          const stepCost = needed === null ? 0.15 : Math.max(1, TERRAINS[terr].roadTurns);
+          const nextCost = curCost + stepCost;
+          if (nextCost < dist[nbIdx]!) {
+            dist[nbIdx] = nextCost;
+            cameFrom[nbIdx] = curIdx;
+            heap.push(nbIdx, nextCost);
+          }
+        }
+      }
+
+      if (reached) {
+        let trace = bIdx;
+        while (trace !== -1) {
+          corridors.add(trace);
+          if (trace === aIdx) break;
+          trace = cameFrom[trace]!;
+        }
+      }
+    }
+  }
+  return corridors;
+}
+
+/**
+ * Deterministic, strictly fog-safe Auto-Connect planner.
+ * Connects own cities, friendly fortresses, and optional strategic targets with roads/railroads/maglevs.
+ */
+export function planAutoConnect(
+  state: GameState,
+  unit: UnitState,
+  reservedTargets?: Set<number>,
+  turnCtx?: AutomationTurnContext,
+  extraTargets?: readonly HexCoord[],
+): AutoPlanResult | null {
+  if (!isAutoWorkerCapable(unit) || unit.transportId != null) return null;
+  const player = state.players.get(unit.ownerId);
+  if (!player || !player.alive) return null;
+
+  const topo = state.topology;
+  const totalTiles = topo.width * topo.height;
+  const startIdx = hexToIndex(unit, topo);
+  const cache = turnCtx?.threatCache ?? buildThreatCache(state, player);
+  if (cache.enemyWithin1.has(startIdx)) return null;
+
+  let wCache = turnCtx?.workerCache;
+  if (!wCache) {
+    wCache = buildWorkerContextCache(state, player);
+    if (turnCtx) turnCtx.workerCache = wCache;
+  }
+  if (wCache.ownCities.length === 0) return null;
+
+  if (!wCache.connectCorridorSet || (extraTargets && extraTargets.length > 0)) {
+    const computed = computeConnectCorridors(state, player, wCache.ownCities, extraTargets);
+    if (!extraTargets || extraTargets.length === 0) {
+      wCache.connectCorridorSet = computed;
+    } else {
+      wCache.connectCorridorSet = computed;
+    }
+  }
+  const corridors = wCache.connectCorridorSet;
+  if (corridors.size === 0) return null;
+
+  const targetTier = getTargetNetworkTier(player);
+  const hasBridge = player.knownTechs.has("bridge_building");
+  const reservedSet = new Set<number>(reservedTargets ?? []);
+  const activeWorkMap = buildActiveTileWorkMap(state, player.id, unit.id);
+  const mySpeed = UNIT_TYPES[unit.type].workSpeedMultiplier ?? 1;
+  const myMoveRate = Math.max(1, UNIT_TYPES[unit.type].moveRate);
+
+  const distArr = new Float64Array(totalTiles);
+  distArr.fill(Number.POSITIVE_INFINITY);
+  distArr[startIdx] = 0;
+  const cameFrom = new Int32Array(totalTiles);
+  cameFrom.fill(-1);
+  const closed = new Uint8Array(totalTiles);
+  const heap = new DijkstraMinHeap();
+  heap.push(startIdx, 0);
+
+  let bestIdx: number | null = null;
+  let bestTask: WorkerTaskKind | null = null;
+  let bestScore = -Infinity;
+  const MAX_COST = 24;
+
+  while (heap.size > 0) {
+    const { idx: curIdx, cost: minCost } = heap.pop();
+    if (closed[curIdx] === 1) continue;
+    closed[curIdx] = 1;
+
+    if (corridors.has(curIdx) && !cache.enemyWithin2.has(curIdx)) {
+      const terr = getKnownTerrain(state, player, curIdx);
+      const extras = getKnownExtras(state, player, curIdx);
+      const task = terr ? getNeededConnectTask(extras, targetTier, hasBridge) : null;
+      if (terr && task) {
+        const turns = Math.max(1, TERRAINS[terr].roadTurns);
+        const active = activeWorkMap.get(curIdx);
+        const isReserved = reservedSet.has(curIdx);
+        let eligible = !isReserved && !active;
+        let coopBonus = 0;
+        if (!eligible && active && turns >= 4) {
+          const travelTurns = minCost <= 0 ? 0 : Math.ceil(minCost / myMoveRate);
+          const saved = computeCoopTurnsSaved(active, task, mySpeed, travelTurns);
+          if (saved > 0) {
+            eligible = true;
+            coopBonus = saved * 4;
+          }
+        }
+        if (eligible) {
+          const score = 30 + coopBonus - minCost * 3.5;
+          if (score > bestScore || (score === bestScore && (bestIdx === null || curIdx < bestIdx))) {
+            bestScore = score;
+            bestIdx = curIdx;
+            bestTask = task;
+          }
+        }
+      }
+    }
+
+    if (minCost >= MAX_COST) continue;
+    const curCoord: HexCoord = { col: curIdx % topo.width, row: Math.floor(curIdx / topo.width) };
     for (const n of hexNeighbors(curCoord, topo)) {
       const nIdx = hexToIndex(n, topo);
       if (closed[nIdx] === 1) continue;

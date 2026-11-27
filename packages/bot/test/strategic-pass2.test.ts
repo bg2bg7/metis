@@ -5,12 +5,14 @@ import {
   createGameState,
   execFoundCity,
   OrderDraft,
+  recomputePlayerVision,
   setDiplomaticRelation,
   type GameEvent,
 } from "@arete/engine";
 import {
   chooseCityGovernorFocus,
   planDynamicTaxRates,
+  planHomeCityRebalancing,
   runLeaderBenchmark,
   scoreBuildingForCity,
   StrategicAgent,
@@ -333,5 +335,177 @@ describe("Milestone 13 — Strategic AI Pass 2 (Multi-Front, Naval Deficit & Lea
     // First step must NOT enter enemy ZoC (distance 1 from enemy at 7,7)
     const distToEnemy = Math.max(Math.abs(firstStep.col - 7), Math.abs(firstStep.row - 7));
     expect(distToEnemy).toBeGreaterThan(1);
+  });
+
+  test("UnitGroupManager bombards adjacent enemies with idle catapults and stations ZoC outposts", () => {
+    const state = createGameState(
+      { seed: 139, width: 20, height: 16, wrapX: true, wrapY: false, turnMode: "wego", maxTurns: 100, barbarians: false },
+      [
+        { id: 1, name: "P1", isBot: true },
+        { id: 2, name: "P2", isBot: true },
+      ],
+    );
+    for (const t of state.tiles) {
+      t.terrain = "grassland";
+      t.extras.clear();
+    }
+    const events: GameEvent[] = [];
+    const s1 = [...state.units.values()].find((u) => u.ownerId === 1 && u.type === "settlers")!;
+    s1.col = 4;
+    s1.row = 4;
+    execFoundCity(state, 1, s1.id, "Front", events);
+
+    // Put an idle catapult adjacent to an enemy warrior at (6, 4)
+    const catId = state.nextUnitId++;
+    state.units.set(catId, {
+      id: catId,
+      type: "catapult",
+      ownerId: 1,
+      col: 5,
+      row: 4,
+      hp: 10,
+      movesLeft: 3,
+      veteranLevel: 0,
+      fortified: false,
+      actedThisTurn: false,
+      homeCityId: null,
+      fuelLeft: undefined,
+      transportId: null,
+      cargoIds: [],
+      paradroppedThisTurn: false,
+      isCampGarrison: false,
+      workerTask: null,
+      standingOrder: null,
+    });
+    const enemyId = state.nextUnitId++;
+    state.units.set(enemyId, {
+      id: enemyId,
+      type: "warriors",
+      ownerId: 2,
+      col: 6,
+      row: 4,
+      hp: 10,
+      movesLeft: 3,
+      veteranLevel: 0,
+      fortified: false,
+      actedThisTurn: false,
+      homeCityId: null,
+      fuelLeft: undefined,
+      transportId: null,
+      cargoIds: [],
+      paradroppedThisTurn: false,
+      isCampGarrison: false,
+      workerTask: null,
+      standingOrder: null,
+    });
+    setDiplomaticRelation(state, 1, 2, "war");
+    recomputePlayerVision(state, 1);
+
+    const view = buildPlayerView(state, 1);
+    const landmasses = computeKnownLandmasses(view);
+    const ownCities = view.cities.filter((c) => c.ownerId === 1);
+    const ownUnits = view.units.filter((u) => u.ownerId === 1);
+    const enemyUnits = view.units.filter((u) => u.ownerId === 2);
+    const enemyCities = view.cities.filter((c) => c.ownerId === 2);
+
+    const mgr = new UnitGroupManager();
+    const draft = new OrderDraft(1);
+    mgr.executeMilitaryGroups(
+      draft,
+      view,
+      landmasses,
+      ownCities,
+      new Map([[ownCities[0]!.id, "frontier"]]),
+      ownUnits,
+      enemyUnits,
+      enemyCities,
+      null,
+      new Set(),
+    );
+
+    const catOrder = draft.toTurnOrders().units.find((o) => o.unitId === catId);
+    expect(catOrder?.action?.kind).toBe("bombard");
+  });
+
+  test("planHomeCityRebalancing re-homes units from over-encumbered cities to cities with free upkeep slots", () => {
+    const state = createGameState(
+      { seed: 140, width: 20, height: 16, wrapX: true, wrapY: false, turnMode: "wego", maxTurns: 100, barbarians: false },
+      [
+        { id: 1, name: "P1", isBot: true },
+        { id: 2, name: "P2", isBot: true },
+      ],
+    );
+    for (const t of state.tiles) {
+      t.terrain = "grassland";
+      t.extras.clear();
+    }
+    const events: GameEvent[] = [];
+    const s1 = [...state.units.values()].find((u) => u.ownerId === 1 && u.type === "settlers")!;
+    s1.col = 4;
+    s1.row = 4;
+    execFoundCity(state, 1, s1.id, "CityA", events);
+    const cityA = [...state.cities.values()].find((c) => c.ownerId === 1)!;
+
+    const s2Id = state.nextUnitId++;
+    state.units.set(s2Id, {
+      id: s2Id,
+      type: "settlers",
+      ownerId: 1,
+      col: 9,
+      row: 4,
+      hp: 20,
+      movesLeft: 3,
+      veteranLevel: 0,
+      fortified: false,
+      actedThisTurn: false,
+      homeCityId: null,
+      fuelLeft: undefined,
+      transportId: null,
+      cargoIds: [],
+      paradroppedThisTurn: false,
+      isCampGarrison: false,
+      workerTask: null,
+      standingOrder: null,
+    });
+    execFoundCity(state, 1, s2Id, "CityB", events);
+    const cityB = [...state.cities.values()].find((c) => c.ownerId === 1 && c.id !== cityA.id)!;
+
+    // Home 5 warriors to CityA (over Despotism's 3 freeUnits), with one standing in CityB
+    let targetUnitId = -1;
+    for (let i = 0; i < 5; i++) {
+      const uid = state.nextUnitId++;
+      if (i === 4) targetUnitId = uid;
+      state.units.set(uid, {
+        id: uid,
+        type: "warriors",
+        ownerId: 1,
+        col: i === 4 ? cityB.col : cityA.col,
+        row: i === 4 ? cityB.row : cityA.row,
+        hp: 10,
+        movesLeft: 3,
+        veteranLevel: 0,
+        fortified: false,
+        actedThisTurn: false,
+        homeCityId: cityA.id,
+        fuelLeft: undefined,
+        transportId: null,
+        cargoIds: [],
+        paradroppedThisTurn: false,
+        isCampGarrison: false,
+        workerTask: null,
+        standingOrder: null,
+      });
+    }
+    recomputePlayerVision(state, 1);
+
+    const view = buildPlayerView(state, 1);
+    const ownCities = view.cities.filter((c) => c.ownerId === 1);
+    const ownUnits = view.units.filter((u) => u.ownerId === 1);
+    const draft = new OrderDraft(1);
+    const ordered = new Set<number>();
+
+    planHomeCityRebalancing(draft, view, ownCities, ownUnits, ordered);
+    const rehomeOrder = draft.toTurnOrders().units.find((o) => o.unitId === targetUnitId);
+    expect(rehomeOrder?.action?.kind).toBe("set_home_city");
   });
 });

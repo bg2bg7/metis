@@ -110,9 +110,12 @@ export type UnitOrderAction =
   | { readonly kind: "establish_embassy"; readonly targetCityId: number }
   | { readonly kind: "auto_explore" }
   | { readonly kind: "auto_worker" }
+  | { readonly kind: "auto_connect" }
+  | { readonly kind: "disband" }
+  | { readonly kind: "set_home_city" }
   | { readonly kind: "skip" };
 
-export type UnitAutoMode = "explore" | "worker";
+export type UnitAutoMode = "explore" | "worker" | "connect";
 
 export interface UnitStandingOrder {
   readonly path: readonly HexCoord[];
@@ -617,6 +620,8 @@ export type GameEvent =
   | { readonly type: "production_completed"; readonly cityId: number; readonly target: ProductionTarget }
   | { readonly type: "building_sold"; readonly cityId: number; readonly ownerId: number; readonly buildingId: BuildingId; readonly refundGold: number }
   | { readonly type: "unit_disbanded_upkeep"; readonly unitId: number; readonly ownerId: number; readonly reason: "gold" | "shield" }
+  | { readonly type: "unit_disbanded"; readonly unitId: number; readonly ownerId: number; readonly unitType: UnitTypeId }
+  | { readonly type: "unit_home_changed"; readonly unitId: number; readonly ownerId: number; readonly cityId: number }
   | { readonly type: "government_changed"; readonly playerId: number; readonly government: GovernmentId }
   | { readonly type: "first_contact"; readonly playerA: number; readonly playerB: number }
   | { readonly type: "diplomacy_changed"; readonly playerA: number; readonly playerB: number; readonly state: DiplomaticState }

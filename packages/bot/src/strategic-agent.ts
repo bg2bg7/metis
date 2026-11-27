@@ -28,6 +28,7 @@ import {
   planCivilianAndAutomationUnits,
   planDynamicTaxRates,
   planEconomySpending,
+  planHomeCityRebalancing,
   planSmartDiplomacy,
   updateMemoryFromEvents,
   type StrategicMemory,
@@ -259,18 +260,10 @@ export class StrategicAgent implements PlayerAgent {
     const orderedUnits = new Set<number>();
     planEconomySpending(draft, view, ownCities, ownUnits, enemyUnits, known, orderedUnits);
 
-    // 13. Civilian & Engine Automation Delegation (`auto_worker`, `auto_explore`, Settlers, Trade, Spy)
-    planCivilianAndAutomationUnits(
-      draft,
-      view,
-      ownCities,
-      ownUnits,
-      enemyUnits,
-      orderedUnits,
-      explorerIds,
-    );
+    // 12b. Per-city Home Upkeep Balancing (before military groups lock garrisons; does not break fortify)
+    planHomeCityRebalancing(draft, view, ownCities, ownUnits, orderedUnits);
 
-    // 14. Combined-Arms Military Unit Groups (Naval, Air, Garrison, Defense Reserve, Assault Group)
+    // 13. Combined-Arms Military Unit Groups (Naval, Air, Garrison, Defense Reserve, ZoC Outposts, Assault Group)
     const milOrdered = this.groupManager.executeMilitaryGroups(
       draft,
       view,
@@ -284,6 +277,19 @@ export class StrategicAgent implements PlayerAgent {
       explorerIds,
     );
     for (const id of milOrdered) orderedUnits.add(id);
+
+    // 14. Civilian & Engine Automation Delegation (`auto_worker`, `auto_connect`, `auto_explore`, Fortresses, Disband, Settlers, Trade, Spy)
+    planCivilianAndAutomationUnits(
+      draft,
+      view,
+      ownCities,
+      ownUnits,
+      enemyUnits,
+      orderedUnits,
+      explorerIds,
+      this.groupManager.getFortressTargets(),
+      warPlan !== null,
+    );
 
     // 15. Only dedicated explorers use `auto_explore` — idle combat units stay in UnitGroupManager's Homeland Reserve
     //     rather than wandering into the fog and dying to barbarians.

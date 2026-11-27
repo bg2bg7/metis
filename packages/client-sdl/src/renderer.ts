@@ -209,6 +209,12 @@ export function formatOrderActionShort(action: UnitOrderAction): string {
       return "A-E";
     case "auto_worker":
       return "A-W";
+    case "auto_connect":
+      return "A-C";
+    case "disband":
+      return "DIS";
+    case "set_home_city":
+      return "HOME";
     case "skip":
       return "SKIP";
   }
@@ -248,9 +254,9 @@ export function getUnitStatusTag(unit: UnitView, plan?: EffectiveUnitPlan): Unit
 
   // 2. Automation mode (standing or queued)
   const autoMode = plan?.autoMode ?? unit.standingOrder?.autoMode;
-  if (autoMode === "explore" || autoMode === "worker") {
+  if (autoMode === "explore" || autoMode === "worker" || autoMode === "connect") {
     return {
-      label: autoMode === "explore" ? "A-E" : "A-W",
+      label: autoMode === "explore" ? "A-E" : autoMode === "connect" ? "A-C" : "A-W",
       bg: [22, 48, 34],
       border: [124, 224, 152],
       text: [205, 250, 218],
@@ -1251,6 +1257,15 @@ export class ClientRenderer {
             break;
           case "auto_worker":
             actionTag = "A-W";
+            break;
+          case "auto_connect":
+            actionTag = "A-C";
+            break;
+          case "disband":
+            actionTag = "DIS";
+            break;
+          case "set_home_city":
+            actionTag = "HOME";
             break;
           default:
             actionTag = "SKIP";

@@ -1102,6 +1102,47 @@ export class ClientController {
     );
   }
 
+  toggleAutoConnect(): void {
+    if (!this.canEditOrders()) return;
+    const unit = this.getSelectedUnit();
+    if (!unit || !UNIT_TYPES[unit.type].canWorkTiles) return;
+    const currentPlan = this.getUnitPlans().get(unit.id);
+    if (currentPlan?.autoMode === "connect") {
+      this.draft.clearUnitOrder(unit.id, true);
+      this.onSoundEffect?.("order");
+      this.onDraftMutated(`Cleared Auto-Connect for ${UNIT_TYPES[unit.type].name} #${unit.id}.`);
+      return;
+    }
+    this.draft.setUnitOrder({ unitId: unit.id, action: { kind: "auto_connect" } });
+    this.onSoundEffect?.("order");
+    this.onDraftMutated(`Enabled Auto-Connect for ${UNIT_TYPES[unit.type].name} #${unit.id}.`);
+  }
+
+  disbandSelectedUnit(): void {
+    if (!this.canEditOrders()) return;
+    const unit = this.getSelectedUnit();
+    if (!unit) return;
+    this.draft.setUnitOrder({ unitId: unit.id, action: { kind: "disband" } });
+    this.onSoundEffect?.("order");
+    this.onDraftMutated(`Queued Disband for ${UNIT_TYPES[unit.type].name} #${unit.id}.`);
+  }
+
+  setSelectedUnitHomeCity(): void {
+    if (!this.canEditOrders() || !this.view) return;
+    const unit = this.getSelectedUnit();
+    if (!unit) return;
+    const ownCityHere = this.view.cities.find(
+      (c) => c.ownerId === this.view!.self.id && c.col === unit.col && c.row === unit.row,
+    );
+    if (!ownCityHere) {
+      this.onDraftMutated("Unit must be inside a friendly city to set home city.");
+      return;
+    }
+    this.draft.setUnitOrder({ unitId: unit.id, action: { kind: "set_home_city" } });
+    this.onSoundEffect?.("order");
+    this.onDraftMutated(`Queued Set Home City (${ownCityHere.name}) for ${UNIT_TYPES[unit.type].name} #${unit.id}.`);
+  }
+
   selectHex(coord: HexCoord): void {
     if (!this.view) return;
     const ownUnitsHere = this.view.units.filter(

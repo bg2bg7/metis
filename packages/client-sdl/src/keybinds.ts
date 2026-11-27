@@ -4,6 +4,7 @@ import {
   SDLK_BACKSPACE,
   SDLK_C,
   SDLK_COMMA,
+  SDLK_D,
   SDLK_DELETE,
   SDLK_E,
   SDLK_ESCAPE,
@@ -18,6 +19,7 @@ import {
   SDLK_F6,
   SDLK_F9,
   SDLK_G,
+  SDLK_H,
   SDLK_I,
   SDLK_K,
   SDLK_L,
@@ -65,6 +67,9 @@ export type KeybindActionId =
   | "found_city"
   | "fortify"
   | "toggle_auto"
+  | "auto_connect"
+  | "disband_unit"
+  | "set_home_city"
   | "irrigate"
   | "mine"
   | "road"
@@ -170,6 +175,27 @@ export const DEFAULT_KEYBINDS: readonly KeybindEntry[] = [
     label: "Auto-Explore / Auto-Worker",
     displayKeys: "A",
     chords: [{ key: SDLK_A }],
+  },
+  {
+    id: "auto_connect",
+    category: "Unit Orders",
+    label: "Auto-Connect Network",
+    displayKeys: "Shift+A",
+    chords: [{ key: SDLK_A, shift: true }],
+  },
+  {
+    id: "disband_unit",
+    category: "Unit Orders",
+    label: "Disband Unit",
+    displayKeys: "Shift+D",
+    chords: [{ key: SDLK_D, shift: true }],
+  },
+  {
+    id: "set_home_city",
+    category: "Unit Orders",
+    label: "Set Home City",
+    displayKeys: "H",
+    chords: [{ key: SDLK_H }],
   },
   {
     id: "irrigate",

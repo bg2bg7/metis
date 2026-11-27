@@ -27,6 +27,7 @@ import {
   execDeclareWar,
   execDetonateNuke,
   execDiplomatAction,
+  execDisbandUnit,
   execEstablishEmbassy,
   execEstablishTradeRoute,
   execFortifyUnit,
@@ -41,6 +42,7 @@ import {
   execSetCityProduction,
   execSetCitySpecialists,
   execSetCityWorkers,
+  execSetHomeCity,
   execSetResearch,
   execSetResearchGoal,
   execSetTaxRates,
@@ -57,6 +59,7 @@ import {
 import {
   createAutomationTurnContext,
   isAutoWorkerCapable,
+  planAutoConnect,
   planAutoExplore,
   planAutoWorker,
   type AutomationTurnContext,
@@ -285,6 +288,10 @@ export function resolveTurn(
     for (const uo of sortedUnitOrders) {
       if (uo.action?.kind === "upgrade") {
         recordReject(pid, execUpgradeUnit(state, pid, uo.unitId, events));
+      } else if (uo.action?.kind === "disband") {
+        recordReject(pid, execDisbandUnit(state, pid, uo.unitId, events));
+      } else if (uo.action?.kind === "set_home_city" && (!uo.path || uo.path.length === 0)) {
+        recordReject(pid, execSetHomeCity(state, pid, uo.unitId, events));
       }
     }
   }
@@ -328,6 +335,7 @@ export function resolveTurn(
   const activeQueues = new Map<number, ActiveUnitQueue>();
   const reservedExploreByPlayer = new Map<number, Set<number>>();
   const reservedWorkerByPlayer = new Map<number, Set<number>>();
+  const reservedConnectByPlayer = new Map<number, Set<number>>();
   const autoCtxByPlayer = new Map<number, AutomationTurnContext>();
   const getAutoCtx = (ownerId: number): AutomationTurnContext => {
     let ctx = autoCtxByPlayer.get(ownerId);
@@ -360,24 +368,28 @@ export function resolveTurn(
       }
       unit.standingOrder = null;
       const action = sub.order.action;
-      if (action?.kind !== "auto_worker") {
+      if (action?.kind !== "auto_worker" && action?.kind !== "auto_connect") {
         unit.workerTask = null;
       }
-      if (action?.kind === "auto_explore" || action?.kind === "auto_worker") {
-        const autoMode: UnitAutoMode = action.kind === "auto_explore" ? "explore" : "worker";
-        if (autoMode === "worker" && !isAutoWorkerCapable(unit)) {
+      if (action?.kind === "auto_explore" || action?.kind === "auto_worker" || action?.kind === "auto_connect") {
+        const autoMode: UnitAutoMode =
+          action.kind === "auto_explore" ? "explore" : action.kind === "auto_connect" ? "connect" : "worker";
+        if ((autoMode === "worker" || autoMode === "connect") && !isAutoWorkerCapable(unit)) {
           recordReject(unit.ownerId, { ok: false, reason: "Unit cannot perform Auto-Worker tasks" });
           continue;
         }
-        if (autoMode === "worker" && unit.workerTask !== null) {
-          unit.standingOrder = { path: [], autoMode: "worker" };
-          getReserved(reservedWorkerByPlayer, unit.ownerId).add(hexToIndex(unit, state.topology));
+        if ((autoMode === "worker" || autoMode === "connect") && unit.workerTask !== null) {
+          unit.standingOrder = { path: [], autoMode };
+          const rMap = autoMode === "connect" ? reservedConnectByPlayer : reservedWorkerByPlayer;
+          getReserved(rMap, unit.ownerId).add(hexToIndex(unit, state.topology));
           continue;
         }
         const planned =
           autoMode === "explore"
             ? planAutoExplore(state, unit, getReserved(reservedExploreByPlayer, unit.ownerId), getAutoCtx(unit.ownerId))
-            : planAutoWorker(state, unit, getReserved(reservedWorkerByPlayer, unit.ownerId), getAutoCtx(unit.ownerId));
+            : autoMode === "connect"
+              ? planAutoConnect(state, unit, getReserved(reservedConnectByPlayer, unit.ownerId), getAutoCtx(unit.ownerId))
+              : planAutoWorker(state, unit, getReserved(reservedWorkerByPlayer, unit.ownerId), getAutoCtx(unit.ownerId));
         if (planned) {
           activeQueues.set(unit.id, {
             ownerId: unit.ownerId,
@@ -393,7 +405,11 @@ export function resolveTurn(
       const path = sub.order.path ? [...sub.order.path] : [];
       // Skip already-executed Phase 2/3 actions
       const remainingAction =
-        action?.kind === "upgrade" || (action?.kind === "load" && path.length === 0) ? undefined : action;
+        action?.kind === "upgrade" ||
+        action?.kind === "disband" ||
+        ((action?.kind === "load" || action?.kind === "set_home_city") && path.length === 0)
+          ? undefined
+          : action;
       if (path.length > 0 || remainingAction) {
         activeQueues.set(unit.id, {
           ownerId: unit.ownerId,
@@ -405,15 +421,18 @@ export function resolveTurn(
     } else if (unit.standingOrder) {
       if (unit.standingOrder.autoMode) {
         const autoMode = unit.standingOrder.autoMode;
-        if (autoMode === "worker" && unit.workerTask !== null) {
+        if ((autoMode === "worker" || autoMode === "connect") && unit.workerTask !== null) {
           // Keep worker automation armed while finishing current tile improvement
-          getReserved(reservedWorkerByPlayer, unit.ownerId).add(hexToIndex(unit, state.topology));
+          const rMap = autoMode === "connect" ? reservedConnectByPlayer : reservedWorkerByPlayer;
+          getReserved(rMap, unit.ownerId).add(hexToIndex(unit, state.topology));
           continue;
         }
         const planned =
           autoMode === "explore"
             ? planAutoExplore(state, unit, getReserved(reservedExploreByPlayer, unit.ownerId), getAutoCtx(unit.ownerId))
-            : planAutoWorker(state, unit, getReserved(reservedWorkerByPlayer, unit.ownerId), getAutoCtx(unit.ownerId));
+            : autoMode === "connect"
+              ? planAutoConnect(state, unit, getReserved(reservedConnectByPlayer, unit.ownerId), getAutoCtx(unit.ownerId))
+              : planAutoWorker(state, unit, getReserved(reservedWorkerByPlayer, unit.ownerId), getAutoCtx(unit.ownerId));
         if (planned) {
           activeQueues.set(unit.id, {
             ownerId: unit.ownerId,
@@ -628,7 +647,8 @@ export function resolveTurn(
         q.action.kind === "detonate_nuke" ||
         q.action.kind === "diplomat_action" ||
         q.action.kind === "establish_trade_route" ||
-        q.action.kind === "establish_embassy"
+        q.action.kind === "establish_embassy" ||
+        q.action.kind === "set_home_city"
       );
     })
     .map(([unitId]) => unitId)
@@ -658,6 +678,9 @@ export function resolveTurn(
         break;
       case "detonate_nuke":
         recordReject(unit.ownerId, execDetonateNuke(state, unit.ownerId, unit.id, act.target, events));
+        break;
+      case "set_home_city":
+        recordReject(unit.ownerId, execSetHomeCity(state, unit.ownerId, unit.id, events));
         break;
       case "diplomat_action":
         recordReject(
@@ -795,6 +818,27 @@ export function resolveTurn(
       .filter((u) => u.ownerId === pid)
       .sort((a, b) => a.id - b.id);
 
+    // Pre-compute pooled cooperative worker labor per (tileIdx, ownerId, taskKind)
+    const pooledWorkGroups = new Map<string, { totalSpeed: number; minTurns: number; applied: boolean }>();
+    for (const u of ownedUnits) {
+      if (!u.workerTask) continue;
+      const key = `${hexToIndex(u, state.topology)}:${u.ownerId}:${u.workerTask.kind}`;
+      const speed = UNIT_TYPES[u.type].workSpeedMultiplier ?? 1;
+      const existing = pooledWorkGroups.get(key);
+      if (!existing) {
+        pooledWorkGroups.set(key, {
+          totalSpeed: speed,
+          minTurns: u.workerTask.turnsRemaining,
+          applied: false,
+        });
+      } else {
+        existing.totalSpeed += speed;
+        if (u.workerTask.turnsRemaining < existing.minTurns) {
+          existing.minTurns = u.workerTask.turnsRemaining;
+        }
+      }
+    }
+
     for (const unit of ownedUnits) {
       if (!state.units.has(unit.id)) continue;
       const uDef = UNIT_TYPES[unit.type];
@@ -820,45 +864,50 @@ export function resolveTurn(
       }
 
       if (unit.workerTask) {
-        const nextTurns = unit.workerTask.turnsRemaining - 1;
+        const workKey = `${hexToIndex(unit, state.topology)}:${unit.ownerId}:${unit.workerTask.kind}`;
+        const workGroup = pooledWorkGroups.get(workKey)!;
+        const nextTurns = workGroup.minTurns - workGroup.totalSpeed;
         if (nextTurns <= 0) {
-          const tile = state.tiles[hexToIndex(unit, state.topology)]!;
-          const kind = unit.workerTask.kind;
-          if (kind === "clear_terrain") {
-            const nextTerrain = TERRAIN_TRANSFORMS[tile.terrain].clearResult;
-            if (nextTerrain) {
-              tile.terrain = nextTerrain;
-              events.push({ type: "terrain_transformed", coord: { col: unit.col, row: unit.row }, newTerrain: nextTerrain });
+          if (!workGroup.applied) {
+            workGroup.applied = true;
+            const tile = state.tiles[hexToIndex(unit, state.topology)]!;
+            const kind = unit.workerTask.kind;
+            if (kind === "clear_terrain") {
+              const nextTerrain = TERRAIN_TRANSFORMS[tile.terrain].clearResult;
+              if (nextTerrain) {
+                tile.terrain = nextTerrain;
+                events.push({ type: "terrain_transformed", coord: { col: unit.col, row: unit.row }, newTerrain: nextTerrain });
+              }
+            } else if (kind === "plant_forest") {
+              const nextTerrain = TERRAIN_TRANSFORMS[tile.terrain].plantResult;
+              if (nextTerrain) {
+                tile.terrain = nextTerrain;
+                tile.extras.delete("irrigation");
+                tile.extras.delete("farmland");
+                events.push({ type: "terrain_transformed", coord: { col: unit.col, row: unit.row }, newTerrain: nextTerrain });
+              }
+            } else if (kind === "transform_terrain") {
+              const nextTerrain = TERRAIN_TRANSFORMS[tile.terrain].transformResult;
+              if (nextTerrain) {
+                tile.terrain = nextTerrain;
+                events.push({ type: "terrain_transformed", coord: { col: unit.col, row: unit.row }, newTerrain: nextTerrain });
+              }
+            } else if (kind === "clean_pollution") {
+              tile.extras.delete("pollution");
+            } else if (kind === "clean_fallout") {
+              tile.extras.delete("fallout");
+            } else {
+              tile.extras.add(kind);
+              if (kind === "fortress" || kind === "airbase" || kind === "buoy") {
+                tile.fortressOwnerId = unit.ownerId;
+                recomputeBorders(state);
+              }
+              events.push({
+                type: "tile_improved",
+                coord: { col: unit.col, row: unit.row },
+                extra: kind,
+              });
             }
-          } else if (kind === "plant_forest") {
-            const nextTerrain = TERRAIN_TRANSFORMS[tile.terrain].plantResult;
-            if (nextTerrain) {
-              tile.terrain = nextTerrain;
-              tile.extras.delete("irrigation");
-              tile.extras.delete("farmland");
-              events.push({ type: "terrain_transformed", coord: { col: unit.col, row: unit.row }, newTerrain: nextTerrain });
-            }
-          } else if (kind === "transform_terrain") {
-            const nextTerrain = TERRAIN_TRANSFORMS[tile.terrain].transformResult;
-            if (nextTerrain) {
-              tile.terrain = nextTerrain;
-              events.push({ type: "terrain_transformed", coord: { col: unit.col, row: unit.row }, newTerrain: nextTerrain });
-            }
-          } else if (kind === "clean_pollution") {
-            tile.extras.delete("pollution");
-          } else if (kind === "clean_fallout") {
-            tile.extras.delete("fallout");
-          } else {
-            tile.extras.add(kind);
-            if (kind === "fortress" || kind === "airbase" || kind === "buoy") {
-              tile.fortressOwnerId = unit.ownerId;
-              recomputeBorders(state);
-            }
-            events.push({
-              type: "tile_improved",
-              coord: { col: unit.col, row: unit.row },
-              extra: kind,
-            });
           }
           unit.workerTask = null;
         } else {

@@ -672,9 +672,11 @@ export function chooseCityProductionDynamic(
       ownUnits.filter((u) => UNIT_TYPES[u.type].canWorkTiles && !UNIT_TYPES[u.type].canFoundCity).length +
       plannedWorkers;
     const unimproved = turnCache ? turnCache.unimprovedWorkedTiles : countUnimprovedWorkedTiles(view, ownCities);
+    const desiredConnect = ownCities.length >= 2 ? (ownCities.length >= 5 || wp !== null ? 2 : 1) : 0;
+    const desiredReserve = unimproved > 0 ? 0 : ownCities.length >= 8 ? 2 : 1;
     const desiredWorkers = Math.min(
       Math.ceil(ownCities.length * 1.25),
-      Math.max(ownCities.length, Math.ceil(unimproved / 3)),
+      Math.ceil(unimproved / 3) + desiredConnect + desiredReserve,
     );
     if (curWorkers < desiredWorkers && (role === "fringe" || city.size >= 2)) {
       return { kind: "unit", id: bestWorker };
@@ -1008,6 +1010,53 @@ export function planEconomySpending(
   }
 }
 
+export function planHomeCityRebalancing(
+  draft: OrderDraft,
+  view: PlayerView,
+  ownCities: readonly CityView[],
+  ownUnits: readonly UnitView[],
+  orderedUnits: Set<number>,
+): void {
+  if (ownCities.length < 2) return;
+  const gov = GOVERNMENTS[view.self.government];
+  const cityById = new Map(ownCities.map((c) => [c.id, c]));
+  const cityByIdx = new Map(ownCities.map((c) => [hexToIndex(c, view.topology), c]));
+
+  // Count shield-upkeep units currently homed per city
+  const homedCount = new Map<number, number>();
+  for (const c of ownCities) homedCount.set(c.id, 0);
+  for (const u of ownUnits) {
+    if (u.homeCityId !== null && homedCount.has(u.homeCityId) && UNIT_TYPES[u.type].shieldUpkeep > 0) {
+      homedCount.set(u.homeCityId, (homedCount.get(u.homeCityId) ?? 0) + 1);
+    }
+  }
+
+  for (const unit of ownUnits) {
+    if (orderedUnits.has(unit.id) || unit.transportId !== null || unit.workerTask !== null) continue;
+    if (UNIT_TYPES[unit.type].shieldUpkeep <= 0) continue;
+    const curCity = cityByIdx.get(hexToIndex(unit, view.topology));
+    if (!curCity || unit.homeCityId === curCity.id) continue;
+
+    const oldHome = unit.homeCityId !== null ? (cityById.get(unit.homeCityId) ?? null) : null;
+    const oldCount = oldHome ? (homedCount.get(oldHome.id) ?? 0) : 0;
+    const curCount = homedCount.get(curCity.id) ?? 0;
+
+    const oldOverFree = oldHome !== null && oldCount > gov.freeUnits;
+    const oldShieldTight = oldHome !== null && (oldHome.ownDetails?.summary.shieldSurplus ?? 2) <= 1;
+    const curHasFreeSlot = curCount < gov.freeUnits;
+    const curBetterSurplus =
+      (curCity.ownDetails?.summary.shieldSurplus ?? 0) > (oldHome?.ownDetails?.summary.shieldSurplus ?? 0) + 1 &&
+      curCount < oldCount;
+
+    if ((oldOverFree || oldShieldTight) && (curHasFreeSlot || curBetterSurplus)) {
+      draft.setUnitOrder({ unitId: unit.id, action: { kind: "set_home_city" } });
+      orderedUnits.add(unit.id);
+      if (oldHome) homedCount.set(oldHome.id, Math.max(0, oldCount - 1));
+      homedCount.set(curCity.id, curCount + 1);
+    }
+  }
+}
+
 /**
  * Delegates Workers to engine `auto_worker`, Explorers to engine `auto_explore`,
  * and orders Settlers, Caravans/Freight, and Diplomats/Spies.
@@ -1020,6 +1069,8 @@ export function planCivilianAndAutomationUnits(
   enemyUnits: readonly UnitView[],
   orderedUnits: Set<number>,
   explorerIds: ReadonlySet<number>,
+  fortressTargets?: readonly HexCoord[],
+  hasActiveWar = false,
 ): void {
   const plannedCitySites: HexCoord[] = view.cities.map((c) => ({ col: c.col, row: c.row }));
   const enemySet = new Set(enemyUnits.map((e) => hexToIndex(e, view.topology)));
@@ -1068,13 +1119,28 @@ export function planCivilianAndAutomationUnits(
     return path.slice(0, Math.max(1, UNIT_TYPES[unit.type].moveRate));
   };
 
+  const allWorkers = ownUnits.filter(
+    (u) => !orderedUnits.has(u.id) && u.transportId === null && UNIT_TYPES[u.type].canWorkTiles && !UNIT_TYPES[u.type].canFoundCity,
+  );
+  const unimprovedWorked = countUnimprovedWorkedTiles(view, ownCities);
+  const desiredConnect = ownCities.length >= 2 ? (ownCities.length >= 5 || hasActiveWar ? 2 : 1) : 0;
+  const desiredReserve = unimprovedWorked > 0 ? 0 : ownCities.length >= 8 ? 2 : 1;
+  const desiredWorkers = Math.min(
+    Math.ceil(ownCities.length * 1.25),
+    Math.ceil(unimprovedWorked / 3) + desiredConnect + desiredReserve,
+  );
+  let surplusToDisband = unimprovedWorked === 0 ? Math.max(0, allWorkers.length - desiredWorkers) : 0;
+  let connectAssigned = allWorkers.filter((w) => w.standingOrder?.autoMode === "connect").length;
+  const canBuildFortress = view.self.knownTechs.includes("construction");
+  const claimedFortressIdx = new Set<number>();
+
   for (const unit of ownUnits) {
     if (orderedUnits.has(unit.id) || unit.transportId !== null) continue;
     const def = UNIT_TYPES[unit.type];
     const here: HexCoord = { col: unit.col, row: unit.row };
     const adjEnemy = enemyUnits.some((e) => hexDistance(here, e, view.topology) <= 1);
 
-    // 1. Workers & Engineers -> delegate to shared engine Auto-Worker!
+    // 1. Workers & Engineers -> Escorted Fortresses, Auto-Connect, Auto-Worker, or Disband surplus
     if (def.canWorkTiles && !def.canFoundCity) {
       if (adjEnemy && unit.movesLeft > 0) {
         // Emergency flee toward nearest own city
@@ -1090,7 +1156,71 @@ export function planCivilianAndAutomationUnits(
           }
         }
       }
-      // If not already in auto_worker standing order, arm engine auto_worker!
+
+      // Disband idle surplus workers once land is developed to save shield/gold upkeep
+      if (
+        surplusToDisband > 0 &&
+        !unit.workerTask &&
+        !enemyUnits.some((e) => hexDistance(here, e, view.topology) <= 4) &&
+        (ownCityIdxSet.has(hexToIndex(here, view.topology)) || ownCities.length >= 3)
+      ) {
+        draft.setUnitOrder({ unitId: unit.id, action: { kind: "disband" } });
+        orderedUnits.add(unit.id);
+        surplusToDisband--;
+        continue;
+      }
+
+      // Escorted Fortress construction on top-scoring frontier/chokepoint outpost tiles
+      if (canBuildFortress && fortressTargets && fortressTargets.length > 0 && !unit.workerTask) {
+        const ftTarget = fortressTargets.find((ft) => {
+          const ftIdx = hexToIndex(ft, view.topology);
+          if (claimedFortressIdx.has(ftIdx)) return false;
+          if (hexDistance(here, ft, view.topology) > 12) return false;
+          const tile = view.tiles[ftIdx];
+          if (!tile || tile.extras?.includes("fortress") || tile.extras?.includes("river")) return false;
+          if (enemyUnits.some((e) => hexDistance(ft, e, view.topology) <= 1)) return false;
+          // Require a friendly combat escort on or adjacent to the fortress site
+          const hasEscort = ownUnits.some(
+            (o) =>
+              o.id !== unit.id &&
+              !UNIT_TYPES[o.type].canFoundCity &&
+              !UNIT_TYPES[o.type].canWorkTiles &&
+              UNIT_TYPES[o.type].defense >= 1 &&
+              hexDistance(o, ft, view.topology) <= 1,
+          );
+          if (!hasEscort) return false;
+          const alreadyWorking = ownUnits.some(
+            (o) => o.id !== unit.id && o.col === ft.col && o.row === ft.row && o.workerTask?.kind === "fortress",
+          );
+          return !alreadyWorking;
+        });
+        if (ftTarget) {
+          claimedFortressIdx.add(hexToIndex(ftTarget, view.topology));
+          if (here.col === ftTarget.col && here.row === ftTarget.row) {
+            draft.setUnitOrder({ unitId: unit.id, action: { kind: "work_tile", task: "fortress" } });
+            orderedUnits.add(unit.id);
+            continue;
+          }
+          const ftPath = pathSafe(unit, ftTarget);
+          if (ftPath && ftPath.length > 0) {
+            draft.setUnitOrder({ unitId: unit.id, path: ftPath });
+            orderedUnits.add(unit.id);
+            continue;
+          }
+        }
+      }
+
+      // Split between Auto-Connect (road/rail/fort/rally network) and Auto-Worker (tile improvements)
+      if (unit.standingOrder?.autoMode === "connect") {
+        orderedUnits.add(unit.id);
+        continue;
+      }
+      if (connectAssigned < desiredConnect && !unit.workerTask) {
+        draft.setUnitOrder({ unitId: unit.id, action: { kind: "auto_connect" } });
+        connectAssigned++;
+        orderedUnits.add(unit.id);
+        continue;
+      }
       if (unit.standingOrder?.autoMode !== "worker" && !unit.workerTask) {
         draft.setUnitOrder({ unitId: unit.id, action: { kind: "auto_worker" } });
       }

@@ -118,9 +118,14 @@ function pathLandToward(
 export class UnitGroupManager {
   private nextGroupId = 1;
   private groups: UnitGroup[] = [];
+  private lastFortressTargets: HexCoord[] = [];
 
   getGroups(): readonly UnitGroup[] {
     return this.groups;
+  }
+
+  getFortressTargets(): readonly HexCoord[] {
+    return this.lastFortressTargets;
   }
 
   /**
@@ -543,6 +548,27 @@ export class UnitGroupManager {
     });
     const escortedSettlerIds = new Set<number>();
 
+    const outposts = selectKeyTerrainOutposts(
+      view,
+      landmasses,
+      ownCities,
+      cityRoles,
+      enemyCities,
+      warPlan,
+    );
+    this.lastFortressTargets = outposts
+      .filter((op) => {
+        const t = view.tiles[hexToIndex(op.coord, view.topology)];
+        return (
+          t?.terrain !== null &&
+          t?.terrain !== undefined &&
+          !t.extras?.includes("fortress") &&
+          !t.extras?.includes("river")
+        );
+      })
+      .slice(0, 2)
+      .map((op) => op.coord);
+
     for (const u of mobileCombatUnits) {
       if (ordered.has(u.id) || u.movesLeft <= 0) continue;
       const uDef = UNIT_TYPES[u.type];
@@ -569,6 +595,14 @@ export class UnitGroupManager {
       // Check adjacent hostile first
       const adjEnemy = enemyUnits.find((e) => hexDistance(u, e, view.topology) === 1);
       if (adjEnemy) {
+        if (uDef.bombardRate > 0) {
+          draft.setUnitOrder({
+            unitId: u.id,
+            action: { kind: "bombard", target: { col: adjEnemy.col, row: adjEnemy.row } },
+          });
+          ordered.add(u.id);
+          continue;
+        }
         const prob = estimateViewCombatWinProb(view, u, adjEnemy);
         if (prob >= 0.48 || adjEnemy.hp <= 4) {
           draft.setUnitOrder({
@@ -670,7 +704,39 @@ export class UnitGroupManager {
         }
       }
 
-      // Homeland Defense Reserve staging: move idle combat units to the most exposed / frontier city and fortify
+      // Key Terrain ZoC Outpost / Chokepoint Control:
+      // Station idle defensive/reserve units on high-defense frontier tiles & chokepoints
+      // to project ZoC instead of stacking all reserves inside cities.
+      if (outposts.length > 0 && uDef.bombardRate === 0) {
+        const assignedOutpost = outposts.find((op) => {
+          if (uLm > 0 && op.landmass > 0 && op.landmass !== uLm) return false;
+          if (hexDistance(u, op.coord, view.topology) > 8) return false;
+          const defendersOnOp = ownUnits.filter(
+            (o) =>
+              o.col === op.coord.col &&
+              o.row === op.coord.row &&
+              !UNIT_TYPES[o.type].canFoundCity &&
+              !UNIT_TYPES[o.type].canWorkTiles &&
+              UNIT_TYPES[o.type].defense >= 1,
+          ).length;
+          return defendersOnOp < 1;
+        });
+        if (assignedOutpost) {
+          if (u.col === assignedOutpost.coord.col && u.row === assignedOutpost.coord.row) {
+            draft.setUnitOrder({ unitId: u.id, action: { kind: u.fortified ? "skip" : "fortify" } });
+            ordered.add(u.id);
+            continue;
+          }
+          const path = pathLandToward(view, u, assignedOutpost.coord, enemyUnits, zocOpts);
+          if (path && path.length > 0) {
+            draft.setUnitOrder({ unitId: u.id, path });
+            ordered.add(u.id);
+            continue;
+          }
+        }
+      }
+
+      // Homeland Defense Reserve staging: move remaining idle combat units to the most exposed / frontier city and fortify
       if (ownCities.length > 0) {
         const sameLandCities = ownCities.filter(
           (c) => uLm === 0 || (landmasses[hexToIndex(c, view.topology)] ?? 0) === uLm,
@@ -885,4 +951,80 @@ export function pickDeficitMilitaryRole(deficit: MilitaryRoleDeficit, role: City
   if (deficit.raider > 0) return "raider";
   if (deficit.defender > 0) return "defender";
   return null;
+}
+
+interface OutpostCandidate {
+  readonly coord: HexCoord;
+  readonly landmass: number;
+  readonly score: number;
+}
+
+function selectKeyTerrainOutposts(
+  view: PlayerView,
+  landmasses: Int32Array,
+  ownCities: readonly CityView[],
+  cityRoles: ReadonlyMap<number, CityRole>,
+  enemyCities: readonly CityView[],
+  warPlan: WarPlan | null,
+): OutpostCandidate[] {
+  if (ownCities.length === 0) return [];
+  const topo = view.topology;
+  const ownCitySet = new Set(ownCities.map((c) => hexToIndex(c, topo)));
+  const frontierCities = ownCities.filter((c) => cityRoles.get(c.id) === "frontier");
+  const anchorCities = frontierCities.length > 0 ? frontierCities : ownCities.slice(0, 2);
+  const candidates = new Map<number, OutpostCandidate>();
+
+  for (const fc of anchorCities) {
+    const fcLm = landmasses[hexToIndex(fc, topo)] ?? 0;
+    const nearestEnemyCity = enemyCities
+      .filter((ec) => (landmasses[hexToIndex(ec, topo)] ?? 0) === fcLm)
+      .sort((a, b) => hexDistance(fc, a, topo) - hexDistance(fc, b, topo))[0];
+    const focusCoord = warPlan?.rallyCoord ?? (nearestEnemyCity ? { col: nearestEnemyCity.col, row: nearestEnemyCity.row } : null);
+
+    // Inspect ring 2..4 around frontier cities
+    for (let idx = 0; idx < view.tiles.length; idx++) {
+      if (ownCitySet.has(idx)) continue;
+      const t = view.tiles[idx]!;
+      if (!t.terrain) continue;
+      const tDef = TERRAINS[t.terrain];
+      if (tDef.isWater || tDef.isImpassable) continue;
+      const lm = landmasses[idx] ?? 0;
+      if (fcLm > 0 && lm > 0 && lm !== fcLm) continue;
+
+      const dCity = hexDistance(fc, t, topo);
+      if (dCity < 2 || dCity > 4) continue;
+
+      // Count passable land neighbors to detect chokepoints
+      let passableNeighbors = 0;
+      for (const nb of hexNeighbors(t, topo)) {
+        const nbTile = view.tiles[hexToIndex(nb, topo)];
+        if (nbTile?.terrain && !TERRAINS[nbTile.terrain].isWater && !TERRAINS[nbTile.terrain].isImpassable) {
+          passableNeighbors++;
+        }
+      }
+
+      let score = tDef.defenseBonusPct * 0.2;
+      if (t.extras?.includes("river")) score += 8;
+      if (t.extras?.includes("fortress")) score += 22;
+      if (passableNeighbors <= 3) score += (4 - passableNeighbors) * 10; // Chokepoint bonus
+      if (focusCoord) {
+        const fcToFocus = hexDistance(fc, focusCoord, topo);
+        const tToFocus = hexDistance(t, focusCoord, topo);
+        if (tToFocus < fcToFocus) {
+          score += 12; // Lies toward enemy / war rally direction
+        }
+      }
+      if (t.ownerId === view.self.id) score += 4;
+      if (score >= 12) {
+        const prev = candidates.get(idx);
+        if (!prev || score > prev.score) {
+          candidates.set(idx, { coord: { col: t.col, row: t.row }, landmass: lm, score });
+        }
+      }
+    }
+  }
+
+  return [...candidates.values()]
+    .sort((a, b) => b.score - a.score || a.coord.col - b.coord.col || a.coord.row - b.coord.row)
+    .slice(0, 4);
 }

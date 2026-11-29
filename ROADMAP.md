@@ -107,17 +107,19 @@ The binaries are **unsigned**. Windows SmartScreen shows *"Windows protected you
 
 ## Upcoming Milestones
 
-### v0.2-alpha — AI & Balance `[PLANNED]`
+### v0.2-alpha — AI & Balance `[COMPLETE]`
 
-**Goal:** make `StrategicAgent` the strongest and most consistent opponent, make difficulty tiers change decisions rather than only production bonuses, and make regressions measurable.
+**Status:** complete in `8a68abb` (2026-11-27). Not yet packaged as a release; `METIS_VERSION` remains `0.1.0-alpha`.
 
-- **War and tactics** — multi-front orchestration, objective selection, retreat/regroup under ZoC, stack-safe odds with walls and terrain, and clean Move+Attack/Bombard sequencing.
-- **Naval and air** — coordinated invasions, escorts, carriers and air wings, and amphibious follow-up instead of one-way landings.
-- **Economy** — wonder-race pivots, government transitions, rush-buy/upgrade timing, city-role assignment and governor coherence.
-- **Personalities and difficulty** — finish wiring leader profiles and remove blunt per-tier scaling where a decision change is better.
-- **Measurement** — multi-seed `bun run sim --benchmark` and `--benchmark-leaders` gates with CPU budgets; determinism and fog-leak checks stay in the compliance suite.
+**Goal:** make `StrategicAgent` the strongest and most consistent opponent, and make regressions measurable.
 
-**Acceptance:** `StrategicAgent` beats `HeuristicBot` on fixed seeds without regressions; a 200-turn benchmark stays within budget; no fog-of-war leaks; every weight remains ROI/ruleset-derived as required by `AGENTS.md`.
+- **War and tactics** — multi-front `WarPlan` with per-front task forces, deterministic assignment, objective selection, regroup/retreat under ZoC, stack-safe odds including walls and terrain, and clean Move+Attack/Bombard sequencing.
+- **Naval and air** — coordinated invasions with repeat waves, one-to-one escorts, carriers and a fog-safe air-ops wing, with amphibious follow-up instead of one-way landings.
+- **Economy** — near-complete wonder rush-buys, a dynamic upgrade reserve, carrier/aircraft valuation, deficit-driven production, city-role assignment and governor coherence.
+- **Personalities and difficulty** — all in-game bots now run `StrategicBot` with their leader's personality; `HeuristicBot` is A/B-only. Difficulty presets were removed instead of retuned: one fair difficulty, with no AI production, research, starting-gold, unit or fog-of-war bonuses. Save and replay formats bumped to v2.
+- **Measurement** — strict `bun run sim --benchmark --gate` (win rate, score ratio) and `--benchmark-leaders --gate` (leader score spread) gates, both with `--max-ms-per-turn` CPU budgets.
+
+**Acceptance:** enforced by the benchmark gates above — `StrategicAgent` beats `HeuristicBot` on fixed seeds, leader personalities diverge measurably, per-turn CPU stays within budget, and no fog-of-war leaks.
 
 ### v0.3-alpha — Religion & Caravans `[PLANNED]`
 

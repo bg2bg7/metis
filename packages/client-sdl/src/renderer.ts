@@ -1895,11 +1895,25 @@ export class ClientRenderer {
     this.sdl.setDrawColor(60, 72, 95, 255);
     this.sdl.drawLine(0, by, W, by);
 
-    if (controller.needsResearchSelection()) {
+    const idleCount = controller.getIdleUnitCount();
+    if (idleCount > 0) {
       drawPillBadge(
         this.sdl,
         12,
         by - 30,
+        `Idle Units: ${idleCount}`,
+        [30, 46, 66],
+        [110, 150, 210],
+        [220, 235, 255],
+        this.drawText,
+      );
+    }
+
+    if (controller.needsResearchSelection()) {
+      drawPillBadge(
+        this.sdl,
+        12,
+        idleCount > 0 ? by - 56 : by - 30,
         "Research required — select a technology [F3]",
         [92, 64, 18],
         UI_THEME.warningAmber,
@@ -1936,7 +1950,7 @@ export class ClientRenderer {
         { maxWidth: Math.max(120, autoBtnX - 24), shrinkToFit: true },
       );
       this.drawText(
-        "Orders: [R-Click] Move/Attack  [Tab/W] Next  [B] Found  [F] Fortify  [I] Irrig  [M] Mine  [R] Road  [A] Auto  [Bksp] Cancel order  [Space] Skip  [?] Keys",
+        "Orders: [R-Click] Move/Attack  [Tab/W] Next Idle  [.] Next  [,] Prev  [B] Found  [F] Fortify  [I] Irrig  [M] Mine  [R] Road  [A] Auto  [Bksp] Cancel order  [Space] Skip  [?] Keys",
         14,
         by + 38,
         175,
@@ -1998,7 +2012,7 @@ export class ClientRenderer {
         { maxWidth: Math.max(120, W - 28), shrinkToFit: true },
       );
       this.drawText(
-        "Controls: Left-Click Select Unit/City | WASD/Arrows/Drag Pan | Wheel Zoom | [Tab] Next Unit | [Enter] End Turn",
+        "Controls: Left-Click Select Unit/City | WASD/Arrows/Drag Pan | Wheel Zoom | [Tab] Next Idle | [.]/[,] Next/Prev Unit | [Enter] End Turn",
         14,
         by + 40,
         165,

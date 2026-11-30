@@ -114,6 +114,10 @@ describe("SDL3 UI Text Measurement & Bounding-Box Integrity", () => {
 
         // 1. Live HUD (with no modal)
         renderer.render(controller, camera);
+        const idleCount = controller.getIdleUnitCount();
+        if (idleCount > 0) {
+          expect(spans.some((s) => s.text === `Idle Units: ${idleCount}`)).toBe(true);
+        }
         const topBarBtns = renderer.hudButtons.filter((b) => b.y < TOP_BAR_H).sort((a, b) => a.x - b.x);
         expect(topBarBtns.map((b) => b.id)).toEqual([
           "open_civilopedia",

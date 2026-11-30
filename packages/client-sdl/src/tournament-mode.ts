@@ -595,6 +595,7 @@ export class TournamentController {
             if (hit.kind === "close") this.empireModal.close();
             else if (hit.kind === "tab") this.empireModal.setTab(hit.tab);
             else if (hit.kind === "sort_city") this.empireModal.toggleCitySort(hit.col);
+            else if (hit.kind === "toggle_unit_type") this.empireModal.toggleUnitTypeExpanded(hit.unitType);
             else if (hit.kind === "graph_metric") this.empireModal.setGraphMetric(hit.metric);
           }
         }

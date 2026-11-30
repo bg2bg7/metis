@@ -98,8 +98,8 @@ describe("Milestone 17 — Player Convenience, Audio Controls & Hotkey Architect
     expect(matchKeybind(SDLK_TAB, false, false)).toBe("next_unit");
     expect(matchKeybind(SDLK_TAB, false, true)).toBe("prev_unit");
     expect(matchKeybind(SDLK_W, false, false)).toBe("next_unit");
-    expect(matchKeybind(SDLK_PERIOD, false, false)).toBe("next_unit");
-    expect(matchKeybind(SDLK_COMMA, false, false)).toBe("prev_unit");
+    expect(matchKeybind(SDLK_PERIOD, false, false)).toBe("next_unit_all");
+    expect(matchKeybind(SDLK_COMMA, false, false)).toBe("prev_unit_all");
     expect(matchKeybind(SDLK_A, false, false)).toBe("toggle_auto");
     expect(matchKeybind(SDLK_M, false, false)).toBe("mine");
     expect(matchKeybind(SDLK_M, true, false)).toBe("toggle_mute");
@@ -180,6 +180,46 @@ describe("Milestone 17 — Player Convenience, Audio Controls & Hotkey Architect
     );
     expect(c1.getUnitPlans().has(firstId!)).toBe(true);
     expect(c1.selectedUnitId).toBe(u1.id);
+
+    // Idle pool excludes the planned unit
+    expect(c1.getIdleUnitCount()).toBe(ownUnits.length - 1);
+
+    // Tab / Shift+Tab only reach idle units: never the unit with a drafted order
+    for (let i = 0; i < ownUnits.length; i++) {
+      input.processEvents(
+        [{ type: "key_down", key: SDLK_TAB, repeat: false }, { type: "key_up", key: SDLK_TAB }],
+        c1,
+        camera,
+        [],
+        dummyRenderer,
+        dummyRenderer,
+        dummyRenderer,
+      );
+      expect(c1.selectedUnitId).not.toBe(firstId);
+    }
+
+    // '.' cycles every owned unit, so the busy unit is reachable
+    let reachedBusy = false;
+    for (let i = 0; i < ownUnits.length; i++) {
+      input.processEvents(
+        [{ type: "key_down", key: SDLK_PERIOD, repeat: false }, { type: "key_up", key: SDLK_PERIOD }],
+        c1,
+        camera,
+        [],
+        dummyRenderer,
+        dummyRenderer,
+        dummyRenderer,
+      );
+      if (c1.selectedUnitId === firstId) {
+        reachedBusy = true;
+        break;
+      }
+    }
+    expect(reachedBusy).toBe(true);
+
+    // Clearing drafted orders makes every unit idle again
+    c1.resetTurn();
+    expect(c1.getIdleUnitCount()).toBe(ownUnits.length);
 
     // Arrow key pans camera
     const beforePanX = camera.x;

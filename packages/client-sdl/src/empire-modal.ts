@@ -1,4 +1,4 @@
-import type { CityView, PlayerView, ProductionTarget } from "@metis/engine";
+import type { CityView, PlayerView, ProductionTarget, UnitView } from "@metis/engine";
 import {
   BUILDINGS,
   getEffectiveBuildingBuildCost,
@@ -6,6 +6,7 @@ import {
   isAirClass,
   isSeaClass,
   NATIONS,
+  SINGLE_MOVE,
   UNIT_TYPES,
   type NationId,
   type UnitTypeId,
@@ -58,7 +59,8 @@ export type EmpireModalHit =
   | { readonly kind: "sort_city"; readonly col: CitySortCol }
   | { readonly kind: "open_city"; readonly cityId: number }
   | { readonly kind: "cycle_focus"; readonly cityId: number }
-  | { readonly kind: "center_unit"; readonly unitType: UnitTypeId }
+  | { readonly kind: "toggle_unit_type"; readonly unitType: UnitTypeId }
+  | { readonly kind: "center_unit_id"; readonly unitId: number }
   | { readonly kind: "graph_metric"; readonly metric: GraphMetricId };
 
 export interface EmpireModalHitBox {
@@ -164,6 +166,15 @@ export function sortOwnCities(
   return copy;
 }
 
+function unitStatusLabel(u: UnitView): string {
+  if (u.workerTask) return `${u.workerTask.kind} (${u.workerTask.turnsRemaining}t)`;
+  if (u.fortified) return "Fortified";
+  if (u.standingOrder?.autoMode) return `Auto: ${u.standingOrder.autoMode}`;
+  if (u.standingOrder) return "Orders";
+  if (u.movesLeft <= 0) return "No moves";
+  return "Idle";
+}
+
 /**
  * Pure headless state manager for the unified Empire Advisor, Demographics & Graphs modal.
  */
@@ -174,15 +185,26 @@ export class EmpireModalState {
   citySortAsc = false;
   graphMetric: GraphMetricId = "score";
   scrollOffset = 0;
+  readonly expandedUnitTypes = new Set<UnitTypeId>();
+
+  isUnitTypeExpanded(typeId: UnitTypeId): boolean {
+    return this.expandedUnitTypes.has(typeId);
+  }
+
+  toggleUnitTypeExpanded(typeId: UnitTypeId): void {
+    if (!this.expandedUnitTypes.delete(typeId)) this.expandedUnitTypes.add(typeId);
+  }
 
   openTo(tab: EmpireModalTab = "cities"): void {
     this.open = true;
     this.tab = tab;
     this.scrollOffset = 0;
+    this.expandedUnitTypes.clear();
   }
 
   close(): void {
     this.open = false;
+    this.expandedUnitTypes.clear();
   }
 
   setTab(tab: EmpireModalTab): void {
@@ -505,6 +527,7 @@ export class EmpireModalRenderer {
     for (const r of UNIT_ROLE_ORDER) roleCounts.set(r, 0);
 
     const byType = new Map<UnitTypeId, { count: number; veterans: number; shieldUpkeep: number; foodUpkeep: number }>();
+    const unitsByType = new Map<UnitTypeId, UnitView[]>();
     let totalShieldUpkeep = 0;
     let totalFoodUpkeep = 0;
 
@@ -520,7 +543,11 @@ export class EmpireModalRenderer {
       cur.shieldUpkeep += def.shieldUpkeep;
       cur.foodUpkeep += def.foodUpkeep;
       byType.set(u.type, cur);
+      const list = unitsByType.get(u.type);
+      if (list) list.push(u);
+      else unitsByType.set(u.type, [u]);
     }
+    for (const list of unitsByType.values()) list.sort((a, b) => a.id - b.id);
 
     // Role summary cards
     const cardGap = 8;
@@ -538,7 +565,7 @@ export class EmpireModalRenderer {
 
     const summaryY = y + 68;
     drawText(
-      `Total Units: ${ownUnits.length}   |   Base Unit Upkeep: ${totalShieldUpkeep} shields, ${totalFoodUpkeep} food   |   Click a unit row to center camera`,
+      `Total Units: ${ownUnits.length}   |   Base Unit Upkeep: ${totalShieldUpkeep} shields, ${totalFoodUpkeep} food   |   Click a type to expand/collapse; click a unit to center`,
       x,
       summaryY,
       195,
@@ -549,8 +576,13 @@ export class EmpireModalRenderer {
     const listY = summaryY + 26;
     const listH = h - (listY - y);
     const rows = [...byType.entries()].sort((a, b) => b[1].count - a[1].count || UNIT_TYPES[a[0]].name.localeCompare(UNIT_TYPES[b[0]].name));
-    const rowH = 38;
-    this.maxScroll = Math.max(0, rows.length * rowH - listH);
+    const TYPE_ROW_H = 38;
+    const UNIT_ROW_H = 30;
+    let contentH = 0;
+    for (const [typeId, units] of unitsByType) {
+      contentH += TYPE_ROW_H + (state.isUnitTypeExpanded(typeId) ? units.length * UNIT_ROW_H : 0);
+    }
+    this.maxScroll = Math.max(0, contentH - listH);
     state.scrollOffset = Math.max(0, Math.min(this.maxScroll, state.scrollOffset));
 
     sdl.setClipRect(x, listY, w, listH);
@@ -563,30 +595,74 @@ export class EmpireModalRenderer {
     let ry = listY - state.scrollOffset;
     for (let i = 0; i < rows.length; i++) {
       const [typeId, stats] = rows[i]!;
-      if (ry + rowH >= listY && ry <= listY + listH) {
+      const units = unitsByType.get(typeId) ?? [];
+      const expanded = state.isUnitTypeExpanded(typeId);
+      if (ry + TYPE_ROW_H >= listY && ry <= listY + listH) {
         const def = UNIT_TYPES[typeId];
         sdl.setDrawColor(i % 2 === 0 ? 24 : 20, i % 2 === 0 ? 32 : 27, i % 2 === 0 ? 48 : 41, 255);
-        sdl.fillRect(x, ry, w, rowH - 3);
+        sdl.fillRect(x, ry, w, TYPE_ROW_H - 3);
         sdl.setDrawColor(56, 74, 106, 255);
-        sdl.drawRect(x, ry, w, rowH - 3);
+        sdl.drawRect(x, ry, w, TYPE_ROW_H - 3);
 
+        drawText(expanded ? "-" : "+", x + 10, ry, 200, 220, 250, "small", {
+          maxWidth: 20,
+          align: "center",
+          centerHeight: TYPE_ROW_H - 3,
+        });
         const spr = this.atlas.getSprite(UNIT_TAG[typeId]);
         if (spr) {
-          sdl.drawTexture(spr.tex, spr.rect.x, spr.rect.y, spr.rect.w, spr.rect.h, x + 6, ry + 3, 40, 30);
+          sdl.drawTexture(spr.tex, spr.rect.x, spr.rect.y, spr.rect.w, spr.rect.h, x + 24, ry + 3, 40, 30);
         }
-        drawText(def.name, x + 56, ry + 9, 245, 245, 252);
-        drawText(classifyUnitRole(typeId), x + 240, ry + 9, 165, 198, 232);
+        drawText(def.name, x + 72, ry + 9, 245, 245, 252);
+        drawText(classifyUnitRole(typeId), x + 250, ry + 9, 165, 198, 232);
         drawText(`Count: ${stats.count} (${stats.veterans} vet)`, x + 410, ry + 9, 248, 228, 155);
         drawText(`ATK ${def.attack} / DEF ${def.defense} / MOV ${def.moveRate}`, x + 610, ry + 9, 195, 215, 238);
-        drawText("[Center]", x + w - 82, ry + 9, 130, 210, 250);
 
         const hitTop = Math.max(listY, ry);
-        const hitBot = Math.min(listY + listH, ry + rowH - 3);
+        const hitBot = Math.min(listY + listH, ry + TYPE_ROW_H - 3);
         if (hitBot > hitTop) {
-          this.hitBoxes.push({ x, y: hitTop, w, h: hitBot - hitTop, action: { kind: "center_unit", unitType: typeId } });
+          this.hitBoxes.push({ x, y: hitTop, w, h: hitBot - hitTop, action: { kind: "toggle_unit_type", unitType: typeId } });
         }
       }
-      ry += rowH;
+      ry += TYPE_ROW_H;
+
+      if (!expanded) continue;
+      for (let j = 0; j < units.length; j++) {
+        const u = units[j]!;
+        if (ry + UNIT_ROW_H >= listY && ry <= listY + listH) {
+          const def = UNIT_TYPES[u.type];
+          sdl.setDrawColor(j % 2 === 0 ? 18 : 22, j % 2 === 0 ? 26 : 30, j % 2 === 0 ? 40 : 44, 255);
+          sdl.fillRect(x, ry, w, UNIT_ROW_H - 2);
+          sdl.setDrawColor(46, 62, 90, 255);
+          sdl.drawRect(x, ry, w, UNIT_ROW_H - 2);
+          drawText(`#${u.id}`, x + 30, ry, 235, 240, 250, "small", { centerHeight: UNIT_ROW_H - 2 });
+          drawText(`(${u.col},${u.row})`, x + 110, ry, 195, 210, 230, "small", { centerHeight: UNIT_ROW_H - 2 });
+          drawText(`HP ${u.hp}/${def.hitpoints}`, x + 210, ry, 235, 200, 200, "small", { centerHeight: UNIT_ROW_H - 2 });
+          drawText(
+            `Moves ${(u.movesLeft / SINGLE_MOVE).toFixed(1)}/${def.moveRate}`,
+            x + 330,
+            ry,
+            200,
+            225,
+            195,
+            "small",
+            { centerHeight: UNIT_ROW_H - 2 },
+          );
+          drawText(unitStatusLabel(u), x + 480, ry, 220, 228, 245, "small", {
+            maxWidth: Math.max(80, w - 580),
+            shrinkToFit: true,
+            centerHeight: UNIT_ROW_H - 2,
+          });
+          drawText("[Center]", x + w - 82, ry, 130, 210, 250, "small", { centerHeight: UNIT_ROW_H - 2 });
+
+          const hitTop = Math.max(listY, ry);
+          const hitBot = Math.min(listY + listH, ry + UNIT_ROW_H - 2);
+          if (hitBot > hitTop) {
+            this.hitBoxes.push({ x, y: hitTop, w, h: hitBot - hitTop, action: { kind: "center_unit_id", unitId: u.id } });
+          }
+        }
+        ry += UNIT_ROW_H;
+      }
     }
     sdl.clearClipRect();
   }

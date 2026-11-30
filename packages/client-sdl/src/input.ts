@@ -155,9 +155,12 @@ export class InputHandler {
               case "cycle_focus":
                 controller.cycleCityGovernorFocus(hit.cityId);
                 break;
-              case "center_unit":
+              case "toggle_unit_type":
+                controller.empireModal.toggleUnitTypeExpanded(hit.unitType);
+                break;
+              case "center_unit_id":
                 if (view) {
-                  const u = view.units.find((unit) => unit.ownerId === view.self.id && unit.type === hit.unitType);
+                  const u = view.units.find((unit) => unit.id === hit.unitId && unit.ownerId === view.self.id);
                   if (u) {
                     controller.closeEmpireModal();
                     controller.selectUnitById(u.id);
@@ -522,6 +525,16 @@ export class InputHandler {
               }
               case "prev_unit": {
                 const prev = controller.cycleIdleUnit(-1);
+                if (prev && view) camera.centerOn(prev, view.topology);
+                break;
+              }
+              case "next_unit_all": {
+                const next = controller.cycleAnyUnit(1);
+                if (next && view) camera.centerOn(next, view.topology);
+                break;
+              }
+              case "prev_unit_all": {
+                const prev = controller.cycleAnyUnit(-1);
                 if (prev && view) camera.centerOn(prev, view.topology);
                 break;
               }

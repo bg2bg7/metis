@@ -61,6 +61,8 @@ export type KeybindActionId =
   // Navigation & Units
   | "next_unit"
   | "prev_unit"
+  | "next_unit_all"
+  | "prev_unit_all"
   | "center_selection"
   | "skip_unit"
   // Unit Orders
@@ -129,15 +131,29 @@ export const DEFAULT_KEYBINDS: readonly KeybindEntry[] = [
     id: "next_unit",
     category: "Navigation & Units",
     label: "Next Idle Unit (Center)",
-    displayKeys: "Tab / W / .",
-    chords: [{ key: SDLK_TAB }, { key: SDLK_W }, { key: SDLK_PERIOD }],
+    displayKeys: "Tab / W",
+    chords: [{ key: SDLK_TAB }, { key: SDLK_W }],
   },
   {
     id: "prev_unit",
     category: "Navigation & Units",
     label: "Prev Idle Unit (Center)",
-    displayKeys: "Shift+Tab / ,",
-    chords: [{ key: SDLK_TAB, shift: true }, { key: SDLK_COMMA }],
+    displayKeys: "Shift+Tab",
+    chords: [{ key: SDLK_TAB, shift: true }],
+  },
+  {
+    id: "next_unit_all",
+    category: "Navigation & Units",
+    label: "Next Unit (Center)",
+    displayKeys: ".",
+    chords: [{ key: SDLK_PERIOD }],
+  },
+  {
+    id: "prev_unit_all",
+    category: "Navigation & Units",
+    label: "Prev Unit (Center)",
+    displayKeys: ",",
+    chords: [{ key: SDLK_COMMA }],
   },
   {
     id: "center_selection",

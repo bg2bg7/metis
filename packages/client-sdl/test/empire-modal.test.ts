@@ -159,6 +159,63 @@ describe("Milestone 15 — Empire Advisors, Demographics & Graphs SDL3 Modal", (
     const ownCity = p1.getPreviewView()!.cities.find((c) => c.ownerId === p1.view!.self.id)!;
     expect(ownCity.ownDetails!.governorFocus).toBe("growth");
 
+    // Military tab: expand a unit type, then click an individual unit row to select + center
+    p1.empireModal.setTab("military");
+    renderer.render(p1, camera);
+    const ownUnit = p1.view!.units.find((u) => u.ownerId === p1.view!.self.id)!;
+    const typeBox = renderer.empireModal.hitBoxes.find(
+      (b) => b.action.kind === "toggle_unit_type" && b.action.unitType === ownUnit.type,
+    )!;
+    expect(typeBox).toBeDefined();
+    input.processEvents(
+      [{ type: "mouse_down", button: 1, x: typeBox.x + 5, y: typeBox.y + 5 }],
+      p1,
+      camera,
+      renderer.hudButtons,
+      renderer.cityModal,
+      renderer.techModal,
+      renderer.optionsModal,
+      renderer.govModal,
+      renderer.diploModal,
+      renderer.spyModal,
+      renderer.spaceModal,
+      renderer.minimap,
+      renderer.eventFeed,
+      renderer.stackPanel,
+      renderer.civilopediaModal,
+      renderer.empireModal,
+    );
+    expect(p1.empireModal.isUnitTypeExpanded(ownUnit.type)).toBe(true);
+    renderer.render(p1, camera);
+    const unitBox = renderer.empireModal.hitBoxes.find(
+      (b) => b.action.kind === "center_unit_id" && b.action.unitId === ownUnit.id,
+    )!;
+    expect(unitBox).toBeDefined();
+    input.processEvents(
+      [{ type: "mouse_down", button: 1, x: unitBox.x + 5, y: unitBox.y + 5 }],
+      p1,
+      camera,
+      renderer.hudButtons,
+      renderer.cityModal,
+      renderer.techModal,
+      renderer.optionsModal,
+      renderer.govModal,
+      renderer.diploModal,
+      renderer.spyModal,
+      renderer.spaceModal,
+      renderer.minimap,
+      renderer.eventFeed,
+      renderer.stackPanel,
+      renderer.civilopediaModal,
+      renderer.empireModal,
+    );
+    expect(p1.empireModal.open).toBe(false);
+    expect(p1.selectedUnitId).toBe(ownUnit.id);
+
+    // Reopen for the F1 stacking checks below
+    p1.openEmpireModal("cities");
+    renderer.render(p1, camera);
+
     // Pressing F1 stacks Civilopedia on top of Empire modal
     input.processEvents(
       [{ type: "key_down", key: SDLK_F1, repeat: false }],

@@ -1529,22 +1529,34 @@ export class ClientController {
     this.investigatedCity = null;
   }
 
-  cycleIdleUnit(delta: 1 | -1 = 1): UnitView | null {
-    if (!this.view) return null;
+  /**
+   * The single canonical definition of an idle unit: owned, has moves left, not cargo,
+   * no worker task, not fortified, no standing order, and no drafted order.
+   */
+  getIdleUnits(): UnitView[] {
+    const v = this.view;
+    if (!v) return [];
     const plans = this.getUnitPlans();
-    const idle = this.view.units.filter(
+    return v.units.filter(
       (u) =>
-        u.ownerId === this.view!.self.id &&
+        u.ownerId === v.self.id &&
         u.movesLeft > 0 &&
+        u.transportId == null &&
         !u.workerTask &&
         !u.fortified &&
         !u.standingOrder &&
         !plans.has(u.id),
     );
-    const pool =
-      idle.length > 0
-        ? idle
-        : this.view.units.filter((u) => u.ownerId === this.view!.self.id);
+  }
+
+  getIdleUnitCount(): number {
+    return this.getIdleUnits().length;
+  }
+
+  cycleUnit(delta: 1 | -1 = 1, idleOnly = false): UnitView | null {
+    if (!this.view) return null;
+    const own = this.view.units.filter((u) => u.ownerId === this.view!.self.id);
+    const pool = idleOnly ? this.getIdleUnits() : own;
     if (pool.length === 0) return null;
     const curIdx = pool.findIndex((u) => u.id === this.selectedUnitId);
     const nextIdx =
@@ -1559,6 +1571,14 @@ export class ClientController {
     this.paradropMode = false;
     this.recomputeHover();
     return next;
+  }
+
+  cycleIdleUnit(delta: 1 | -1 = 1): UnitView | null {
+    return this.cycleUnit(delta, true);
+  }
+
+  cycleAnyUnit(delta: 1 | -1 = 1): UnitView | null {
+    return this.cycleUnit(delta, false);
   }
 
   autoSelectNextUnit(): UnitView | null {

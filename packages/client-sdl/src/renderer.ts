@@ -1891,14 +1891,14 @@ export class ClientRenderer {
     const gap = 5;
     const endX = W - endW - 8;
     const resetX = endX - resetW - gap;
-    const optX = resetX - optW - gap;
-    const soundX = optX - soundW - gap;
-    const resX = soundX - resW - gap;
-    const govX = resX - govW - gap;
+    const soundX = resetX - soundW - gap;
+    const optX = soundX - optW - gap;
+    const spaceX = optX - spaceW - gap;
+    const govX = spaceX - govW - gap;
     const diploX = govX - diploW - gap;
-    const spaceX = diploX - spaceW - gap;
-    const pediaX = spaceX - pediaW - gap;
-    const empX = pediaX - empW - gap;
+    const resX = diploX - resW - gap;
+    const empX = resX - empW - gap;
+    const pediaX = empX - pediaW - gap;
 
     const drawTopBtn = (
       id: (typeof this.hudButtons)[number]["id"],
@@ -1921,7 +1921,7 @@ export class ClientRenderer {
       this.hudButtons.push({ id, x, y: 5, w, h: 28 });
     };
 
-    const topLeftMaxW = Math.max(80, empX - 20);
+    const topLeftMaxW = Math.max(80, pediaX - 20);
     this.drawText(topLeftText, 10, 0, 235, 240, 250, "body", {
       maxWidth: topLeftMaxW,
       centerHeight: TOP_BAR_H,

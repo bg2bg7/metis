@@ -8,7 +8,7 @@ import { HexemplioAtlas } from "../src/atlas";
 import { ClientController } from "../src/client-state";
 import { Camera } from "../src/hex-projection";
 import { LobbyController } from "../src/lobby-screen";
-import { ClientRenderer, type RenderedTextSpan } from "../src/renderer";
+import { ClientRenderer, TOP_BAR_H, type RenderedTextSpan } from "../src/renderer";
 import { Sdl3Context, type FontVariant } from "../src/sdl3";
 import { fitTextToWidth, measureText, wrapTextToWidth, type DrawTextFn } from "../src/ui-theme";
 
@@ -114,13 +114,25 @@ describe("SDL3 UI Text Measurement & Bounding-Box Integrity", () => {
 
         // 1. Live HUD (with no modal)
         renderer.render(controller, camera);
-        const empBtn = renderer.hudButtons.find((b) => b.id === "open_empire")!;
-        expect(empBtn).toBeDefined();
-        const topBarSpans = spans.filter((s) => s.y >= 0 && s.y < 38);
+        const topBarBtns = renderer.hudButtons.filter((b) => b.y < TOP_BAR_H).sort((a, b) => a.x - b.x);
+        expect(topBarBtns.map((b) => b.id)).toEqual([
+          "open_civilopedia",
+          "open_empire",
+          "open_tech",
+          "open_diplo",
+          "open_gov",
+          "open_space",
+          "options",
+          "toggle_sound",
+          "reset_turn",
+          "end_turn",
+        ]);
+        const leftmostBtn = topBarBtns[0]!;
+        const topBarSpans = spans.filter((s) => s.y >= 0 && s.y < TOP_BAR_H);
         const topLeftSpan = topBarSpans.find((s) => s.text.startsWith("Turn "));
         expect(topLeftSpan).toBeDefined();
-        // Top-left status text must never collide with the leftmost HUD button (Empire [F2])
-        expect(topLeftSpan!.x + topLeftSpan!.w).toBeLessThanOrEqual(empBtn.x - 4);
+        // Top-left status text must never collide with the leftmost HUD button (Civilopedia [F1])
+        expect(topLeftSpan!.x + topLeftSpan!.w).toBeLessThanOrEqual(leftmostBtn.x - 4);
 
         // Every HUD button label must fit strictly inside its button box
         for (const btn of renderer.hudButtons) {

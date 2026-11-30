@@ -142,6 +142,9 @@ metis/
         ├── spec-parser.ts          # Pure Freeciv .spec sprite-sheet parser
         ├── atlas.ts                # Lazy GPU texture atlas + tag mappings (NEAREST scale mode)
         ├── hex-projection.ts       # Flat-top Hexemplio projection (63x64) & Camera
+        ├── hex-polygon.ts          # Shared hex polygon geometry: edge stroke (optional centre inset), 6-edge outline & scanline fill
+        ├── hex-ownership.ts        # Odd-q border-edge resolution (getTileBorderEdges) shared by world-map & city-map nation borders
+        ├── player-color.ts         # Nation colors from NATIONS with player-palette fallback (world map, city map, trails)
         ├── keybinds.ts             # Canonical hotkey table (F1-F9, WASD, action keys) shared by input & help UI
         ├── keybinds-modal.ts       # Keybind reference modal
         ├── client-state.ts         # Pure WeGo ClientController (OrderDraft, PlanningPreview, eventLog, automation, save hook)
@@ -153,7 +156,8 @@ metis/
         ├── worldgen-screen.ts      # Interactive world generator preview screen
         ├── tournament-mode.ts      # AI Tournament spectator: local GameRoom + ManualAgentClient bots, observer POV switcher & replay export
         ├── replay-viewer.ts        # Interactive SDL3 Replay Viewer over ReplaySpectator (step/play/pause, POV switcher, HASH VERIFIED badge)
-        ├── city-modal.ts           # Interactive 19-tile citizen selector, Governor Focus presets & discounted Build Queue modal
+        ├── production-info.ts      # Pure unit/building stat strings (class, genus, capabilities, effects) shared by the city detail panel & Civilopedia
+        ├── city-modal.ts           # Interactive 19-tile citizen selector with nation borders & worked-tile glow, Governor Focus presets, discounted Build Queue and a hover-driven production-detail panel
         ├── tech-layout.ts          # Pure top-to-bottom 87-tech layered DAG layout
         ├── tech-modal.ts           # Scrollable DAG + right-hand hovered/active tech inspector
         ├── gov-modal.ts            # Government, Revolution preview & Tax/Lux/Sci Rate modal ([F5])
@@ -191,7 +195,8 @@ metis/
 - **Neighbors**: Clockwise from North — `N, NE, SE, S, SW, NW` (direct North `(col, row-1)` and direct South `(col, row+1)` exist on every column).
 - **Hexemplio Pixel Geometry** (measured directly from `assets/hexemplio/hexemplio/terrain.png`):
   - Sprite dimensions: `HEX_TILE_W = 126`, `HEX_TILE_H = 64`.
-  - Exact flat-top polygon vertices within `126×64`: `(46,0), (79,0), (108,32), (79,63), (46,63), (17,32)`.
+  - Exact flat-top polygon vertices within `126×64`: `(46,0), (79,0), (108,32), (79,63), (46,63), (17,32)` — single source of truth is `HEX_VERTS` in `packages/client-sdl/src/hex-polygon.ts`, with `strokeHexEdge` (per-edge, optional centre inset), `drawHexOutline` and `fillHexPolygon` built on it.
+  - National border segments are resolved by `getTileBorderEdges()` in `packages/client-sdl/src/hex-ownership.ts`, which compares each polygon edge's `wrapCoord`-adjusted neighbour owner; both the world map and the city map draw from it so their borders can never disagree.
   - Zero-gap tiling steps: `HEX_COL_STEP = 63`, `HEX_ROW_STEP = 64`.
   - World top-left: `x = col * 63`, `y = (row + (col & 1) * 0.5) * 64`.
   - Cylindrical X-wrap (`wrapX = true`) requires **even** `topology.width`; wrap width is `topology.width * 63`.
@@ -205,6 +210,7 @@ metis/
   3. **Pass 3**: Queued WeGo planning paths & action badges for all owned units, plus hover hex outline and selected-unit A* path dots (when a unit is explicitly selected and no modal is open).
   4. **Pass 4**: World-space UI labels (city name/size banners centered to measured TTF width, unit HP/owner/stack badges, combat odds tooltip).
 - **Modal Clipping**: Scrollable views (such as the Tech Tree DAG) MUST clip with `sdl.setClipRect()` and restore via `sdl.clearClipRect()`.
+- **3-Pass Z-Order in `CityModalRenderer.renderCitizenMap()`**: (1) all terrain/resource sprites (worked and centre tiles at full tint, workable at 195, the rest at 115), (2) national border segments and worked/centre/culture hex fills + outlines, (3) yield badges and tile hitboxes — so no neighbour sprite can clip a border and no glow can hide a badge.
 
 ### 3.5 Input, Selection & Modal Isolation
 - **No Auto-Selection**: Units are NOT auto-selected on `game_start` or `turn_started` (`Tab` jumps to the next movable unit).

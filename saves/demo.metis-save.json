@@ -1,8 +1,8 @@
 {
   "format": "metis-save",
   "version": 2,
-  "savedAt": "2026-11-27T23:10:25.900Z",
-  "stateHash": "769d7ba5",
+  "savedAt": "2026-11-30T01:19:28.750Z",
+  "stateHash": "fc6cfc8d",
   "config": {
     "seed": 42,
     "width": 28,
@@ -660,7 +660,7 @@
       "terrain": "forest",
       "resource": "silk",
       "extras": [],
-      "ownerId": null,
+      "ownerId": 1,
       "fortressOwnerId": null,
       "continentId": 2
     },
@@ -7751,8 +7751,8 @@
       "isBot": true,
       "nationId": "egypt",
       "leaderId": "ramesses_ii",
-      "gold": 77,
-      "culture": 5,
+      "gold": 81,
+      "culture": 10,
       "government": "despotism",
       "anarchyTurnsLeft": 0,
       "targetGovernment": null,
@@ -7762,7 +7762,7 @@
       "knownTechs": [],
       "currentResearch": "pottery",
       "researchGoal": null,
-      "researchBulbs": 10,
+      "researchBulbs": 13,
       "turnReady": false,
       "cityNameCounter": 2,
       "embassies": [],
@@ -8454,7 +8454,7 @@
             "terrain": "forest",
             "resource": "silk",
             "extras": [],
-            "ownerId": null,
+            "ownerId": 1,
             "citySummary": null
           }
         ],
@@ -8832,7 +8832,7 @@
       "nationId": "america",
       "leaderId": "washington",
       "gold": 67,
-      "culture": 5,
+      "culture": 10,
       "government": "despotism",
       "anarchyTurnsLeft": 0,
       "targetGovernment": null,
@@ -10216,13 +10216,16 @@
       },
       "manualWorkers": false,
       "governorFocus": "growth",
-      "culture": 5,
+      "culture": 10,
       "celebrating": false,
       "inDisorder": false,
       "disorderTurns": 0,
       "tradeRoutes": [],
       "boughtThisTurn": false,
-      "firstProductionTurn": false
+      "firstProductionTurn": false,
+      "claimedTileIndices": [
+        418
+      ]
     },
     {
       "id": 2,
@@ -10251,13 +10254,16 @@
       },
       "manualWorkers": false,
       "governorFocus": "growth",
-      "culture": 5,
+      "culture": 10,
       "celebrating": false,
       "inDisorder": false,
       "disorderTurns": 0,
       "tradeRoutes": [],
       "boughtThisTurn": false,
-      "firstProductionTurn": false
+      "firstProductionTurn": false,
+      "claimedTileIndices": [
+        61
+      ]
     },
     {
       "id": 3,
@@ -10266,8 +10272,8 @@
       "col": 3,
       "row": 2,
       "size": 1,
-      "foodStock": 8,
-      "shieldStock": 2,
+      "foodStock": 6,
+      "shieldStock": 5,
       "production": {
         "kind": "unit",
         "id": "warriors"
@@ -10275,7 +10281,7 @@
       "buildQueue": [],
       "buildings": [],
       "workedTileIndices": [
-        89
+        61
       ],
       "specialists": {
         "entertainer": 0,
@@ -10386,7 +10392,7 @@
           "militaryPower": 16,
           "science": 2,
           "gold": 55,
-          "culture": 1,
+          "culture": 2,
           "landTiles": 7
         },
         {
@@ -10398,7 +10404,7 @@
           "militaryPower": 16,
           "science": 2,
           "gold": 53,
-          "culture": 1,
+          "culture": 2,
           "landTiles": 7
         }
       ]
@@ -10415,7 +10421,7 @@
           "militaryPower": 16,
           "science": 2,
           "gold": 60,
-          "culture": 2,
+          "culture": 4,
           "landTiles": 7
         },
         {
@@ -10427,7 +10433,7 @@
           "militaryPower": 16,
           "science": 2,
           "gold": 56,
-          "culture": 2,
+          "culture": 4,
           "landTiles": 7
         }
       ]
@@ -10442,10 +10448,10 @@
           "population": 2,
           "cities": 2,
           "militaryPower": 16,
-          "science": 2,
-          "gold": 65,
-          "culture": 3,
-          "landTiles": 14
+          "science": 3,
+          "gold": 67,
+          "culture": 6,
+          "landTiles": 15
         },
         {
           "playerId": 2,
@@ -10456,8 +10462,8 @@
           "militaryPower": 16,
           "science": 2,
           "gold": 59,
-          "culture": 3,
-          "landTiles": 7
+          "culture": 6,
+          "landTiles": 8
         }
       ]
     },
@@ -10471,10 +10477,10 @@
           "population": 2,
           "cities": 2,
           "militaryPower": 16,
-          "science": 2,
-          "gold": 71,
-          "culture": 4,
-          "landTiles": 14
+          "science": 3,
+          "gold": 74,
+          "culture": 8,
+          "landTiles": 15
         },
         {
           "playerId": 2,
@@ -10485,8 +10491,8 @@
           "militaryPower": 16,
           "science": 2,
           "gold": 62,
-          "culture": 4,
-          "landTiles": 7
+          "culture": 8,
+          "landTiles": 8
         }
       ]
     },
@@ -10500,10 +10506,10 @@
           "population": 2,
           "cities": 2,
           "militaryPower": 16,
-          "science": 2,
-          "gold": 77,
-          "culture": 5,
-          "landTiles": 14
+          "science": 3,
+          "gold": 81,
+          "culture": 10,
+          "landTiles": 15
         },
         {
           "playerId": 2,
@@ -10514,7 +10520,7 @@
           "militaryPower": 16,
           "science": 4,
           "gold": 67,
-          "culture": 5,
+          "culture": 10,
           "landTiles": 14
         }
       ]

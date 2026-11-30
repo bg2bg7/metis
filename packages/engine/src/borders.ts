@@ -14,12 +14,22 @@ import type { CityState, GameState } from "./state";
 const CULTURE_CLAIM_RADIUS = 2;
 
 /**
- * Cumulative city culture required to claim the `(claimedCount + 1)`-th individual outer tile.
- * Incremental costs: 10, 15, 20, 25, ... (cumulative: 10, 25, 45, 70, 100, ...).
+ * Incremental culture required to claim the next outer tile:
+ * 5, 10, 15, 20, 20, 20, ... (capped at 20).
  */
-export function getNextCultureTileThreshold(claimedCount: number): number {
+export function getNextCultureTileCost(claimedCount: number): number {
+  return 5 + 5 * Math.min(Math.max(0, claimedCount), 3);
+}
+
+/**
+ * Cumulative lifetime culture required to have claimed `claimedCount` outer tiles:
+ * 0, 5, 15, 30, 50, 70, 90, ..., 210 at 12 tiles.
+ */
+export function getCultureTileThreshold(claimedCount: number): number {
   const k = Math.max(0, claimedCount);
-  return 10 * (k + 1) + (5 * k * (k + 1)) / 2;
+  const ramp = Math.min(k, 4);
+  // Sum of 5, 10, 15, 20 for the ramped part, then 20 per tile.
+  return 5 * ramp + (5 * ramp * (ramp - 1)) / 2 + 20 * (k - ramp);
 }
 
 /**
@@ -42,7 +52,8 @@ export function getCultureExpandableTileIndices(state: GameState, city: CityStat
 
 /**
  * Checks whether a city has accumulated enough culture to expand its borders onto
- * one or more additional tiles. Uses the player's selected `cultureTargetTileIdx`
+ * one or more additional tiles. Next tile costs 5/10/15/20 culture, stopping once the
+ * second ring is exhausted. Uses the player's selected `cultureTargetTileIdx`
  * when valid, otherwise deterministically picks the highest-yield unowned tile in radius 2.
  */
 export function processCityCultureExpansion(state: GameState, city: CityState): number | null {
@@ -52,7 +63,7 @@ export function processCityCultureExpansion(state: GameState, city: CityState): 
   let lastClaimed: number | null = null;
   let expanded = false;
 
-  while (city.culture >= getNextCultureTileThreshold(city.claimedTileIndices.length)) {
+  while (city.culture >= getCultureTileThreshold(city.claimedTileIndices.length + 1)) {
     const expandable = getCultureExpandableTileIndices(state, city);
     if (expandable.length === 0) break;
 
@@ -108,18 +119,6 @@ export function processCityCultureExpansion(state: GameState, city: CityState): 
 }
 
 /**
- * Computes a city's border projection radius in hex rings,
- * scaling with city size and accumulated culture per civ2civ3 `[borders]` rules.
- */
-export function getCityBorderRadius(city: CityState): number {
-  let radius = 1;
-  if (city.size >= 3 || city.culture >= 20) radius = 2;
-  if (city.size >= 8 || city.culture >= 100) radius = 3;
-  if (city.size >= 14 || city.culture >= 400) radius = 4;
-  return radius;
-}
-
-/**
  * Computes a city's border strength score for resolving contested tiles.
  */
 export function getCityBorderStrength(city: CityState): number {
@@ -133,8 +132,8 @@ export function getCityBorderStrength(city: CityState): number {
  * Rules:
  * - City centers and their immediate ring-1 tiles are permanently claimed by the city
  *   (unless another city is directly adjacent, resolved by strength then lowest city ID).
- * - Outer tiles up to each city's border radius are claimed by the highest
- *   `strength / (dist^2 + 1)` source, breaking ties deterministically by lowest source ID.
+ * - Culture-claimed outer tiles are claimed by the highest `strength / (dist^2 + 1)` source,
+ *   breaking ties deterministically by lowest source ID.
  * - Fortresses owned by a player project a 1-ring border (radius = FORTRESS_BORDER_RADIUS)
  *   with lower base strength (60) than cities so cities take precedence over frontier forts.
  */
@@ -184,17 +183,16 @@ export function recomputeBorders(state: GameState): void {
     const owner = state.players.get(city.ownerId);
     if (!owner || !owner.alive) continue;
 
-    const radius = getCityBorderRadius(city);
     const strength = getCityBorderStrength(city);
-    for (const hex of hexSpiral(city, radius, state.topology)) {
+    // City center + immediate ring are permanently claimed; outer tiles only via culture.
+    for (const hex of hexSpiral(city, 1, state.topology)) {
       const idx = hexToIndex(hex, state.topology);
       const dist = hexDistance(city, hex, state.topology);
-      const priority = dist <= 1 ? 2 : 1;
       const score = (strength * 100) / (dist * dist + 1);
-      claim(idx, city.ownerId, priority, score, city.id);
+      claim(idx, city.ownerId, 2, score, city.id);
     }
 
-    // Individually culture-claimed outer tiles (dist >= 2)
+    // Individually culture-claimed outer tiles (second ring only)
     for (const idx of city.claimedTileIndices ?? []) {
       if (idx < 0 || idx >= n) continue;
       const hex = indexToHex(idx, state.topology);

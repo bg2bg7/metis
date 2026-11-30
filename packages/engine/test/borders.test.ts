@@ -3,14 +3,16 @@ import {
   buildPlayerView,
   createEmptyTurnOrders,
   createGameState,
+  evaluateCity,
   execSetCityCultureTarget,
   execSetCityWorkers,
-  getCityBorderRadius,
   getCultureExpandableTileIndices,
-  getNextCultureTileThreshold,
+  getCultureTileThreshold,
+  getNextCultureTileCost,
   getWorkableTileIndices,
   hashGameState,
   OrderDraft,
+  processCityCultureExpansion,
   recomputeBorders,
   resolveTurn,
 } from "@metis/engine";
@@ -36,7 +38,14 @@ function makeState(seed = 11) {
 }
 
 describe("National Borders & Culture", () => {
-  it("expands city borders on founding and scales radius with size and culture", () => {
+  it("uses the Civ 5-style culture cost curve", () => {
+    expect([0, 1, 2, 3, 4, 5].map((n) => getNextCultureTileCost(n))).toEqual([5, 10, 15, 20, 20, 20]);
+    expect([0, 1, 2, 3, 4, 5, 6, 12].map((n) => getCultureTileThreshold(n))).toEqual([
+      0, 5, 15, 30, 50, 70, 90, 210,
+    ]);
+  });
+
+  it("expands city borders one tile at a time and stops after the second ring", () => {
     const state = makeState(101);
     const settler = [...state.units.values()].find((u) => u.ownerId === 1 && u.type === "settlers")!;
     const center = { col: settler.col, row: settler.row };
@@ -46,22 +55,69 @@ describe("National Borders & Culture", () => {
     resolveTurn(state, new Map([[1, draft.toTurnOrders()], [2, createEmptyTurnOrders(state.turn)]]));
 
     const city = [...state.cities.values()].find((c) => c.ownerId === 1)!;
-    expect(getCityBorderRadius(city)).toBe(1);
 
+    // Palace gives +2 culture per turn, a Temple another +2.
+    expect(evaluateCity(state, city).culturePerTurn).toBe(2);
+    city.buildings.add("temple");
+    expect(evaluateCity(state, city).culturePerTurn).toBe(4);
+    city.buildings.delete("temple");
+
+    // Founding permanently claims the center plus the immediate ring only.
+    expect(city.claimedTileIndices ?? []).toHaveLength(0);
     for (const h of hexSpiral(center, 1, state.topology)) {
       expect(state.tiles[hexToIndex(h, state.topology)]!.ownerId).toBe(1);
     }
-
-    city.size = 3;
-    recomputeBorders(state);
-    expect(getCityBorderRadius(city)).toBe(2);
     for (const h of hexSpiral(center, 2, state.topology)) {
-      expect(state.tiles[hexToIndex(h, state.topology)]!.ownerId).toBe(1);
+      if (hexDistance(center, h, state.topology) !== 2) continue;
+      expect(state.tiles[hexToIndex(h, state.topology)]!.ownerId).toBeNull();
     }
 
+    // Size and accumulated culture alone never project a second ring.
+    city.size = 3;
     city.culture = 100;
     recomputeBorders(state);
-    expect(getCityBorderRadius(city)).toBe(3);
+    for (const h of hexSpiral(center, 2, state.topology)) {
+      if (hexDistance(center, h, state.topology) !== 2) continue;
+      expect(state.tiles[hexToIndex(h, state.topology)]!.ownerId).toBeNull();
+    }
+    expect(city.claimedTileIndices ?? []).toHaveLength(0);
+
+    // Culture buys exactly one outer tile per cumulative threshold (5, 15, 30, 50).
+    city.culture = 5;
+    processCityCultureExpansion(state, city);
+    expect(city.claimedTileIndices ?? []).toHaveLength(1);
+    expect(state.tiles[city.claimedTileIndices![0]!]!.ownerId).toBe(1);
+
+    city.culture = 14;
+    processCityCultureExpansion(state, city);
+    expect(city.claimedTileIndices ?? []).toHaveLength(1);
+
+    city.culture = 15;
+    processCityCultureExpansion(state, city);
+    expect(city.claimedTileIndices ?? []).toHaveLength(2);
+
+    city.culture = 30;
+    processCityCultureExpansion(state, city);
+    expect(city.claimedTileIndices ?? []).toHaveLength(3);
+
+    city.culture = 50;
+    processCityCultureExpansion(state, city);
+    expect(city.claimedTileIndices ?? []).toHaveLength(4);
+
+    // Growth stops once the second ring is exhausted; no third ring is ever claimed.
+    const remaining = getCultureExpandableTileIndices(state, city).length;
+    city.culture = 100000;
+    processCityCultureExpansion(state, city);
+    const claimed = city.claimedTileIndices ?? [];
+    expect(claimed).toHaveLength(4 + remaining);
+    for (const idx of claimed) {
+      expect(hexDistance(center, state.tiles[idx]!, state.topology)).toBe(2);
+    }
+    expect(getCultureExpandableTileIndices(state, city)).toHaveLength(0);
+    for (const h of hexSpiral(center, 3, state.topology)) {
+      if (hexDistance(center, h, state.topology) !== 3) continue;
+      expect(state.tiles[hexToIndex(h, state.topology)]!.ownerId).toBeNull();
+    }
   });
 
   it("projects borders from built fortresses and changes ownership on capture", () => {
@@ -141,7 +197,7 @@ describe("National Borders & Culture", () => {
 
     const city = [...state.cities.values()].find((c) => c.ownerId === 1)!;
     expect(city.size).toBe(1);
-    expect(getCityBorderRadius(city)).toBe(1);
+    expect(city.claimedTileIndices ?? []).toHaveLength(0);
 
     // Every workable tile MUST be within cultural borders (ring 1 only at size 1)
     const workable = getWorkableTileIndices(state, city);
@@ -169,8 +225,8 @@ describe("National Borders & Culture", () => {
     // Invalid target (already owned ring-1 tile) is rejected
     expect(execSetCityCultureTarget(state, 1, city.id, workable[0]!).ok).toBe(false);
 
-    // Advance culture to the first threshold (10) -> claims the exact selected ring-2 tile!
-    city.culture = getNextCultureTileThreshold(0) - 1; // Palace gives +1/turn
+    // Advance culture to the first threshold (5) -> claims the exact selected ring-2 tile!
+    city.culture = getCultureTileThreshold(1) - 2; // Palace gives +2/turn
     resolveTurn(state, new Map([[1, createEmptyTurnOrders(state.turn)], [2, createEmptyTurnOrders(state.turn)]]));
 
     expect(state.tiles[targetIdx]!.ownerId).toBe(1);

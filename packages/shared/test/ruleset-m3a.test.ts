@@ -60,8 +60,8 @@ describe("Phase 3A civ2civ3 ruleset tables", () => {
     expect(BUILDINGS.courthouse.corruptionReductionPct).toBe(50);
     expect(BUILDINGS.courthouse.contentCitizens).toBe(1);
 
-    expect(BUILDINGS.palace.culturePerTurn).toBe(1);
-    expect(BUILDINGS.temple.culturePerTurn).toBe(1);
+    expect(BUILDINGS.palace.culturePerTurn).toBe(2);
+    expect(BUILDINGS.temple.culturePerTurn).toBe(2);
     expect(BUILDINGS.library.culturePerTurn).toBe(1);
 
     expect(FORTRESS_TECH_REQ).toBe("construction");

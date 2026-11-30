@@ -421,7 +421,7 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
     upkeep: 0,
     wasteReductionPct: 50,
     corruptionReductionPct: 50,
-    culturePerTurn: 1,
+    culturePerTurn: 2,
   }),
   ecclesiastical_palace: makeBuilding({
     id: "ecclesiastical_palace",
@@ -594,7 +594,7 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
     buildCost: 30,
     upkeep: 1,
     contentCitizens: 1,
-    culturePerTurn: 1,
+    culturePerTurn: 2,
   }),
   university: makeBuilding({
     id: "university",

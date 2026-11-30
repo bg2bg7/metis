@@ -514,6 +514,7 @@ export interface CityView {
     readonly workedTileIndices: readonly number[];
     readonly workableTileIndices: readonly number[];
     readonly cultureTargetTileIdx: number | null;
+    /** Incremental culture required for the next border tile (5,10,15,20,20,…). */
     readonly nextCultureTileCost: number;
     readonly cultureExpandableTileIndices: readonly number[];
     readonly specialists: Readonly<CitySpecialists>;

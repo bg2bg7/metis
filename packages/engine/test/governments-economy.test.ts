@@ -159,18 +159,16 @@ describe("All 9 Governments & Full civ2civ3 City Economy", () => {
     const p1 = state.players.get(1)!;
     p1.government = "despotism";
 
-    // Celebrating cancels Despotism -1 penalty on tiles > 3
-    const wheatPlains = state.tiles[hexToIndex({ col: 6, row: 6 }, state.topology)]!;
-    wheatPlains.terrain = "plains";
-    wheatPlains.resource = "wheat";
-    wheatPlains.extras.add("irrigation"); // 4 food raw (1 + 2 + 1)
-    expect(computeTileYield(wheatPlains, "despotism", false, { celebrating: false }).food).toBe(3);
-    expect(computeTileYield(wheatPlains, "despotism", false, { celebrating: true }).food).toBe(4);
+    // Celebrating cancels Despotism -1 penalty on tiles > 2
+    const penaltyTile = state.tiles[hexToIndex({ col: 6, row: 6 }, state.topology)]!;
+    penaltyTile.extras.add("irrigation"); // 3 food raw (grassland 2 + irrigation 1)
+    expect(computeTileYield(penaltyTile, "despotism", false, { celebrating: false }).food).toBe(2);
+    expect(computeTileYield(penaltyTile, "despotism", false, { celebrating: true }).food).toBe(3);
 
     // Monarchy celebrating grants +1 trade on tiles with >= 1 trade
-    wheatPlains.extras.add("road"); // 1 trade raw
-    expect(computeTileYield(wheatPlains, "monarchy", false, { celebrating: false }).trade).toBe(1);
-    expect(computeTileYield(wheatPlains, "monarchy", false, { celebrating: true }).trade).toBe(2);
+    penaltyTile.extras.add("road"); // 1 trade raw
+    expect(computeTileYield(penaltyTile, "monarchy", false, { celebrating: false }).trade).toBe(1);
+    expect(computeTileYield(penaltyTile, "monarchy", false, { celebrating: true }).trade).toBe(2);
 
     // Democracy revolt after 2 consecutive turns of Civil Disorder
     p1.government = "democracy";

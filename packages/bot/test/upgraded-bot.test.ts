@@ -259,7 +259,9 @@ describe("Milestone 7 — Upgraded HeuristicBot", () => {
       row: 6,
       size: 5,
       foodStock: 0,
-      shieldStock: 0,
+      // Partially-built wonder: under the Despotism >2 penalty this size-5 city nets 7 shields/turn,
+      // so 250-cost Pyramids lands inside the bot's 35-turn affordability cap.
+      shieldStock: 40,
       production: { kind: "unit", id: "warriors" },
       buildQueue: [],
       buildings: new Set(["granary", "barracks", "temple", "colosseum", "library"]),

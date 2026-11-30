@@ -319,7 +319,7 @@ export const GOVERNMENT_LORE: Record<GovernmentId, LoreEntry> = {
   despotism: {
     tagline: "Rule by iron decree in the dawn of civilization.",
     history: "Strongmen and early warlords imposed order through direct force and martial law, keeping small realms united though stifling maximum economic output.",
-    tip: "Starting government; tile outputs above 3 suffer a -1 penalty—transition out once ready.",
+    tip: "Starting government; tile outputs above 2 suffer a -1 penalty—transition out once ready.",
   },
   monarchy: {
     tagline: "Crowned authority balancing martial order with steady growth.",

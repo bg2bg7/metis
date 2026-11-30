@@ -1,8 +1,8 @@
 {
   "format": "metis-save",
   "version": 2,
-  "savedAt": "2026-11-30T01:19:28.750Z",
-  "stateHash": "fc6cfc8d",
+  "savedAt": "2026-11-30T03:19:25.545Z",
+  "stateHash": "9082d74d",
   "config": {
     "seed": 42,
     "width": 28,
@@ -36,7 +36,7 @@
   "globalWarmingEvents": 0,
   "nuclearWinterCounter": 0,
   "nuclearWinterEvents": 0,
-  "rngState": 188651278781,
+  "rngState": 181325015529,
   "playerOrder": [
     1,
     2
@@ -5743,11 +5743,6 @@
         "arrivalTurn": null
       },
       "visionLevels": [
-        0,
-        1,
-        2,
-        2,
-        2,
         2,
         2,
         0,
@@ -5794,433 +5789,12 @@
         0,
         0,
         0,
-        2,
         0,
-        1,
         0,
         0,
         0,
         0,
-        1,
-        1,
-        2,
         0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        2,
-        2,
-        2,
-        2,
-        1,
-        1,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        2,
-        2,
-        2,
-        2,
-        2,
-        1,
-        1,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        2,
-        2,
-        2,
-        2,
-        1,
-        1,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        2,
-        2,
-        2,
-        1,
-        1,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        1,
-        1,
-        2,
-        2,
-        2,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        1,
-        2,
-        2,
-        2,
-        2,
-        2,
-        2,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        2,
-        2,
-        2,
-        2,
-        2,
-        2,
-        2,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        2,
-        2,
-        2,
-        2,
-        2,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        2,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        2,
-        2,
-        2,
-        2,
-        0,
-        1,
-        0,
-        1,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        2,
-        2,
-        2,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        2,
-        0,
-        1,
-        1,
-        1,
-        1,
-        1,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        1,
-        1,
-        1,
-        2,
-        2,
-        2,
-        2,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        1,
-        1,
-        1,
-        1,
-        1,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        1,
-        1,
-        1,
-        1,
-        2,
-        2,
-        2,
-        2,
-        2,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        1,
-        1,
-        1,
-        1,
-        0,
-        0,
-        0,
-        0,
-        0,
-        1,
-        1,
-        1,
-        2,
-        2,
-        2,
-        2,
-        2,
-        2,
-        1,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        1,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        1,
-        1,
-        1,
-        2,
-        2,
-        2,
-        2,
-        2,
-        1,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        1,
         1,
         2,
         2,
@@ -6249,6 +5823,198 @@
         0,
         0,
         0,
+        0,
+        0,
+        2,
+        2,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        2,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        1,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        1,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        2,
+        2,
+        2,
+        2,
+        2,
         2,
         2,
         2,
@@ -6272,15 +6038,13 @@
         0,
         0,
         0,
-        0,
-        0,
-        0,
-        0,
-        0,
         2,
         2,
         2,
         2,
+        0,
+        0,
+        0,
         2,
         0,
         0,
@@ -6291,6 +6055,242 @@
         0,
         0,
         0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        2,
+        2,
+        2,
+        2,
+        1,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        2,
+        2,
+        2,
+        1,
+        1,
+        1,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        2,
+        1,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        1,
+        1,
+        1,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        2,
+        2,
+        2,
+        2,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        1,
+        1,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        1,
+        2,
+        2,
+        2,
+        2,
+        2,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        1,
+        2,
+        2,
+        2,
+        2,
+        2,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        1,
+        2,
+        2,
+        2,
+        2,
+        1,
+        0,
+        0,
+        0,
+        2,
+        2,
+        2,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        1,
+        2,
+        1,
+        1,
+        0,
+        0,
+        0,
+        2,
+        2,
+        2,
+        2,
+        2,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        2,
+        2,
+        2,
+        2,
+        2,
+        1,
         0,
         0,
         0,
@@ -6306,6 +6306,16 @@
       ],
       "visionMemory": [
         [
+          0,
+          {
+            "terrain": "glacier",
+            "resource": null,
+            "extras": [],
+            "ownerId": null,
+            "citySummary": null
+          }
+        ],
+        [
           1,
           {
             "terrain": "glacier",
@@ -6316,7 +6326,7 @@
           }
         ],
         [
-          2,
+          24,
           {
             "terrain": "glacier",
             "resource": null,
@@ -6326,7 +6336,7 @@
           }
         ],
         [
-          3,
+          25,
           {
             "terrain": "glacier",
             "resource": null,
@@ -6336,7 +6346,7 @@
           }
         ],
         [
-          4,
+          26,
           {
             "terrain": "glacier",
             "resource": null,
@@ -6346,7 +6356,7 @@
           }
         ],
         [
-          5,
+          27,
           {
             "terrain": "glacier",
             "resource": null,
@@ -6356,9 +6366,9 @@
           }
         ],
         [
-          6,
+          28,
           {
-            "terrain": "glacier",
+            "terrain": "ocean",
             "resource": null,
             "extras": [],
             "ownerId": null,
@@ -6376,57 +6386,7 @@
           }
         ],
         [
-          30,
-          {
-            "terrain": "ocean",
-            "resource": null,
-            "extras": [],
-            "ownerId": null,
-            "citySummary": null
-          }
-        ],
-        [
-          31,
-          {
-            "terrain": "ocean",
-            "resource": null,
-            "extras": [],
-            "ownerId": 1,
-            "citySummary": null
-          }
-        ],
-        [
-          32,
-          {
-            "terrain": "ocean",
-            "resource": null,
-            "extras": [],
-            "ownerId": null,
-            "citySummary": null
-          }
-        ],
-        [
-          33,
-          {
-            "terrain": "ocean",
-            "resource": null,
-            "extras": [],
-            "ownerId": null,
-            "citySummary": null
-          }
-        ],
-        [
-          34,
-          {
-            "terrain": "ocean",
-            "resource": null,
-            "extras": [],
-            "ownerId": null,
-            "citySummary": null
-          }
-        ],
-        [
-          51,
+          52,
           {
             "terrain": "ocean",
             "resource": null,
@@ -6446,86 +6406,29 @@
           }
         ],
         [
-          58,
+          54,
           {
-            "terrain": "tundra",
+            "terrain": "ocean",
             "resource": null,
             "extras": [],
-            "ownerId": 1,
+            "ownerId": null,
             "citySummary": null
           }
         ],
         [
-          59,
+          55,
           {
-            "terrain": "tundra",
-            "resource": "game",
-            "extras": [
-              "road"
-            ],
-            "ownerId": 1,
-            "citySummary": {
-              "id": 3,
-              "name": "Memphis",
-              "ownerId": 1,
-              "size": 1
-            }
+            "terrain": "ocean",
+            "resource": null,
+            "extras": [],
+            "ownerId": null,
+            "citySummary": null
           }
         ],
         [
-          60,
+          56,
           {
             "terrain": "forest",
-            "resource": null,
-            "extras": [],
-            "ownerId": 1,
-            "citySummary": null
-          }
-        ],
-        [
-          77,
-          {
-            "terrain": "ocean",
-            "resource": null,
-            "extras": [],
-            "ownerId": null,
-            "citySummary": null
-          }
-        ],
-        [
-          78,
-          {
-            "terrain": "ocean",
-            "resource": "fish",
-            "extras": [],
-            "ownerId": null,
-            "citySummary": null
-          }
-        ],
-        [
-          79,
-          {
-            "terrain": "ocean",
-            "resource": null,
-            "extras": [],
-            "ownerId": null,
-            "citySummary": null
-          }
-        ],
-        [
-          80,
-          {
-            "terrain": "tundra",
-            "resource": "furs",
-            "extras": [],
-            "ownerId": null,
-            "citySummary": null
-          }
-        ],
-        [
-          81,
-          {
-            "terrain": "tundra",
             "resource": null,
             "extras": [],
             "ownerId": null,
@@ -6543,7 +6446,19 @@
           }
         ],
         [
-          105,
+          83,
+          {
+            "terrain": "grassland",
+            "resource": null,
+            "extras": [
+              "river"
+            ],
+            "ownerId": null,
+            "citySummary": null
+          }
+        ],
+        [
+          159,
           {
             "terrain": "ocean",
             "resource": null,
@@ -6553,7 +6468,37 @@
           }
         ],
         [
-          106,
+          185,
+          {
+            "terrain": "ocean",
+            "resource": null,
+            "extras": [],
+            "ownerId": null,
+            "citySummary": null
+          }
+        ],
+        [
+          186,
+          {
+            "terrain": "ocean",
+            "resource": null,
+            "extras": [],
+            "ownerId": null,
+            "citySummary": null
+          }
+        ],
+        [
+          187,
+          {
+            "terrain": "swamp",
+            "resource": "peat",
+            "extras": [],
+            "ownerId": null,
+            "citySummary": null
+          }
+        ],
+        [
+          188,
           {
             "terrain": "swamp",
             "resource": null,
@@ -6563,7 +6508,7 @@
           }
         ],
         [
-          107,
+          189,
           {
             "terrain": "forest",
             "resource": null,
@@ -6573,7 +6518,7 @@
           }
         ],
         [
-          108,
+          190,
           {
             "terrain": "forest",
             "resource": null,
@@ -6583,143 +6528,9 @@
           }
         ],
         [
-          109,
+          191,
           {
-            "terrain": "forest",
-            "resource": null,
-            "extras": [],
-            "ownerId": null,
-            "citySummary": null
-          }
-        ],
-        [
-          110,
-          {
-            "terrain": "forest",
-            "resource": null,
-            "extras": [],
-            "ownerId": null,
-            "citySummary": null
-          }
-        ],
-        [
-          111,
-          {
-            "terrain": "plains",
-            "resource": null,
-            "extras": [
-              "river"
-            ],
-            "ownerId": null,
-            "citySummary": null
-          }
-        ],
-        [
-          134,
-          {
-            "terrain": "forest",
-            "resource": null,
-            "extras": [],
-            "ownerId": null,
-            "citySummary": null
-          }
-        ],
-        [
-          135,
-          {
-            "terrain": "plains",
-            "resource": null,
-            "extras": [],
-            "ownerId": null,
-            "citySummary": null
-          }
-        ],
-        [
-          136,
-          {
-            "terrain": "grassland",
-            "resource": null,
-            "extras": [],
-            "ownerId": null,
-            "citySummary": null
-          }
-        ],
-        [
-          137,
-          {
-            "terrain": "grassland",
-            "resource": null,
-            "extras": [],
-            "ownerId": null,
-            "citySummary": null
-          }
-        ],
-        [
-          138,
-          {
-            "terrain": "plains",
-            "resource": null,
-            "extras": [],
-            "ownerId": null,
-            "citySummary": null
-          }
-        ],
-        [
-          139,
-          {
-            "terrain": "forest",
-            "resource": null,
-            "extras": [
-              "river"
-            ],
-            "ownerId": null,
-            "citySummary": null
-          }
-        ],
-        [
-          162,
-          {
-            "terrain": "grassland",
-            "resource": null,
-            "extras": [],
-            "ownerId": null,
-            "citySummary": null
-          }
-        ],
-        [
-          163,
-          {
-            "terrain": "grassland",
-            "resource": "bonus",
-            "extras": [],
-            "ownerId": null,
-            "citySummary": null
-          }
-        ],
-        [
-          164,
-          {
-            "terrain": "forest",
-            "resource": null,
-            "extras": [],
-            "ownerId": null,
-            "citySummary": null
-          }
-        ],
-        [
-          165,
-          {
-            "terrain": "forest",
-            "resource": null,
-            "extras": [],
-            "ownerId": null,
-            "citySummary": null
-          }
-        ],
-        [
-          166,
-          {
-            "terrain": "forest",
+            "terrain": "hills",
             "resource": null,
             "extras": [],
             "ownerId": null,
@@ -6777,9 +6588,49 @@
           }
         ],
         [
-          238,
+          216,
           {
-            "terrain": "ocean",
+            "terrain": "plains",
+            "resource": null,
+            "extras": [],
+            "ownerId": null,
+            "citySummary": null
+          }
+        ],
+        [
+          217,
+          {
+            "terrain": "plains",
+            "resource": null,
+            "extras": [],
+            "ownerId": null,
+            "citySummary": null
+          }
+        ],
+        [
+          218,
+          {
+            "terrain": "hills",
+            "resource": null,
+            "extras": [],
+            "ownerId": null,
+            "citySummary": null
+          }
+        ],
+        [
+          219,
+          {
+            "terrain": "forest",
+            "resource": null,
+            "extras": [],
+            "ownerId": null,
+            "citySummary": null
+          }
+        ],
+        [
+          220,
+          {
+            "terrain": "hills",
             "resource": null,
             "extras": [],
             "ownerId": null,
@@ -6847,10 +6698,40 @@
           }
         ],
         [
-          266,
+          245,
           {
-            "terrain": "deep_ocean",
+            "terrain": "forest",
+            "resource": "silk",
+            "extras": [],
+            "ownerId": null,
+            "citySummary": null
+          }
+        ],
+        [
+          246,
+          {
+            "terrain": "hills",
             "resource": null,
+            "extras": [],
+            "ownerId": null,
+            "citySummary": null
+          }
+        ],
+        [
+          247,
+          {
+            "terrain": "forest",
+            "resource": null,
+            "extras": [],
+            "ownerId": null,
+            "citySummary": null
+          }
+        ],
+        [
+          248,
+          {
+            "terrain": "plains",
+            "resource": "buffalo",
             "extras": [],
             "ownerId": null,
             "citySummary": null
@@ -6917,9 +6798,39 @@
           }
         ],
         [
-          294,
+          273,
           {
-            "terrain": "ocean",
+            "terrain": "hills",
+            "resource": null,
+            "extras": [],
+            "ownerId": null,
+            "citySummary": null
+          }
+        ],
+        [
+          274,
+          {
+            "terrain": "plains",
+            "resource": null,
+            "extras": [],
+            "ownerId": null,
+            "citySummary": null
+          }
+        ],
+        [
+          275,
+          {
+            "terrain": "hills",
+            "resource": "coal",
+            "extras": [],
+            "ownerId": null,
+            "citySummary": null
+          }
+        ],
+        [
+          276,
+          {
+            "terrain": "plains",
             "resource": null,
             "extras": [],
             "ownerId": null,
@@ -6967,19 +6878,9 @@
           }
         ],
         [
-          315,
+          302,
           {
-            "terrain": "grassland",
-            "resource": null,
-            "extras": [],
-            "ownerId": null,
-            "citySummary": null
-          }
-        ],
-        [
-          322,
-          {
-            "terrain": "ocean",
+            "terrain": "plains",
             "resource": null,
             "extras": [],
             "ownerId": null,
@@ -7017,6 +6918,16 @@
           }
         ],
         [
+          326,
+          {
+            "terrain": "forest",
+            "resource": null,
+            "extras": [],
+            "ownerId": null,
+            "citySummary": null
+          }
+        ],
+        [
           327,
           {
             "terrain": "desert",
@@ -7039,39 +6950,19 @@
           }
         ],
         [
-          342,
-          {
-            "terrain": "jungle",
-            "resource": null,
-            "extras": [],
-            "ownerId": null,
-            "citySummary": null
-          }
-        ],
-        [
-          343,
-          {
-            "terrain": "grassland",
-            "resource": null,
-            "extras": [],
-            "ownerId": null,
-            "citySummary": null
-          }
-        ],
-        [
-          344,
-          {
-            "terrain": "grassland",
-            "resource": null,
-            "extras": [],
-            "ownerId": null,
-            "citySummary": null
-          }
-        ],
-        [
           352,
           {
             "terrain": "ocean",
+            "resource": null,
+            "extras": [],
+            "ownerId": null,
+            "citySummary": null
+          }
+        ],
+        [
+          353,
+          {
+            "terrain": "plains",
             "resource": null,
             "extras": [],
             "ownerId": null,
@@ -7154,46 +7045,6 @@
         ],
         [
           369,
-          {
-            "terrain": "grassland",
-            "resource": null,
-            "extras": [],
-            "ownerId": null,
-            "citySummary": null
-          }
-        ],
-        [
-          370,
-          {
-            "terrain": "forest",
-            "resource": null,
-            "extras": [],
-            "ownerId": null,
-            "citySummary": null
-          }
-        ],
-        [
-          371,
-          {
-            "terrain": "forest",
-            "resource": null,
-            "extras": [],
-            "ownerId": null,
-            "citySummary": null
-          }
-        ],
-        [
-          372,
-          {
-            "terrain": "forest",
-            "resource": null,
-            "extras": [],
-            "ownerId": null,
-            "citySummary": null
-          }
-        ],
-        [
-          373,
           {
             "terrain": "grassland",
             "resource": null,
@@ -7296,46 +7147,6 @@
           397,
           {
             "terrain": "forest",
-            "resource": null,
-            "extras": [],
-            "ownerId": null,
-            "citySummary": null
-          }
-        ],
-        [
-          398,
-          {
-            "terrain": "hills",
-            "resource": null,
-            "extras": [],
-            "ownerId": null,
-            "citySummary": null
-          }
-        ],
-        [
-          399,
-          {
-            "terrain": "hills",
-            "resource": null,
-            "extras": [],
-            "ownerId": null,
-            "citySummary": null
-          }
-        ],
-        [
-          400,
-          {
-            "terrain": "grassland",
-            "resource": null,
-            "extras": [],
-            "ownerId": null,
-            "citySummary": null
-          }
-        ],
-        [
-          401,
-          {
-            "terrain": "grassland",
             "resource": null,
             "extras": [],
             "ownerId": null,
@@ -7463,26 +7274,6 @@
           }
         ],
         [
-          428,
-          {
-            "terrain": "grassland",
-            "resource": "bonus",
-            "extras": [],
-            "ownerId": null,
-            "citySummary": null
-          }
-        ],
-        [
-          429,
-          {
-            "terrain": "ocean",
-            "resource": null,
-            "extras": [],
-            "ownerId": null,
-            "citySummary": null
-          }
-        ],
-        [
           440,
           {
             "terrain": "ocean",
@@ -7573,16 +7364,6 @@
           }
         ],
         [
-          456,
-          {
-            "terrain": "ocean",
-            "resource": null,
-            "extras": [],
-            "ownerId": null,
-            "citySummary": null
-          }
-        ],
-        [
           477,
           {
             "terrain": "ocean",
@@ -7643,6 +7424,46 @@
           }
         ],
         [
+          483,
+          {
+            "terrain": "deep_ocean",
+            "resource": null,
+            "extras": [],
+            "ownerId": null,
+            "citySummary": null
+          }
+        ],
+        [
+          487,
+          {
+            "terrain": "deep_ocean",
+            "resource": null,
+            "extras": [],
+            "ownerId": null,
+            "citySummary": null
+          }
+        ],
+        [
+          488,
+          {
+            "terrain": "deep_ocean",
+            "resource": null,
+            "extras": [],
+            "ownerId": null,
+            "citySummary": null
+          }
+        ],
+        [
+          489,
+          {
+            "terrain": "deep_ocean",
+            "resource": null,
+            "extras": [],
+            "ownerId": null,
+            "citySummary": null
+          }
+        ],
+        [
           506,
           {
             "terrain": "ocean",
@@ -7693,7 +7514,67 @@
           }
         ],
         [
-          534,
+          514,
+          {
+            "terrain": "ocean",
+            "resource": null,
+            "extras": [],
+            "ownerId": null,
+            "citySummary": null
+          }
+        ],
+        [
+          515,
+          {
+            "terrain": "ocean",
+            "resource": null,
+            "extras": [],
+            "ownerId": null,
+            "citySummary": null
+          }
+        ],
+        [
+          516,
+          {
+            "terrain": "ocean",
+            "resource": null,
+            "extras": [],
+            "ownerId": null,
+            "citySummary": null
+          }
+        ],
+        [
+          517,
+          {
+            "terrain": "ocean",
+            "resource": null,
+            "extras": [],
+            "ownerId": null,
+            "citySummary": null
+          }
+        ],
+        [
+          518,
+          {
+            "terrain": "ocean",
+            "resource": null,
+            "extras": [],
+            "ownerId": null,
+            "citySummary": null
+          }
+        ],
+        [
+          519,
+          {
+            "terrain": "ocean",
+            "resource": null,
+            "extras": [],
+            "ownerId": null,
+            "citySummary": null
+          }
+        ],
+        [
+          542,
           {
             "terrain": "glacier",
             "resource": null,
@@ -7703,7 +7584,7 @@
           }
         ],
         [
-          535,
+          543,
           {
             "terrain": "glacier",
             "resource": null,
@@ -7713,7 +7594,7 @@
           }
         ],
         [
-          536,
+          544,
           {
             "terrain": "glacier",
             "resource": "oil",
@@ -7723,7 +7604,7 @@
           }
         ],
         [
-          537,
+          545,
           {
             "terrain": "glacier",
             "resource": null,
@@ -7733,10 +7614,20 @@
           }
         ],
         [
-          538,
+          546,
           {
             "terrain": "glacier",
             "resource": null,
+            "extras": [],
+            "ownerId": null,
+            "citySummary": null
+          }
+        ],
+        [
+          547,
+          {
+            "terrain": "glacier",
+            "resource": "oil",
             "extras": [],
             "ownerId": null,
             "citySummary": null
@@ -7751,7 +7642,7 @@
       "isBot": true,
       "nationId": "egypt",
       "leaderId": "ramesses_ii",
-      "gold": 81,
+      "gold": 68,
       "culture": 10,
       "government": "despotism",
       "anarchyTurnsLeft": 0,
@@ -7762,7 +7653,7 @@
       "knownTechs": [],
       "currentResearch": "pottery",
       "researchGoal": null,
-      "researchBulbs": 13,
+      "researchBulbs": 9,
       "turnReady": false,
       "cityNameCounter": 2,
       "embassies": [],
@@ -7841,36 +7732,8 @@
         2,
         2,
         2,
-        2,
-        2,
         0,
         0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        1,
-        2,
-        2,
-        2,
-        2,
-        2,
-        2,
-        2,
         0,
         0,
         0,
@@ -7892,7 +7755,7 @@
         0,
         0,
         1,
-        1,
+        2,
         2,
         2,
         2,
@@ -7921,6 +7784,62 @@
         0,
         1,
         1,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        1,
+        1,
+        2,
+        2,
+        2,
+        2,
+        2,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
         1,
         2,
         2,
@@ -7949,39 +7868,11 @@
         0,
         0,
         0,
-        1,
-        1,
+        0,
+        0,
         2,
         2,
         2,
-        1,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        1,
-        1,
-        1,
         0,
         0,
         0,
@@ -8459,26 +8350,6 @@
           }
         ],
         [
-          62,
-          {
-            "terrain": "ocean",
-            "resource": null,
-            "extras": [],
-            "ownerId": null,
-            "citySummary": null
-          }
-        ],
-        [
-          63,
-          {
-            "terrain": "ocean",
-            "resource": null,
-            "extras": [],
-            "ownerId": null,
-            "citySummary": null
-          }
-        ],
-        [
           84,
           {
             "terrain": "grassland",
@@ -8831,7 +8702,7 @@
       "isBot": true,
       "nationId": "america",
       "leaderId": "washington",
-      "gold": 67,
+      "gold": 63,
       "culture": 10,
       "government": "despotism",
       "anarchyTurnsLeft": 0,
@@ -8842,7 +8713,7 @@
       "knownTechs": [],
       "currentResearch": "pottery",
       "researchGoal": null,
-      "researchBulbs": 12,
+      "researchBulbs": 7,
       "turnReady": false,
       "cityNameCounter": 2,
       "embassies": [],
@@ -9936,7 +9807,7 @@
       "type": "workers",
       "ownerId": 1,
       "col": 5,
-      "row": 3,
+      "row": 5,
       "hp": 10,
       "movesLeft": 0,
       "veteranLevel": 0,
@@ -9945,7 +9816,7 @@
       "homeCityId": null,
       "workerTask": {
         "kind": "irrigation",
-        "turnsRemaining": 1
+        "turnsRemaining": 6
       },
       "fuelLeft": 0,
       "transportId": null,
@@ -10000,7 +9871,7 @@
       "ownerId": 2,
       "col": 22,
       "row": 14,
-      "hp": 5,
+      "hp": 6,
       "movesLeft": 6,
       "veteranLevel": 1,
       "fortified": false,
@@ -10058,7 +9929,7 @@
       "id": 11,
       "type": "lion",
       "ownerId": 0,
-      "col": 5,
+      "col": 3,
       "row": 15,
       "hp": 10,
       "movesLeft": 0,
@@ -10077,8 +9948,8 @@
       "id": 13,
       "type": "lion",
       "ownerId": 0,
-      "col": 7,
-      "row": 13,
+      "col": 4,
+      "row": 16,
       "hp": 10,
       "movesLeft": 0,
       "veteranLevel": 0,
@@ -10096,8 +9967,8 @@
       "id": 14,
       "type": "lion",
       "ownerId": 0,
-      "col": 18,
-      "row": 9,
+      "col": 19,
+      "row": 7,
       "hp": 10,
       "movesLeft": 0,
       "veteranLevel": 0,
@@ -10115,8 +9986,8 @@
       "id": 15,
       "type": "bear",
       "ownerId": 0,
-      "col": 23,
-      "row": 3,
+      "col": 12,
+      "row": 19,
       "hp": 15,
       "movesLeft": 0,
       "veteranLevel": 0,
@@ -10134,7 +10005,7 @@
       "id": 16,
       "type": "bear",
       "ownerId": 0,
-      "col": 4,
+      "col": 27,
       "row": 0,
       "hp": 15,
       "movesLeft": 0,
@@ -10153,8 +10024,8 @@
       "id": 17,
       "type": "wolf",
       "ownerId": 0,
-      "col": 16,
-      "row": 10,
+      "col": 22,
+      "row": 8,
       "hp": 10,
       "movesLeft": 0,
       "veteranLevel": 0,
@@ -10170,11 +10041,11 @@
     },
     {
       "id": 18,
-      "type": "bear",
+      "type": "lion",
       "ownerId": 0,
-      "col": 4,
-      "row": 19,
-      "hp": 15,
+      "col": 17,
+      "row": 10,
+      "hp": 10,
       "movesLeft": 0,
       "veteranLevel": 0,
       "fortified": false,
@@ -10196,8 +10067,8 @@
       "col": 24,
       "row": 14,
       "size": 1,
-      "foodStock": 5,
-      "shieldStock": 13,
+      "foodStock": 7,
+      "shieldStock": 9,
       "production": {
         "kind": "building",
         "id": "barracks"
@@ -10207,7 +10078,7 @@
         "palace"
       ],
       "workedTileIndices": [
-        415
+        387
       ],
       "specialists": {
         "entertainer": 0,
@@ -10234,18 +10105,18 @@
       "col": 5,
       "row": 4,
       "size": 1,
-      "foodStock": 5,
-      "shieldStock": 8,
+      "foodStock": 9,
+      "shieldStock": 5,
       "production": {
-        "kind": "unit",
-        "id": "warriors"
+        "kind": "building",
+        "id": "barracks"
       },
       "buildQueue": [],
       "buildings": [
         "palace"
       ],
       "workedTileIndices": [
-        118
+        89
       ],
       "specialists": {
         "entertainer": 0,
@@ -10272,11 +10143,11 @@
       "col": 3,
       "row": 2,
       "size": 1,
-      "foodStock": 6,
-      "shieldStock": 5,
+      "foodStock": 3,
+      "shieldStock": 7,
       "production": {
-        "kind": "unit",
-        "id": "warriors"
+        "kind": "building",
+        "id": "barracks"
       },
       "buildQueue": [],
       "buildings": [],
@@ -10391,7 +10262,7 @@
           "cities": 1,
           "militaryPower": 16,
           "science": 2,
-          "gold": 55,
+          "gold": 53,
           "culture": 2,
           "landTiles": 7
         },
@@ -10402,7 +10273,7 @@
           "population": 1,
           "cities": 1,
           "militaryPower": 16,
-          "science": 2,
+          "science": 1,
           "gold": 53,
           "culture": 2,
           "landTiles": 7
@@ -10419,8 +10290,8 @@
           "population": 1,
           "cities": 1,
           "militaryPower": 16,
-          "science": 2,
-          "gold": 60,
+          "science": 1,
+          "gold": 56,
           "culture": 4,
           "landTiles": 7
         },
@@ -10431,7 +10302,7 @@
           "population": 1,
           "cities": 1,
           "militaryPower": 16,
-          "science": 2,
+          "science": 1,
           "gold": 56,
           "culture": 4,
           "landTiles": 7
@@ -10448,8 +10319,8 @@
           "population": 2,
           "cities": 2,
           "militaryPower": 16,
-          "science": 3,
-          "gold": 67,
+          "science": 2,
+          "gold": 60,
           "culture": 6,
           "landTiles": 15
         },
@@ -10460,7 +10331,7 @@
           "population": 1,
           "cities": 1,
           "militaryPower": 16,
-          "science": 2,
+          "science": 1,
           "gold": 59,
           "culture": 6,
           "landTiles": 8
@@ -10477,8 +10348,8 @@
           "population": 2,
           "cities": 2,
           "militaryPower": 16,
-          "science": 3,
-          "gold": 74,
+          "science": 2,
+          "gold": 64,
           "culture": 8,
           "landTiles": 15
         },
@@ -10489,8 +10360,8 @@
           "population": 1,
           "cities": 1,
           "militaryPower": 16,
-          "science": 2,
-          "gold": 62,
+          "science": 1,
+          "gold": 60,
           "culture": 8,
           "landTiles": 8
         }
@@ -10506,8 +10377,8 @@
           "population": 2,
           "cities": 2,
           "militaryPower": 16,
-          "science": 3,
-          "gold": 81,
+          "science": 2,
+          "gold": 68,
           "culture": 10,
           "landTiles": 15
         },
@@ -10518,8 +10389,8 @@
           "population": 2,
           "cities": 2,
           "militaryPower": 16,
-          "science": 4,
-          "gold": 67,
+          "science": 3,
+          "gold": 63,
           "culture": 10,
           "landTiles": 14
         }

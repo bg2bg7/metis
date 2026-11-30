@@ -35,9 +35,9 @@ describe("Milestone 8 — Metis Canonical Ruleset & Balance Pass", () => {
   });
 
   test("applies Pillar 2 (Economy, ICS & Government) balance tweaks", () => {
-    expect(GOVERNMENTS.despotism.outputPenaltyThreshold).toBe(3);
-    expect(GOVERNMENTS.tribal.outputPenaltyThreshold).toBe(3);
-    expect(GOVERNMENTS.anarchy.outputPenaltyThreshold).toBe(3);
+    expect(GOVERNMENTS.despotism.outputPenaltyThreshold).toBe(2);
+    expect(GOVERNMENTS.tribal.outputPenaltyThreshold).toBe(2);
+    expect(GOVERNMENTS.anarchy.outputPenaltyThreshold).toBe(2);
     expect(GOVERNMENTS.despotism.empireSizeStep).toBe(8);
     expect(GOVERNMENTS.monarchy.freeUnits).toBe(5);
     expect(GOVERNMENTS.monarchy.baseWastePct).toBe(10);

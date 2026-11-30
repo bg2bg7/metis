@@ -103,11 +103,7 @@ cd Metis-0.1.0-alpha-win64
 
 The binaries are **unsigned**. Windows SmartScreen shows *"Windows protected your PC"*: choose **More info → Run anyway**. macOS is **not** part of this alpha; see [PORTING.md](PORTING.md) for the deferred port.
 
----
-
-## Upcoming Milestones
-
-### v0.2-alpha — AI & Balance `[COMPLETE]`
+## v0.2-alpha — AI & Balance `[COMPLETE]`
 
 **Status:** complete in `8a68abb` (2026-11-27). Not yet packaged as a release; `METIS_VERSION` remains `0.1.0-alpha`.
 
@@ -120,35 +116,3 @@ The binaries are **unsigned**. Windows SmartScreen shows *"Windows protected you
 - **Measurement** — strict `bun run sim --benchmark --gate` (win rate, score ratio) and `--benchmark-leaders --gate` (leader score spread) gates, both with `--max-ms-per-turn` CPU budgets.
 
 **Acceptance:** enforced by the benchmark gates above — `StrategicAgent` beats `HeuristicBot` on fixed seeds, leader personalities diverge measurably, per-turn CPU stays within budget, and no fog-of-war leaks.
-
-### v0.3-alpha — Religion & Caravans `[PLANNED]`
-
-**Goal:** add a religion layer and deepen caravan trade. Both are **Metis extensions**, not Freeciv `civ2civ3` parity; content tables stay hardcoded under `packages/shared/src/ruleset/`.
-
-- **Religion model** — foundable religions, holy city, state religion, spread pressure through trade routes and adjacency, and diplomatic/attitude consequences.
-- **Caravans** — evolve today's one-shot trade-route establishment into repeatable caravan missions with visible yields and escort risk.
-- **Persistence and fairness** — all new state mixed into `hashGameState()`, save/load, replay and fog projection; no hidden religion information.
-- **AI** — valuation for founding, spreading and converting, plus caravan profitability and escort decisions.
-- **UI and lore** — religion overview, city religion panel, diplomacy modifiers, and Civilopedia entries.
-
-**Open design decisions before implementation:**
-
-- Is religion a single state religion per civilization, or a per-city belief landscape with tolerance?
-- How is a religion founded? Today there is no Great People system, so a tech or wonder trigger is the likely route.
-- Do caravans survive delivery for repeat missions, or keep the current consume-on-establish model?
-- Do religions affect victory conditions, or only yields, happiness and attitudes?
-
-**Acceptance:** deterministic save/load/replay for all new state; AI values religion without hardcoded priority lists; Civilopedia coverage; no claims of `civ2civ3` parity.
-
-### v0.4-alpha — Multiplayer & Server Robustness `[PLANNED]`
-
-**Goal:** reliable long-running multiplayer and dedicated servers. This milestone moved from v0.3 to make room for religion and caravans.
-
-- **Sessions** — reconnect/resume, player replacement and AI takeover, lobby observers, save/load during a live game, and server-restart recovery.
-- **Turn flow** — configurable turn timers, auto-commit, pause/kick, and ready-state recovery after a disconnect.
-- **Protocol** — explicit protocol versioning and desync detection through hash checkpoints; malformed-input hardening and rate limits.
-- **Operations** — dedicated headless server packaging and documentation, plus multi-player soak and load tests.
-
-**Acceptance:** a player reconnects mid-turn without losing orders; the resumed state hash matches; a 6-player soak test runs without desync and its replay verifies; malformed payloads are rejected; the compliance suite passes.
-
-> macOS and signed installers are not scheduled yet; the technical plan remains in [PORTING.md](PORTING.md).

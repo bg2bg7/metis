@@ -374,9 +374,12 @@ export class InputHandler {
       // If City UI modal is open, intercept input exclusively for the modal
       if (controller.openCityModalId !== null) {
         if (ev.type === "key_down" && !ev.repeat && ev.key === SDLK_ESCAPE) {
+          cityModal.clearHover();
           controller.closeCityModal();
         } else if (ev.type === "key_down" && !ev.repeat && ev.key === SDLK_F1) {
           controller.openCivilopedia();
+        } else if (ev.type === "mouse_motion") {
+          cityModal.updateHover(ev.x, ev.y);
         } else if (ev.type === "mouse_wheel") {
           controller.cityCatalogScroll = Math.max(0, controller.cityCatalogScroll + (ev.y > 0 ? -1 : 1));
         } else if (ev.type === "mouse_down" && (ev.button === 1 || ev.button === 3)) {
@@ -385,6 +388,7 @@ export class InputHandler {
             const cid = controller.openCityModalId;
             switch (hit.kind) {
               case "close":
+                cityModal.clearHover();
                 controller.closeCityModal();
                 break;
               case "auto_governor":

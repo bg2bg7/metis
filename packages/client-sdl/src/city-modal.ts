@@ -16,6 +16,7 @@ import {
   getUnitProductionDiscountPct,
   hexSpiral,
   hexToIndex,
+  TECHS,
   UNIT_TYPES,
   type CivilopediaRef,
   type HexCoord,
@@ -30,6 +31,8 @@ import {
   TERRAIN_LAYER2_ISOLATED_TAG,
 } from "./atlas";
 import type { ClientController } from "./client-state";
+import { getTileBorderEdges } from "./hex-ownership";
+import { drawHexOutline, fillHexPolygon, strokeHexEdge } from "./hex-polygon";
 import {
   HEX_COL_STEP,
   HEX_ROW_STEP,
@@ -37,8 +40,16 @@ import {
   HEX_TILE_W,
   hexToWorldTopLeft,
 } from "./hex-projection";
+import { playerColor } from "./player-color";
+import {
+  buildingEffectStrings,
+  buildingGenusLabel,
+  sameProductionTarget,
+  unitCapabilityStrings,
+  unitClassLabel,
+} from "./production-info";
 import type { Sdl3Context } from "./sdl3";
-import { measureText, type DrawTextFn, type DrawTextOptions } from "./ui-theme";
+import { measureText, wrapTextToWidth, type DrawTextFn, type DrawTextOptions } from "./ui-theme";
 
 export type CityModalHit =
   | { readonly kind: "close" }
@@ -88,16 +99,84 @@ function turnsText(remaining: number, rate: number): string {
   return `${Math.ceil(remaining / rate)}t`;
 }
 
+/** Raw detail lines for the bottom-right production panel (units and buildings). */
+function productionDetailLines(target: ProductionTarget): string[] {
+  const lines: string[] = [];
+  if (target.kind === "unit") {
+    const u = UNIT_TYPES[target.id];
+    lines.push(`Class: ${unitClassLabel(u)}   Tech: ${u.techReq ? TECHS[u.techReq].name : "None"}`);
+    lines.push(
+      `Attack ${u.attack} · Defense ${u.defense} · HP ${u.hitpoints} · Firepower ${u.firepower} · Moves ${u.moveRate} · Vision ${u.visionRadius}`,
+    );
+    lines.push(
+      `Upkeep ${u.shieldUpkeep}s / ${u.foodUpkeep}f` +
+        (u.popCost > 0 ? ` · Pop -${u.popCost}` : "") +
+        (u.cargoCapacity > 0 ? ` · Cargo ${u.cargoCapacity}` : ""),
+    );
+    const caps = unitCapabilityStrings(u);
+    if (caps.length > 0) lines.push(`Capabilities: ${caps.join(" · ")}`);
+    if (u.obsoleteBy) lines.push(`Upgrades to: ${UNIT_TYPES[u.obsoleteBy].name}`);
+    return lines;
+  }
+  const b = BUILDINGS[target.id];
+  lines.push(
+    `${buildingGenusLabel(b)}   Tech: ${b.techReq ? TECHS[b.techReq].name : "None"}` +
+      (b.obsoleteBy ? `   Obsolete: ${TECHS[b.obsoleteBy].name}` : ""),
+  );
+  lines.push(`Upkeep ${b.upkeep}g/t · Culture +${b.culturePerTurn}/t · Sabotage ${b.sabotage}%`);
+  const effects = buildingEffectStrings(b);
+  if (effects.length > 0) lines.push(`Effects: ${effects.join(" · ")}`);
+  const reqNames = [
+    ...(b.buildingReq ? [BUILDINGS[b.buildingReq].name] : []),
+    ...(b.requiredBuildings ?? []).map((id) => BUILDINGS[id].name),
+  ];
+  if (reqNames.length > 0) lines.push(`Requires: ${reqNames.join(" · ")}`);
+  return lines;
+}
+
+interface HoverBox {
+  readonly x: number;
+  readonly y: number;
+  readonly w: number;
+  readonly h: number;
+  readonly target: ProductionTarget;
+}
+
 export type { DrawTextFn, DrawTextOptions } from "./ui-theme";
 
 export class CityModalRenderer {
   private readonly sdl: Sdl3Context;
   private readonly atlas: HexemplioAtlas;
   hitBoxes: CityModalHitBox[] = [];
+  private hoverBoxes: HoverBox[] = [];
+  /** Production target currently under the mouse (drives the detail panel). */
+  hoveredProduction: ProductionTarget | null = null;
 
   constructor(sdl: Sdl3Context, atlas: HexemplioAtlas) {
     this.sdl = sdl;
     this.atlas = atlas;
+  }
+
+  /** Updates the hovered production target from cursor position (logical UI coords). */
+  updateHover(x: number, y: number): void {
+    for (let i = this.hoverBoxes.length - 1; i >= 0; i--) {
+      const box = this.hoverBoxes[i]!;
+      if (x >= box.x && x <= box.x + box.w && y >= box.y && y <= box.y + box.h) {
+        this.hoveredProduction = box.target;
+        return;
+      }
+    }
+    this.hoveredProduction = null;
+  }
+
+  /** Clears the hovered production target (modal close). */
+  clearHover(): void {
+    this.hoveredProduction = null;
+    this.hoverBoxes = [];
+  }
+
+  private isHovering(target: ProductionTarget): boolean {
+    return this.hoveredProduction !== null && sameProductionTarget(this.hoveredProduction, target);
   }
 
   hitTest(x: number, y: number): CityModalHit | null {
@@ -120,6 +199,7 @@ export class CityModalRenderer {
     drawText: DrawTextFn,
   ): void {
     this.hitBoxes = [];
+    this.hoverBoxes = [];
     const details = city.ownDetails;
     if (!details) return;
 
@@ -349,110 +429,141 @@ export class CityModalRenderer {
     const drawW = Math.ceil(tileW);
     const drawH = Math.ceil(tileH);
 
+    // Pass 1: terrain sprites only (worked/center tiles bright, workable dim, rest darkest)
     for (const item of positioned) {
       const tile = view.tiles[item.idx]!;
       const isCenter = item.idx === centerIdx;
       const isWorked = workedSet.has(item.idx);
       const isWorkable = workableSet.has(item.idx);
+      if (!tile.terrain) continue;
 
-      if (tile.terrain) {
-        const tint = isCenter || isWorked ? 255 : isWorkable ? 210 : 120;
-        const baseSp = this.atlas.getSprite(TERRAIN_LAYER0_TAG[tile.terrain]);
-        if (baseSp) {
-          sdl.setTextureColorMod(baseSp.tex, tint, tint, tint);
-          sdl.drawTexture(baseSp.tex, baseSp.rect.x, baseSp.rect.y, baseSp.rect.w, baseSp.rect.h, item.sx - 1, item.sy, drawW + 2, drawH + 1);
+      const tint = isCenter || isWorked ? 255 : isWorkable ? 195 : 115;
+      const baseSp = this.atlas.getSprite(TERRAIN_LAYER0_TAG[tile.terrain]);
+      if (baseSp) {
+        sdl.setTextureColorMod(baseSp.tex, tint, tint, tint);
+        sdl.drawTexture(baseSp.tex, baseSp.rect.x, baseSp.rect.y, baseSp.rect.w, baseSp.rect.h, item.sx - 1, item.sy, drawW + 2, drawH + 1);
+      }
+      const l1Tag = TERRAIN_LAYER1_TAG[tile.terrain];
+      if (l1Tag) {
+        const l1Sp = this.atlas.getSprite(l1Tag);
+        if (l1Sp) {
+          sdl.setTextureColorMod(l1Sp.tex, tint, tint, tint);
+          sdl.drawTexture(l1Sp.tex, l1Sp.rect.x, l1Sp.rect.y, l1Sp.rect.w, l1Sp.rect.h, item.sx, item.sy, drawW, drawH);
         }
-        const l1Tag = TERRAIN_LAYER1_TAG[tile.terrain];
-        if (l1Tag) {
-          const l1Sp = this.atlas.getSprite(l1Tag);
-          if (l1Sp) {
-            sdl.setTextureColorMod(l1Sp.tex, tint, tint, tint);
-            sdl.drawTexture(l1Sp.tex, l1Sp.rect.x, l1Sp.rect.y, l1Sp.rect.w, l1Sp.rect.h, item.sx, item.sy, drawW, drawH);
-          }
+      }
+      const l2Tag = TERRAIN_LAYER2_ISOLATED_TAG[tile.terrain];
+      if (l2Tag) {
+        const l2Sp = this.atlas.getSprite(l2Tag);
+        if (l2Sp) {
+          sdl.setTextureColorMod(l2Sp.tex, tint, tint, tint);
+          sdl.drawTexture(l2Sp.tex, l2Sp.rect.x, l2Sp.rect.y, l2Sp.rect.w, l2Sp.rect.h, item.sx, item.sy, drawW, drawH);
         }
-        const l2Tag = TERRAIN_LAYER2_ISOLATED_TAG[tile.terrain];
-        if (l2Tag) {
-          const l2Sp = this.atlas.getSprite(l2Tag);
-          if (l2Sp) {
-            sdl.setTextureColorMod(l2Sp.tex, tint, tint, tint);
-            sdl.drawTexture(l2Sp.tex, l2Sp.rect.x, l2Sp.rect.y, l2Sp.rect.w, l2Sp.rect.h, item.sx, item.sy, drawW, drawH);
-          }
+      }
+      if (tile.resource) {
+        const rSp = this.atlas.getSprite(RESOURCE_TAG[tile.resource]);
+        if (rSp) {
+          sdl.setTextureColorMod(rSp.tex, tint, tint, tint);
+          sdl.drawTexture(rSp.tex, rSp.rect.x, rSp.rect.y, rSp.rect.w, rSp.rect.h, item.sx, item.sy, drawW, drawH);
         }
-        if (tile.resource) {
-          const rSp = this.atlas.getSprite(RESOURCE_TAG[tile.resource]);
-          if (rSp) {
-            sdl.setTextureColorMod(rSp.tex, tint, tint, tint);
-            sdl.drawTexture(rSp.tex, rSp.rect.x, rSp.rect.y, rSp.rect.w, rSp.rect.h, item.sx, item.sy, drawW, drawH);
-          }
-        }
+      }
+    }
 
-        // Compute exact tile yield for badge
-        const y = computeTileYield(
-          {
-            col: tile.col,
-            row: tile.row,
-            terrain: tile.terrain,
-            resource: tile.resource ?? null,
-            extras: new Set(tile.extras ?? []),
-            ownerId: tile.ownerId ?? null,
-            fortressOwnerId: null,
-            continentId: 0,
-          },
-          view.self.government,
-          isCenter,
-          { celebrating: details.celebrating, hasRailroad: view.self.knownTechs.includes("railroad") },
-        );
+    // Pass 2a: national borders (after all terrain so neighbours cannot clip them)
+    for (const item of positioned) {
+      const tile = view.tiles[item.idx]!;
+      if (!tile.terrain || tile.ownerId == null) continue;
+      const [r, g, b] = playerColor(tile.ownerId, view);
+      const alpha = tile.visibility === "fogged" ? 150 : 235;
+      sdl.setDrawColor(r, g, b, alpha);
+      for (const e of getTileBorderEdges(tile, view)) {
+        strokeHexEdge(sdl, item.sx, item.sy, scale, e);
+        strokeHexEdge(sdl, item.sx, item.sy, scale, e, 0.045);
+      }
+    }
 
-        const cx = item.sx + tileW * 0.5;
-        const cy = item.sy + tileH * 0.5;
+    // Pass 2b: worked / center / culture highlights
+    for (const item of positioned) {
+      const tile = view.tiles[item.idx]!;
+      if (!tile.terrain) continue;
+      const isCenter = item.idx === centerIdx;
+      const isWorked = workedSet.has(item.idx);
+      if (isCenter) {
+        fillHexPolygon(sdl, item.sx, item.sy, scale, 100, 210, 255, 45);
+        drawHexOutline(sdl, item.sx, item.sy, scale, 100, 210, 255, 245);
+        drawHexOutline(sdl, item.sx, item.sy, scale, 100, 210, 255, 170, 0.045);
+      } else if (isWorked) {
+        fillHexPolygon(sdl, item.sx, item.sy, scale, 255, 226, 120, 60);
+        drawHexOutline(sdl, item.sx, item.sy, scale, 255, 226, 120, 245);
+        drawHexOutline(sdl, item.sx, item.sy, scale, 255, 226, 120, 170, 0.045);
+      } else if (details.cultureTargetTileIdx === item.idx) {
+        drawHexOutline(sdl, item.sx, item.sy, scale, 215, 120, 255, 255);
+        drawHexOutline(sdl, item.sx, item.sy, scale, 215, 120, 255, 200, 0.045);
+      } else if (cultureExpandableSet.has(item.idx)) {
+        drawHexOutline(sdl, item.sx, item.sy, scale, 115, 78, 145, 200);
+      }
+    }
 
-        const isCultureTarget = details.cultureTargetTileIdx === item.idx;
-        const isCultureExpandable = cultureExpandableSet.has(item.idx);
+    // Pass 3: yield badges and hitboxes (above borders and glows)
+    for (const item of positioned) {
+      const tile = view.tiles[item.idx]!;
+      if (!tile.terrain) continue;
+      const isCenter = item.idx === centerIdx;
+      const isWorked = workedSet.has(item.idx);
+      const isWorkable = workableSet.has(item.idx);
 
-        // Worked / Center / Culture-target highlight frame
-        if (isCenter || isWorked) {
-          sdl.setDrawColor(isCenter ? 100 : 255, isCenter ? 210 : 230, isCenter ? 255 : 90, 255);
-          sdl.drawRect(cx - 24, cy - 11, 48, 22);
-        } else if (isCultureTarget) {
-          sdl.setDrawColor(215, 120, 255, 255);
-          sdl.drawRect(cx - 26, cy - 13, 52, 26);
-          sdl.drawRect(cx - 25, cy - 12, 50, 24);
-        } else if (isCultureExpandable) {
-          sdl.setDrawColor(115, 78, 145, 200);
-          sdl.drawRect(cx - 24, cy - 11, 48, 22);
-        }
+      // Compute exact tile yield for badge
+      const y = computeTileYield(
+        {
+          col: tile.col,
+          row: tile.row,
+          terrain: tile.terrain,
+          resource: tile.resource ?? null,
+          extras: new Set(tile.extras ?? []),
+          ownerId: tile.ownerId ?? null,
+          fortressOwnerId: null,
+          continentId: 0,
+        },
+        view.self.government,
+        isCenter,
+        { celebrating: details.celebrating, hasRailroad: view.self.knownTechs.includes("railroad") },
+      );
 
-        sdl.setDrawColor(14, 18, 26, 200);
-        sdl.fillRect(cx - 22, cy - 9, 44, 18);
-        drawText(
-          `${y.food}/${y.shields}/${y.trade}`,
-          cx - 18,
-          cy - 9,
-          isWorked || isCenter ? 255 : isCultureTarget ? 235 : isWorkable ? 195 : 145,
-          isWorked || isCenter ? 245 : isCultureTarget ? 165 : isWorkable ? 205 : 145,
-          isCultureTarget ? 255 : 175,
-        );
-        if (isCultureTarget) {
-          drawText("CULT", cx - 15, cy + 11, 225, 150, 255);
-        }
+      const cx = item.sx + tileW * 0.5;
+      const cy = item.sy + tileH * 0.5;
 
-        if (!isCenter && (isWorked || isWorkable)) {
-          this.hitBoxes.push({
-            x: cx - tileW * 0.34,
-            y: cy - tileH * 0.42,
-            w: tileW * 0.68,
-            h: tileH * 0.84,
-            action: { kind: "tile", tileIdx: item.idx },
-          });
-        } else if (!isCenter && isCultureExpandable) {
-          this.hitBoxes.push({
-            x: cx - tileW * 0.34,
-            y: cy - tileH * 0.42,
-            w: tileW * 0.68,
-            h: tileH * 0.84,
-            action: { kind: "culture_target", tileIdx: item.idx },
-          });
-        }
+      const isCultureTarget = details.cultureTargetTileIdx === item.idx;
+      const isCultureExpandable = cultureExpandableSet.has(item.idx);
+
+      sdl.setDrawColor(14, 18, 26, 200);
+      sdl.fillRect(cx - 22, cy - 9, 44, 18);
+      drawText(
+        `${y.food}/${y.shields}/${y.trade}`,
+        cx - 18,
+        cy - 9,
+        isWorked || isCenter ? 255 : isCultureTarget ? 235 : isWorkable ? 195 : 145,
+        isWorked || isCenter ? 245 : isCultureTarget ? 165 : isWorkable ? 205 : 145,
+        isCultureTarget ? 255 : 175,
+      );
+      if (isCultureTarget) {
+        drawText("CULT", cx - 15, cy + 11, 225, 150, 255);
+      }
+
+      if (!isCenter && (isWorked || isWorkable)) {
+        this.hitBoxes.push({
+          x: cx - tileW * 0.34,
+          y: cy - tileH * 0.42,
+          w: tileW * 0.68,
+          h: tileH * 0.84,
+          action: { kind: "tile", tileIdx: item.idx },
+        });
+      } else if (!isCenter && isCultureExpandable) {
+        this.hitBoxes.push({
+          x: cx - tileW * 0.34,
+          y: cy - tileH * 0.42,
+          w: tileW * 0.68,
+          h: tileH * 0.84,
+          action: { kind: "culture_target", tileIdx: item.idx },
+        });
       }
     }
 
@@ -538,10 +649,12 @@ export class CityModalRenderer {
     const buyBtnW = 94;
     const pediaW = 24;
     const activeRowW = pw - 26 - buyBtnW - pediaW;
-    sdl.setDrawColor(38, 60, 88, 255);
+    const activeHovered = this.isHovering(details.production);
+    sdl.setDrawColor(activeHovered ? 48 : 38, activeHovered ? 68 : 60, activeHovered ? 98 : 88, 255);
     sdl.fillRect(px + 8, y, activeRowW, 24);
-    sdl.setDrawColor(120, 175, 235, 255);
+    sdl.setDrawColor(activeHovered ? 245 : 120, activeHovered ? 210 : 175, activeHovered ? 110 : 235, 255);
     sdl.drawRect(px + 8, y, activeRowW, 24);
+    this.hoverBoxes.push({ x: px + 8, y, w: activeRowW, h: 24, target: details.production });
     drawText(
       isCap ? `1. ${active.name} (Shields -> Gold)` : `1. ${active.name} (${details.shieldStock}/${active.cost}s, ${activeTurns})`,
       px + 14,
@@ -596,8 +709,14 @@ export class CityModalRenderer {
       const q = details.buildQueue[i]!;
       const info = productionLabel(q, nationId);
       const t = turnsText(info.cost, details.summary.shieldSurplus);
-      sdl.setDrawColor(28, 36, 52, 255);
+      const qHovered = this.isHovering(q);
+      sdl.setDrawColor(qHovered ? 48 : 28, qHovered ? 68 : 36, qHovered ? 98 : 52, 255);
       sdl.fillRect(px + 8, y, pw - 16, 24);
+      if (qHovered) {
+        sdl.setDrawColor(245, 210, 110, 255);
+        sdl.drawRect(px + 8, y, pw - 16, 24);
+      }
+      this.hoverBoxes.push({ x: px + 8, y, w: pw - 16, h: 24, target: q });
       const qPediaX = px + pw - 102;
       drawText(`${i + 2}. ${info.name} (${info.cost}s, ${t})`, px + 14, y, 215, 225, 240, "body", {
         maxWidth: Math.max(40, qPediaX - (px + 18)),
@@ -657,7 +776,10 @@ export class CityModalRenderer {
 
     const options = controller.getAvailableProductionOptions(city);
     const colW = Math.floor((pw - 24) / 2);
-    const maxY = py + ph - 48;
+    const footerH = 46;
+    const detailH = Math.max(120, Math.min(176, Math.floor(ph * 0.24)));
+    const detailY = py + ph - footerH - detailH;
+    const maxY = detailY - 6;
     const maxVisibleRows = Math.max(1, Math.floor((maxY - y) / 26));
     const totalRows = Math.ceil(options.length / 2);
     const maxScroll = Math.max(0, totalRows - maxVisibleRows);
@@ -685,10 +807,21 @@ export class CityModalRenderer {
               ? "[G] "
               : "";
       const discTag = info.discountPct > 0 ? ` -${info.discountPct}%` : "";
-      sdl.setDrawColor(isUnit ? 32 : 42, isUnit ? 44 : 40, isUnit ? 62 : 56, 255);
+      const cHovered = this.isHovering(opt);
+      if (cHovered) {
+        sdl.setDrawColor(48, 68, 98, 255);
+      } else {
+        sdl.setDrawColor(isUnit ? 32 : 42, isUnit ? 44 : 40, isUnit ? 62 : 56, 255);
+      }
       sdl.fillRect(bx, by, colW, 22);
-      sdl.setDrawColor(info.discountPct > 0 ? 110 : 75, info.discountPct > 0 ? 185 : 95, info.discountPct > 0 ? 140 : 130, 255);
+      sdl.setDrawColor(
+        cHovered ? 245 : info.discountPct > 0 ? 110 : 75,
+        cHovered ? 210 : info.discountPct > 0 ? 185 : 95,
+        cHovered ? 110 : info.discountPct > 0 ? 140 : 130,
+        255,
+      );
       sdl.drawRect(bx, by, colW, 22);
+      this.hoverBoxes.push({ x: bx, y: by, w: colW, h: 22, target: opt });
       const cpX = bx + colW - 21;
       drawText(
         `${tag}${info.name} (${info.cost}s${discTag})`,
@@ -715,6 +848,62 @@ export class CityModalRenderer {
         action: { kind: "pedia", ref: { category: isUnit ? "units" : "buildings", id: opt.id } },
       });
     }
+
+    // Production detail panel (active queue item, or whatever the mouse hovers)
+    if (this.hoveredProduction !== null && !this.hoverBoxes.some((b) => sameProductionTarget(b.target, this.hoveredProduction!))) {
+      this.hoveredProduction = null;
+    }
+    const isHovered = this.hoveredProduction !== null;
+    const detailTarget = this.hoveredProduction ?? details.production;
+    const detailInfo = productionLabel(detailTarget, nationId);
+    const detailCost = detailInfo.cost - (isHovered ? 0 : details.shieldStock);
+    const detailTurns = turnsText(detailCost, details.summary.shieldSurplus);
+    const detailInnerW = pw - 28;
+    sdl.setDrawColor(20, 27, 41, 255);
+    sdl.fillRect(px + 8, detailY, pw - 16, detailH);
+    sdl.setDrawColor(120, 160, 220, 255);
+    sdl.drawRect(px + 8, detailY, pw - 16, detailH);
+    drawText(
+      isHovered ? "PRODUCTION DETAIL · HOVER" : "PRODUCTION DETAIL · ACTIVE",
+      px + 14,
+      detailY + 4,
+      238,
+      208,
+      128,
+      "small",
+      { maxWidth: detailInnerW },
+    );
+    drawText(
+      `${detailInfo.name}   ${detailInfo.cost}s${detailInfo.discountPct > 0 ? ` (-${detailInfo.discountPct}%)` : ""}   ${detailTurns}`,
+      px + 14,
+      detailY + 20,
+      255,
+      245,
+      215,
+      "body",
+      { maxWidth: detailInnerW, shrinkToFit: true },
+    );
+    const bodyLines = productionDetailLines(detailTarget).flatMap((line) =>
+      wrapTextToWidth(drawText, line, detailInnerW, "small"),
+    );
+    const bodyLimit = detailY + detailH - 22;
+    let bodyY = detailY + 40;
+    for (const line of bodyLines) {
+      if (bodyY + 14 > bodyLimit) break;
+      drawText(line, px + 14, bodyY, 190, 205, 230, "small", { maxWidth: detailInnerW });
+      bodyY += 15;
+    }
+    const totalQueueCost = details.buildQueue.reduce((s, q) => s + productionLabel(q, nationId).cost, 0);
+    drawText(
+      `Queue: ${details.buildQueue.length} item(s) · ${totalQueueCost}s total`,
+      px + 14,
+      detailY + detailH - 16,
+      150,
+      170,
+      200,
+      "small",
+      { maxWidth: detailInnerW },
+    );
 
     // Buildings already built & active trade routes
     const builtNames = details.buildings.map((b) => BUILDINGS[b].name).join(", ") || "None";

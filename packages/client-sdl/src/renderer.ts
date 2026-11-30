@@ -35,6 +35,9 @@ import { DiploModalRenderer } from "./diplo-modal";
 import { EmpireModalRenderer } from "./empire-modal";
 import { EventFeedRenderer } from "./event-feed";
 import { GovModalRenderer } from "./gov-modal";
+import { getTileBorderEdges } from "./hex-ownership";
+import { drawHexOutline, strokeHexEdge } from "./hex-polygon";
+import { playerColor } from "./player-color";
 import {
   Camera,
   getHexWrapPixelShifts,
@@ -99,37 +102,6 @@ export interface HudButtonRect {
   readonly y: number;
   readonly w: number;
   readonly h: number;
-}
-
-// Exact Hexemplio flat-top hex polygon vertices within a 126x64 sprite
-const HEX_VERTS: readonly [number, number][] = [
-  [46, 0],
-  [79, 0],
-  [108, 32],
-  [79, 63],
-  [46, 63],
-  [17, 32],
-];
-
-const PLAYER_COLORS: readonly [number, number, number][] = [
-  [80, 170, 255],  // P1 Blue
-  [240, 85, 85],   // P2 Red
-  [90, 215, 110],  // P3 Green
-  [245, 200, 70],  // P4 Gold
-  [200, 110, 240], // P5 Purple
-  [90, 225, 225],  // P6 Cyan
-];
-
-function playerColor(ownerId: number, view?: PlayerView): [number, number, number] {
-  if (ownerId === 0) return [180, 48, 48];
-  if (view) {
-    const p = view.players.find((pl) => pl.id === ownerId);
-    if (p?.nationId) {
-      const c = NATIONS[p.nationId].color;
-      return [c[0], c[1], c[2]];
-    }
-  }
-  return PLAYER_COLORS[Math.max(0, ownerId - 1) % PLAYER_COLORS.length]!;
 }
 
 /**
@@ -916,23 +888,6 @@ export class ClientRenderer {
     }
   }
 
-  private drawHexOutline(
-    sx: number,
-    sy: number,
-    z: number,
-    r: number,
-    g: number,
-    b: number,
-    a: number,
-  ): void {
-    this.sdl.setDrawColor(r, g, b, a);
-    for (let i = 0; i < HEX_VERTS.length; i++) {
-      const [x1, y1] = HEX_VERTS[i]!;
-      const [x2, y2] = HEX_VERTS[(i + 1) % HEX_VERTS.length]!;
-      this.sdl.drawLine(sx + x1 * z, sy + y1 * z, sx + x2 * z, sy + y2 * z);
-    }
-  }
-
   private renderMap(view: PlayerView, controller: ClientController, camera: Camera): void {
     const { topology } = view;
     const mapPixelW = topology.width * HEX_COL_STEP;
@@ -996,7 +951,7 @@ export class ClientRenderer {
     for (const d of visibleDraws) {
       this.drawTile(view, d.tile, d.sx, d.sy, tileW, tileH);
       if (controller.options.showTileBorders) {
-        this.drawHexOutline(d.sx, d.sy, z, 220, 230, 245, 70);
+        drawHexOutline(this.sdl, d.sx, d.sy, z, 220, 230, 245, 70);
       }
     }
 
@@ -1007,40 +962,11 @@ export class ClientRenderer {
         if (ownerId == null) continue;
         const [r, g, b] = playerColor(ownerId, view);
         const alpha = d.tile.visibility === "fogged" ? 150 : 235;
-        const col = d.tile.col;
-        const row = d.tile.row;
-        const odd = col & 1;
-        // Exact odd-q flat-top neighbor coords matching HEX_VERTS edges 0..5 (N, NE, SE, S, SW, NW)
-        const neighborOffsets: readonly [number, number][] = [
-          [col, row - 1],           // 0: N
-          [col + 1, row - 1 + odd], // 1: NE
-          [col + 1, row + odd],     // 2: SE
-          [col, row + 1],           // 3: S
-          [col - 1, row + odd],     // 4: SW
-          [col - 1, row - 1 + odd], // 5: NW
-        ];
         this.sdl.setDrawColor(r, g, b, alpha);
-        for (let e = 0; e < 6; e++) {
-          const [nc, nr] = neighborOffsets[e]!;
-          const wrapped = wrapCoord({ col: nc, row: nr }, topology);
-          const nOwner = wrapped ? (view.tiles[hexToIndex(wrapped, topology)]?.ownerId ?? null) : null;
-          if (nOwner === ownerId) continue;
-
-          const [x1, y1] = HEX_VERTS[e]!;
-          const [x2, y2] = HEX_VERTS[(e + 1) % 6]!;
-          const px1 = d.sx + x1 * z;
-          const py1 = d.sy + y1 * z;
-          const px2 = d.sx + x2 * z;
-          const py2 = d.sy + y2 * z;
+        for (const e of getTileBorderEdges(d.tile, view)) {
           // Draw 2px crisp border line (slightly inset toward tile center on second pass)
-          this.sdl.drawLine(px1, py1, px2, py2);
-          const cx = d.sx + HEX_TILE_W * 0.5 * z;
-          const cy = d.sy + HEX_TILE_H * 0.5 * z;
-          const ix1 = px1 + (cx - px1) * 0.05;
-          const iy1 = py1 + (cy - py1) * 0.05;
-          const ix2 = px2 + (cx - px2) * 0.05;
-          const iy2 = py2 + (cy - py2) * 0.05;
-          this.sdl.drawLine(ix1, iy1, ix2, iy2);
+          strokeHexEdge(this.sdl, d.sx, d.sy, z, e);
+          strokeHexEdge(this.sdl, d.sx, d.sy, z, e, 0.05);
         }
       }
     }
@@ -1350,7 +1276,7 @@ export class ClientRenderer {
           const sx = Math.floor((tl.x + shift.x - camera.x) * z);
           const sy = Math.floor((tl.y + shift.y - camera.y) * z);
           if (sx + tileW < 0 || sx > camera.viewportW || sy + tileH < 0 || sy > camera.viewportH) continue;
-          this.drawHexOutline(sx, sy, z, or, og, ob, pt.isCenter ? 235 : 145);
+          drawHexOutline(this.sdl, sx, sy, z, or, og, ob, pt.isCenter ? 235 : 145);
           if (pt.known && z >= 0.65) {
             const yStr = `${pt.food}/${pt.shields}/${pt.trade}`;
             this.drawText(
@@ -1374,7 +1300,7 @@ export class ClientRenderer {
           const sx = Math.floor((tl.x + shift.x - camera.x) * z);
           const sy = Math.floor((tl.y + shift.y - camera.y) * z);
           if (sx + tileW < 0 || sx > camera.viewportW || sy + tileH < 0 || sy > camera.viewportH) continue;
-          this.drawHexOutline(sx, sy, z, 255, 245, 140, 200);
+          drawHexOutline(this.sdl, sx, sy, z, 255, 245, 140, 200);
         }
       }
 

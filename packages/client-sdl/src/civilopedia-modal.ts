@@ -55,6 +55,7 @@ import {
   type Sdl3Context,
 } from "./sdl3";
 import { drawModalFrame, measureText, wrapTextToWidth, type DrawTextFn } from "./ui-theme";
+import { buildingEffectStrings, unitCapabilityStrings } from "./production-info";
 
 export type CivilopediaHit =
   | { readonly kind: "close" }
@@ -951,32 +952,7 @@ export class CivilopediaModalRenderer {
     drawText(`Upkeep: ${b.upkeep} gold/turn   |   Culture: +${b.culturePerTurn}/turn   |   Sabotage Vuln: ${b.sabotage}%`, innerX, cursor.y, 205, 220, 238);
     cursor.y += 21;
 
-    const effects: string[] = [];
-    if (b.growthFoodPct > 0) effects.push("Food Retention 50% (size 4), 34% (5-6), 25% (7+); cities size 1-3 keep 50% for free");
-    if (b.foodWasteReductionPct > 0) effects.push(`Food Waste -${b.foodWasteReductionPct}%`);
-    if (b.sizeCapUnlock) effects.push(`Unlocks City Size > ${b.sizeCapUnlock}`);
-    if (b.landDefenseBonusPct > 0) effects.push(`Land Defense +${b.landDefenseBonusPct}%`);
-    if (b.seaDefenseBonusPct) effects.push(`Sea Defense +${b.seaDefenseBonusPct}%`);
-    if (b.airDefenseBonusPct) effects.push(`Air Defense +${b.airDefenseBonusPct}%`);
-    if (b.sdiDefensePct) effects.push(`Nuclear Intercept ${b.sdiDefensePct}%`);
-    if (b.shieldBonusPct) effects.push(`Shields +${b.shieldBonusPct}%`);
-    if (b.powerPlantTier) effects.push(`Power Plant (${b.powerPlantTier})`);
-    if (b.scienceBonusPct > 0) effects.push(`Science +${b.scienceBonusPct}%`);
-    if (b.goldBonusPct > 0) effects.push(`Tax Gold +${b.goldBonusPct}%`);
-    if (b.luxuryBonusPct > 0) effects.push(`Luxury +${b.luxuryBonusPct}%`);
-    if (b.contentCitizens > 0) effects.push(`+${b.contentCitizens} Content Citizens`);
-    if (b.warWearinessReduction) effects.push(`War Weariness -${b.warWearinessReduction}`);
-    if (b.wasteReductionPct > 0) effects.push(`Waste -${b.wasteReductionPct}%`);
-    if (b.corruptionReductionPct > 0) effects.push(`Corruption -${b.corruptionReductionPct}%`);
-    if (b.producesVeteranLand) effects.push("Veteran Land Units");
-    if (b.producesVeteranSea) effects.push("Veteran Naval Units");
-    if (b.producesVeteranAir) effects.push("Veteran Air Units");
-    if (b.oceanFoodBonus) effects.push(`Water Food +${b.oceanFoodBonus}`);
-    if (b.oceanShieldBonus) effects.push(`Ocean Shields +${b.oceanShieldBonus}`);
-    if (b.farmlandFoodPct) effects.push(`Farmland Food +${b.farmlandFoodPct}%`);
-    if (b.roadTradeBonusPct) effects.push(`Road/Rail Trade +${b.roadTradeBonusPct}%`);
-    if (b.isCapitalization) effects.push("Converts Shields to Gold");
-    if (b.isSpacePart) effects.push(`Space Race: ${b.isSpacePart}`);
+    const effects = buildingEffectStrings(b);
     if (effects.length > 0) {
       drawText(`Effects: ${effects.join("  |  ")}`, innerX, cursor.y, 175, 225, 245);
       cursor.y += 22;
@@ -1054,22 +1030,7 @@ export class CivilopediaModalRenderer {
     );
     cursor.y += 21;
 
-    const caps: string[] = [];
-    if (u.cargoCapacity > 0) caps.push(`Cargo: ${u.cargoCapacity}`);
-    if (u.fuel > 0) caps.push(`Fuel: ${u.fuel}t`);
-    if (u.bombardRate > 0) caps.push(`Bombard x${u.bombardRate}`);
-    if (u.paratroopersRange) caps.push(`Paradrop Range ${u.paratroopersRange}`);
-    if (u.canFoundCity) caps.push("Found City");
-    if (u.canWorkTiles) caps.push(u.workSpeedMultiplier ? `Worker (${u.workSpeedMultiplier}x speed)` : "Worker");
-    if (u.canTransformTerrain) caps.push("Transform Terrain");
-    if (u.igTer) caps.push("Ignores Terrain Cost");
-    if (u.igWall) caps.push("Ignores City Walls");
-    if (u.marines) caps.push("Amphibious Assault");
-    if (u.canEstablishTradeRoute) caps.push("Trade Routes");
-    if (u.canEstablishEmbassy) caps.push("Establish Embassy");
-    if (u.isSpy) caps.push("Spy Espionage");
-    else if (u.isDiplomat) caps.push("Diplomat Espionage");
-    if (u.noCityCapture) caps.push("Cannot Capture Cities");
+    const caps = unitCapabilityStrings(u);
     if (caps.length > 0) {
       drawText(`Capabilities: ${caps.join("  |  ")}`, innerX, cursor.y, 175, 225, 245);
       cursor.y += 22;

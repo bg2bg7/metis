@@ -8,6 +8,7 @@ import { ClientController } from "../src/client-state";
 import { Camera } from "../src/hex-projection";
 import { ClientRenderer } from "../src/renderer";
 import { Sdl3Context } from "../src/sdl3";
+import { selectInitialResearch } from "./test-helpers";
 
 describe("Phase 3A SDL3 UI (National Borders, City Specialists, Gov/Tax Modal)", () => {
   it("renders national borders, upgraded City Modal, Options toggle, and Gov/Tax Modal headlessly", async () => {
@@ -41,6 +42,7 @@ describe("Phase 3A SDL3 UI (National Borders, City Specialists, Gov/Tax Modal)",
     const settler = controller.view!.units.find((u) => u.type === "settlers")!;
     controller.selectedUnitId = settler.id;
     controller.issueUnitOrder("found_city");
+    selectInitialResearch(controller);
     controller.toggleCommitTurn();
     await new Promise((r) => setTimeout(r, 15));
 

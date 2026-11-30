@@ -4,6 +4,8 @@ import { ClientController } from "@metis/client-sdl";
 import { createMemoryTransportPair } from "@metis/protocol";
 import { GameRoom } from "@metis/server";
 
+import { selectInitialResearch } from "./test-helpers";
+
 async function flushMicrotasks(rounds = 10): Promise<void> {
   for (let i = 0; i < rounds; i++) {
     await new Promise((r) => setTimeout(r, 1));
@@ -57,6 +59,16 @@ describe("ClientController end-to-end flow (headless)", () => {
     client.selectedUnitId = settler.id;
     client.issueUnitOrder("found_city");
     expect(client.getUnitPlans().get(settler.id)?.action?.kind).toBe("found_city");
+
+    // Research gate: without an active technology the turn cannot be committed
+    expect(client.needsResearchSelection()).toBe(true);
+    client.toggleCommitTurn();
+    expect(client.committed).toBe(false);
+    expect(client.view!.turn).toBe(1);
+    expect(client.statusMessage).toContain("Research required");
+    selectInitialResearch(client);
+    expect(client.needsResearchSelection()).toBe(false);
+
     client.toggleCommitTurn();
     await flushMicrotasks(20);
     expect(client.view!.turn).toBe(2);

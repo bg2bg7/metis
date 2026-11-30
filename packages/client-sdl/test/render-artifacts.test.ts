@@ -1,11 +1,34 @@
 import { describe, expect, it } from "bun:test";
+import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { dlopen, FFIType, ptr } from "bun:ffi";
 import { createMemoryTransportPair } from "@metis/protocol";
 import { GameRoom } from "@metis/server";
 import { Camera, ClientController, HexemplioAtlas, HEX_TILE_H, HEX_TILE_W, hexToWorldTopLeft } from "@metis/client-sdl";
-import { ClientRenderer } from "../src/renderer";
+import { ClientRenderer, type RenderedTextSpan } from "../src/renderer";
 import { Sdl3Context } from "../src/sdl3";
+import { selectInitialResearch } from "./test-helpers";
+
+function findSystemFont(): string | null {
+  const candidates = [
+    "/usr/share/fonts/TTF/DejaVuSans.ttf",
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+    "/usr/share/fonts/liberation/LiberationSans-Regular.ttf",
+    "/usr/share/fonts/noto/NotoSans-Regular.ttf",
+  ];
+  for (const p of candidates) {
+    if (existsSync(p)) return p;
+  }
+  return null;
+}
+
+/** Yields microtask turns (the in-memory transport delivers via `queueMicrotask`) until `ready`. */
+async function settle(ready: () => boolean): Promise<void> {
+  for (let i = 0; i < 500 && !ready(); i++) {
+    await Promise.resolve();
+  }
+  if (!ready()) throw new Error("timed out waiting for state");
+}
 
 describe("SDL3 Hexemplio rendering artifact regression", () => {
   it("renders a 5x6 hex patch at fractional zoom/pan with zero gaps and zero green border bleed", () => {
@@ -103,6 +126,7 @@ describe("SDL3 Hexemplio rendering artifact regression", () => {
     const settler = ctrl.view!.units.find((u) => u.type === "settlers")!;
     ctrl.selectedUnitId = settler.id;
     ctrl.issueUnitOrder("found_city");
+    selectInitialResearch(ctrl);
     ctrl.toggleCommitTurn();
     await new Promise((r) => setTimeout(r, 10));
 
@@ -171,5 +195,50 @@ describe("SDL3 Hexemplio rendering artifact regression", () => {
     renderer.destroy();
     atlas.destroy();
     sdl.destroy();
+  });
+
+  it("blocks committing without research and renders the bottom-left notification until a tech is picked", async () => {
+    const lib = dlopen("libSDL3.so.0", {
+      SDL_SetHint: { args: [FFIType.cstring, FFIType.cstring], returns: FFIType.bool },
+    });
+    lib.symbols.SDL_SetHint(Buffer.from("SDL_VIDEO_DRIVER\0"), Buffer.from("dummy\0"));
+    lib.symbols.SDL_SetHint(Buffer.from("SDL_RENDER_DRIVER\0"), Buffer.from("software\0"));
+
+    const sdl = Sdl3Context.create("ResearchGateHud", 1024, 680, findSystemFont());
+    const atlas = new HexemplioAtlas(sdl, resolve(import.meta.dir, "../../../assets/hexemplio"));
+    const renderer = new ClientRenderer(sdl, atlas);
+    const camera = new Camera(1024, 680);
+
+    const room = new GameRoom({
+      minPlayers: 1,
+      config: { seed: 42, width: 16, height: 12, wrapX: true, wrapY: false, turnMode: "wego", maxTurns: 20 },
+    });
+    const pair = createMemoryTransportPair("p1");
+    room.attachConnection(pair.server);
+    const ctrl = new ClientController("Human", pair.client);
+    ctrl.connect();
+    await settle(() => ctrl.view !== null);
+
+    try {
+      expect(ctrl.needsResearchSelection()).toBe(true);
+      const spans: RenderedTextSpan[] = [];
+      renderer.onTextDraw = (span) => spans.push(span);
+      renderer.render(ctrl, camera);
+      expect(spans.some((s) => s.variant === "small" && s.text.includes("Research required"))).toBe(true);
+
+      ctrl.toggleCommitTurn();
+      expect(ctrl.committed).toBe(false);
+
+      selectInitialResearch(ctrl);
+      expect(ctrl.needsResearchSelection()).toBe(false);
+      spans.length = 0;
+      renderer.render(ctrl, camera);
+      expect(spans.some((s) => s.text.includes("Research required"))).toBe(false);
+    } finally {
+      renderer.onTextDraw = null;
+      renderer.destroy();
+      atlas.destroy();
+      sdl.destroy();
+    }
   });
 });

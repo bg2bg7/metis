@@ -10,6 +10,7 @@ import { DEFAULT_CLIENT_OPTIONS, loadClientConfig, saveClientConfig } from "../s
 import { ClientController } from "../src/client-state";
 import { buildMovementTrails } from "../src/movement-trails";
 import { TournamentController } from "../src/tournament-mode";
+import { selectInitialResearch } from "./test-helpers";
 
 async function flushMicrotasks(rounds = 8): Promise<void> {
   for (let i = 0; i < rounds; i++) {
@@ -224,6 +225,8 @@ describe("Trailing movement icons", () => {
 
     p1.selectUnitById(movable.id);
     p1.draft.setUnitOrder({ unitId: movable.id, path: [neighbor!] });
+    selectInitialResearch(p1);
+    selectInitialResearch(p2);
     p1.endTurn();
     p2.endTurn();
     await flushMicrotasks();
@@ -235,6 +238,8 @@ describe("Trailing movement icons", () => {
     expect(trail!.steps[trail!.steps.length - 1]).toEqual(neighbor!);
 
     // Next turn without moving clears previous-turn trail
+    selectInitialResearch(p1);
+    selectInitialResearch(p2);
     p1.endTurn();
     p2.endTurn();
     await flushMicrotasks();

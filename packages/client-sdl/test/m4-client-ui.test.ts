@@ -9,6 +9,7 @@ import { ClientController } from "../src/client-state";
 import { Camera } from "../src/hex-projection";
 import { ClientRenderer } from "../src/renderer";
 import { Sdl3Context } from "../src/sdl3";
+import { selectInitialResearch } from "./test-helpers";
 
 const sdlHints = dlopen("libSDL3.so.0", {
   SDL_SetHint: { args: [FFIType.cstring, FFIType.cstring], returns: FFIType.bool },
@@ -82,6 +83,8 @@ describe("Milestone 4 SDL3 Client Assets, Extras, Rush-Buy & Spy Modal", () => {
       const settler = ctrl1.view!.units.find((u) => u.ownerId === ctrl1.view!.self.id && u.type === "settlers")!;
       ctrl1.selectedUnitId = settler.id;
       ctrl1.issueUnitOrder("found_city");
+      selectInitialResearch(ctrl1);
+      selectInitialResearch(ctrl2);
       ctrl1.toggleCommitTurn();
       ctrl2.toggleCommitTurn();
       await new Promise((r) => setTimeout(r, 25));

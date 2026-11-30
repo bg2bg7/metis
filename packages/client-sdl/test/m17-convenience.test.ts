@@ -41,6 +41,7 @@ import {
   SDLK_W,
   Sdl3Context,
 } from "../src/sdl3";
+import { selectInitialResearch } from "./test-helpers";
 
 const ASSETS_ROOT = resolve(import.meta.dir, "../../../assets/hexemplio");
 const tempDirs: string[] = [];
@@ -345,6 +346,8 @@ describe("Milestone 17 — Player Convenience, Audio Controls & Hotkey Architect
       expect(regenCalls).toBe(1);
 
       // Advance to Turn 2 -> Regenerate Map must be disabled and hidden from Options
+      selectInitialResearch(c1);
+      selectInitialResearch(c2);
       c1.endTurn();
       c2.endTurn();
       await new Promise((r) => setTimeout(r, 20));

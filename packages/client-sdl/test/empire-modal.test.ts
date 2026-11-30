@@ -12,6 +12,7 @@ import { InputHandler } from "../src/input";
 import { ClientRenderer } from "../src/renderer";
 import { ReplayViewerController } from "../src/replay-viewer";
 import { Sdl3Context, SDLK_ESCAPE, SDLK_F1, SDLK_F2, SDLK_F9 } from "../src/sdl3";
+import { selectInitialResearch } from "./test-helpers";
 
 async function flushMicrotasks(rounds = 8): Promise<void> {
   for (let i = 0; i < rounds; i++) {
@@ -89,6 +90,8 @@ describe("Milestone 15 — Empire Advisors, Demographics & Graphs SDL3 Modal", (
     const settler = p1.view!.units.find((u) => u.ownerId === p1.view!.self.id && u.type === "settlers")!;
     p1.selectUnitById(settler.id);
     p1.issueUnitOrder("found_city");
+    selectInitialResearch(p1);
+    selectInitialResearch(p2);
     p1.endTurn();
     p2.endTurn();
     await flushMicrotasks();

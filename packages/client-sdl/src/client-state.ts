@@ -591,6 +591,14 @@ export class ClientController {
     return Boolean(this.view && !this.view.gameOver && this.view.self.alive);
   }
 
+  /** True when the player must pick a technology before the turn may be committed. */
+  needsResearchSelection(): boolean {
+    const v = this.getPreviewView();
+    if (!v || v.gameOver || !v.self.alive) return false;
+    if (v.self.currentResearch !== null) return false;
+    return getAvailableTechs(new Set(v.self.knownTechs)).length > 0;
+  }
+
   clearSelection(): void {
     this.selectedUnitId = null;
     this.selectedCityId = null;
@@ -628,6 +636,10 @@ export class ClientController {
   toggleCommitTurn(): void {
     if (!this.canEditOrders()) return;
     const nextReady = !this.committed;
+    if (nextReady && this.needsResearchSelection()) {
+      this.statusMessage = "Research required — select a technology [F3] before committing the turn.";
+      return;
+    }
     this.committed = nextReady;
     this.submitOrders(nextReady);
   }

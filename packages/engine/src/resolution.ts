@@ -797,7 +797,7 @@ export function resolveTurn(
       if (player.researchGoal) {
         player.currentResearch = getNextTechForGoal(player.researchGoal, player.knownTechs);
       }
-      if (!player.currentResearch) {
+      if (!player.currentResearch && player.isBot) {
         const avail = getAvailableTechs(player.knownTechs);
         if (avail.length > 0) player.currentResearch = avail[0]!;
       }
@@ -817,9 +817,11 @@ export function resolveTurn(
         }
         if (player.researchGoal) {
           player.currentResearch = getNextTechForGoal(player.researchGoal, player.knownTechs);
-        } else {
+        } else if (player.isBot) {
           const avail = getAvailableTechs(player.knownTechs);
           player.currentResearch = avail[0] ?? null;
+        } else {
+          player.currentResearch = null;
         }
       }
     }

@@ -13,6 +13,7 @@ import { getTileBorderEdges } from "../src/hex-ownership";
 import { InputHandler } from "../src/input";
 import { ClientRenderer, type RenderedTextSpan } from "../src/renderer";
 import { Sdl3Context } from "../src/sdl3";
+import { selectInitialResearch } from "./test-helpers";
 
 const sdlLib = dlopen("libSDL3.so.0", {
   SDL_SetHint: { args: [FFIType.cstring, FFIType.cstring], returns: FFIType.bool },
@@ -73,6 +74,7 @@ async function setupCity(): Promise<{ controller: ClientController; cityId: numb
   const settler = controller.view!.units.find((u) => u.type === "settlers")!;
   controller.selectedUnitId = settler.id;
   controller.issueUnitOrder("found_city");
+  selectInitialResearch(controller);
   controller.toggleCommitTurn();
   await settle(() => controller.view!.cities.some((c) => c.ownerId === controller.view!.self.id));
 

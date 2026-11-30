@@ -9,6 +9,7 @@ import { ClientController } from "../src/client-state";
 import { Camera } from "../src/hex-projection";
 import { ClientRenderer } from "../src/renderer";
 import { Sdl3Context } from "../src/sdl3";
+import { selectInitialResearch } from "./test-helpers";
 
 describe("WeGo SDL3 Planning Overlay & Turn Controls", () => {
   it("renders queued unit paths, action badges, Reset Turn, and Commit/Uncommit HUD buttons headlessly", async () => {
@@ -48,6 +49,7 @@ describe("WeGo SDL3 Planning Overlay & Turn Controls", () => {
     expect(room.getState()!.cities.size).toBe(0);
 
     // Commit P1 (P2 hasn't committed yet -> still turn 1, P1 can uncommit!)
+    selectInitialResearch(c1);
     c1.toggleCommitTurn();
     await new Promise((r) => setTimeout(r, 10));
     expect(c1.committed).toBe(true);

@@ -13,6 +13,7 @@ import { ClientRenderer } from "../src/renderer";
 import { Sdl3Context } from "../src/sdl3";
 import { computeSettlerSitePreview } from "../src/settler-preview";
 import { drawModalFrame, drawPillBadge, drawTooltipBox, UI_THEME } from "../src/ui-theme";
+import { selectInitialResearch } from "./test-helpers";
 
 async function flushMicrotasks(rounds = 8): Promise<void> {
   for (let i = 0; i < rounds; i++) {
@@ -67,6 +68,8 @@ describe("Milestone 16 — Final UI Rework, Settler 19-Tile Preview, Map Markers
     p1.onSoundEffect = (sfx) => sfxPlayed.push(sfx);
     p1.selectUnitById(settler.id);
     p1.issueUnitOrder("found_city");
+    selectInitialResearch(p1);
+    selectInitialResearch(p2);
     p1.endTurn();
     p2.endTurn();
     await flushMicrotasks();
@@ -90,6 +93,8 @@ describe("Milestone 16 — Final UI Rework, Settler 19-Tile Preview, Map Markers
     }
 
     // Resolving another quiet turn clears last turn's map markers
+    selectInitialResearch(p1);
+    selectInitialResearch(p2);
     p1.endTurn();
     p2.endTurn();
     await flushMicrotasks();

@@ -9,6 +9,7 @@ import { ClientController } from "../src/client-state";
 import { Camera } from "../src/hex-projection";
 import { ClientRenderer } from "../src/renderer";
 import { Sdl3Context } from "../src/sdl3";
+import { selectInitialResearch } from "./test-helpers";
 
 describe("Phase 3B SDL3 UI (Diplomacy Modal & Caravan/Freight Sprites)", () => {
   it("loads Caravan/Freight sprites and renders the Diplomacy Modal with contacted nations & treaty hitboxes", async () => {
@@ -45,6 +46,8 @@ describe("Phase 3B SDL3 UI (Diplomacy Modal & Caravan/Freight Sprites)", () => {
     const state = room.getState()!;
     setDiplomaticRelation(state, 1, 2, "war", 0);
     c1.proposeTreaty(2, [{ kind: "cease_fire" }]);
+    selectInitialResearch(c1);
+    selectInitialResearch(c2);
     c1.toggleCommitTurn();
     c2.toggleCommitTurn();
     await new Promise((r) => setTimeout(r, 20));

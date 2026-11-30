@@ -1895,6 +1895,19 @@ export class ClientRenderer {
     this.sdl.setDrawColor(60, 72, 95, 255);
     this.sdl.drawLine(0, by, W, by);
 
+    if (controller.needsResearchSelection()) {
+      drawPillBadge(
+        this.sdl,
+        12,
+        by - 30,
+        "Research required — select a technology [F3]",
+        [92, 64, 18],
+        UI_THEME.warningAmber,
+        [255, 244, 214],
+        this.drawText,
+      );
+    }
+
     const selUnit = controller.getSelectedUnit();
     const selCity = controller.getSelectedCity();
 

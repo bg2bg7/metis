@@ -2,16 +2,16 @@ import { describe, expect, it } from "bun:test";
 import { buildTechTreeLayout } from "@metis/client-sdl";
 import { ALL_TECH_IDS } from "@metis/shared";
 
-describe("top-to-bottom Tech Tree DAG layout", () => {
-  it("places all 87 techs with parents strictly above children and zero overlapping cards", () => {
+describe("left-to-right Tech Tree DAG layout", () => {
+  it("places all 87 techs with parents strictly left of children and zero overlapping cards", () => {
     const layout = buildTechTreeLayout();
     expect(layout.nodes).toHaveLength(ALL_TECH_IDS.length);
 
-    // Every edge flows strictly top-to-bottom
+    // Every edge flows strictly left-to-right
     for (const edge of layout.edges) {
       const from = layout.nodeMap.get(edge.from)!;
       const to = layout.nodeMap.get(edge.to)!;
-      expect(from.y + from.h).toBeLessThan(to.y);
+      expect(from.x + from.w).toBeLessThan(to.x);
     }
 
     // No two nodes overlap

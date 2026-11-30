@@ -17,7 +17,7 @@ import type { DrawTextFn } from "./city-modal";
 import type { ClientController } from "./client-state";
 import type { Sdl3Context } from "./sdl3";
 import { buildTechTreeLayout, type TechTreeLayout } from "./tech-layout";
-import { drawModalFrame } from "./ui-theme";
+import { UI_THEME } from "./ui-theme";
 
 export type TechModalHit =
   | { readonly kind: "close" }
@@ -99,20 +99,41 @@ export class TechModalRenderer {
     const goalTech = view.self.researchGoal;
     const goalChain = goalTech ? new Set<TechId>(getMissingPrereqChain(goalTech, known)) : new Set<TechId>();
 
-    const { mx, my, modalW, modalH } = drawModalFrame(
-      sdl,
-      viewportW,
-      viewportH,
-      1560,
-      960,
+    // Full-screen frame: the tech screen owns the whole viewport, no subwindow chrome
+    const modalW = viewportW;
+    const modalH = viewportH;
+    const headerH = 46;
+    const [pr, pg, pb, pa] = UI_THEME.panelBg;
+    sdl.setDrawColor(pr, pg, pb, pa);
+    sdl.fillRect(0, 0, modalW, modalH);
+    const [hr, hg, hb, ha] = UI_THEME.headerBg;
+    sdl.setDrawColor(hr, hg, hb, ha);
+    sdl.fillRect(0, 0, modalW, headerH);
+    const [gr, gg, gb] = UI_THEME.borderGold;
+    sdl.setDrawColor(gr, gg, gb, 235);
+    sdl.fillRect(0, 0, modalW, 2);
+    const [or, og, ob] = UI_THEME.borderOuter;
+    sdl.setDrawColor(or, og, ob, 255);
+    sdl.drawRect(0, 0, modalW, modalH);
+    const [dr, dg, db] = UI_THEME.divider;
+    sdl.setDrawColor(dr, dg, db, 255);
+    sdl.drawLine(0, headerH, modalW, headerH);
+    const [tr, tg, tb] = UI_THEME.titleGold;
+    drawText(
       `Technology Tree  (${known.size}/${this.layout.nodes.length} known  |  Science: +${view.self.sciencePerTurn}/turn)`,
-      drawText,
+      18,
+      2,
+      tr,
+      tg,
+      tb,
+      "heading",
+      { maxWidth: Math.max(120, modalW - 160), centerHeight: headerH - 2, shrinkToFit: true },
     );
 
     // Close button
     const closeW = 104;
-    const closeX = mx + modalW - closeW - 14;
-    const closeY = my + 10;
+    const closeX = modalW - closeW - 14;
+    const closeY = 10;
     sdl.setDrawColor(110, 42, 46, 255);
     sdl.fillRect(closeX, closeY, closeW, 28);
     sdl.setDrawColor(220, 120, 125, 255);
@@ -120,18 +141,18 @@ export class TechModalRenderer {
     drawText("Close [Esc]", closeX + 10, closeY + 5, 255, 235, 235);
     this.hitBoxes.push({ x: closeX, y: closeY, w: closeW, h: 28, action: { kind: "close" } });
 
-    const bodyY = my + 48;
-    const bodyH = modalH - 60;
+    const bodyY = headerH + 4;
+    const bodyH = modalH - bodyY - 10;
     const inspectorW = Math.min(420, Math.max(300, Math.floor(modalW * 0.28)));
     const dagW = modalW - inspectorW - 32;
-    const dagX = mx + 12;
+    const dagX = 12;
     const inspX = dagX + dagW + 10;
 
     this.dagRect = { x: dagX, y: bodyY, w: dagW, h: bodyH };
     // Clamp scroll to current viewport size
     this.scrollBy(0, 0);
 
-    // Left pane: Top-to-bottom scrollable DAG
+    // Left pane: left-to-right scrollable DAG
     this.renderDagPane(view, known, curTech, goalTech, goalChain, drawText);
 
     // Right pane: Hovered tech inspector (falls back to currently researched tech)
@@ -169,19 +190,19 @@ export class TechModalRenderer {
 
     sdl.setClipRect(dx + 1, dy + 1, dw - 2, dh - 2);
 
-    // Draw dependency edges first (top-to-bottom: parent bottom-center -> child top-center)
+    // Draw dependency edges first (left-to-right: parent right-center -> child left-center)
     for (const edge of this.layout.edges) {
       const fromNode = this.layout.nodeMap.get(edge.from);
       const toNode = this.layout.nodeMap.get(edge.to);
       if (!fromNode || !toNode) continue;
 
-      const x1 = dx + fromNode.x + fromNode.w * 0.5 - this.scrollX;
-      const y1 = dy + fromNode.y + fromNode.h - this.scrollY;
-      const x2 = dx + toNode.x + toNode.w * 0.5 - this.scrollX;
-      const y2 = dy + toNode.y - this.scrollY;
+      const x1 = dx + fromNode.x + fromNode.w - this.scrollX;
+      const y1 = dy + fromNode.y + fromNode.h * 0.5 - this.scrollY;
+      const x2 = dx + toNode.x - this.scrollX;
+      const y2 = dy + toNode.y + toNode.h * 0.5 - this.scrollY;
 
-      // Skip edges completely outside viewport vertically
-      if (Math.max(y1, y2) < dy - 20 || Math.min(y1, y2) > dy + dh + 20) continue;
+      // Skip edges completely outside viewport horizontally
+      if (Math.max(x1, x2) < dx - 20 || Math.min(x1, x2) > dx + dw + 20) continue;
 
       const isHoverEdge = this.hoveredTechId === edge.from || this.hoveredTechId === edge.to;
       const isGoalEdge = goalChain.has(edge.to) && (goalChain.has(edge.from) || known.has(edge.from));
@@ -286,6 +307,18 @@ export class TechModalRenderer {
     }
 
     sdl.clearClipRect();
+
+    // Horizontal scrollbar indicator along bottom edge of DAG pane
+    if (this.layout.contentW > dw) {
+      const trackW = dw - 12;
+      const thumbW = Math.max(28, Math.floor((dw / this.layout.contentW) * trackW));
+      const maxScrollX = this.layout.contentW - dw;
+      const thumbX = dx + 6 + Math.floor((this.scrollX / Math.max(1, maxScrollX)) * (trackW - thumbW));
+      sdl.setDrawColor(40, 50, 70, 180);
+      sdl.fillRect(dx + 6, dy + dh - 10, trackW, 6);
+      sdl.setDrawColor(125, 160, 215, 220);
+      sdl.fillRect(thumbX, dy + dh - 10, thumbW, 6);
+    }
 
     // Vertical scrollbar indicator on right edge of DAG pane
     if (this.layout.contentH > dh) {
@@ -509,7 +542,7 @@ export class TechModalRenderer {
       drawText("Goal: None", px + 14, goalY + 12, 155, 168, 190, "small", { maxWidth: pw - 28 });
     }
 
-    drawText("Wheel/Drag: Scroll  |  [T]/[Esc]: Close", px + 14, py + ph - 24, 145, 165, 190, "small", {
+    drawText("Wheel/Drag: Pan  |  [T]/[Esc]: Close", px + 14, py + ph - 24, 145, 165, 190, "small", {
       maxWidth: pw - 28,
     });
   }

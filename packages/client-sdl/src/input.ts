@@ -209,7 +209,8 @@ export class InputHandler {
             );
           }
         } else if (ev.type === "mouse_wheel") {
-          techModal.scrollBy(0, -ev.y * 56);
+          // Horizontal tree: wheel pans along the research-depth axis
+          techModal.scrollBy(-ev.y * 56, 0);
         } else if (ev.type === "mouse_down" && ev.button === 3) {
           const hit = techModal.hitTest(ev.x, ev.y);
           if (hit?.kind === "tech") {

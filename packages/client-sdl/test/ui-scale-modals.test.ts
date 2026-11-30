@@ -117,7 +117,7 @@ describe("Responsive High-Res Modals, UI Scale Slider, Default Fullscreen & Unit
       renderer.render(c1, camera);
       const techClose = renderer.techModal.hitBoxes.find((b) => b.action.kind === "close");
       expect(techClose).toBeDefined();
-      // Modal width should be 1560 (centered in 1920 -> right edge near 1740)
+      // Full-screen tech screen: Close button pinned to the right viewport edge
       expect(techClose!.x + techClose!.w).toBeGreaterThan(1650);
       c1.closeTechModal();
 

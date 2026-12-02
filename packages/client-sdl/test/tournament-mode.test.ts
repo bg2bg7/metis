@@ -146,12 +146,12 @@ describe("AI Tournament Mode", () => {
         renderer.tournamentHud,
         1280,
         720,
-        renderer.empireModal,
+        renderer.spectatorInspector,
       );
       expect(r1.quit).toBe(false);
       expect(t.playing).toBe(true);
       expect(t.pov).toBe("observer");
-      expect(t.empireModal.open).toBe(true);
+      expect(t.inspector.open).toBe(true);
 
       renderer.renderTournament(t, camera, 1.0);
     } finally {
@@ -202,7 +202,7 @@ describe("AI Tournament Mode", () => {
         renderer.tournamentHud,
         1280,
         720,
-        renderer.empireModal,
+        renderer.spectatorInspector,
         1.0,
       );
       expect(camera.x).toBe(startX);
@@ -217,7 +217,7 @@ describe("AI Tournament Mode", () => {
         renderer.tournamentHud,
         1280,
         720,
-        renderer.empireModal,
+        renderer.spectatorInspector,
         1.0,
       );
       expect(camera.y).toBeLessThan(startY);
@@ -235,7 +235,7 @@ describe("AI Tournament Mode", () => {
         renderer.tournamentHud,
         1280,
         720,
-        renderer.empireModal,
+        renderer.spectatorInspector,
         1.0,
       );
       expect(camera.x).toBeLessThan(beforeDragX);
@@ -292,7 +292,7 @@ describe("AI Tournament Mode", () => {
         renderer.tournamentHud,
         1280,
         720,
-        renderer.empireModal,
+        renderer.spectatorInspector,
         1.0,
         renderer.eventFeed,
       );

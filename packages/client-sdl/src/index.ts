@@ -18,3 +18,6 @@ export * from "./event-feed";
 export * from "./stack-panel";
 export * from "./lobby-screen";
 export * from "./worldgen-screen";
+export * from "./spectator-deltas";
+export * from "./spectator-inspector";
+export * from "./tournament-standings";

@@ -1,24 +1,33 @@
 import type { GameReplayLog, PlayerView } from "@metis/engine";
 import { ReplaySpectator, type ReplayPov } from "@metis/server";
 import type { DrawTextFn } from "./city-modal";
-import { EmpireModalState, type EmpireModalRenderer } from "./empire-modal";
 import type { Camera } from "./hex-projection";
 import {
   SDLK_A,
   SDLK_D,
   SDLK_DOWN,
   SDLK_ESCAPE,
+  SDLK_F2,
+  SDLK_F3,
+  SDLK_F4,
   SDLK_F9,
+  SDLK_I,
   SDLK_LEFT,
   SDLK_RIGHT,
   SDLK_S,
   SDLK_SPACE,
   SDLK_TAB,
+  SDLK_U,
   SDLK_UP,
   SDLK_W,
   type Sdl3Context,
   type SdlEvent,
 } from "./sdl3";
+import {
+  SpectatorInspectorState,
+  type SpectatorInspectorRenderer,
+  type SpectatorTab,
+} from "./spectator-inspector";
 
 export type { ReplayPov };
 
@@ -30,6 +39,7 @@ export type ReplayHudHit =
   | { readonly kind: "last" }
   | { readonly kind: "cycle_speed" }
   | { readonly kind: "set_pov"; readonly pov: ReplayPov }
+  | { readonly kind: "open_inspector"; readonly tab: SpectatorTab }
   | { readonly kind: "toggle_graphs" }
   | { readonly kind: "exit" };
 
@@ -53,7 +63,7 @@ export const REPLAY_BOTTOM_BAR_H = 74;
 export class ReplayViewerController {
   readonly session: ReplaySpectator;
   readonly sourceLabel: string;
-  readonly empireModal = new EmpireModalState();
+  readonly inspector = new SpectatorInspectorState();
   pov: ReplayPov = "observer";
   playing = false;
   speedMultiplier: 1 | 2 | 4 = 1;
@@ -147,9 +157,13 @@ export class ReplayViewerController {
       case "set_pov":
         this.setPov(hit.pov);
         return { exit: false };
+      case "open_inspector":
+        if (this.inspector.open && this.inspector.tab === hit.tab) this.inspector.close();
+        else this.inspector.openTo(hit.tab);
+        return { exit: false };
       case "toggle_graphs":
-        if (this.empireModal.open) this.empireModal.close();
-        else this.empireModal.openTo("graphs");
+        if (this.inspector.open && this.inspector.tab === "graphs") this.inspector.close();
+        else this.inspector.openTo("graphs");
         return { exit: false };
       case "exit":
         return { exit: true };
@@ -160,7 +174,7 @@ export class ReplayViewerController {
     events: readonly SdlEvent[],
     camera: Camera,
     hud: ReplayHudRenderer,
-    empireModal?: EmpireModalRenderer,
+    inspectorRenderer?: SpectatorInspectorRenderer,
   ): { quit: boolean; exitReplay: boolean } {
     const view = this.getCurrentView();
 
@@ -171,28 +185,60 @@ export class ReplayViewerController {
         continue;
       }
 
-      if (this.empireModal.open) {
+      if (this.inspector.open) {
         if (ev.type === "key_down" && !ev.repeat) {
-          if (ev.key === SDLK_ESCAPE || ev.key === SDLK_F9) {
-            this.empireModal.close();
+          if (ev.key === SDLK_ESCAPE) {
+            this.inspector.close();
+          } else if (ev.key === SDLK_I || ev.key === SDLK_F2) {
+            if (this.inspector.tab === "overview") this.inspector.close();
+            else this.inspector.setTab("overview");
+          } else if (ev.key === SDLK_F3 || ev.key === SDLK_U) {
+            if (this.inspector.tab === "units") this.inspector.close();
+            else this.inspector.setTab("units");
+          } else if (ev.key === SDLK_F4) {
+            if (this.inspector.tab === "diplomacy") this.inspector.close();
+            else this.inspector.setTab("diplomacy");
+          } else if (ev.key === SDLK_F9) {
+            if (this.inspector.tab === "graphs") this.inspector.close();
+            else this.inspector.setTab("graphs");
+          } else if (ev.key === SDLK_SPACE) {
+            this.togglePlay();
+          } else if (ev.key === SDLK_RIGHT) {
+            this.stepForward();
+          } else if (ev.key === SDLK_LEFT) {
+            this.stepBackward();
+          } else if (ev.key === SDLK_TAB) {
+            this.cyclePov();
           }
-        } else if (ev.type === "mouse_wheel" && empireModal) {
-          this.empireModal.scrollBy(-ev.y * 36, empireModal.maxScroll);
-        } else if (ev.type === "mouse_down" && ev.button === 1 && empireModal) {
-          const hit = empireModal.hitTest(ev.x, ev.y);
+        } else if (ev.type === "mouse_wheel" && inspectorRenderer) {
+          this.inspector.scrollBy(-ev.y * 36, inspectorRenderer.maxScroll);
+        } else if (ev.type === "mouse_down" && ev.button === 1 && inspectorRenderer) {
+          const hit = inspectorRenderer.hitTest(ev.x, ev.y);
           if (hit) {
-            if (hit.kind === "close") this.empireModal.close();
-            else if (hit.kind === "tab") this.empireModal.setTab(hit.tab);
-            else if (hit.kind === "sort_city") this.empireModal.toggleCitySort(hit.col);
-            else if (hit.kind === "toggle_unit_type") this.empireModal.toggleUnitTypeExpanded(hit.unitType);
-            else if (hit.kind === "center_unit_id") {
-              const u = view.units.find((unit) => unit.id === hit.unitId);
-              if (u) {
-                this.empireModal.close();
-                camera.centerOn(u, view.topology);
+            if (hit.kind === "close") this.inspector.close();
+            else if (hit.kind === "tab") this.inspector.setTab(hit.tab);
+            else if (hit.kind === "toggle_play") this.togglePlay();
+            else if (hit.kind === "step_turn") this.stepForward();
+            else if (hit.kind === "step_back") this.stepBackward();
+            else if (hit.kind === "cycle_speed") this.cycleSpeed();
+            else if (hit.kind === "sort_overview") this.inspector.toggleOverviewSort(hit.col);
+            else if (hit.kind === "select_civ") this.setPov(this.pov === hit.playerId ? "observer" : hit.playerId);
+            else if (hit.kind === "unit_role_filter") this.inspector.setUnitRoleFilter(hit.filter);
+            else if (hit.kind === "toggle_barbarians") this.inspector.toggleBarbarians();
+            else if (hit.kind === "locate_unit_cell") {
+              const coord = this.inspector.pickNextUnitCoord(view, hit.playerId, hit.unitType);
+              if (coord) {
+                this.inspector.close();
+                camera.centerOn(coord, view.topology);
               }
+            } else if (hit.kind === "select_diplo_pair") {
+              this.inspector.selectDiploPair(hit.fromPlayerId, hit.toPlayerId);
+            } else if (hit.kind === "graph_metric") this.inspector.setGraphMetric(hit.metric);
+            else if (hit.kind === "sort_city") this.inspector.toggleCitySort(hit.col);
+            else if (hit.kind === "center_coord") {
+              this.inspector.close();
+              camera.centerOn(hit.coord, view.topology);
             }
-            else if (hit.kind === "graph_metric") this.empireModal.setGraphMetric(hit.metric);
           }
         }
         continue;
@@ -201,8 +247,14 @@ export class ReplayViewerController {
       if (ev.type === "key_down" && !ev.repeat) {
         if (ev.key === SDLK_ESCAPE) {
           return { quit: false, exitReplay: true };
+        } else if (ev.key === SDLK_I || ev.key === SDLK_F2) {
+          this.inspector.openTo("overview");
+        } else if (ev.key === SDLK_F3 || ev.key === SDLK_U) {
+          this.inspector.openTo("units");
+        } else if (ev.key === SDLK_F4) {
+          this.inspector.openTo("diplomacy");
         } else if (ev.key === SDLK_F9) {
-          this.empireModal.openTo("graphs");
+          this.inspector.openTo("graphs");
         } else if (ev.key === SDLK_SPACE) {
           this.togglePlay();
         } else if (ev.key === SDLK_RIGHT) {
@@ -354,8 +406,8 @@ export class ReplayHudRenderer {
       graphBtnW,
       28,
       "Graphs [F9]",
-      replay.empireModal.open ? [46, 86, 134] : [36, 52, 78],
-      replay.empireModal.open ? [145, 210, 255] : [115, 160, 220],
+      replay.inspector.open ? [46, 86, 134] : [36, 52, 78],
+      replay.inspector.open ? [145, 210, 255] : [115, 160, 220],
       { kind: "toggle_graphs" },
       drawText,
     );

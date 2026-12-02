@@ -11,7 +11,7 @@ import {
   type MapTopology,
   type TerrainId,
 } from "@metis/shared";
-import { computeDemographics, projectTurnHistoryForPlayer } from "./analytics";
+import { computeDemographics, computeObserverTelemetry, projectTurnHistoryForPlayer } from "./analytics";
 import { getCultureExpandableTileIndices, getCultureTileThreshold, getNextCultureTileCost } from "./borders";
 import { evaluateCity, getWorkableTileIndices } from "./city";
 import { areAllied, computeDiplomaticAttitude, getDiplomaticRelation, hasEmbassy, hasSharedVision } from "./diplomacy";
@@ -701,5 +701,6 @@ export function buildObserverView(state: GameState, focusPlayerId?: number, comb
     units,
     demographics: computeDemographics(state, focusId),
     turnHistory: projectTurnHistoryForPlayer(state, focusId, true),
+    observerTelemetry: computeObserverTelemetry(state),
   };
 }

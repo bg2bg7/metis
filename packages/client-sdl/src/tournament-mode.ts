@@ -14,7 +14,6 @@ import {
 } from "@metis/shared";
 import type { DrawTextFn } from "./city-modal";
 import { buildMovementTrails, type UnitMovementTrail } from "./movement-trails";
-import { EmpireModalState, type EmpireModalRenderer } from "./empire-modal";
 import type { EventFeedRenderer, EventLogEntry } from "./event-feed";
 import type { Camera } from "./hex-projection";
 import { getMinimapRect, minimapPixelToHex } from "./minimap";
@@ -24,7 +23,12 @@ import {
   SDLK_D,
   SDLK_ESCAPE,
   SDLK_F,
+  SDLK_F2,
+  SDLK_F3,
+  SDLK_F4,
   SDLK_F9,
+  SDLK_I,
+  SDLK_L,
   SDLK_N,
   SDLK_O,
   SDLK_Q,
@@ -32,10 +36,18 @@ import {
   SDLK_S,
   SDLK_SPACE,
   SDLK_TAB,
+  SDLK_U,
   SDLK_W,
   type Sdl3Context,
   type SdlEvent,
 } from "./sdl3";
+import { SpectatorDeltaTracker } from "./spectator-deltas";
+import {
+  SpectatorInspectorState,
+  type SpectatorInspectorRenderer,
+  type SpectatorTab,
+} from "./spectator-inspector";
+import type { TournamentStandingsRenderer } from "./tournament-standings";
 import { UI_THEME } from "./ui-theme";
 
 export type TournamentPov = "observer" | number;
@@ -67,6 +79,7 @@ export type TournamentHudHit =
   | { readonly kind: "set_pov"; readonly pov: TournamentPov }
   | { readonly kind: "toggle_omniscient" }
   | { readonly kind: "toggle_observer_fog" }
+  | { readonly kind: "open_inspector"; readonly tab: SpectatorTab }
   | { readonly kind: "toggle_graphs" }
   | { readonly kind: "save_replay" }
   | { readonly kind: "exit" };
@@ -236,7 +249,8 @@ export class TournamentController {
   readonly config: TournamentConfig;
   readonly room: GameRoom;
   readonly drivers: readonly ManualAgentClient[];
-  readonly empireModal = new EmpireModalState();
+  readonly inspector = new SpectatorInspectorState();
+  readonly deltaTracker = new SpectatorDeltaTracker();
   readonly saveDir: string;
 
   pov: TournamentPov = "observer";
@@ -249,6 +263,8 @@ export class TournamentController {
   eventLog: EventLogEntry[] = [];
   eventFeedExpanded = true;
   eventFeedScroll = 0;
+  standingsExpanded = true;
+  standingsScroll = 0;
 
   private view: PlayerView | null = null;
   private lastTurnEvents: readonly GameEvent[] = [];
@@ -355,6 +371,14 @@ export class TournamentController {
         if (this.eventLog.length > MAX_TOURNAMENT_EVENT_LOG) {
           this.eventLog.pop();
         }
+      }
+    }
+
+    const attitudeShiftEvents = this.deltaTracker.ingest(view, () => this.nextEventId++);
+    for (const shift of attitudeShiftEvents) {
+      this.eventLog.unshift(shift);
+      if (this.eventLog.length > MAX_TOURNAMENT_EVENT_LOG) {
+        this.eventLog.pop();
       }
     }
 
@@ -478,6 +502,25 @@ export class TournamentController {
     this.eventFeedScroll = Math.max(0, Math.min(maxScroll, this.eventFeedScroll + delta));
   }
 
+  toggleStandings(): void {
+    this.standingsExpanded = !this.standingsExpanded;
+    if (this.standingsExpanded) {
+      this.standingsScroll = 0;
+    }
+  }
+
+  scrollStandings(deltaPx: number, maxScroll: number): void {
+    this.standingsScroll = Math.max(0, Math.min(maxScroll, this.standingsScroll + deltaPx));
+  }
+
+  toggleInspectorTab(tab: SpectatorTab): void {
+    if (this.inspector.open && this.inspector.tab === tab) {
+      this.inspector.close();
+    } else {
+      this.inspector.openTo(tab);
+    }
+  }
+
   /** Asks every connected AI agent to commit orders, then waits for the server to resolve the turn. */
   async stepTurn(): Promise<boolean> {
     if (this.stepInFlight) return false;
@@ -546,9 +589,11 @@ export class TournamentController {
       case "toggle_observer_fog":
         this.toggleObserverFog();
         return { exit: false };
+      case "open_inspector":
+        this.toggleInspectorTab(hit.tab);
+        return { exit: false };
       case "toggle_graphs":
-        if (this.empireModal.open) this.empireModal.close();
-        else this.empireModal.openTo("graphs");
+        this.toggleInspectorTab("graphs");
         return { exit: false };
       case "save_replay":
         try {
@@ -568,9 +613,10 @@ export class TournamentController {
     hud: TournamentHudRenderer,
     uiW: number,
     uiH: number,
-    empireModal?: EmpireModalRenderer,
+    inspectorRenderer?: SpectatorInspectorRenderer,
     uiScale = 1.0,
     eventFeed?: EventFeedRenderer,
+    standingsRenderer?: TournamentStandingsRenderer,
   ): { quit: boolean; exitTournament: boolean } {
     const view = this.getCurrentView();
     const miniRect = getMinimapRect(uiW, uiH, TOURNAMENT_BOTTOM_BAR_H);
@@ -582,28 +628,59 @@ export class TournamentController {
         continue;
       }
 
-      if (this.empireModal.open) {
+      if (this.inspector.open) {
         if (ev.type === "key_down" && !ev.repeat) {
-          if (ev.key === SDLK_ESCAPE || ev.key === SDLK_F9) {
-            this.empireModal.close();
+          if (ev.key === SDLK_ESCAPE) {
+            this.inspector.close();
+          } else if (ev.key === SDLK_I || ev.key === SDLK_F2) {
+            this.toggleInspectorTab("overview");
+          } else if (ev.key === SDLK_F3 || ev.key === SDLK_U) {
+            this.toggleInspectorTab("units");
+          } else if (ev.key === SDLK_F4) {
+            this.toggleInspectorTab("diplomacy");
+          } else if (ev.key === SDLK_F9) {
+            this.toggleInspectorTab("graphs");
+          } else if (ev.key === SDLK_SPACE) {
+            this.togglePlay();
+          } else if (ev.key === SDLK_RIGHT || ev.key === SDLK_N) {
+            this.playing = false;
+            void this.stepTurn();
+          } else if (ev.key === SDLK_TAB) {
+            this.cyclePov();
+          } else if (ev.key === SDLK_O) {
+            this.toggleOmniscient();
           }
-        } else if (ev.type === "mouse_wheel" && empireModal) {
-          this.empireModal.scrollBy(-ev.y * 36, empireModal.maxScroll);
-        } else if (ev.type === "mouse_down" && ev.button === 1 && empireModal) {
-          const hit = empireModal.hitTest(ev.x, ev.y);
+        } else if (ev.type === "mouse_wheel" && inspectorRenderer) {
+          this.inspector.scrollBy(-ev.y * 36, inspectorRenderer.maxScroll);
+        } else if (ev.type === "mouse_down" && ev.button === 1 && inspectorRenderer) {
+          const hit = inspectorRenderer.hitTest(ev.x, ev.y);
           if (hit) {
-            if (hit.kind === "close") this.empireModal.close();
-            else if (hit.kind === "tab") this.empireModal.setTab(hit.tab);
-            else if (hit.kind === "sort_city") this.empireModal.toggleCitySort(hit.col);
-            else if (hit.kind === "toggle_unit_type") this.empireModal.toggleUnitTypeExpanded(hit.unitType);
-            else if (hit.kind === "center_unit_id") {
-              const u = view.units.find((unit) => unit.id === hit.unitId);
-              if (u) {
-                this.empireModal.close();
-                camera.centerOn(u, view.topology);
+            if (hit.kind === "close") this.inspector.close();
+            else if (hit.kind === "tab") this.inspector.setTab(hit.tab);
+            else if (hit.kind === "toggle_play") this.togglePlay();
+            else if (hit.kind === "step_turn") {
+              this.playing = false;
+              void this.stepTurn();
+            } else if (hit.kind === "cycle_speed") this.cycleSpeed();
+            else if (hit.kind === "sort_overview") this.inspector.toggleOverviewSort(hit.col);
+            else if (hit.kind === "select_civ") {
+              this.setPov(this.pov === hit.playerId ? "observer" : hit.playerId);
+            } else if (hit.kind === "unit_role_filter") this.inspector.setUnitRoleFilter(hit.filter);
+            else if (hit.kind === "toggle_barbarians") this.inspector.toggleBarbarians();
+            else if (hit.kind === "locate_unit_cell") {
+              const coord = this.inspector.pickNextUnitCoord(view, hit.playerId, hit.unitType);
+              if (coord) {
+                this.inspector.close();
+                camera.centerOn(coord, view.topology);
               }
+            } else if (hit.kind === "select_diplo_pair") {
+              this.inspector.selectDiploPair(hit.fromPlayerId, hit.toPlayerId);
+            } else if (hit.kind === "graph_metric") this.inspector.setGraphMetric(hit.metric);
+            else if (hit.kind === "sort_city") this.inspector.toggleCitySort(hit.col);
+            else if (hit.kind === "center_coord") {
+              this.inspector.close();
+              camera.centerOn(hit.coord, view.topology);
             }
-            else if (hit.kind === "graph_metric") this.empireModal.setGraphMetric(hit.metric);
           }
         }
         continue;
@@ -628,8 +705,16 @@ export class TournamentController {
         if (!ev.repeat) {
           if (ev.key === SDLK_ESCAPE) {
             return { quit: false, exitTournament: true };
+          } else if (ev.key === SDLK_I || ev.key === SDLK_F2) {
+            this.inspector.openTo("overview");
+          } else if (ev.key === SDLK_F3 || ev.key === SDLK_U) {
+            this.inspector.openTo("units");
+          } else if (ev.key === SDLK_F4) {
+            this.inspector.openTo("diplomacy");
           } else if (ev.key === SDLK_F9) {
-            this.empireModal.openTo("graphs");
+            this.inspector.openTo("graphs");
+          } else if (ev.key === SDLK_L) {
+            this.toggleStandings();
           } else if (ev.key === SDLK_SPACE) {
             this.togglePlay();
           } else if (ev.key === SDLK_RIGHT || ev.key === SDLK_N) {
@@ -646,6 +731,10 @@ export class TournamentController {
           }
         }
       } else if (ev.type === "mouse_wheel") {
+        if (standingsRenderer && this.standingsExpanded && standingsRenderer.isInside(ev.mouseX, ev.mouseY)) {
+          this.scrollStandings(-ev.y * 28, standingsRenderer.maxScroll);
+          continue;
+        }
         if (eventFeed && this.eventFeedExpanded && eventFeed.isInside(ev.mouseX, ev.mouseY)) {
           this.scrollEventFeed(ev.y > 0 ? -1 : 1);
           continue;
@@ -657,6 +746,18 @@ export class TournamentController {
           const res = this.handleHit(hit);
           if (res.exit) return { quit: false, exitTournament: true };
           continue;
+        }
+        if (standingsRenderer) {
+          const sHit = standingsRenderer.hitTest(ev.x, ev.y);
+          if (sHit) {
+            if (sHit.kind === "toggle") this.toggleStandings();
+            else if (sHit.kind === "select_pov") {
+              this.setPov(this.pov === sHit.playerId ? "observer" : sHit.playerId);
+            } else if (sHit.kind === "open_inspector") {
+              this.inspector.openTo(sHit.tab);
+            }
+            continue;
+          }
         }
         if (eventFeed) {
           const feedHit = eventFeed.hitTest(ev.x, ev.y);
@@ -773,13 +874,16 @@ export class TournamentHudRenderer {
       230,
       150,
       "body",
-      { maxWidth: Math.max(120, viewportW - 380), shrinkToFit: true },
+      { maxWidth: Math.max(120, viewportW - 600), shrinkToFit: true },
     );
 
-    const rightStart = viewportW - 354;
-    this.drawBtn(rightStart, 7, 114, 28, "Save Replay", [38, 68, 56], [110, 195, 150], { kind: "save_replay" }, drawText);
-    this.drawBtn(rightStart + 122, 7, 108, 28, "Graphs [F9]", [42, 64, 104], [125, 175, 245], { kind: "toggle_graphs" }, drawText);
-    this.drawBtn(rightStart + 238, 7, 104, 28, "Menu [Esc]", [82, 42, 48], [195, 120, 128], { kind: "exit" }, drawText);
+    const rightStart = viewportW - 586;
+    this.drawBtn(rightStart, 7, 102, 28, "Inspect [I]", [52, 74, 118], [148, 192, 250], { kind: "open_inspector", tab: "overview" }, drawText);
+    this.drawBtn(rightStart + 108, 7, 86, 28, "Units [F3]", [44, 62, 92], [125, 168, 232], { kind: "open_inspector", tab: "units" }, drawText);
+    this.drawBtn(rightStart + 200, 7, 88, 28, "Diplo [F4]", [64, 48, 96], [176, 138, 240], { kind: "open_inspector", tab: "diplomacy" }, drawText);
+    this.drawBtn(rightStart + 294, 7, 94, 28, "Graphs [F9]", [42, 64, 104], [125, 175, 245], { kind: "toggle_graphs" }, drawText);
+    this.drawBtn(rightStart + 394, 7, 96, 28, "Save Replay", [38, 68, 56], [110, 195, 150], { kind: "save_replay" }, drawText);
+    this.drawBtn(rightStart + 496, 7, 82, 28, "Menu [Esc]", [82, 42, 48], [195, 120, 128], { kind: "exit" }, drawText);
 
     // Bottom bar
     const by = viewportH - TOURNAMENT_BOTTOM_BAR_H;
@@ -877,7 +981,7 @@ export class TournamentHudRenderer {
     }
 
     // Victory Banner overlay when gameOver
-    if (view.gameOver && !tournament.empireModal.open) {
+    if (view.gameOver && !tournament.inspector.open) {
       const bw = Math.min(520, viewportW - 40);
       const bh = 112;
       const bx = Math.floor((viewportW - bw) / 2);

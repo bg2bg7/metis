@@ -566,6 +566,79 @@ export interface PlayerSelfInfo extends PlayerPublicInfo {
   readonly netGoldPerTurn: number;
 }
 
+export interface ObserverPlayerSummary {
+  readonly playerId: number;
+  readonly alive: boolean;
+  readonly score: number;
+  readonly cities: number;
+  readonly population: number;
+  readonly foodPerTurn: number;
+  readonly shieldsPerTurn: number;
+  readonly tradePerTurn: number;
+  readonly sciencePerTurn: number;
+  readonly grossGoldPerTurn: number;
+  readonly netGoldPerTurn: number;
+  readonly gold: number;
+  readonly culture: number;
+  readonly culturePerTurn: number;
+  readonly landTiles: number;
+  readonly militaryPower: number;
+  readonly totalUnits: number;
+  readonly combatUnits: number;
+  readonly government: GovernmentId;
+  readonly anarchyTurnsLeft: number;
+  readonly techCount: number;
+  readonly currentResearch: TechId | null;
+  readonly researchProgressPct: number;
+  readonly wonderCount: number;
+}
+
+export interface ObserverUnitCountEntry {
+  readonly type: UnitTypeId;
+  readonly countsByPlayer: Readonly<Record<number, number>>;
+  readonly total: number;
+}
+
+export interface ObserverCitySummary {
+  readonly id: number;
+  readonly name: string;
+  readonly ownerId: number;
+  readonly col: number;
+  readonly row: number;
+  readonly size: number;
+  readonly foodSurplus: number;
+  readonly shieldSurplus: number;
+  readonly scienceOutput: number;
+  readonly goldOutput: number;
+  readonly culture: number;
+  readonly culturePerTurn: number;
+  readonly production: ProductionTarget;
+  readonly turnsToComplete: number | null;
+  readonly wonders: readonly BuildingId[];
+  readonly inDisorder: boolean;
+  readonly celebrating: boolean;
+}
+
+export interface ObserverDiploEdge {
+  readonly fromPlayerId: number;
+  readonly toPlayerId: number;
+  readonly state: DiplomaticState;
+  readonly turnsLeft: number;
+  readonly hasEmbassy: boolean;
+  readonly sharesVision: boolean;
+  readonly attitude: AttitudeBreakdown;
+}
+
+export interface ObserverTelemetry {
+  readonly players: readonly ObserverPlayerSummary[];
+  /** Non-zero unit types across all players (including Barbarians when present). */
+  readonly unitCounts: readonly ObserverUnitCountEntry[];
+  /** Complete directed diplomatic graph for all ordered pairs (from !== to) of non-barbarian players. */
+  readonly diplomacyMatrix: readonly ObserverDiploEdge[];
+  /** Full city economy & production summaries for all cities on the map. */
+  readonly cities: readonly ObserverCitySummary[];
+}
+
 export interface PlayerView {
   readonly turn: number;
   readonly turnMode: TurnMode;
@@ -590,6 +663,8 @@ export interface PlayerView {
   readonly manhattanProjectBuilt: boolean;
   readonly demographics: readonly DemographicsRow[];
   readonly turnHistory: readonly TurnHistoryView[];
+  /** Strictly populated ONLY by `buildObserverView()` (never by `buildPlayerView()`). */
+  readonly observerTelemetry?: ObserverTelemetry;
 }
 
 export type GameEvent =

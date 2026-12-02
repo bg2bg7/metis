@@ -288,21 +288,20 @@ describe("Milestone 15 — Empire Advisors, Demographics & Graphs SDL3 Modal", (
     );
     expect(p1.empireModal.open).toBe(false);
 
-    // Replay Viewer Graphs [F9] integration
+    // Replay Viewer Spectator Inspector [F9] integration
     const replayLog = room.exportReplayLog()!;
     expect(replayLog).not.toBeNull();
     const replay = new ReplayViewerController(replayLog, "m15-test");
-    replay.processEvents([{ type: "key_down", key: SDLK_F9, repeat: false }], camera, renderer.replayHud, renderer.empireModal);
-    expect(replay.empireModal.open).toBe(true);
-    expect(replay.empireModal.tab).toBe("graphs");
+    replay.processEvents([{ type: "key_down", key: SDLK_F9, repeat: false }], camera, renderer.replayHud, renderer.spectatorInspector);
+    expect(replay.inspector.open).toBe(true);
+    expect(replay.inspector.tab).toBe("graphs");
     renderer.renderReplay(replay, camera);
-    expect(renderer.empireModal.hitBoxes.some((b) => b.action.kind === "graph_metric")).toBe(true);
 
-    // Switch to Player POV in replay & render Demographics
+    // Switch to Player POV in replay & render Overview (Fog-of-War Demographics)
     replay.setPov(1);
-    replay.empireModal.setTab("demographics");
+    replay.inspector.setTab("overview");
     renderer.renderReplay(replay, camera);
-    expect(replay.empireModal.open).toBe(true);
+    expect(replay.inspector.open).toBe(true);
 
     // Cleanup
     void ReplayRecorder;

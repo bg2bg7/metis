@@ -64,6 +64,8 @@ import { SpaceModalRenderer } from "./space-modal";
 import { SpyModalRenderer } from "./spy-modal";
 import { StackPanelRenderer } from "./stack-panel";
 import { TechModalRenderer } from "./tech-modal";
+import { SpectatorInspectorRenderer } from "./spectator-inspector";
+import { TournamentStandingsRenderer } from "./tournament-standings";
 import {
   TOURNAMENT_BOTTOM_BAR_H,
   TOURNAMENT_TOP_BAR_H,
@@ -377,6 +379,8 @@ export class ClientRenderer {
   readonly worldGenRenderer: WorldGenRenderer;
   readonly replayHud: ReplayHudRenderer;
   readonly tournamentHud: TournamentHudRenderer;
+  readonly spectatorInspector: SpectatorInspectorRenderer;
+  readonly tournamentStandings: TournamentStandingsRenderer;
   hudButtons: HudButtonRect[] = [];
 
   constructor(sdl: Sdl3Context, atlas: HexemplioAtlas) {
@@ -399,6 +403,8 @@ export class ClientRenderer {
     this.worldGenRenderer = new WorldGenRenderer(sdl, atlas);
     this.replayHud = new ReplayHudRenderer(sdl);
     this.tournamentHud = new TournamentHudRenderer(sdl);
+    this.spectatorInspector = new SpectatorInspectorRenderer(sdl, atlas);
+    this.tournamentStandings = new TournamentStandingsRenderer(sdl);
   }
 
   clearTextCache(): void {
@@ -486,14 +492,20 @@ export class ClientRenderer {
     sdl.setRenderScale(scale);
     this.minimap.render(view, camera, REPLAY_BOTTOM_BAR_H, this.drawText, uiW, uiH);
     this.replayHud.render(replay, uiW, uiH, this.drawText);
-    if (replay.empireModal.open) {
-      this.empireModal.render(
+    if (replay.inspector.open) {
+      this.spectatorInspector.render(
         view,
-        replay.empireModal,
+        replay.inspector,
         uiW,
         uiH,
         this.drawText,
-        replay.pov === "observer",
+        undefined,
+        {
+          playing: replay.playing,
+          speedLabel: `${replay.speedMultiplier}x`,
+          povLabel: replay.pov === "observer" ? "Omniscient" : `P${replay.pov}`,
+          canStepBack: true,
+        },
       );
     }
     sdl.setRenderScale(1.0);
@@ -547,6 +559,17 @@ export class ClientRenderer {
     sdl.setRenderScale(scale);
     this.minimap.render(view, camera, TOURNAMENT_BOTTOM_BAR_H, this.drawText, uiW, uiH);
     this.tournamentHud.render(tournament, uiW, uiH, this.drawText);
+    this.tournamentStandings.render(
+      view,
+      tournament.standingsExpanded,
+      tournament.standingsScroll,
+      tournament.pov,
+      TOURNAMENT_TOP_BAR_H,
+      TOURNAMENT_BOTTOM_BAR_H,
+      uiH,
+      this.drawText,
+      tournament.deltaTracker,
+    );
     this.eventFeed.render(
       tournament.eventLog,
       tournament.eventFeedExpanded,
@@ -556,14 +579,19 @@ export class ClientRenderer {
       this.drawText,
       "Important Events",
     );
-    if (tournament.empireModal.open) {
-      this.empireModal.render(
+    if (tournament.inspector.open) {
+      this.spectatorInspector.render(
         view,
-        tournament.empireModal,
+        tournament.inspector,
         uiW,
         uiH,
         this.drawText,
-        tournament.pov === "observer",
+        tournament.deltaTracker,
+        {
+          playing: tournament.playing,
+          speedLabel: tournament.getSpeedLabel(),
+          povLabel: tournament.pov === "observer" ? "Omniscient" : `Civ ${tournament.pov}`,
+        },
       );
     }
     sdl.setRenderScale(1.0);

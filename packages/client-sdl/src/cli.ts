@@ -397,9 +397,10 @@ async function main(): Promise<void> {
         renderer.tournamentHud,
         uiW,
         uiH,
-        renderer.empireModal,
+        renderer.spectatorInspector,
         scale,
         renderer.eventFeed,
+        renderer.tournamentStandings,
       );
       if (tres.quit) {
         cleanupAndExit();
@@ -432,7 +433,7 @@ async function main(): Promise<void> {
         scaleEvents(events, clientOptions.uiScale),
         camera,
         renderer.replayHud,
-        renderer.empireModal,
+        renderer.spectatorInspector,
       );
       if (res.quit) {
         cleanupAndExit();

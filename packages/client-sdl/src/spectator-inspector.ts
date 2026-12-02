@@ -7,22 +7,22 @@ import type {
   PlayerView,
 } from "@metis/engine";
 import {
+  type AttitudeTier,
   BARBARIAN_PLAYER_ID,
   BUILDINGS,
   GOVERNMENTS,
+  type HexCoord,
   NATIONS,
   TECHS,
   UNIT_TYPES,
-  type AttitudeTier,
-  type HexCoord,
   type UnitTypeId,
 } from "@metis/shared";
-import { HexemplioAtlas, UNIT_TAG } from "./atlas";
+import { type HexemplioAtlas, UNIT_TAG } from "./atlas";
 import { classifyUnitRole, UNIT_ROLE_ORDER, type UnitRoleGroup } from "./empire-modal";
 import { playerColor } from "./player-color";
 import type { Sdl3Context } from "./sdl3";
 import type { SpectatorDeltaTracker } from "./spectator-deltas";
-import { drawModalFrame, UI_THEME, type DrawTextFn, type Rgb } from "./ui-theme";
+import { type DrawTextFn, drawModalFrame, type Rgb, UI_THEME } from "./ui-theme";
 
 export type SpectatorTab = "overview" | "units" | "diplomacy" | "graphs" | "cities";
 
@@ -51,15 +51,7 @@ export type SpectatorGraphMetric =
   | "gold"
   | "landTiles";
 
-export type SpectatorCitySortCol =
-  | "name"
-  | "owner"
-  | "size"
-  | "food"
-  | "shields"
-  | "science"
-  | "gold"
-  | "culture";
+export type SpectatorCitySortCol = "name" | "owner" | "size" | "food" | "shields" | "science" | "gold" | "culture";
 
 export type UnitRoleFilter = "All" | UnitRoleGroup;
 
@@ -349,9 +341,7 @@ export class SpectatorInspectorState {
 
   /** Picks the next visible unit on the map matching `(playerId, unitType)` to center the camera on. */
   pickNextUnitCoord(view: PlayerView, playerId: number, unitType: UnitTypeId): HexCoord | null {
-    const matches = view.units
-      .filter((u) => u.ownerId === playerId && u.type === unitType)
-      .sort((a, b) => a.id - b.id);
+    const matches = view.units.filter((u) => u.ownerId === playerId && u.type === unitType).sort((a, b) => a.id - b.id);
     if (matches.length === 0) return null;
     const key = `${playerId}:${unitType}`;
     const idx = (this.unitLocateCursor.get(key) ?? 0) % matches.length;
@@ -442,7 +432,17 @@ export class SpectatorInspectorRenderer {
       const by = my + 10;
       const spdW = 82;
       bx -= spdW;
-      this.drawBtn(bx, by, spdW, 26, `Spd: ${playback.speedLabel}`, [40, 52, 76], [120, 155, 210], { kind: "cycle_speed" }, drawText);
+      this.drawBtn(
+        bx,
+        by,
+        spdW,
+        26,
+        `Spd: ${playback.speedLabel}`,
+        [40, 52, 76],
+        [120, 155, 210],
+        { kind: "cycle_speed" },
+        drawText,
+      );
       bx -= 6;
       const stepW = 54;
       bx -= stepW;
@@ -545,7 +545,7 @@ export class SpectatorInspectorRenderer {
       sdl.fillRect(x, hy, w, 26);
       drawText("Metric", x + 10, hy + 5, 195, 212, 238, "small");
       drawText("Value", x + Math.floor(w * 0.36), hy + 5, 195, 212, 238, "small");
-      drawText("Rank", x + Math.floor(w * 0.50), hy + 5, 195, 212, 238, "small");
+      drawText("Rank", x + Math.floor(w * 0.5), hy + 5, 195, 212, 238, "small");
       drawText("Best", x + Math.floor(w * 0.64), hy + 5, 140, 225, 165, "small");
       drawText("Average", x + Math.floor(w * 0.76), hy + 5, 195, 212, 238, "small");
       drawText("Worst", x + Math.floor(w * 0.88), hy + 5, 235, 140, 140, "small");
@@ -555,9 +555,12 @@ export class SpectatorInspectorRenderer {
         const row = view.demographics[i]!;
         sdl.setDrawColor(i % 2 === 0 ? 20 : 25, i % 2 === 0 ? 27 : 33, i % 2 === 0 ? 40 : 48, 255);
         sdl.fillRect(x, ry, w, 28);
-        drawText(row.label, x + 10, ry + 6, 232, 238, 248, "small", { maxWidth: Math.floor(w * 0.34), shrinkToFit: true });
+        drawText(row.label, x + 10, ry + 6, 232, 238, 248, "small", {
+          maxWidth: Math.floor(w * 0.34),
+          shrinkToFit: true,
+        });
         drawText(String(row.value), x + Math.floor(w * 0.36), ry + 6, 245, 225, 145, "small");
-        drawText(`#${row.rank} / ${row.totalCivs}`, x + Math.floor(w * 0.50), ry + 6, 200, 220, 248, "small");
+        drawText(`#${row.rank} / ${row.totalCivs}`, x + Math.floor(w * 0.5), ry + 6, 200, 220, 248, "small");
         drawText(String(row.best), x + Math.floor(w * 0.64), ry + 6, 130, 225, 155, "small");
         drawText(String(row.average), x + Math.floor(w * 0.76), ry + 6, 195, 210, 230, "small");
         drawText(String(row.worst), x + Math.floor(w * 0.88), ry + 6, 235, 130, 130, "small");
@@ -582,10 +585,19 @@ export class SpectatorInspectorRenderer {
             : dip?.embassyIntel
               ? `Embassy — Gov: ${GOVERNMENTS[dip.embassyIntel.government].name} | Cities: ${dip.embassyIntel.cityCount} | Gold: ${dip.embassyIntel.gold} | Techs: ${dip.embassyIntel.knownTechs.length}`
               : "No Embassy";
-        drawText(`${shortCivName(view, p.id)}  |  Score ${p.score}  |  ${intel}`, x + 12, ry + 5, 225, 234, 248, "small", {
-          maxWidth: w - 20,
-          shrinkToFit: true,
-        });
+        drawText(
+          `${shortCivName(view, p.id)}  |  Score ${p.score}  |  ${intel}`,
+          x + 12,
+          ry + 5,
+          225,
+          234,
+          248,
+          "small",
+          {
+            maxWidth: w - 20,
+            shrinkToFit: true,
+          },
+        );
         ry += 28;
       }
       return;
@@ -648,11 +660,20 @@ export class SpectatorInspectorRenderer {
       const cw = Math.floor(w * c.frac);
       const isSorted = c.key === state.overviewSortCol;
       const arrow = isSorted ? (state.overviewSortAsc ? " ^" : " v") : "";
-      drawText(`${c.label}${arrow}`, cx + 4, y, isSorted ? 250 : 192, isSorted ? 226 : 210, isSorted ? 135 : 236, "small", {
-        maxWidth: Math.max(8, cw - 8),
-        centerHeight: headerH,
-        shrinkToFit: true,
-      });
+      drawText(
+        `${c.label}${arrow}`,
+        cx + 4,
+        y,
+        isSorted ? 250 : 192,
+        isSorted ? 226 : 210,
+        isSorted ? 135 : 236,
+        "small",
+        {
+          maxWidth: Math.max(8, cw - 8),
+          centerHeight: headerH,
+          shrinkToFit: true,
+        },
+      );
       if (c.key !== "civ" && c.key !== "gov") {
         this.hitBoxes.push({ x: cx, y, w: cw, h: headerH, action: { kind: "sort_overview", col: c.key } });
       }
@@ -694,7 +715,7 @@ export class SpectatorInspectorRenderer {
           const v = c.getNum(p);
           const hi = colMax.get(c.key) ?? 0;
           if (hi > 0 && v > 0) {
-            const barW = Math.max(2, Math.floor(((cw - 6) * Math.min(1, v / hi))));
+            const barW = Math.max(2, Math.floor((cw - 6) * Math.min(1, v / hi)));
             sdl.setDrawColor(rgb[0], rgb[1], rgb[2], 34);
             sdl.fillRect(rx + 3, ry + rowH - 6, barW, 4);
           }
@@ -710,7 +731,9 @@ export class SpectatorInspectorRenderer {
         };
 
         if (c.key === "civ") {
-          const name = p.alive ? `#${i + 1} ${shortCivName(view, p.playerId)}` : `${shortCivName(view, p.playerId)} (Elim)`;
+          const name = p.alive
+            ? `#${i + 1} ${shortCivName(view, p.playerId)}`
+            : `${shortCivName(view, p.playerId)} (Elim)`;
           drawText(name, rx + 9, ry + 5, p.alive ? 242 : 145, p.alive ? 246 : 145, p.alive ? 255 : 158, "small", {
             maxWidth: cw - 12,
             shrinkToFit: true,
@@ -721,17 +744,29 @@ export class SpectatorInspectorRenderer {
           });
         } else if (c.key === "score") {
           const colRgb = pickColor(p.score, "score");
-          drawText(String(p.score), rx + 4, ry + 5, colRgb[0], colRgb[1], colRgb[2], "small", { maxWidth: cw - 8, shrinkToFit: true });
+          drawText(String(p.score), rx + 4, ry + 5, colRgb[0], colRgb[1], colRgb[2], "small", {
+            maxWidth: cw - 8,
+            shrinkToFit: true,
+          });
           if (d && d.score !== 0) {
             const dc: Rgb = d.score > 0 ? [115, 225, 145] : [240, 115, 115];
-            drawText(formatSigned(d.score), rx + 4, ry + 20, dc[0], dc[1], dc[2], "small", { maxWidth: cw - 8, shrinkToFit: true });
+            drawText(formatSigned(d.score), rx + 4, ry + 20, dc[0], dc[1], dc[2], "small", {
+              maxWidth: cw - 8,
+              shrinkToFit: true,
+            });
           }
         } else if (c.key === "power") {
           const colRgb = pickColor(p.militaryPower, "power");
-          drawText(String(p.militaryPower), rx + 4, ry + 5, colRgb[0], colRgb[1], colRgb[2], "small", { maxWidth: cw - 8, shrinkToFit: true });
+          drawText(String(p.militaryPower), rx + 4, ry + 5, colRgb[0], colRgb[1], colRgb[2], "small", {
+            maxWidth: cw - 8,
+            shrinkToFit: true,
+          });
           if (d && d.militaryPower !== 0) {
             const dc: Rgb = d.militaryPower > 0 ? [115, 225, 145] : [240, 115, 115];
-            drawText(formatSigned(d.militaryPower), rx + 4, ry + 20, dc[0], dc[1], dc[2], "small", { maxWidth: cw - 8, shrinkToFit: true });
+            drawText(formatSigned(d.militaryPower), rx + 4, ry + 20, dc[0], dc[1], dc[2], "small", {
+              maxWidth: cw - 8,
+              shrinkToFit: true,
+            });
           }
         } else if (c.key === "netGold") {
           const colRgb = p.netGoldPerTurn < 0 ? ([245, 120, 120] as Rgb) : pickColor(p.netGoldPerTurn, "netGold");
@@ -742,20 +777,38 @@ export class SpectatorInspectorRenderer {
           });
         } else if (c.key === "culture") {
           const colRgb = pickColor(p.culture, "culture");
-          drawText(String(p.culture), rx + 4, ry + 5, colRgb[0], colRgb[1], colRgb[2], "small", { maxWidth: cw - 8, shrinkToFit: true });
-          drawText(`+${p.culturePerTurn}/t`, rx + 4, ry + 20, 185, 150, 235, "small", { maxWidth: cw - 8, shrinkToFit: true });
+          drawText(String(p.culture), rx + 4, ry + 5, colRgb[0], colRgb[1], colRgb[2], "small", {
+            maxWidth: cw - 8,
+            shrinkToFit: true,
+          });
+          drawText(`+${p.culturePerTurn}/t`, rx + 4, ry + 20, 185, 150, 235, "small", {
+            maxWidth: cw - 8,
+            shrinkToFit: true,
+          });
         } else if (c.key === "techs") {
           const colRgb = pickColor(p.techCount, "techs");
-          drawText(`${p.techCount} techs`, rx + 4, ry + 5, colRgb[0], colRgb[1], colRgb[2], "small", { maxWidth: cw - 8, shrinkToFit: true });
+          drawText(`${p.techCount} techs`, rx + 4, ry + 5, colRgb[0], colRgb[1], colRgb[2], "small", {
+            maxWidth: cw - 8,
+            shrinkToFit: true,
+          });
           const curTech = p.currentResearch ? `${TECHS[p.currentResearch].name} (${p.researchProgressPct}%)` : "None";
           drawText(curTech, rx + 4, ry + 20, 130, 198, 245, "small", { maxWidth: cw - 8, shrinkToFit: true });
         } else if (c.key === "gov") {
           const govName = p.anarchyTurnsLeft > 0 ? `Anarchy (${p.anarchyTurnsLeft})` : GOVERNMENTS[p.government].name;
-          drawText(govName, rx + 4, ry, p.anarchyTurnsLeft > 0 ? 245 : 205, p.anarchyTurnsLeft > 0 ? 130 : 218, p.anarchyTurnsLeft > 0 ? 110 : 238, "small", {
-            maxWidth: cw - 8,
-            centerHeight: rowH,
-            shrinkToFit: true,
-          });
+          drawText(
+            govName,
+            rx + 4,
+            ry,
+            p.anarchyTurnsLeft > 0 ? 245 : 205,
+            p.anarchyTurnsLeft > 0 ? 130 : 218,
+            p.anarchyTurnsLeft > 0 ? 110 : 238,
+            "small",
+            {
+              maxWidth: cw - 8,
+              centerHeight: rowH,
+              shrinkToFit: true,
+            },
+          );
         } else if (c.getNum) {
           const val = c.getNum(p);
           const colRgb = pickColor(val, c.key);
@@ -1055,7 +1108,12 @@ export class SpectatorInspectorRenderer {
 
     // Default selected pair to the first contacted pair (or first pair)
     let sel = state.selectedDiploPair;
-    if (!sel || !civIds.includes(sel.fromPlayerId) || !civIds.includes(sel.toPlayerId) || sel.fromPlayerId === sel.toPlayerId) {
+    if (
+      !sel ||
+      !civIds.includes(sel.fromPlayerId) ||
+      !civIds.includes(sel.toPlayerId) ||
+      sel.fromPlayerId === sel.toPlayerId
+    ) {
       const firstContacted = tel.diplomacyMatrix.find((e) => e.state !== "no_contact");
       if (firstContacted) {
         sel = { fromPlayerId: firstContacted.fromPlayerId, toPlayerId: firstContacted.toPlayerId };
@@ -1065,7 +1123,7 @@ export class SpectatorInspectorRenderer {
     }
 
     // Layout: Top = N×N Directed Matrix (~58% height), Bottom = Pair Detail Inspector (~42% height)
-    const detailH = Math.min(240, Math.max(165, Math.floor(h * 0.40)));
+    const detailH = Math.min(240, Math.max(165, Math.floor(h * 0.4)));
     const matrixH = h - detailH - 10;
 
     const labelColW = 124;
@@ -1152,7 +1210,9 @@ export class SpectatorInspectorRenderer {
           });
           if (cellH >= 32) {
             const flags = `${edge.hasEmbassy ? "E" : ""}${edge.sharesVision ? "V" : ""}`;
-            const sub = flags ? `${edge.attitude.tier.slice(0, 4).toUpperCase()} [${flags}]` : edge.attitude.tier.slice(0, 6).toUpperCase();
+            const sub = flags
+              ? `${edge.attitude.tier.slice(0, 4).toUpperCase()} [${flags}]`
+              : edge.attitude.tier.slice(0, 6).toUpperCase();
             drawText(sub, cx + 4, ry + Math.floor(cellH / 2) + 1, st.text[0], st.text[1], st.text[2], "small", {
               maxWidth: Math.max(8, cellW - 8),
               align: "center",
@@ -1179,7 +1239,15 @@ export class SpectatorInspectorRenderer {
     sdl.drawRect(x, dy, w, detailH);
 
     if (!sel) {
-      drawText("Click any cell in the matrix to inspect directed +/- attitude modifiers.", x + 14, dy + 14, 170, 188, 214, "small");
+      drawText(
+        "Click any cell in the matrix to inspect directed +/- attitude modifiers.",
+        x + 14,
+        dy + 14,
+        170,
+        188,
+        214,
+        "small",
+      );
       return;
     }
 
@@ -1319,7 +1387,11 @@ export class SpectatorInspectorRenderer {
       const labelVal = Math.round(maxVal * (1 - g / 4));
       sdl.setDrawColor(36, 48, 70, 255);
       sdl.drawLine(plotX, gy, plotX + plotW, gy);
-      drawText(String(labelVal), x, gy - 7, 148, 168, 198, "small", { maxWidth: 44, align: "right", shrinkToFit: true });
+      drawText(String(labelVal), x, gy - 7, 148, 168, 198, "small", {
+        maxWidth: 44,
+        align: "right",
+        shrinkToFit: true,
+      });
     }
 
     // Series lines
@@ -1400,7 +1472,11 @@ export class SpectatorInspectorRenderer {
     sdl.setDrawColor(72, 96, 138, 255);
     sdl.drawRect(x, y, w, headerH);
 
-    const cols: readonly { readonly key: SpectatorCitySortCol | "build"; readonly label: string; readonly frac: number }[] = [
+    const cols: readonly {
+      readonly key: SpectatorCitySortCol | "build";
+      readonly label: string;
+      readonly frac: number;
+    }[] = [
       { key: "name", label: "City (click to center)", frac: 0.19 },
       { key: "owner", label: "Owner", frac: 0.14 },
       { key: "size", label: "Size", frac: 0.065 },
@@ -1417,11 +1493,20 @@ export class SpectatorInspectorRenderer {
       const cw = Math.floor(w * c.frac);
       const isSorted = c.key === state.citySortCol;
       const arrow = isSorted ? (state.citySortAsc ? " ^" : " v") : "";
-      drawText(`${c.label}${arrow}`, hx + 4, y, isSorted ? 250 : 196, isSorted ? 226 : 212, isSorted ? 135 : 238, "small", {
-        maxWidth: cw - 8,
-        centerHeight: headerH,
-        shrinkToFit: true,
-      });
+      drawText(
+        `${c.label}${arrow}`,
+        hx + 4,
+        y,
+        isSorted ? 250 : 196,
+        isSorted ? 226 : 212,
+        isSorted ? 135 : 238,
+        "small",
+        {
+          maxWidth: cw - 8,
+          centerHeight: headerH,
+          shrinkToFit: true,
+        },
+      );
       if (c.key !== "build") {
         this.hitBoxes.push({ x: hx, y, w: cw, h: headerH, action: { kind: "sort_city", col: c.key } });
       }
@@ -1481,11 +1566,20 @@ export class SpectatorInspectorRenderer {
         const cw = Math.floor(w * col.frac);
         if (col.key === "name") {
           const suffix = c.inDisorder ? " [!]" : c.celebrating ? " [*]" : "";
-          drawText(`${c.name}${suffix}`, rx + 8, ry, c.inDisorder ? 245 : 236, c.inDisorder ? 120 : 242, c.inDisorder ? 120 : 252, "small", {
-            maxWidth: cw - 12,
-            centerHeight: rowH,
-            shrinkToFit: true,
-          });
+          drawText(
+            `${c.name}${suffix}`,
+            rx + 8,
+            ry,
+            c.inDisorder ? 245 : 236,
+            c.inDisorder ? 120 : 242,
+            c.inDisorder ? 120 : 252,
+            "small",
+            {
+              maxWidth: cw - 12,
+              centerHeight: rowH,
+              shrinkToFit: true,
+            },
+          );
         } else if (col.key === "owner") {
           drawText(shortCivName(view, c.ownerId), rx + 4, ry, rgb[0], rgb[1], rgb[2], "small", {
             maxWidth: cw - 8,
@@ -1495,13 +1589,25 @@ export class SpectatorInspectorRenderer {
         } else if (col.key === "size") {
           drawText(String(c.size), rx + 4, ry, 248, 230, 150, "small", { maxWidth: cw - 8, centerHeight: rowH });
         } else if (col.key === "food") {
-          drawText(hasDetails ? formatSigned(c.foodSurplus) : "?", rx + 4, ry, 145, 225, 155, "small", { maxWidth: cw - 8, centerHeight: rowH });
+          drawText(hasDetails ? formatSigned(c.foodSurplus) : "?", rx + 4, ry, 145, 225, 155, "small", {
+            maxWidth: cw - 8,
+            centerHeight: rowH,
+          });
         } else if (col.key === "shields") {
-          drawText(hasDetails ? formatSigned(c.shieldSurplus) : "?", rx + 4, ry, 185, 208, 240, "small", { maxWidth: cw - 8, centerHeight: rowH });
+          drawText(hasDetails ? formatSigned(c.shieldSurplus) : "?", rx + 4, ry, 185, 208, 240, "small", {
+            maxWidth: cw - 8,
+            centerHeight: rowH,
+          });
         } else if (col.key === "science") {
-          drawText(hasDetails ? String(c.scienceOutput) : "?", rx + 4, ry, 120, 200, 248, "small", { maxWidth: cw - 8, centerHeight: rowH });
+          drawText(hasDetails ? String(c.scienceOutput) : "?", rx + 4, ry, 120, 200, 248, "small", {
+            maxWidth: cw - 8,
+            centerHeight: rowH,
+          });
         } else if (col.key === "gold") {
-          drawText(hasDetails ? String(c.goldOutput) : "?", rx + 4, ry, 248, 215, 115, "small", { maxWidth: cw - 8, centerHeight: rowH });
+          drawText(hasDetails ? String(c.goldOutput) : "?", rx + 4, ry, 248, 215, 115, "small", {
+            maxWidth: cw - 8,
+            centerHeight: rowH,
+          });
         } else if (col.key === "culture") {
           drawText(hasDetails ? `${c.culture} (+${c.culturePerTurn})` : "?", rx + 4, ry, 200, 160, 242, "small", {
             maxWidth: cw - 8,
@@ -1511,9 +1617,7 @@ export class SpectatorInspectorRenderer {
         } else {
           if (hasDetails) {
             const prodName =
-              c.production.kind === "unit"
-                ? UNIT_TYPES[c.production.id].name
-                : BUILDINGS[c.production.id].name;
+              c.production.kind === "unit" ? UNIT_TYPES[c.production.id].name : BUILDINGS[c.production.id].name;
             const eta = c.turnsToComplete !== null ? ` (${c.turnsToComplete}t)` : "";
             drawText(`${prodName}${eta}`, rx + 4, ry, 215, 225, 242, "small", {
               maxWidth: cw - 8,

@@ -8,9 +8,9 @@ import {
   getUnitUpgradeCost,
   getUpgradeTarget,
   TERRAIN_TRANSFORMS,
+  type TechId,
   TILE_EXTRAS,
   UNIT_TYPES,
-  type TechId,
 } from "../src";
 
 describe("Milestone 4 civ2civ3 complete ruleset tables", () => {

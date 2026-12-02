@@ -58,7 +58,7 @@ export const continentsScript: MapScript = {
           const wdx = Math.max(0, dx + warpX);
           const wdy = Math.max(0, dy + warpY);
           const radial = Math.sqrt((wdx / c.rx) ** 2 + (wdy / c.ry) ** 2);
-          const m = Math.max(0, 1 - Math.pow(radial, 1.9));
+          const m = Math.max(0, 1 - radial ** 1.9);
           if (m > bestMask) {
             secondMask = bestMask;
             bestMask = m;
@@ -86,8 +86,7 @@ export const continentsScript: MapScript = {
       }
     }
 
-    const targetWaterFraction =
-      params.seaLevel === "low" ? 0.50 : params.seaLevel === "high" ? 0.62 : 0.56;
+    const targetWaterFraction = params.seaLevel === "low" ? 0.5 : params.seaLevel === "high" ? 0.62 : 0.56;
     const seaLevel = quantile(elevation, targetWaterFraction);
 
     return {

@@ -2,17 +2,16 @@ import { describe, expect, it } from "bun:test";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import {
-  buildPlayerView,
   createGameState,
-  hashGameState,
-  parseTurnOrders,
-  resolveTurn,
   type GameConfig,
   type GameEvent,
   type GameState,
+  hashGameState,
+  parseTurnOrders,
+  resolveTurn,
 } from "@metis/engine";
-import { parseClientMessage, PROTOCOL_VERSION } from "@metis/protocol";
-import { StrategicAgent } from "@metis/bot";
+import { PROTOCOL_VERSION, parseClientMessage } from "@metis/protocol";
+import { METIS_VERSION } from "../../client-sdl/src/version";
 import { GameRoom } from "../src/room";
 
 const REPO_ROOT = resolve(import.meta.dir, "../../..");
@@ -85,10 +84,28 @@ describe("Pre-1.0 Codebase Compliance & Performance Guardrails", () => {
     }
   });
 
-  it("keeps authoritative GameState out of @metis/client-sdl", () => {
+  it("keeps authoritative GameState out of @metis/client-sdl and @metis/bot (except sim-runner.ts)", () => {
     const forbidden = /\b(GameState|createGameState|deserializeGameState|resolveTurn|ReplaySession)\b|\.getState\s*\(/;
     for (const file of walkTsFiles(join(PACKAGES_DIR, "client-sdl", "src"))) {
       expect(forbidden.test(readFileSync(file, "utf8"))).toBe(false);
+    }
+    for (const file of walkTsFiles(join(PACKAGES_DIR, "bot", "src"))) {
+      if (file.endsWith("/sim-runner.ts") || file.endsWith("\\sim-runner.ts")) continue;
+      const src = readFileSync(file, "utf8");
+      const codeOnly = src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
+      expect(forbidden.test(codeOnly)).toBe(false);
+    }
+  });
+
+  it("keeps workspace package.json versions unified with root package.json and METIS_VERSION", () => {
+    const rootPkg = JSON.parse(readFileSync(join(REPO_ROOT, "package.json"), "utf8")) as { version?: string };
+    expect(rootPkg.version).toBeDefined();
+    expect(METIS_VERSION).toBe(rootPkg.version!);
+    for (const pkg of ["shared", "engine", "protocol", "server", "bot", "client-sdl"]) {
+      const pkgJson = JSON.parse(readFileSync(join(PACKAGES_DIR, pkg, "package.json"), "utf8")) as {
+        version?: string;
+      };
+      expect(pkgJson.version).toBe(rootPkg.version);
     }
   });
 
@@ -141,6 +158,13 @@ describe("Pre-1.0 Codebase Compliance & Performance Guardrails", () => {
       expect(hashGameState(s)).not.toBe(baseHash);
     };
 
+    // GameState top-level persistent fields
+    assertMutationChangesHash((s) => {
+      s.turn += 1;
+    });
+    assertMutationChangesHash((s) => {
+      s.rng.next();
+    });
     assertMutationChangesHash((s) => {
       s.nextUnitId += 1;
     });
@@ -151,7 +175,137 @@ describe("Pre-1.0 Codebase Compliance & Performance Guardrails", () => {
       s.nextTreatyId += 1;
     });
     assertMutationChangesHash((s) => {
+      s.gameOver = true;
+    });
+    assertMutationChangesHash((s) => {
+      s.winnerId = 1;
+    });
+    assertMutationChangesHash((s) => {
+      s.winnerIds.push(1);
+    });
+    assertMutationChangesHash((s) => {
+      s.victoryType = "conquest";
+    });
+    assertMutationChangesHash((s) => {
+      s.globalWarmingCounter += 1;
+    });
+    assertMutationChangesHash((s) => {
+      s.globalWarmingEvents += 1;
+    });
+    assertMutationChangesHash((s) => {
+      s.nuclearWinterCounter += 1;
+    });
+    assertMutationChangesHash((s) => {
+      s.nuclearWinterEvents += 1;
+    });
+    assertMutationChangesHash((s) => {
+      s.builtWonders.set("pyramids", { cityId: 1, ownerId: 1 });
+    });
+    assertMutationChangesHash((s) => {
+      s.destroyedWonders.add("pyramids");
+    });
+    assertMutationChangesHash((s) => {
+      s.diplomacy.set("1:2", { state: "war", turnsLeft: 0 });
+    });
+    assertMutationChangesHash((s) => {
+      s.treaties.set(1, {
+        id: 1,
+        fromPlayerId: 1,
+        toPlayerId: 2,
+        clauses: [{ kind: "peace" }],
+        createdTurn: 1,
+      });
+    });
+    assertMutationChangesHash((s) => {
+      s.turnHistory.push({ turn: 99, players: [] });
+    });
+
+    // TileState persistent fields
+    assertMutationChangesHash((s) => {
+      s.tiles[0]!.terrain = s.tiles[0]!.terrain === "ocean" ? "grassland" : "ocean";
+    });
+    assertMutationChangesHash((s) => {
+      s.tiles[0]!.resource = s.tiles[0]!.resource === "wheat" ? "gold" : "wheat";
+    });
+    assertMutationChangesHash((s) => {
+      s.tiles[0]!.extras.add("road");
+    });
+    assertMutationChangesHash((s) => {
+      s.tiles[0]!.ownerId = 1;
+    });
+    assertMutationChangesHash((s) => {
+      s.tiles[0]!.fortressOwnerId = 1;
+    });
+    assertMutationChangesHash((s) => {
+      s.tiles[0]!.continentId += 1;
+    });
+    assertMutationChangesHash((s) => {
+      s.tiles[0]!.campNextSpawnTurn = 12;
+    });
+
+    // PlayerState persistent fields (name, isBot, turnReady, derived vision intentionally excluded)
+    assertMutationChangesHash((s) => {
+      s.players.get(1)!.alive = false;
+    });
+    assertMutationChangesHash((s) => {
+      s.players.get(1)!.gold += 1;
+    });
+    assertMutationChangesHash((s) => {
+      s.players.get(1)!.culture += 1;
+    });
+    assertMutationChangesHash((s) => {
+      s.players.get(1)!.government = "monarchy";
+    });
+    assertMutationChangesHash((s) => {
+      s.players.get(1)!.targetGovernment = "republic";
+    });
+    assertMutationChangesHash((s) => {
+      s.players.get(1)!.anarchyTurnsLeft += 1;
+    });
+    assertMutationChangesHash((s) => {
+      s.players.get(1)!.taxRate += 10;
+    });
+    assertMutationChangesHash((s) => {
+      s.players.get(1)!.currentResearch = "alphabet";
+    });
+    assertMutationChangesHash((s) => {
+      s.players.get(1)!.researchGoal = "writing";
+    });
+    assertMutationChangesHash((s) => {
+      s.players.get(1)!.researchBulbs += 1;
+    });
+    assertMutationChangesHash((s) => {
       s.players.get(1)!.cityNameCounter += 1;
+    });
+    assertMutationChangesHash((s) => {
+      s.players.get(1)!.knownTechs.add("masonry");
+    });
+    assertMutationChangesHash((s) => {
+      s.players.get(1)!.embassies.add(2);
+    });
+    assertMutationChangesHash((s) => {
+      s.players.get(1)!.sharedVisionTo.add(2);
+    });
+    assertMutationChangesHash((s) => {
+      s.players.get(1)!.spaceship.structurals += 1;
+    });
+
+    // UnitState persistent fields
+    assertMutationChangesHash((s) => {
+      const u = [...s.units.values()][0]!;
+      u.hp -= 1;
+    });
+    assertMutationChangesHash((s) => {
+      const u = [...s.units.values()][0]!;
+      u.movesLeft += 1;
+    });
+    assertMutationChangesHash((s) => {
+      const u = [...s.units.values()][0]!;
+      u.veteranLevel += 1;
+    });
+    assertMutationChangesHash((s) => {
+      const u = [...s.units.values()][0]!;
+      u.fortified = !u.fortified;
     });
     assertMutationChangesHash((s) => {
       const u = [...s.units.values()][0]!;
@@ -161,8 +315,36 @@ describe("Pre-1.0 Codebase Compliance & Performance Guardrails", () => {
       const u = [...s.units.values()][0]!;
       u.homeCityId = 999;
     });
+    assertMutationChangesHash((s) => {
+      const u = [...s.units.values()][0]!;
+      u.fuelLeft = 2;
+    });
+    assertMutationChangesHash((s) => {
+      const u = [...s.units.values()][0]!;
+      u.transportId = 55;
+    });
+    assertMutationChangesHash((s) => {
+      const u = [...s.units.values()][0]!;
+      u.cargoIds = [99];
+    });
+    assertMutationChangesHash((s) => {
+      const u = [...s.units.values()][0]!;
+      u.paradroppedThisTurn = true;
+    });
+    assertMutationChangesHash((s) => {
+      const u = [...s.units.values()][0]!;
+      u.isCampGarrison = true;
+    });
+    assertMutationChangesHash((s) => {
+      const u = [...s.units.values()][0]!;
+      u.workerTask = { kind: "road", turnsRemaining: 2 };
+    });
+    assertMutationChangesHash((s) => {
+      const u = [...s.units.values()][0]!;
+      u.standingOrder = { path: [{ col: 0, row: 0 }] };
+    });
 
-    // Found a city and test city-level persistent fields
+    // Found a city and test CityState persistent fields
     const withCity = makeState();
     const p1Settler = [...withCity.units.values()].find((u) => u.ownerId === 1 && u.type === "settlers")!;
     resolveTurn(
@@ -174,13 +356,99 @@ describe("Pre-1.0 Codebase Compliance & Performance Guardrails", () => {
     );
     const cityHash = hashGameState(withCity);
     const city = [...withCity.cities.values()][0]!;
-
-    city.manualWorkers = !city.manualWorkers;
-    expect(hashGameState(withCity)).not.toBe(cityHash);
-    city.manualWorkers = !city.manualWorkers;
-
-    city.workedTileIndices.push(0);
-    expect(hashGameState(withCity)).not.toBe(cityHash);
+    const checkCityMutation = (fn: () => void, revert: () => void) => {
+      fn();
+      expect(hashGameState(withCity)).not.toBe(cityHash);
+      revert();
+    };
+    checkCityMutation(
+      () => {
+        city.size += 1;
+      },
+      () => {
+        city.size -= 1;
+      },
+    );
+    checkCityMutation(
+      () => {
+        city.foodStock += 1;
+      },
+      () => {
+        city.foodStock -= 1;
+      },
+    );
+    checkCityMutation(
+      () => {
+        city.shieldStock += 1;
+      },
+      () => {
+        city.shieldStock -= 1;
+      },
+    );
+    checkCityMutation(
+      () => {
+        city.culture += 1;
+      },
+      () => {
+        city.culture -= 1;
+      },
+    );
+    checkCityMutation(
+      () => {
+        city.manualWorkers = !city.manualWorkers;
+      },
+      () => {
+        city.manualWorkers = !city.manualWorkers;
+      },
+    );
+    checkCityMutation(
+      () => {
+        city.workedTileIndices.push(0);
+      },
+      () => {
+        city.workedTileIndices.pop();
+      },
+    );
+    checkCityMutation(
+      () => {
+        city.governorFocus = "science";
+      },
+      () => {
+        city.governorFocus = "balanced";
+      },
+    );
+    checkCityMutation(
+      () => {
+        city.buildings.add("granary");
+      },
+      () => {
+        city.buildings.delete("granary");
+      },
+    );
+    checkCityMutation(
+      () => {
+        city.boughtThisTurn = true;
+      },
+      () => {
+        city.boughtThisTurn = false;
+      },
+    );
+    checkCityMutation(
+      () => {
+        city.stealCount = 1;
+      },
+      () => {
+        city.stealCount = 0;
+      },
+    );
+    checkCityMutation(
+      () => {
+        city.cultureTargetTileIdx = 3;
+      },
+      () => {
+        city.cultureTargetTileIdx = null;
+      },
+    );
   });
 
   it("prevents fog-of-war event leaks for enemy production_completed and destroyed cities", () => {
@@ -315,31 +583,216 @@ describe("Pre-1.0 Codebase Compliance & Performance Guardrails", () => {
     expect(longChat?.type === "chat" && longChat.text.length).toBe(500);
   });
 
-  it("runs a 40-turn 4-bot StrategicAgent simulation deterministically within performance budget", () => {
-    const runSim = (): { hash: string; elapsedMs: number } => {
-      const t0 = performance.now();
-      const state = createGameState(
-        { seed: 42, width: 32, height: 22, wrapX: true, wrapY: false, turnMode: "wego", maxTurns: 60 },
-        [1, 2, 3, 4].map((id) => ({ id, name: `Bot ${id}`, isBot: true })),
+  it("covers every GameEvent discriminant in GameRoom.isEventVisibleTo() without fog leaks", () => {
+    const config: GameConfig = {
+      seed: 12,
+      width: 24,
+      height: 16,
+      wrapX: true,
+      wrapY: false,
+      turnMode: "wego",
+      maxTurns: 40,
+    };
+    const state = createGameState(config, [
+      { id: 1, name: "P1", isBot: false },
+      { id: 2, name: "P2", isBot: false },
+    ]);
+    const p1Settler = [...state.units.values()].find((u) => u.ownerId === 1 && u.type === "settlers")!;
+    resolveTurn(
+      state,
+      new Map([
+        [1, { version: 1, turn: 1, units: [{ unitId: p1Settler.id, action: { kind: "found_city" } }], cities: [] }],
+        [2, { version: 1, turn: 1, units: [], cities: [] }],
+      ]),
+    );
+    const p1City = [...state.cities.values()].find((c) => c.ownerId === 1)!;
+    const p1Unit = [...state.units.values()].find((u) => u.ownerId === 1)!;
+    // Keep tile (0,0) unseen by Player 2
+    state.players.get(2)!.vision.levels[0] = 0;
+    const unseen = { col: 0, row: 0 };
+
+    const room = new GameRoom({ config, minPlayers: 2, initialState: state });
+    const isVisible = (ev: GameEvent, pid: number): boolean =>
+      (room as unknown as { state: GameState; isEventVisibleTo(e: GameEvent, p: number): boolean }).isEventVisibleTo(
+        ev,
+        pid,
       );
-      const agents = new Map<number, StrategicAgent>();
-      for (const pid of state.playerOrder) agents.set(pid, new StrategicAgent(`Bot ${pid}`));
-      let lastEvents: readonly GameEvent[] = [];
-      for (let t = 0; t < 40 && !state.gameOver; t++) {
-        const orders = new Map();
-        for (const pid of state.playerOrder) {
-          if (!state.players.get(pid)!.alive) continue;
-          orders.set(pid, agents.get(pid)!.decideTurn(buildPlayerView(state, pid), lastEvents));
-        }
-        lastEvents = resolveTurn(state, orders).events;
-      }
-      return { hash: hashGameState(state), elapsedMs: performance.now() - t0 };
+    (room as unknown as { state: GameState }).state = state;
+
+    // Exhaustive map keyed by every GameEvent["type"] (TypeScript enforces completeness at compile time)
+    const sampleEvents: { [K in GameEvent["type"]]: Extract<GameEvent, { type: K }> } = {
+      unit_moved: { type: "unit_moved", unitId: p1Unit.id, from: unseen, to: unseen },
+      combat_resolved: {
+        type: "combat_resolved",
+        attackerId: p1Unit.id,
+        defenderId: 99,
+        attackerWon: true,
+        attackerHpLeft: 8,
+        defenderHpLeft: 0,
+        coord: unseen,
+      },
+      tile_bombarded: { type: "tile_bombarded", attackerId: p1Unit.id, coord: unseen, damagedUnitIds: [] },
+      city_founded: { type: "city_founded", cityId: p1City.id, ownerId: 1, name: "Rome", coord: unseen },
+      city_captured: { type: "city_captured", cityId: p1City.id, oldOwnerId: 1, newOwnerId: 1 },
+      city_grew: { type: "city_grew", cityId: p1City.id, newSize: 2 },
+      city_disorder: { type: "city_disorder", cityId: p1City.id, ownerId: 1 },
+      city_celebrating: { type: "city_celebrating", cityId: p1City.id, ownerId: 1 },
+      production_completed: {
+        type: "production_completed",
+        cityId: p1City.id,
+        target: { kind: "building", id: "granary" },
+      },
+      building_sold: { type: "building_sold", cityId: p1City.id, ownerId: 1, buildingId: "granary", refundGold: 20 },
+      unit_disbanded_upkeep: { type: "unit_disbanded_upkeep", unitId: p1Unit.id, ownerId: 1, reason: "gold" },
+      unit_disbanded: { type: "unit_disbanded", unitId: p1Unit.id, ownerId: 1, unitType: "warriors" },
+      unit_home_changed: { type: "unit_home_changed", unitId: p1Unit.id, ownerId: 1, cityId: p1City.id },
+      government_changed: { type: "government_changed", playerId: 1, government: "monarchy" },
+      first_contact: { type: "first_contact", playerA: 1, playerB: 3 },
+      diplomacy_changed: { type: "diplomacy_changed", playerA: 1, playerB: 3, state: "war" },
+      embassy_established: { type: "embassy_established", viewerId: 1, targetId: 3 },
+      treaty_proposed: { type: "treaty_proposed", treatyId: 1, fromPlayerId: 1, toPlayerId: 3 },
+      treaty_accepted: { type: "treaty_accepted", treatyId: 1, fromPlayerId: 1, toPlayerId: 3 },
+      treaty_rejected: { type: "treaty_rejected", treatyId: 1, fromPlayerId: 1, toPlayerId: 3 },
+      trade_route_established: {
+        type: "trade_route_established",
+        cityAId: p1City.id,
+        cityBId: 99,
+        ownerAId: 1,
+        ownerBId: 3,
+        tradePerTurn: 2,
+        oneTimeGold: 20,
+      },
+      trade_route_canceled: { type: "trade_route_canceled", cityAId: p1City.id, cityBId: 99 },
+      tech_researched: { type: "tech_researched", playerId: 1, techId: "alphabet" },
+      tile_improved: { type: "tile_improved", coord: unseen, extra: "road" },
+      terrain_transformed: { type: "terrain_transformed", coord: unseen, newTerrain: "plains" },
+      unit_upgraded: {
+        type: "unit_upgraded",
+        unitId: p1Unit.id,
+        ownerId: 1,
+        fromType: "warriors",
+        toType: "pikemen",
+        costGold: 30,
+      },
+      production_bought: {
+        type: "production_bought",
+        cityId: p1City.id,
+        ownerId: 1,
+        target: { kind: "building", id: "granary" },
+        costGold: 60,
+      },
+      wonder_built: { type: "wonder_built", buildingId: "pyramids", cityId: p1City.id, ownerId: 1 },
+      wonder_race_lost: {
+        type: "wonder_race_lost",
+        buildingId: "pyramids",
+        cityId: p1City.id,
+        ownerId: 1,
+        newProduction: { kind: "building", id: "granary" },
+      },
+      unit_loaded: { type: "unit_loaded", unitId: p1Unit.id, transportId: 99 },
+      unit_unloaded: { type: "unit_unloaded", unitId: p1Unit.id, transportId: 99, to: unseen },
+      unit_paradropped: { type: "unit_paradropped", unitId: p1Unit.id, from: unseen, to: unseen },
+      unit_crashed_fuel: { type: "unit_crashed_fuel", unitId: p1Unit.id, ownerId: 1, coord: unseen },
+      nuke_detonated: {
+        type: "nuke_detonated",
+        attackerId: 1,
+        coord: unseen,
+        interceptedBySdi: false,
+        destroyedUnitIds: [],
+      },
+      spy_action: {
+        type: "spy_action",
+        actorPlayerId: 1,
+        targetPlayerId: 3,
+        action: "steal_tech",
+        success: true,
+        detail: "ok",
+        coord: unseen,
+      },
+      city_investigated: {
+        type: "city_investigated",
+        viewerId: 1,
+        report: {
+          cityId: p1City.id,
+          name: "Rome",
+          ownerId: 3,
+          col: 0,
+          row: 0,
+          size: 2,
+          foodStock: 0,
+          shieldStock: 0,
+          production: { kind: "unit", id: "warriors" },
+          buildings: [],
+          garrisonCount: 0,
+          summary: {
+            foodOutput: 2,
+            foodSurplus: 0,
+            shieldOutput: 1,
+            wasteFood: 0,
+            wasteShields: 0,
+            shieldSurplus: 1,
+            tradeOutput: 1,
+            tradeRouteBonus: 0,
+            corruptionTrade: 0,
+            netTrade: 1,
+            goldOutput: 1,
+            luxuryOutput: 0,
+            scienceOutput: 0,
+            tithesGold: 0,
+            buildingUpkeep: 0,
+            unitGoldUpkeep: 0,
+            unitShieldUpkeep: 0,
+            unitFoodUpkeep: 0,
+            culturePerTurn: 0,
+            happyCitizens: 0,
+            contentCitizens: 2,
+            unhappyCitizens: 0,
+            empireSizeUnhappy: 0,
+            warWearinessUnhappy: 0,
+            martialLawPacified: 0,
+            celebrating: false,
+            inDisorder: false,
+            pollution: 0,
+          },
+        },
+      },
+      spaceship_part_built: { type: "spaceship_part_built", playerId: 1, cityId: p1City.id, part: "structural" },
+      spaceship_launched: { type: "spaceship_launched", playerId: 1, launchTurn: 1, arrivalTurn: 10, successPct: 100 },
+      spaceship_destroyed: { type: "spaceship_destroyed", playerId: 1, reason: "capital_lost" },
+      tile_polluted: { type: "tile_polluted", coord: unseen, extra: "pollution" },
+      global_warming: { type: "global_warming", changedTiles: 1, eventCount: 1 },
+      nuclear_winter: { type: "nuclear_winter", changedTiles: 1, eventCount: 1 },
+      barbarian_camp_spawned: { type: "barbarian_camp_spawned", coord: unseen },
+      barbarian_camp_cleared: { type: "barbarian_camp_cleared", playerId: 1, gold: 50, coord: unseen },
+      tile_pillaged: { type: "tile_pillaged", coord: unseen, extra: "road", pillagerId: 1 },
+      barbarian_uprising: { type: "barbarian_uprising", coord: unseen, count: 2, isSea: false },
+      barbarian_ransom: { type: "barbarian_ransom", playerId: 1, gold: 50, coord: unseen },
+      player_eliminated: { type: "player_eliminated", playerId: 1 },
+      turn_started: { type: "turn_started", turn: 1 },
+      game_over: { type: "game_over", winnerId: 1, winnerIds: [1], victoryType: "conquest" },
     };
 
-    const a = runSim();
-    const b = runSim();
-    expect(a.hash).toBe(b.hash);
-    // Generous CI-safe latency guard (typically < 800ms on dev hardware)
-    expect(a.elapsedMs).toBeLessThan(8000);
+    const globalEvents = new Set<GameEvent["type"]>([
+      "turn_started",
+      "game_over",
+      "player_eliminated",
+      "wonder_built",
+      "spaceship_launched",
+      "spaceship_destroyed",
+      "global_warming",
+      "nuclear_winter",
+      "nuke_detonated",
+    ]);
+
+    for (const [evType, ev] of Object.entries(sampleEvents) as [GameEvent["type"], GameEvent][]) {
+      const p2Sees = isVisible(ev, 2);
+      expect(typeof p2Sees).toBe("boolean");
+      if (globalEvents.has(evType)) {
+        expect(p2Sees).toBe(true);
+      } else {
+        // Player 2 has no vision on unseen tiles and is not a participant in P1/P3 events
+        expect(p2Sees).toBe(false);
+      }
+    }
   });
 });

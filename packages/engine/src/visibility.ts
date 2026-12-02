@@ -1,29 +1,23 @@
 import {
   axialToOffset,
+  type HexCoord,
   hexDistance,
   hexSpiral,
   hexToIndex,
   isAirClass,
+  type MapTopology,
   offsetToAxial,
+  type TerrainId,
   UNIT_TYPES,
   wrapCoord,
-  type HexCoord,
-  type MapTopology,
-  type TerrainId,
 } from "@metis/shared";
 import { computeDemographics, computeObserverTelemetry, projectTurnHistoryForPlayer } from "./analytics";
 import { getCultureExpandableTileIndices, getCultureTileThreshold, getNextCultureTileCost } from "./borders";
 import { evaluateCity, getWorkableTileIndices } from "./city";
 import { areAllied, computeDiplomaticAttitude, getDiplomaticRelation, hasEmbassy, hasSharedVision } from "./diplomacy";
 import {
-  buildSpaceshipView,
-  computePlayerScore,
-  getClimateThreshold,
-} from "./world-systems";
-import { isManhattanProjectBuilt } from "./wonders";
-import {
-  compareAscii,
   type CityView,
+  compareAscii,
   type DiplomaticPlayerView,
   type GameState,
   type PlayerPublicInfo,
@@ -35,22 +29,16 @@ import {
   type UnitView,
   type VisibilityLevel,
 } from "./state";
+import { isManhattanProjectBuilt } from "./wonders";
+import { buildSpaceshipView, computePlayerScore, getClimateThreshold } from "./world-systems";
 
 export const VIS_UNKNOWN = 0;
 export const VIS_FOGGED = 1;
 export const VIS_VISIBLE = 2;
 
-export const LOS_BLOCKING_TERRAINS: ReadonlySet<TerrainId> = new Set([
-  "forest",
-  "jungle",
-  "hills",
-  "mountains",
-]);
+export const LOS_BLOCKING_TERRAINS: ReadonlySet<TerrainId> = new Set(["forest", "jungle", "hills", "mountains"]);
 
-export const ELEVATED_VISION_TERRAINS: ReadonlySet<TerrainId> = new Set([
-  "hills",
-  "mountains",
-]);
+export const ELEVATED_VISION_TERRAINS: ReadonlySet<TerrainId> = new Set(["hills", "mountains"]);
 
 function roundCubeToOffset(fq: number, fr: number, fs: number): HexCoord {
   let q = Math.round(fq);
@@ -205,8 +193,7 @@ export function recomputePlayerVision(state: GameState, playerId: number): void 
       const def = UNIT_TYPES[unit.type];
       const originTile = state.tiles[hexToIndex(unit, state.topology)];
       const ignoreBlocking =
-        isAirClass(def.unitClass) ||
-        (originTile !== undefined && ELEVATED_VISION_TERRAINS.has(originTile.terrain));
+        isAirClass(def.unitClass) || (originTile !== undefined && ELEVATED_VISION_TERRAINS.has(originTile.terrain));
       reveal(unit.col, unit.row, def.visionRadius, ignoreBlocking);
     }
   }
@@ -220,7 +207,11 @@ export function recomputePlayerVision(state: GameState, playerId: number): void 
 
   // Owned Buoys & Airbases provide radius-2 vision
   for (const tile of state.tiles) {
-    if ((tile.extras.has("buoy") || tile.extras.has("airbase")) && tile.fortressOwnerId !== null && visionProviders.has(tile.fortressOwnerId)) {
+    if (
+      (tile.extras.has("buoy") || tile.extras.has("airbase")) &&
+      tile.fortressOwnerId !== null &&
+      visionProviders.has(tile.fortressOwnerId)
+    ) {
       reveal(tile.col, tile.row, 2, true);
     }
   }
@@ -546,9 +537,7 @@ export function buildPlayerView(state: GameState, playerId: number): PlayerView 
  */
 export function buildObserverView(state: GameState, focusPlayerId?: number, combinedFog = false): PlayerView {
   const focusId =
-    focusPlayerId !== undefined && state.players.has(focusPlayerId)
-      ? focusPlayerId
-      : (state.playerOrder[0] ?? 1);
+    focusPlayerId !== undefined && state.players.has(focusPlayerId) ? focusPlayerId : (state.playerOrder[0] ?? 1);
   const base = buildPlayerView(state, focusId);
 
   let combinedLevels: Uint8Array | null = null;

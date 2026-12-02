@@ -4,10 +4,11 @@ import { createEmptyTurnOrders, hashGameState, OrderDraft } from "@metis/engine"
 import {
   AgentClient,
   createMemoryTransportPair,
-  PROTOCOL_VERSION,
-  WebSocketClientTransport,
+  flushMemoryTransports,
   type PlayerAgent,
+  PROTOCOL_VERSION,
   type ServerMessage,
+  WebSocketClientTransport,
 } from "@metis/protocol";
 import { GameRoom, startWebSocketServer } from "@metis/server";
 
@@ -34,7 +35,7 @@ describe("server & bot WeGo integration", () => {
   });
 
   it("supports draft overwrite, uncommit, and simultaneous resolution once all players commit", async () => {
-    const flush = () => new Promise<void>((r) => setTimeout(r, 5));
+    const flush = () => flushMemoryTransports();
     const room = new GameRoom({
       minPlayers: 2,
       config: {

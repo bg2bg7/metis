@@ -144,13 +144,7 @@ export function recomputeBorders(state: GameState): void {
   const bestScore = new Float64Array(n);
   const bestSourceId = new Int32Array(n).fill(0x7fffffff);
 
-  const claim = (
-    idx: number,
-    ownerId: number,
-    priority: number,
-    score: number,
-    sourceId: number,
-  ) => {
+  const claim = (idx: number, ownerId: number, priority: number, score: number, sourceId: number) => {
     const curOwner = bestOwner[idx];
     if (curOwner === null) {
       bestOwner[idx] = ownerId;
@@ -181,7 +175,7 @@ export function recomputeBorders(state: GameState): void {
   const cities = [...state.cities.values()].sort((a, b) => a.id - b.id);
   for (const city of cities) {
     const owner = state.players.get(city.ownerId);
-    if (!owner || !owner.alive) continue;
+    if (!owner?.alive) continue;
 
     const strength = getCityBorderStrength(city);
     // City center + immediate ring are permanently claimed; outer tiles only via culture.
@@ -207,7 +201,7 @@ export function recomputeBorders(state: GameState): void {
     const tile = state.tiles[tileIdx]!;
     if (!tile.extras.has("fortress") || tile.fortressOwnerId === null) continue;
     const owner = state.players.get(tile.fortressOwnerId);
-    if (!owner || !owner.alive) continue;
+    if (!owner?.alive) continue;
 
     for (const hex of hexSpiral(tile, FORTRESS_BORDER_RADIUS, state.topology)) {
       const idx = hexToIndex(hex, state.topology);

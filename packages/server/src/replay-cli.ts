@@ -44,7 +44,9 @@ function main(): void {
     const session = new ReplaySession(log);
     session.jumpToStep(targetStep);
     inspectState = session.getState();
-    console.log(`\n--- Snapshot at Step ${targetStep} (Turn ${inspectState.turn}, hash=${session.getActualHash()}) ---`);
+    console.log(
+      `\n--- Snapshot at Step ${targetStep} (Turn ${inspectState.turn}, hash=${session.getActualHash()}) ---`,
+    );
   } else {
     console.log(`\n--- Final Standings (Turn ${inspectState.turn}) ---`);
   }

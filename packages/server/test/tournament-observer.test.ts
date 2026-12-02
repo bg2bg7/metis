@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createEmptyTurnOrders, parseReplayLog, verifyReplayLog, type GameConfig } from "@metis/engine";
+import { createEmptyTurnOrders, type GameConfig, parseReplayLog, verifyReplayLog } from "@metis/engine";
 import { createMemoryTransportPair, ManualAgentClient, type PlayerAgent } from "@metis/protocol";
 import { GameRoom, type ObserverUpdate } from "../src/room";
 

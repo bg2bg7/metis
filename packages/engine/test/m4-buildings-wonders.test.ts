@@ -10,9 +10,9 @@ import {
   execSetCityProduction,
   execStartRevolution,
   execUpgradeUnit,
+  type GameState,
   hashGameState,
   resolveTurn,
-  type GameState,
   type UnitState,
 } from "../src";
 
@@ -314,7 +314,16 @@ describe("Milestone 4 Buildings, Wonders, Rush-Buying & Unit Upgrades", () => {
 
   test("pivots losing cities in a Great Wonder race to another Great Wonder (preserving shields) and emits wonder_race_lost", () => {
     const state = createGameState(
-      { seed: 404, width: 12, height: 10, wrapX: true, wrapY: false, turnMode: "wego", maxTurns: 100, barbarians: false },
+      {
+        seed: 404,
+        width: 12,
+        height: 10,
+        wrapX: true,
+        wrapY: false,
+        turnMode: "wego",
+        maxTurns: 100,
+        barbarians: false,
+      },
       [
         { id: 1, name: "P1", isBot: false },
         { id: 2, name: "P2", isBot: false },
@@ -350,6 +359,8 @@ describe("Milestone 4 Buildings, Wonders, Rush-Buying & Unit Upgrades", () => {
     // P2 pivots to Hanging Gardens (still a Great Wonder!), keeps 100% shields, and receives wonder_race_lost
     expect(c2.production).toEqual({ kind: "building", id: "hanging_gardens" });
     expect(c2.shieldStock).toBeGreaterThanOrEqual(120);
-    expect(res.events.some((e) => e.type === "wonder_race_lost" && e.cityId === c2.id && e.buildingId === "pyramids")).toBe(true);
+    expect(
+      res.events.some((e) => e.type === "wonder_race_lost" && e.cityId === c2.id && e.buildingId === "pyramids"),
+    ).toBe(true);
   });
 });

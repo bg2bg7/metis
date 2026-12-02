@@ -1,13 +1,10 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import {
-  DEFAULT_MAPGEN_PARAMS,
-  resolveMapScriptId,
-} from "@metis/shared";
 import { StrategicBot } from "@metis/bot";
 import { parseReplayLog } from "@metis/engine";
-import { createMemoryTransportPair, WebSocketClientTransport, type ClientTransport } from "@metis/protocol";
-import { GameRoom, loadRoomFromSaveFile, startWebSocketServer, type MetisWsServer } from "@metis/server";
+import { type ClientTransport, createMemoryTransportPair, WebSocketClientTransport } from "@metis/protocol";
+import { GameRoom, loadRoomFromSaveFile, type MetisWsServer, startWebSocketServer } from "@metis/server";
+import { DEFAULT_MAPGEN_PARAMS, resolveMapScriptId } from "@metis/shared";
 import { HexemplioAtlas } from "./atlas";
 import { AudioManager } from "./audio";
 import { CivilopediaState } from "./civilopedia-modal";
@@ -16,14 +13,14 @@ import { ClientController, type ClientOptions } from "./client-state";
 import { Camera } from "./hex-projection";
 import { InputHandler } from "./input";
 import { LobbyController, type LobbyLaunchAction } from "./lobby-screen";
-import { WorldGenController } from "./worldgen-screen";
 import { defaultSaveDir, fontPath, resourceRoot, userDataDir } from "./platform";
 import { ClientRenderer } from "./renderer";
 import { ReplayViewerController } from "./replay-viewer";
 import { SDLK_F11, Sdl3Context, type SdlEvent } from "./sdl3";
 import { runSelfTest } from "./selftest";
-import { TournamentController, type TournamentConfig } from "./tournament-mode";
+import { type TournamentConfig, TournamentController } from "./tournament-mode";
 import { METIS_VERSION } from "./version";
+import { WorldGenController } from "./worldgen-screen";
 
 function getArg(name: string, fallback: string): string {
   const idx = process.argv.indexOf(`--${name}`);
@@ -181,7 +178,10 @@ function launchReplay(path: string, camera: Camera): ReplayViewerController {
   const log = parseReplayLog(raw);
   const viewer = new ReplayViewerController(log, basename(path));
   const initialView = viewer.getCurrentView();
-  const focus = initialView.units[0] ?? { col: Math.floor(initialView.topology.width / 2), row: Math.floor(initialView.topology.height / 2) };
+  const focus = initialView.units[0] ?? {
+    col: Math.floor(initialView.topology.width / 2),
+    row: Math.floor(initialView.topology.height / 2),
+  };
   camera.centerOn(focus, initialView.topology);
   console.log(
     `[Metis Replay] Loaded ${path} (${log.turns.length} turns, seed=${log.config.seed}, initialHash=${viewer.session.getActualHash()})`,
@@ -228,16 +228,10 @@ async function main(): Promise<void> {
   const soundsRoot = join(root, "assets", "sounds");
   const clientOptions = loadClientConfig();
   const startFullscreen = !hasFlag("windowed") && clientOptions.fullscreen;
-  const sdl = Sdl3Context.create(
-    `Metis ${METIS_VERSION} — Freeciv civ2civ3`,
-    1280,
-    800,
-    fontPath(),
-    {
-      fullscreen: startFullscreen,
-      uiScale: clientOptions.uiScale,
-    },
-  );
+  const sdl = Sdl3Context.create(`Metis ${METIS_VERSION} — Freeciv civ2civ3`, 1280, 800, fontPath(), {
+    fullscreen: startFullscreen,
+    uiScale: clientOptions.uiScale,
+  });
   const winSize = sdl.getWindowSize();
   const atlas = new HexemplioAtlas(sdl, assetsRoot);
   const audio = AudioManager.create(soundsRoot);
@@ -277,10 +271,7 @@ async function main(): Promise<void> {
     const t = await TournamentController.create(cfg);
     const v = t.getCurrentView();
     camera.zoom = 0.45;
-    camera.centerOn(
-      { col: Math.floor(v.topology.width / 2), row: Math.floor(v.topology.height / 2) },
-      v.topology,
-    );
+    camera.centerOn({ col: Math.floor(v.topology.width / 2), row: Math.floor(v.topology.height / 2) }, v.topology);
     return t;
   };
 
@@ -340,7 +331,10 @@ async function main(): Promise<void> {
     });
     sdl.startTextInput();
   } else if (hasDirectLaunch) {
-    const initialAction: Exclude<LobbyLaunchAction, { readonly kind: "open_replay" } | { readonly kind: "start_tournament" }> = connectUrl
+    const initialAction: Exclude<
+      LobbyLaunchAction,
+      { readonly kind: "open_replay" } | { readonly kind: "start_tournament" }
+    > = connectUrl
       ? { kind: "join_server", playerName, url: connectUrl }
       : {
           kind: "start_local",

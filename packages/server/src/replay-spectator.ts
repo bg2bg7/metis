@@ -1,10 +1,4 @@
-import {
-  buildObserverView,
-  buildPlayerView,
-  ReplaySession,
-  type GameReplayLog,
-  type PlayerView,
-} from "@metis/engine";
+import { buildObserverView, buildPlayerView, type GameReplayLog, type PlayerView, ReplaySession } from "@metis/engine";
 
 export type ReplayPov = "observer" | number;
 

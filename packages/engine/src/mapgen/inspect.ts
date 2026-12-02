@@ -1,10 +1,10 @@
 import {
-  hexToIndex,
-  resolveMapGenParams,
-  TERRAINS,
   type HexCoord,
+  hexToIndex,
   type MapGenParams,
   type MapTopology,
+  resolveMapGenParams,
+  TERRAINS,
   type TerrainId,
 } from "@metis/shared";
 import type { GameConfig, GameState, TileState } from "../state";
@@ -95,9 +95,7 @@ export function analyzeMapTiles(
   const startScoreMin = startScores.length > 0 ? Math.min(...startScores) : 0;
   const startScoreMax = startScores.length > 0 ? Math.max(...startScores) : 0;
   const startScoreMean =
-    startScores.length > 0
-      ? Math.round((startScores.reduce((a, b) => a + b, 0) / startScores.length) * 10) / 10
-      : 0;
+    startScores.length > 0 ? Math.round((startScores.reduce((a, b) => a + b, 0) / startScores.length) * 10) / 10 : 0;
 
   return {
     seed: config.seed,
@@ -112,8 +110,7 @@ export function analyzeMapTiles(
     riverTiles,
     resourceCount,
     continentCount: continentSizes.size,
-    largestContinentSharePct:
-      landTiles > 0 ? Math.round((largestContinent / landTiles) * 1000) / 10 : 0,
+    largestContinentSharePct: landTiles > 0 ? Math.round((largestContinent / landTiles) * 1000) / 10 : 0,
     terrainCounts,
     startScores,
     startScoreMin,
@@ -142,10 +139,7 @@ const TERRAIN_GLYPH: Record<TerrainId, { char: string; ansi: string; rgb: [numbe
 
 const ANSI_RESET = "\x1b[0m";
 
-export function renderMapAscii(
-  state: GameState,
-  options: { readonly color?: boolean } = {},
-): string {
+export function renderMapAscii(state: GameState, options: { readonly color?: boolean } = {}): string {
   const color = options.color ?? true;
   const { width, height } = state.topology;
 

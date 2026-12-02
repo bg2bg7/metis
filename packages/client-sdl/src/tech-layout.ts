@@ -1,10 +1,4 @@
-import {
-  ALL_TECH_IDS,
-  getDirectTechPrereqs,
-  getTechDepth,
-  TECHS,
-  type TechId,
-} from "@metis/shared";
+import { ALL_TECH_IDS, getDirectTechPrereqs, getTechDepth, TECHS, type TechId } from "@metis/shared";
 
 export const TECH_NODE_W = 148;
 export const TECH_NODE_H = 42;

@@ -1,9 +1,9 @@
 import type { MapGenParams, MapScriptId, MapTopology, SeededRng } from "@metis/shared";
-import { pangaeaScript } from "./pangaea";
-import { lakesScript } from "./lakes";
-import { continentsScript } from "./continents";
 import { archipelagoScript } from "./archipelago";
+import { continentsScript } from "./continents";
 import { fractalScript } from "./fractal";
+import { lakesScript } from "./lakes";
+import { pangaeaScript } from "./pangaea";
 
 export interface MapScriptContext {
   readonly topology: MapTopology;

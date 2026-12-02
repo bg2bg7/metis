@@ -1,8 +1,9 @@
+import { timingSafeEqual } from "node:crypto";
 import {
-  parseClientMessage,
   type ClientMessage,
   type CloseHandler,
   type MessageHandler,
+  parseClientMessage,
   type ServerClientConnection,
   type ServerMessage,
 } from "@metis/protocol";
@@ -15,6 +16,13 @@ interface WsData {
   onClose: CloseHandler | null;
 }
 
+export interface WsServerOptions {
+  /** Bearer token required for admin HTTP endpoints (`POST /save`, `POST /load`, mid-game `GET /replay`). */
+  readonly adminToken?: string;
+  /** Maximum HTTP request body size in bytes for `POST /load` (defaults to 16 MiB). */
+  readonly maxHttpBodyBytes?: number;
+}
+
 export interface MetisWsServer {
   readonly port: number;
   readonly url: string;
@@ -23,8 +31,41 @@ export interface MetisWsServer {
   stop(): void;
 }
 
-export function startWebSocketServer(port: number, roomOptions: RoomOptions): MetisWsServer {
+const DEFAULT_MAX_HTTP_BODY_BYTES = 16 * 1024 * 1024;
+
+function isValidBearerToken(authHeader: string | null, expectedToken: string): boolean {
+  if (!authHeader?.startsWith("Bearer ")) return false;
+  const provided = authHeader.slice("Bearer ".length);
+  const a = Buffer.from(provided, "utf8");
+  const b = Buffer.from(expectedToken, "utf8");
+  if (a.length !== b.length) return false;
+  return timingSafeEqual(a, b);
+}
+
+function authorizeAdminRequest(req: Request, adminToken: string | undefined): Response | null {
+  if (!adminToken) {
+    return Response.json(
+      { ok: false, error: "Admin HTTP endpoints are disabled (no admin token configured)" },
+      { status: 403 },
+    );
+  }
+  if (!isValidBearerToken(req.headers.get("authorization"), adminToken)) {
+    return Response.json(
+      { ok: false, error: "Unauthorized" },
+      { status: 401, headers: { "www-authenticate": 'Bearer realm="metis-admin"' } },
+    );
+  }
+  return null;
+}
+
+export function startWebSocketServer(
+  port: number,
+  roomOptions: RoomOptions,
+  serverOptions: WsServerOptions = {},
+): MetisWsServer {
   const room = new GameRoom(roomOptions);
+  const adminToken = serverOptions.adminToken?.trim() || undefined;
+  const maxHttpBodyBytes = serverOptions.maxHttpBodyBytes ?? DEFAULT_MAX_HTTP_BODY_BYTES;
   let nextConnId = 1;
 
   const server = Bun.serve<WsData>({
@@ -43,6 +84,8 @@ export function startWebSocketServer(port: number, roomOptions: RoomOptions): Me
       }
 
       if (url.pathname === "/save" && req.method === "POST") {
+        const authErr = authorizeAdminRequest(req, adminToken);
+        if (authErr) return authErr;
         if (!room.isStarted()) {
           return Response.json({ ok: false, error: "Game has not started" }, { status: 409 });
         }
@@ -58,27 +101,45 @@ export function startWebSocketServer(port: number, roomOptions: RoomOptions): Me
             headers: { "content-type": "application/json" },
           });
         } catch (err) {
-          return Response.json(
-            { ok: false, error: err instanceof Error ? err.message : String(err) },
-            { status: 500 },
-          );
+          return Response.json({ ok: false, error: err instanceof Error ? err.message : String(err) }, { status: 500 });
         }
       }
 
       if (url.pathname === "/load" && req.method === "POST") {
+        const authErr = authorizeAdminRequest(req, adminToken);
+        if (authErr) return authErr;
+        const contentLengthHeader = req.headers.get("content-length");
+        if (contentLengthHeader !== null) {
+          const declaredLen = Number(contentLengthHeader);
+          if (Number.isFinite(declaredLen) && declaredLen > maxHttpBodyBytes) {
+            return Response.json(
+              { ok: false, error: `Request body exceeds ${maxHttpBodyBytes} byte limit` },
+              { status: 413 },
+            );
+          }
+        }
         try {
-          const body = await req.json();
+          const buf = await req.arrayBuffer();
+          if (buf.byteLength > maxHttpBodyBytes) {
+            return Response.json(
+              { ok: false, error: `Request body exceeds ${maxHttpBodyBytes} byte limit` },
+              { status: 413 },
+            );
+          }
+          const body: unknown = JSON.parse(new TextDecoder().decode(buf));
           const loaded = room.loadSaveSnapshot(body);
           return Response.json({ ok: true, ...loaded }, { status: 200 });
         } catch (err) {
-          return Response.json(
-            { ok: false, error: err instanceof Error ? err.message : String(err) },
-            { status: 400 },
-          );
+          return Response.json({ ok: false, error: err instanceof Error ? err.message : String(err) }, { status: 400 });
         }
       }
 
       if (url.pathname === "/replay" && req.method === "GET") {
+        const isGameOver = room.getState()?.gameOver === true;
+        if (!isGameOver) {
+          const authErr = authorizeAdminRequest(req, adminToken);
+          if (authErr) return authErr;
+        }
         const replay = room.exportReplayLog();
         if (!replay) {
           return Response.json({ ok: false, error: "No replay log available" }, { status: 404 });
@@ -86,10 +147,7 @@ export function startWebSocketServer(port: number, roomOptions: RoomOptions): Me
         return Response.json(replay, { status: 200 });
       }
 
-      return new Response(
-        "Metis Game Server (WS: /ws | HTTP: POST /save, POST /load, GET /replay)",
-        { status: 200 },
-      );
+      return new Response("Metis Game Server (WS: /ws | HTTP: POST /save, POST /load, GET /replay)", { status: 200 });
     },
     websocket: {
       open(ws: ServerWebSocket<WsData>) {

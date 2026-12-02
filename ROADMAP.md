@@ -119,7 +119,9 @@ The binaries are **unsigned**. Windows SmartScreen shows *"Windows protected you
 
 ---
 
-## v0.3-alpha — Hardening, Tooling & CI `[PLANNED]`
+## v0.3-alpha — Hardening, Tooling & CI `[COMPLETE]`
+
+**Status:** complete (2026-12-02). Not yet packaged as a release; `METIS_VERSION` remains `0.1.0-alpha`.
 
 **Goal:** close security/validation exploits, eliminate test flakiness, and establish automated CI/linting guardrails before major refactors.
 

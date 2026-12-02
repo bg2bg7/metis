@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+import { spawnSync } from "node:child_process";
 /**
  * Builds the v0.1 alpha release folders and archives:
  *
@@ -12,7 +13,6 @@
  * Run from anywhere: `bun run package` (root script).
  */
 import { createHash } from "node:crypto";
-import { spawnSync } from "node:child_process";
 import {
   chmodSync,
   copyFileSync,
@@ -25,7 +25,8 @@ import {
   writeFileSync,
 } from "node:fs";
 import { basename, join, resolve } from "node:path";
-import { METIS_VERSION } from "../src/version";
+import { METIS_VERSION, toWindowsPeVersion } from "../src/version";
+import sdl3Versions from "./sdl3-versions.json";
 
 const REPO_ROOT = resolve(import.meta.dir, "..", "..", "..");
 const DIST = join(REPO_ROOT, "dist");
@@ -71,7 +72,6 @@ function runVisible(cmd: string, args: readonly string[], cwd = REPO_ROOT): void
   if (result.error) fail(`${cmd} failed to start: ${result.error.message}`);
   if (result.status !== 0) fail(`${cmd} ${args.join(" ")} exited ${result.status}`);
 }
-
 
 function sha256(path: string): string {
   return createHash("sha256").update(readFileSync(path)).digest("hex");
@@ -128,36 +128,13 @@ interface WindowsAsset {
   readonly dlls: readonly string[];
 }
 
-const WINDOWS_ASSETS: readonly WindowsAsset[] = [
-  {
-    repo: "SDL",
-    tag: "release-3.4.20",
-    file: "SDL3-3.4.20-win32-x64.zip",
-    sha256: "368bed8b24e44ad9ea372990814f2343fcfb9e468abb7f8f4a3bc146c7304752",
-    dlls: ["SDL3.dll"],
-  },
-  {
-    repo: "SDL_image",
-    tag: "release-3.4.8",
-    file: "SDL3_image-3.4.8-win32-x64.zip",
-    sha256: "16cd6e16c0e88ad55d63fd27921811aea5c1e9d10a5607fa588f48bd4f03a754",
-    dlls: ["SDL3_image.dll", "optional/libpng16-16.dll"],
-  },
-  {
-    repo: "SDL_ttf",
-    tag: "release-3.2.2",
-    file: "SDL3_ttf-3.2.2-win32-x64.zip",
-    sha256: "13455007029cf487c5aacaa6ff84406be78ffdbed08f933aba3668680ff245f8",
-    dlls: ["SDL3_ttf.dll"],
-  },
-  {
-    repo: "SDL_mixer",
-    tag: "release-3.2.4",
-    file: "SDL3_mixer-3.2.4-win32-x64.zip",
-    sha256: "9af526f8defc72ca3b979a6dc4d9e549e5be4dd8db3190cfa8941923a78f73cb",
-    dlls: ["SDL3_mixer.dll"],
-  },
-];
+const WINDOWS_ASSETS: readonly WindowsAsset[] = Object.entries(sdl3Versions).map(([repo, spec]) => ({
+  repo,
+  tag: spec.tag,
+  file: spec.winFile,
+  sha256: spec.winSha256,
+  dlls: spec.winDlls,
+}));
 
 /** Downloads, verifies and extracts each Windows archive; returns the extraction roots. */
 function ensureWindowsAssets(): Map<string, string> {
@@ -286,7 +263,7 @@ function stageWindows(windowsRoots: Map<string, string>): void {
           "--windows-title",
           "Metis",
           "--windows-version",
-          "0.1.0.0",
+          toWindowsPeVersion(METIS_VERSION),
           "--windows-description",
           `Metis v${METIS_VERSION}`,
           "--windows-publisher",
@@ -390,12 +367,12 @@ async function main(): Promise<void> {
   copyLicenses(WIN_DIR, windowsRoots);
   verifyLinuxLinking();
 
-  const archives = writeArchives();
   const linuxHash = selfTestLinux();
   const windowsHash = selfTestWindows();
   if (windowsHash !== null && windowsHash !== linuxHash) {
     fail(`selftest hash mismatch: linux=${linuxHash} windows=${windowsHash}`);
   }
+  const archives = writeArchives();
   writeChecksums(archives);
   log("done");
 }

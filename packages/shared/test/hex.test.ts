@@ -5,9 +5,9 @@ import {
   hexNeighbors,
   hexSpiral,
   isInsideHexWorld,
+  type MapTopology,
   offsetToAxial,
   wrapCoord,
-  type MapTopology,
 } from "@metis/shared";
 
 const TOPO: MapTopology = { width: 20, height: 14, wrapX: true, wrapY: false };

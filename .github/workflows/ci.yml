@@ -1,0 +1,55 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    env:
+      SDL_VIDEO_DRIVER: dummy
+      SDL_AUDIODRIVER: dummy
+      SDL_RENDER_DRIVER: software
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.5"
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Lint (Biome)
+        run: bun run lint
+
+      - name: Typecheck
+        run: bun run typecheck
+
+      - name: Cache SDL3 Linux libraries
+        id: sdl-cache
+        uses: actions/cache@v4
+        with:
+          path: dist/sdl-linux
+          key: sdl3-linux-${{ runner.os }}-${{ hashFiles('packages/client-sdl/scripts/sdl3-versions.json', 'packages/client-sdl/scripts/build-sdl-linux.sh') }}
+
+      - name: Build SDL3 Linux libraries
+        if: steps.sdl-cache.outputs.cache-hit != 'true'
+        run: WORK="$PWD" bash packages/client-sdl/scripts/build-sdl-linux.sh
+
+      - name: Run test suite
+        env:
+          LD_LIBRARY_PATH: ${{ github.workspace }}/dist/sdl-linux
+        run: bun test
+
+      - name: Run client headless selftest
+        env:
+          LD_LIBRARY_PATH: ${{ github.workspace }}/dist/sdl-linux
+        run: |
+          OUT="$(bun run client -- --selftest)"
+          echo "$OUT"
+          echo "$OUT" | grep -q "SELFTEST_OK"

@@ -5,10 +5,10 @@ import {
   deserializeGameState,
   evaluateCity,
   execFoundCity,
-  processCityTurn,
-  serializeGameState,
   type GameEvent,
   type GameState,
+  processCityTurn,
+  serializeGameState,
 } from "../src/index";
 
 function createHumanVsBot(seed = 55): GameState {

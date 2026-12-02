@@ -1,7 +1,7 @@
+import { dlopen, FFIType } from "bun:ffi";
 import { describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
-import { dlopen, FFIType } from "bun:ffi";
-import { createMemoryTransportPair } from "@metis/protocol";
+import { createMemoryTransportPair, flushMemoryTransports } from "@metis/protocol";
 import { GameRoom } from "@metis/server";
 import { hexDistance, TERRAINS } from "@metis/shared";
 import { HexemplioAtlas } from "../src/atlas";
@@ -15,10 +15,8 @@ import { computeSettlerSitePreview } from "../src/settler-preview";
 import { drawModalFrame, drawPillBadge, drawTooltipBox, UI_THEME } from "../src/ui-theme";
 import { selectInitialResearch } from "./test-helpers";
 
-async function flushMicrotasks(rounds = 8): Promise<void> {
-  for (let i = 0; i < rounds; i++) {
-    await new Promise((r) => setTimeout(r, 1));
-  }
+async function flushMicrotasks(): Promise<void> {
+  await flushMemoryTransports();
 }
 
 describe("Milestone 16 — Final UI Rework, Settler 19-Tile Preview, Map Markers & SFX", () => {

@@ -1,14 +1,14 @@
+import { dlopen, FFIType } from "bun:ffi";
 import { describe, expect, it } from "bun:test";
 import { resolve } from "node:path";
-import { dlopen, FFIType } from "bun:ffi";
 import { buildPlayerView, createGameState } from "@metis/engine";
+import { createMemoryTransportPair } from "@metis/protocol";
 import { hexToIndex } from "@metis/shared";
 import { HexemplioAtlas } from "../src/atlas";
 import { ClientController } from "../src/client-state";
 import { Camera } from "../src/hex-projection";
 import { ClientRenderer, computeHexConnectionMask } from "../src/renderer";
 import { Sdl3Context } from "../src/sdl3";
-import { createMemoryTransportPair } from "@metis/protocol";
 
 const sdlHintLib = dlopen("libSDL3.so.0", {
   SDL_SetHint: { args: [FFIType.cstring, FFIType.cstring], returns: FFIType.bool },
@@ -56,17 +56,13 @@ describe("Hexemplio 6-Direction River, Road, Railroad & Maglev Connections", () 
 
     const view = buildPlayerView(state, 1);
 
-    const evenMask = computeHexConnectionMask(
-      view,
-      view.tiles[hexToIndex(evenCenter, state.topology)]!,
-      (nt) => Boolean(nt.extras?.includes("river")),
+    const evenMask = computeHexConnectionMask(view, view.tiles[hexToIndex(evenCenter, state.topology)]!, (nt) =>
+      Boolean(nt.extras?.includes("river")),
     );
     expect(evenMask).toEqual({ nw: 1, n: 1, e: 0, se: 1, s: 0, w: 0 });
 
-    const oddMask = computeHexConnectionMask(
-      view,
-      view.tiles[hexToIndex(oddCenter, state.topology)]!,
-      (nt) => Boolean(nt.extras?.includes("road") || nt.extras?.includes("railroad") || nt.extras?.includes("maglev")),
+    const oddMask = computeHexConnectionMask(view, view.tiles[hexToIndex(oddCenter, state.topology)]!, (nt) =>
+      Boolean(nt.extras?.includes("road") || nt.extras?.includes("railroad") || nt.extras?.includes("maglev")),
     );
     expect(oddMask).toEqual({ nw: 0, n: 0, e: 1, se: 0, s: 1, w: 1 });
 
@@ -115,7 +111,16 @@ describe("Hexemplio 6-Direction River, Road, Railroad & Maglev Connections", () 
 
       // Smoke-render a map with connected rivers, lake outlets, roads, railroads, and maglev
       const state = createGameState(
-        { seed: 42, width: 24, height: 16, wrapX: true, wrapY: false, turnMode: "wego", maxTurns: 20, mapGen: { script: "lakes" } },
+        {
+          seed: 42,
+          width: 24,
+          height: 16,
+          wrapX: true,
+          wrapY: false,
+          turnMode: "wego",
+          maxTurns: 20,
+          mapGen: { script: "lakes" },
+        },
         [
           { id: 1, name: "P1", isBot: false },
           { id: 2, name: "P2", isBot: true },

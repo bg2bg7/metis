@@ -34,9 +34,9 @@ Follow these steps in order for every task:
    - Every new mechanic, protocol command, layout rule, or bugfix MUST include or update unit/integration tests in `packages/<pkg>/test/`.
    - For SDL3 rendering tests, use `SDL_SetHint("SDL_VIDEO_DRIVER", "dummy")` and `SDL_SetHint("SDL_RENDER_DRIVER", "software")` so `bun test` runs headlessly with zero display server required.
 5. **Verify Before Finishing (Mandatory)**:
-   - Run both `typecheck` and `test` and confirm **0 errors** and **0 failures**:
+   - Run `lint`, `typecheck`, and `test` and confirm **0 errors** and **0 failures**:
      ```bash
-     bun run typecheck && bun test
+     bun run lint && bun run typecheck && bun test
      ```
      *(If `bun` is not in default `PATH`, invoke `/home/ptdn/.bun/bin/bun` directly.)*
 6. **Git Discipline**:
@@ -49,8 +49,10 @@ Follow these steps in order for every task:
 
 | Action | Command |
 |---|---|
+| Biome lint & format check | `bun run lint` (format with `bun run format`) |
 | Strict TypeScript check | `bun run typecheck` (or `/home/ptdn/.bun/bin/bun x tsc --noEmit`) |
 | Run full test suite | `bun test` (or `/home/ptdn/.bun/bin/bun test`) |
+| Run heavy perf/determinism test | `bun run test:perf` |
 | Run headless 4-bot sim | `bun run sim --seed 42 --turns 50 --bots 4` |
 | Run AI A/B benchmark (Strategic vs Heuristic) | `bun run sim --benchmark --seeds 11,22,33,44 --turns 60` |
 | Verify deterministic replay log | `bun run replay --file saves/demo.metis-replay.json` |

@@ -1,18 +1,17 @@
-import { buildMovementTrails, type UnitMovementTrail } from "./movement-trails";
 import {
   CITY_GOVERNOR_FOCUSES,
-  findHexPath,
-  getStepMoveCost,
-  OrderDraft,
-  previewTurnOrders,
   type CityGovernorFocus,
   type CityView,
   type DiplomatActionKind,
   type EffectiveUnitPlan,
+  findHexPath,
+  getStepMoveCost,
   type InvestigatedCityReport,
+  OrderDraft,
   type PlanningPreview,
   type PlayerView,
   type ProductionTarget,
+  previewTurnOrders,
   type TileView,
   type TreatyClause,
   type TurnOrders,
@@ -20,39 +19,36 @@ import {
   type UnitView,
   type WorkerTaskKind,
 } from "@metis/engine";
-import {
-  PROTOCOL_VERSION,
-  type ClientTransport,
-  type ServerMessage,
-} from "@metis/protocol";
+import { type ClientTransport, PROTOCOL_VERSION, type ServerMessage } from "@metis/protocol";
 import {
   BUILDINGS,
-  getAvailableTechs,
+  type BuildingId,
+  type CivilopediaRef,
+  type DialogueTrigger,
   GOVERNMENTS,
+  type GovernmentId,
+  getAvailableTechs,
+  type HexCoord,
   hexDistance,
   hexNeighbors,
   hexToIndex,
   isLandClass,
   isSeaClass,
-  SINGLE_MOVE,
-  TERRAIN_TRANSFORMS,
-  TERRAINS,
-  UNIT_TYPES,
-  type BuildingId,
-  type CivilopediaRef,
-  type DialogueTrigger,
-  type GovernmentId,
-  type HexCoord,
   type LeaderId,
   type NationId,
+  SINGLE_MOVE,
   type SpecialistId,
+  TERRAIN_TRANSFORMS,
+  TERRAINS,
   type TechId,
+  UNIT_TYPES,
   type UnitTypeId,
 } from "@metis/shared";
 import type { SoundEffectId } from "./audio";
 import { CivilopediaState } from "./civilopedia-modal";
 import { EmpireModalState, type EmpireModalTab } from "./empire-modal";
-import { formatGameEvent, type EventLogEntry } from "./event-feed";
+import { type EventLogEntry, formatGameEvent } from "./event-feed";
+import { buildMovementTrails, type UnitMovementTrail } from "./movement-trails";
 
 export interface SpyModalTarget {
   readonly unitId: number;
@@ -342,7 +338,7 @@ export class ClientController {
           this.onFirstView?.(msg.view);
         }
         break;
-      case "state_update":
+      case "state_update": {
         this.view = msg.view;
         this.draft.reset(msg.view.turn);
         this.committed = false;
@@ -527,6 +523,7 @@ export class ClientController {
         }
         this.recomputeHover();
         break;
+      }
       case "orders_accepted":
         this.committed = msg.ready;
         this.readyPlayerIds = [...msg.readyPlayerIds];
@@ -793,9 +790,7 @@ export class ClientController {
     const currentlyQueued = Boolean(this.draft.toTurnOrders().empire?.launchSpaceship);
     this.draft.patchEmpireOrder({ launchSpaceship: !currentlyQueued });
     this.onDraftMutated(
-      !currentlyQueued
-        ? "Queued Spaceship Launch for turn resolution!"
-        : "Canceled queued Spaceship Launch.",
+      !currentlyQueued ? "Queued Spaceship Launch for turn resolution!" : "Canceled queued Spaceship Launch.",
     );
   }
 
@@ -1208,9 +1203,7 @@ export class ClientController {
     }
 
     const enemySet = new Set(
-      this.view.units
-        .filter((u) => u.ownerId !== this.view!.self.id)
-        .map((u) => hexToIndex(u, this.view!.topology)),
+      this.view.units.filter((u) => u.ownerId !== this.view!.self.id).map((u) => hexToIndex(u, this.view!.topology)),
     );
     const goalIdx = hexToIndex(this.hoveredHex, this.view.topology);
     const path = findHexPath(
@@ -1239,7 +1232,7 @@ export class ClientController {
     const tile = this.view!.tiles[hexToIndex(defender, this.view!.topology)]!;
     const city = this.view!.cities.find((c) => c.col === defender.col && c.row === defender.row) ?? null;
 
-    let atk = aDef.attack * 10 * (VETERAN_MULTS[attacker.veteranLevel] ?? 1);
+    const atk = aDef.attack * 10 * (VETERAN_MULTS[attacker.veteranLevel] ?? 1);
     // No tired-attack penalty in WeGo (all units with movesLeft > 0 attack at full strength)
 
     let def = dDef.defense * 10 * (VETERAN_MULTS[defender.veteranLevel] ?? 1);
@@ -1559,12 +1552,7 @@ export class ClientController {
     const pool = idleOnly ? this.getIdleUnits() : own;
     if (pool.length === 0) return null;
     const curIdx = pool.findIndex((u) => u.id === this.selectedUnitId);
-    const nextIdx =
-      curIdx === -1
-        ? delta > 0
-          ? 0
-          : pool.length - 1
-        : (curIdx + delta + pool.length) % pool.length;
+    const nextIdx = curIdx === -1 ? (delta > 0 ? 0 : pool.length - 1) : (curIdx + delta + pool.length) % pool.length;
     const next = pool[nextIdx]!;
     this.selectedUnitId = next.id;
     this.selectedCityId = null;

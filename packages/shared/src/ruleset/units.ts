@@ -1732,10 +1732,7 @@ export const ALL_UNIT_IDS = Object.keys(UNIT_TYPES) as readonly UnitTypeId[];
  * Follows the `obsoleteBy` upgrade chain to find the newest buildable unit type
  * that `knownTechs` unlocks for upgrading `fromId`. Returns null if no upgrade is available.
  */
-export function getUpgradeTarget(
-  fromId: UnitTypeId,
-  knownTechs: ReadonlySet<TechId>,
-): UnitTypeId | null {
+export function getUpgradeTarget(fromId: UnitTypeId, knownTechs: ReadonlySet<TechId>): UnitTypeId | null {
   let cur: UnitTypeId | null = UNIT_TYPES[fromId].obsoleteBy;
   let best: UnitTypeId | null = null;
   const visited = new Set<UnitTypeId>([fromId]);
@@ -1756,11 +1753,7 @@ export function getUpgradeTarget(
  * Freeciv `civ2civ3` unit upgrade gold cost formula.
  * Base cost: `2 * max(0, toCost - fromCost) + 40`, halved (-50%) if player knows Invention.
  */
-export function getUnitUpgradeCost(
-  fromId: UnitTypeId,
-  toId: UnitTypeId,
-  hasInvention = false,
-): number {
+export function getUnitUpgradeCost(fromId: UnitTypeId, toId: UnitTypeId, hasInvention = false): number {
   const fromCost = UNIT_TYPES[fromId].buildCost;
   const toCost = UNIT_TYPES[toId].buildCost;
   const diff = Math.max(0, toCost - fromCost);

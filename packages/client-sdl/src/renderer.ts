@@ -1,3 +1,4 @@
+import type { Pointer } from "bun:ffi";
 import type {
   CityView,
   EffectiveUnitPlan,
@@ -19,9 +20,8 @@ import {
   UNIT_TYPES,
   wrapCoord,
 } from "@metis/shared";
-import type { Pointer } from "bun:ffi";
 import {
-  HexemplioAtlas,
+  type HexemplioAtlas,
   RESOURCE_TAG,
   TERRAIN_LAYER0_TAG,
   TERRAIN_LAYER1_TAG,
@@ -30,16 +30,15 @@ import {
 } from "./atlas";
 import { CityModalRenderer } from "./city-modal";
 import { CivilopediaModalRenderer, type CivilopediaState } from "./civilopedia-modal";
-import { projectPathMovement, type ClientController } from "./client-state";
+import { type ClientController, projectPathMovement } from "./client-state";
 import { DiploModalRenderer } from "./diplo-modal";
 import { EmpireModalRenderer } from "./empire-modal";
 import { EventFeedRenderer } from "./event-feed";
 import { GovModalRenderer } from "./gov-modal";
 import { getTileBorderEdges } from "./hex-ownership";
 import { drawHexOutline, strokeHexEdge } from "./hex-polygon";
-import { playerColor } from "./player-color";
 import {
-  Camera,
+  type Camera,
   getHexWrapPixelShifts,
   HEX_COL_STEP,
   HEX_TILE_H,
@@ -49,38 +48,35 @@ import {
   unwrapSegmentEnd,
 } from "./hex-projection";
 import { KeybindsModalRenderer } from "./keybinds-modal";
-import { LobbyRenderer, type LobbyController } from "./lobby-screen";
-import { WorldGenRenderer, type WorldGenController } from "./worldgen-screen";
+import { type LobbyController, LobbyRenderer } from "./lobby-screen";
 import { MinimapRenderer } from "./minimap";
 import { OptionsModalRenderer } from "./options-modal";
-import {
-  REPLAY_BOTTOM_BAR_H,
-  ReplayHudRenderer,
-  type ReplayViewerController,
-} from "./replay-viewer";
+import { playerColor } from "./player-color";
+import { REPLAY_BOTTOM_BAR_H, ReplayHudRenderer, type ReplayViewerController } from "./replay-viewer";
 import type { FontVariant, Sdl3Context } from "./sdl3";
 import { computeSettlerSitePreview } from "./settler-preview";
 import { SpaceModalRenderer } from "./space-modal";
+import { SpectatorInspectorRenderer } from "./spectator-inspector";
 import { SpyModalRenderer } from "./spy-modal";
 import { StackPanelRenderer } from "./stack-panel";
 import { TechModalRenderer } from "./tech-modal";
-import { SpectatorInspectorRenderer } from "./spectator-inspector";
-import { TournamentStandingsRenderer } from "./tournament-standings";
 import {
   TOURNAMENT_BOTTOM_BAR_H,
   TOURNAMENT_TOP_BAR_H,
-  TournamentHudRenderer,
   type TournamentController,
+  TournamentHudRenderer,
 } from "./tournament-mode";
+import { TournamentStandingsRenderer } from "./tournament-standings";
 import {
+  type DrawTextFn,
+  type DrawTextOptions,
   drawPillBadge,
   drawTooltipBox,
   fitTextToWidth,
   measureText,
   UI_THEME,
-  type DrawTextFn,
-  type DrawTextOptions,
 } from "./ui-theme";
+import { type WorldGenController, WorldGenRenderer } from "./worldgen-screen";
 
 export const TOP_BAR_H = 38;
 export const BOTTOM_BAR_H = 96;
@@ -315,11 +311,11 @@ export function computeHexConnectionMask(
   const { col, row } = tile;
   const odd = col & 1;
   const neighborCoords: readonly [number, number][] = [
-    [col, row - 1],           // 0: N  -> nw
+    [col, row - 1], // 0: N  -> nw
     [col + 1, row - 1 + odd], // 1: NE -> n
-    [col + 1, row + odd],     // 2: SE -> e
-    [col, row + 1],           // 3: S  -> se
-    [col - 1, row + odd],     // 4: SW -> s
+    [col + 1, row + odd], // 2: SE -> e
+    [col, row + 1], // 3: S  -> se
+    [col - 1, row + odd], // 4: SW -> s
     [col - 1, row - 1 + odd], // 5: NW -> w
   ];
 
@@ -493,20 +489,12 @@ export class ClientRenderer {
     this.minimap.render(view, camera, REPLAY_BOTTOM_BAR_H, this.drawText, uiW, uiH);
     this.replayHud.render(replay, uiW, uiH, this.drawText);
     if (replay.inspector.open) {
-      this.spectatorInspector.render(
-        view,
-        replay.inspector,
-        uiW,
-        uiH,
-        this.drawText,
-        undefined,
-        {
-          playing: replay.playing,
-          speedLabel: `${replay.speedMultiplier}x`,
-          povLabel: replay.pov === "observer" ? "Omniscient" : `P${replay.pov}`,
-          canStepBack: true,
-        },
-      );
+      this.spectatorInspector.render(view, replay.inspector, uiW, uiH, this.drawText, undefined, {
+        playing: replay.playing,
+        speedLabel: `${replay.speedMultiplier}x`,
+        povLabel: replay.pov === "observer" ? "Omniscient" : `P${replay.pov}`,
+        canStepBack: true,
+      });
     }
     sdl.setRenderScale(1.0);
     sdl.present();
@@ -580,31 +568,17 @@ export class ClientRenderer {
       "Important Events",
     );
     if (tournament.inspector.open) {
-      this.spectatorInspector.render(
-        view,
-        tournament.inspector,
-        uiW,
-        uiH,
-        this.drawText,
-        tournament.deltaTracker,
-        {
-          playing: tournament.playing,
-          speedLabel: tournament.getSpeedLabel(),
-          povLabel: tournament.pov === "observer" ? "Omniscient" : `Civ ${tournament.pov}`,
-        },
-      );
+      this.spectatorInspector.render(view, tournament.inspector, uiW, uiH, this.drawText, tournament.deltaTracker, {
+        playing: tournament.playing,
+        speedLabel: tournament.getSpeedLabel(),
+        povLabel: tournament.pov === "observer" ? "Omniscient" : `Civ ${tournament.pov}`,
+      });
     }
     sdl.setRenderScale(1.0);
     sdl.present();
   }
 
-  private getTextEntry(
-    text: string,
-    r = 240,
-    g = 240,
-    b = 245,
-    variant: FontVariant = "body",
-  ): CachedText | null {
+  private getTextEntry(text: string, r = 240, g = 240, b = 245, variant: FontVariant = "body"): CachedText | null {
     if (!text) return null;
     const key = `${variant}:${r},${g},${b}:${text}`;
     let entry = this.textCache.get(key);
@@ -674,10 +648,7 @@ export class ClientRenderer {
         }
       }
 
-      const drawY =
-        opts?.centerHeight !== undefined
-          ? Math.floor(y + (opts.centerHeight - entry.h) / 2)
-          : y;
+      const drawY = opts?.centerHeight !== undefined ? Math.floor(y + (opts.centerHeight - entry.h) / 2) : y;
 
       this.sdl.drawFullTexture(entry.tex, drawX, drawY, entry.w, entry.h);
       if (this.onTextDraw) {
@@ -781,13 +752,7 @@ export class ClientRenderer {
     // Civilopedia stacks cleanly on top of any active modal
     if (controller.civilopedia.open) {
       const selfNationId = view.players.find((p) => p.id === view.self.id)?.nationId ?? null;
-      this.civilopediaModal.render(
-        controller.civilopedia,
-        uiW,
-        uiH,
-        this.drawText,
-        selfNationId,
-      );
+      this.civilopediaModal.render(controller.civilopedia, uiW, uiH, this.drawText, selfNationId);
     }
 
     sdl.setRenderScale(1.0);
@@ -967,7 +932,12 @@ export class ClientRenderer {
           for (const shift of tileWrapOffsets) {
             const sx = Math.floor((tl.x + shift.x - camera.x) * z);
             const sy = Math.floor((tl.y + shift.y - camera.y) * z);
-            if (sx + tileW < 0 || sx > camera.viewportW || sy + tileH < TOP_BAR_H || sy > camera.viewportH - BOTTOM_BAR_H) {
+            if (
+              sx + tileW < 0 ||
+              sx > camera.viewportW ||
+              sy + tileH < TOP_BAR_H ||
+              sy > camera.viewportH - BOTTOM_BAR_H
+            ) {
               continue;
             }
             visibleDraws.push({ tile, idx, sx, sy, city, unitsHere });
@@ -1065,9 +1035,7 @@ export class ClientRenderer {
       if (!unit) continue;
       const isSelected = unitId === controller.selectedUnitId;
       const isCombatAction =
-        plan.action?.kind === "attack" ||
-        plan.action?.kind === "bombard" ||
-        plan.action?.kind === "detonate_nuke";
+        plan.action?.kind === "attack" || plan.action?.kind === "bombard" || plan.action?.kind === "detonate_nuke";
 
       const [pr, pg, pb]: readonly [number, number, number] = isCombatAction
         ? [248, 92, 96]
@@ -1077,15 +1045,7 @@ export class ClientRenderer {
             ? [152, 218, 138]
             : [122, 206, 242];
 
-      const arrowAlpha = transparentArrows
-        ? isSelected
-          ? 140
-          : 76
-        : isSelected
-          ? 240
-          : plan.isStanding
-            ? 198
-            : 218;
+      const arrowAlpha = transparentArrows ? (isSelected ? 140 : 76) : isSelected ? 240 : plan.isStanding ? 198 : 218;
       const outlineAlpha = Math.round(arrowAlpha * 0.85);
       const shaftThickness = isSelected ? 5 : 4;
 
@@ -1254,8 +1214,7 @@ export class ClientRenderer {
         }
       }
 
-      const fullLabel =
-        moveTag && actionTag ? `${moveTag} [${actionTag}]` : actionTag ? `[${actionTag}]` : moveTag;
+      const fullLabel = moveTag && actionTag ? `${moveTag} [${actionTag}]` : actionTag ? `[${actionTag}]` : moveTag;
 
       if (fullLabel) {
         const pillW = Math.max(36, Math.ceil(measureText(this.drawText, fullLabel, "small").w) + 12);
@@ -1308,15 +1267,7 @@ export class ClientRenderer {
           drawHexOutline(this.sdl, sx, sy, z, or, og, ob, pt.isCenter ? 235 : 145);
           if (pt.known && z >= 0.65) {
             const yStr = `${pt.food}/${pt.shields}/${pt.trade}`;
-            this.drawText(
-              yStr,
-              Math.floor(sx + tileW * 0.34),
-              Math.floor(sy + tileH * 0.42),
-              250,
-              242,
-              185,
-              "small",
-            );
+            this.drawText(yStr, Math.floor(sx + tileW * 0.34), Math.floor(sy + tileH * 0.42), 250, 242, 185, "small");
           }
         }
       }
@@ -1382,18 +1333,39 @@ export class ClientRenderer {
     if (controller.recentMapMarkers && controller.recentMapMarkers.length > 0) {
       for (const marker of controller.recentMapMarkers) {
         const mc = hexToWorldCenter(marker.coord);
-        const [bg, border, txt]: [readonly [number, number, number], readonly [number, number, number], readonly [number, number, number]] =
+        const [bg, border, txt]: [
+          readonly [number, number, number],
+          readonly [number, number, number],
+          readonly [number, number, number],
+        ] =
           marker.kind === "combat_win"
-            ? [[32, 76, 48], [125, 232, 155], [225, 255, 235]]
+            ? [
+                [32, 76, 48],
+                [125, 232, 155],
+                [225, 255, 235],
+              ]
             : marker.kind === "combat_loss" || marker.kind === "capture" || marker.kind === "nuke"
-              ? [[98, 28, 34], [245, 115, 120], [255, 230, 230]]
+              ? [
+                  [98, 28, 34],
+                  [245, 115, 120],
+                  [255, 230, 230],
+                ]
               : marker.kind === "bombard"
-                ? [[92, 58, 24], [245, 195, 95], [255, 240, 195]]
-                : [[38, 60, 96], [235, 205, 120], [255, 242, 185]];
+                ? [
+                    [92, 58, 24],
+                    [245, 195, 95],
+                    [255, 240, 195],
+                  ]
+                : [
+                    [38, 60, 96],
+                    [235, 205, 120],
+                    [255, 242, 185],
+                  ];
         for (const shift of tileWrapOffsets) {
           const mx = Math.floor((mc.x + shift.x - camera.x) * z) - 28;
           const my = Math.floor((mc.y + shift.y - camera.y) * z) - 34;
-          if (mx < -60 || mx > camera.viewportW + 60 || my < TOP_BAR_H || my > camera.viewportH - BOTTOM_BAR_H) continue;
+          if (mx < -60 || mx > camera.viewportW + 60 || my < TOP_BAR_H || my > camera.viewportH - BOTTOM_BAR_H)
+            continue;
           drawPillBadge(this.sdl, mx, my, marker.label, bg, border, txt, this.drawText);
         }
       }
@@ -1409,7 +1381,9 @@ export class ClientRenderer {
       if (settlerPreview.isCoastal) tags.push("Coastal");
       const lines = [
         {
-          text: settlerPreview.valid ? "Valid City Site (19-Tile Radius)" : `Blocked: ${settlerPreview.invalidReason ?? "Invalid"}`,
+          text: settlerPreview.valid
+            ? "Valid City Site (19-Tile Radius)"
+            : `Blocked: ${settlerPreview.invalidReason ?? "Invalid"}`,
           color: settlerPreview.valid ? UI_THEME.positiveGreen : UI_THEME.dangerRed,
         },
         {
@@ -1430,12 +1404,7 @@ export class ClientRenderer {
       );
     }
 
-    if (
-      !anyModalOpen &&
-      controller.selectedUnitId !== null &&
-      controller.hoverOdds &&
-      controller.hoveredHex
-    ) {
+    if (!anyModalOpen && controller.selectedUnitId !== null && controller.hoverOdds && controller.hoveredHex) {
       const center = hexToWorldCenter(controller.hoveredHex);
       const sx = (center.x - camera.x) * z;
       const sy = (center.y - camera.y) * z - 36;
@@ -1483,19 +1452,9 @@ export class ClientRenderer {
           Math.floor(tint * 0.92),
         );
       } else if (renderTerrain === "lake") {
-        this.sdl.setTextureColorMod(
-          baseSprite.tex,
-          Math.floor(tint * 0.8),
-          Math.floor(tint * 0.96),
-          tint,
-        );
+        this.sdl.setTextureColorMod(baseSprite.tex, Math.floor(tint * 0.8), Math.floor(tint * 0.96), tint);
       } else if (isIceWallRim) {
-        this.sdl.setTextureColorMod(
-          baseSprite.tex,
-          Math.floor(tint * 0.82),
-          Math.floor(tint * 0.92),
-          tint,
-        );
+        this.sdl.setTextureColorMod(baseSprite.tex, Math.floor(tint * 0.82), Math.floor(tint * 0.92), tint);
       } else {
         this.sdl.setTextureColorMod(baseSprite.tex, tint, tint, tint);
       }
@@ -1584,7 +1543,7 @@ export class ClientRenderer {
         this.drawSpriteAt("base.fortress_fg", sx, sy - h * 0.25, w, h * 1.25, tint);
       } else {
         const fx = Math.floor(sx + w * 0.36);
-        const fy = Math.floor(sy + h * 0.30);
+        const fy = Math.floor(sy + h * 0.3);
         const fw = Math.max(12, Math.floor(w * 0.28));
         const fh = Math.max(10, Math.floor(h * 0.36));
         this.sdl.setDrawColor(90, 96, 108, 220);
@@ -1657,14 +1616,7 @@ export class ClientRenderer {
     }
   }
 
-  private drawUnitSprite(
-    unit: UnitView,
-    sx: number,
-    sy: number,
-    w: number,
-    h: number,
-    selected: boolean,
-  ): void {
+  private drawUnitSprite(unit: UnitView, sx: number, sy: number, w: number, h: number, selected: boolean): void {
     if (selected) {
       this.drawSpriteAt("unit.select0", sx, sy + h * 0.15, w, h * 0.65, 255);
     }
@@ -1723,12 +1675,7 @@ export class ClientRenderer {
     this.sdl.fillRect(fx - 1, flagY - 1, flagW + 2, flagH + 2);
     this.sdl.setDrawColor(r, g, b, 255);
     this.sdl.fillRect(fx, flagY, flagW, flagH);
-    this.sdl.setDrawColor(
-      Math.min(255, r + 35),
-      Math.min(255, g + 35),
-      Math.min(255, b + 35),
-      190,
-    );
+    this.sdl.setDrawColor(Math.min(255, r + 35), Math.min(255, g + 35), Math.min(255, b + 35), 190);
     this.sdl.fillRect(fx, flagY, flagW, 2);
     if (isOwn) {
       this.sdl.setDrawColor(246, 214, 118, 255);
@@ -1817,12 +1764,12 @@ export class ClientRenderer {
     const researchName = view.self.currentResearch ? TECHS[view.self.currentResearch].name : "None";
     const netSign = view.self.netGoldPerTurn >= 0 ? "+" : "";
     const climateTag =
-      view.globalWarmingRiskPct > 0 || view.nuclearWinterRiskPct > 0
-        ? ` | GW:${view.globalWarmingRiskPct}%`
-        : "";
+      view.globalWarmingRiskPct > 0 || view.nuclearWinterRiskPct > 0 ? ` | GW:${view.globalWarmingRiskPct}%` : "";
     const topLeftText = `Turn ${view.turn} | ${turnTag} | Gold: ${view.self.gold} (${netSign}${view.self.netGoldPerTurn}/t) | Cul: ${view.self.culture}${climateTag}`;
     const incomingTreaties = view.treaties.filter((t) => t.toPlayerId === view.self.id).length;
-    const spaceLabel = view.self.spaceship.launched ? `Space [F6] (T${view.self.spaceship.arrivalTurn})` : "Victory [F6]";
+    const spaceLabel = view.self.spaceship.launched
+      ? `Space [F6] (T${view.self.spaceship.arrivalTurn})`
+      : "Victory [F6]";
     const diploLabel = incomingTreaties > 0 ? `Diplo [F4] (${incomingTreaties}!)` : "Diplo [F4]";
     const govLabel = `Gov [F5]: ${GOVERNMENTS[view.self.government].name}`;
     const resLabel = `Tech [F3]: ${researchName}`;
@@ -1963,7 +1910,12 @@ export class ClientRenderer {
       );
       this.sdl.setDrawColor(selPlan?.autoMode ? 96 : 38, selPlan?.autoMode ? 62 : 66, selPlan?.autoMode ? 32 : 84, 255);
       this.sdl.fillRect(autoBtnX, autoBtnY, autoBtnW, 26);
-      this.sdl.setDrawColor(selPlan?.autoMode ? 245 : 120, selPlan?.autoMode ? 195 : 185, selPlan?.autoMode ? 95 : 225, 255);
+      this.sdl.setDrawColor(
+        selPlan?.autoMode ? 245 : 120,
+        selPlan?.autoMode ? 195 : 185,
+        selPlan?.autoMode ? 95 : 225,
+        255,
+      );
       this.sdl.drawRect(autoBtnX, autoBtnY, autoBtnW, 26);
       this.drawText(autoLabel, autoBtnX + 6, autoBtnY, 238, 245, 255, "small", {
         maxWidth: autoBtnW - 12,
@@ -1971,7 +1923,7 @@ export class ClientRenderer {
         centerHeight: 26,
       });
       this.hudButtons.push({ id: "toggle_auto", x: autoBtnX, y: autoBtnY, w: autoBtnW, h: 26 });
-    } else if (selCity && selCity.ownDetails) {
+    } else if (selCity?.ownDetails) {
       const prod = selCity.ownDetails.production;
       const prodName = prod.kind === "unit" ? UNIT_TYPES[prod.id].name : BUILDINGS[prod.id].name;
       const prodCost = prod.kind === "unit" ? UNIT_TYPES[prod.id].buildCost : BUILDINGS[prod.id].buildCost;
@@ -2055,9 +2007,7 @@ export class ClientRenderer {
     });
 
     let sy = y + 84;
-    const sorted = [...view.players]
-      .filter((p) => !p.isBarbarian)
-      .sort((a, b) => b.score - a.score || a.id - b.id);
+    const sorted = [...view.players].filter((p) => !p.isBarbarian).sort((a, b) => b.score - a.score || a.id - b.id);
     for (const p of sorted.slice(0, 5)) {
       this.drawText(
         `${p.name}: ${p.score} pts | Culture ${p.culture}`,

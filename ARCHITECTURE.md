@@ -55,8 +55,10 @@ metis/
 ├── README.md                       # Project overview, mechanics & command reference
 ├── PORTING.md                      # Plan for porting the client off Linux/SDL3 defaults
 ├── LICENSE                         # AGPLv3
-├── package.json                    # Bun workspaces & scripts
+├── package.json                    # Bun workspaces & scripts (canonical METIS_VERSION)
+├── biome.json                      # Biome linter & formatter config
 ├── tsconfig.json                   # Strict TS config + workspace path aliases
+├── .github/workflows/ci.yml        # GitHub Actions CI (lint, typecheck, cached SDL3, bun test, --selftest)
 ├── assets/
 │   ├── hexemplio/                  # Self-contained Freeciv 3.2 GPLv2+ .spec & .png sheets
 │   │   ├── CREDITS.txt
@@ -182,7 +184,7 @@ metis/
   - All randomness uses `state.rng` (`SeededRng`). `Math.random()` is forbidden in `shared/` and `engine/`.
   - All entity iterations that affect simulation order (cities, units, players, combat targets) MUST sort by numeric `id` before mutating state or consuming `rng`.
   - Every new persistent field in `GameState` MUST be mixed into `hashGameState()` in `packages/engine/src/state.ts`.
-  - Automated compliance guardrails in `packages/server/test/compliance-audit.test.ts` enforce the package DAG, manifest licenses, zero `Math.random()` / `any` / `@ts-ignore`, zero `.isBot` branching in `resolveTurn()`, `hashGameState()` field sensitivity, fog-of-war event isolation, protocol validation, SDL3 `NEAREST`/clip-rect invariants, and client `GameState` isolation (no `GameState`/`createGameState`/`deserializeGameState`/`resolveTurn`/`ReplaySession`/`.getState()` in `packages/client-sdl/src`).
+  - Automated compliance guardrails in `packages/server/test/compliance-audit.test.ts` enforce the package DAG, manifest licenses, unified workspace versions, zero `Math.random()` / `any` / `@ts-ignore`, zero `.isBot` branching in `resolveTurn()`, full serialized-field `hashGameState()` sensitivity, exhaustive `GameEvent` fog-of-war visibility coverage, protocol validation, SDL3 `NEAREST`/clip-rect invariants, and `GameState` isolation in `packages/client-sdl/src` and `packages/bot/src` (except `sim-runner.ts`).
 
 ### 3.2 Authoritative Server & Fog-of-War Isolation
 - **Rule**: Clients and bots MUST NEVER receive unseen tiles, hidden enemy units, enemy internal city details, or out-of-vision events.

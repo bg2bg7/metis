@@ -1,24 +1,24 @@
 import {
   BUILDINGS,
+  type BuildingId,
   FORTRESS_HEAL_PCT,
   getEffectiveBuildingBuildCost,
   getNextTechForGoal,
   getTechBulbCost,
+  type HexCoord,
   hexDistance,
   hexNeighbors,
   hexToIndex,
   isAirClass,
   isLandClass,
   isSeaClass,
+  type SeededRng,
   SINGLE_MOVE,
   TERRAIN_TRANSFORMS,
   UNIT_TYPES,
-  type BuildingId,
-  type HexCoord,
-  type SeededRng,
 } from "@metis/shared";
-import { recordTurnSnapshot } from "./analytics";
 import {
+  type ActionExecResult,
   checkEliminationAndVictory,
   execAttackUnit,
   execBombardTile,
@@ -49,20 +49,18 @@ import {
   execUnloadUnit,
   execUpgradeUnit,
   execWorkTile,
-  hasEnemyUnitsAt,
-  hasNonAlliedForeignUnitsAt,
   isAirRefuelPoint,
   removeUnitAndCargo,
-  type ActionExecResult,
 } from "./actions";
+import { recordTurnSnapshot } from "./analytics";
 import {
+  type AutomationTurnContext,
   createAutomationTurnContext,
   isAutomatedWorkerThreatened,
   isAutoWorkerCapable,
   planAutoConnect,
   planAutoExplore,
   planAutoWorker,
-  type AutomationTurnContext,
 } from "./automation";
 import { recomputeBorders } from "./borders";
 import {
@@ -85,7 +83,12 @@ import type { TurnOrders, UnitOrder } from "./orders";
 import type { GameEvent, GameState, UnitAutoMode, UnitOrderAction } from "./state";
 import { recomputePlayerVision } from "./visibility";
 import { applyTurnStartWonderEffects, cityHasActiveBuilding, getEffectiveMoveRate, hasActiveWonder } from "./wonders";
-import { ensureCityCenterInfra, execLaunchSpaceship, processBarbarianTurn, processClimateDegradation } from "./world-systems";
+import {
+  ensureCityCenterInfra,
+  execLaunchSpaceship,
+  processBarbarianTurn,
+  processClimateDegradation,
+} from "./world-systems";
 
 export interface TurnResolutionResult {
   readonly events: readonly GameEvent[];
@@ -102,7 +105,7 @@ function shuffleDeterministic<T>(items: T[], rng: SeededRng): T[] {
   return items;
 }
 
-function hasAdjacentEnemy(state: GameState, playerId: number, coord: HexCoord): boolean {
+function _hasAdjacentEnemy(state: GameState, playerId: number, coord: HexCoord): boolean {
   for (const other of state.units.values()) {
     if (
       other.ownerId !== playerId &&
@@ -125,9 +128,7 @@ function resolveContestedWonders(state: GameState): Map<BuildingId, number> {
   for (const pid of state.playerOrder) {
     const player = state.players.get(pid)!;
     if (!player.alive) continue;
-    const playerCities = [...state.cities.values()]
-      .filter((c) => c.ownerId === pid)
-      .sort((a, b) => a.id - b.id);
+    const playerCities = [...state.cities.values()].filter((c) => c.ownerId === pid).sort((a, b) => a.id - b.id);
 
     for (const city of playerCities) {
       if (city.production.kind !== "building") continue;
@@ -180,10 +181,7 @@ function resolveContestedWonders(state: GameState): Map<BuildingId, number> {
  * 6. City Founding, Worker Tasks & Fortify (seeded shuffle)
  * 7. End-of-Turn World Advancement (cities, wonders, upkeep, research, healing, borders, vision, turn++)
  */
-export function resolveTurn(
-  state: GameState,
-  ordersByPlayer: ReadonlyMap<number, TurnOrders>,
-): TurnResolutionResult {
+export function resolveTurn(state: GameState, ordersByPlayer: ReadonlyMap<number, TurnOrders>): TurnResolutionResult {
   const events: GameEvent[] = [];
   const rejectedByPlayer = new Map<number, string[]>();
   const recordReject = (playerId: number, res: ActionExecResult) => {
@@ -317,7 +315,10 @@ export function resolveTurn(
     .sort((a, b) => a.order.unitId - b.order.unitId);
   for (const entry of immediateLoads) {
     if (entry.order.action?.kind === "load") {
-      recordReject(entry.playerId, execLoadUnit(state, entry.playerId, entry.order.unitId, entry.order.action.transportId, events));
+      recordReject(
+        entry.playerId,
+        execLoadUnit(state, entry.playerId, entry.order.unitId, entry.order.action.transportId, events),
+      );
     }
   }
 
@@ -393,8 +394,18 @@ export function resolveTurn(
           autoMode === "explore"
             ? planAutoExplore(state, unit, getReserved(reservedExploreByPlayer, unit.ownerId), getAutoCtx(unit.ownerId))
             : autoMode === "connect"
-              ? planAutoConnect(state, unit, getReserved(reservedConnectByPlayer, unit.ownerId), getAutoCtx(unit.ownerId))
-              : planAutoWorker(state, unit, getReserved(reservedWorkerByPlayer, unit.ownerId), getAutoCtx(unit.ownerId));
+              ? planAutoConnect(
+                  state,
+                  unit,
+                  getReserved(reservedConnectByPlayer, unit.ownerId),
+                  getAutoCtx(unit.ownerId),
+                )
+              : planAutoWorker(
+                  state,
+                  unit,
+                  getReserved(reservedWorkerByPlayer, unit.ownerId),
+                  getAutoCtx(unit.ownerId),
+                );
         if (planned) {
           activeQueues.set(unit.id, {
             ownerId: unit.ownerId,
@@ -441,8 +452,18 @@ export function resolveTurn(
           autoMode === "explore"
             ? planAutoExplore(state, unit, getReserved(reservedExploreByPlayer, unit.ownerId), getAutoCtx(unit.ownerId))
             : autoMode === "connect"
-              ? planAutoConnect(state, unit, getReserved(reservedConnectByPlayer, unit.ownerId), getAutoCtx(unit.ownerId))
-              : planAutoWorker(state, unit, getReserved(reservedWorkerByPlayer, unit.ownerId), getAutoCtx(unit.ownerId));
+              ? planAutoConnect(
+                  state,
+                  unit,
+                  getReserved(reservedConnectByPlayer, unit.ownerId),
+                  getAutoCtx(unit.ownerId),
+                )
+              : planAutoWorker(
+                  state,
+                  unit,
+                  getReserved(reservedWorkerByPlayer, unit.ownerId),
+                  getAutoCtx(unit.ownerId),
+                );
         if (planned) {
           activeQueues.set(unit.id, {
             ownerId: unit.ownerId,
@@ -781,9 +802,7 @@ export function resolveTurn(
     }
 
     // Cities
-    const playerCities = [...state.cities.values()]
-      .filter((c) => c.ownerId === pid)
-      .sort((a, b) => a.id - b.id);
+    const playerCities = [...state.cities.values()].filter((c) => c.ownerId === pid).sort((a, b) => a.id - b.id);
     for (const city of playerCities) {
       events.push(...processCityTurn(state, city, player, contestedWonderWinners));
     }
@@ -815,9 +834,7 @@ export function resolveTurn(
     }
 
     // Refresh units, advance worker tasks, air fuel/heli attrition, and heal resting units
-    const ownedUnits = [...state.units.values()]
-      .filter((u) => u.ownerId === pid)
-      .sort((a, b) => a.id - b.id);
+    const ownedUnits = [...state.units.values()].filter((u) => u.ownerId === pid).sort((a, b) => a.id - b.id);
 
     // Pre-compute pooled cooperative worker labor per (tileIdx, ownerId, taskKind)
     const pooledWorkGroups = new Map<string, { totalSpeed: number; minTurns: number; applied: boolean }>();
@@ -877,7 +894,11 @@ export function resolveTurn(
               const nextTerrain = TERRAIN_TRANSFORMS[tile.terrain].clearResult;
               if (nextTerrain) {
                 tile.terrain = nextTerrain;
-                events.push({ type: "terrain_transformed", coord: { col: unit.col, row: unit.row }, newTerrain: nextTerrain });
+                events.push({
+                  type: "terrain_transformed",
+                  coord: { col: unit.col, row: unit.row },
+                  newTerrain: nextTerrain,
+                });
               }
             } else if (kind === "plant_forest") {
               const nextTerrain = TERRAIN_TRANSFORMS[tile.terrain].plantResult;
@@ -885,13 +906,21 @@ export function resolveTurn(
                 tile.terrain = nextTerrain;
                 tile.extras.delete("irrigation");
                 tile.extras.delete("farmland");
-                events.push({ type: "terrain_transformed", coord: { col: unit.col, row: unit.row }, newTerrain: nextTerrain });
+                events.push({
+                  type: "terrain_transformed",
+                  coord: { col: unit.col, row: unit.row },
+                  newTerrain: nextTerrain,
+                });
               }
             } else if (kind === "transform_terrain") {
               const nextTerrain = TERRAIN_TRANSFORMS[tile.terrain].transformResult;
               if (nextTerrain) {
                 tile.terrain = nextTerrain;
-                events.push({ type: "terrain_transformed", coord: { col: unit.col, row: unit.row }, newTerrain: nextTerrain });
+                events.push({
+                  type: "terrain_transformed",
+                  coord: { col: unit.col, row: unit.row },
+                  newTerrain: nextTerrain,
+                });
               }
             } else if (kind === "clean_pollution") {
               tile.extras.delete("pollution");
@@ -914,7 +943,11 @@ export function resolveTurn(
         } else {
           unit.workerTask = { ...unit.workerTask, turnsRemaining: nextTurns };
         }
-      } else if (!unit.actedThisTurn && unit.hp < uDef.hitpoints && (uDef.unitClass !== "heli" || isAirRefuelPoint(state, unit))) {
+      } else if (
+        !unit.actedThisTurn &&
+        unit.hp < uDef.hitpoints &&
+        (uDef.unitClass !== "heli" || isAirRefuelPoint(state, unit))
+      ) {
         const city = findCityAt(state, unit);
         const tile = state.tiles[hexToIndex(unit, state.topology)]!;
         const fullCityHeal =

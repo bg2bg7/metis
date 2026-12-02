@@ -6,35 +6,20 @@ import {
   isAirClass,
   isSeaClass,
   NATIONS,
+  type NationId,
   SINGLE_MOVE,
   UNIT_TYPES,
-  type NationId,
   type UnitTypeId,
 } from "@metis/shared";
-import { HexemplioAtlas, UNIT_TAG } from "./atlas";
+import { type HexemplioAtlas, UNIT_TAG } from "./atlas";
 import type { Sdl3Context } from "./sdl3";
-import { drawModalFrame, measureText, type DrawTextFn } from "./ui-theme";
+import { type DrawTextFn, drawModalFrame, measureText } from "./ui-theme";
 
 export type EmpireModalTab = "cities" | "military" | "demographics" | "graphs";
-export type CitySortCol =
-  | "name"
-  | "size"
-  | "food"
-  | "shields"
-  | "trade"
-  | "science"
-  | "gold"
-  | "culture"
-  | "turns";
+export type CitySortCol = "name" | "size" | "food" | "shields" | "trade" | "science" | "gold" | "culture" | "turns";
 export type GraphMetricId = "score" | "militaryPower" | "science" | "culture" | "population";
 
-export type UnitRoleGroup =
-  | "Infantry"
-  | "Mounted / Armor"
-  | "Siege"
-  | "Naval"
-  | "Air / Missile"
-  | "Civilian / Support";
+export type UnitRoleGroup = "Infantry" | "Mounted / Armor" | "Siege" | "Naval" | "Air / Missile" | "Civilian / Support";
 
 export const UNIT_ROLE_ORDER: readonly UnitRoleGroup[] = [
   "Infantry",
@@ -172,10 +157,7 @@ export function sortOwnCities(
  * `ClientController.getIdleUnits()` (moves left, not cargo, no worker task,
  * not fortified, no standing order, and no drafted order).
  */
-export function getUnitStatusLabel(
-  u: UnitView,
-  unitPlans?: ReadonlyMap<number, EffectiveUnitPlan>,
-): string {
+export function getUnitStatusLabel(u: UnitView, unitPlans?: ReadonlyMap<number, EffectiveUnitPlan>): string {
   if (u.transportId != null) return "Cargo";
   if (u.workerTask) return `${u.workerTask.kind} (${u.workerTask.turnsRemaining}t)`;
   if (u.fortified) return "Fortified";
@@ -481,17 +463,47 @@ export class EmpireModalRenderer {
         sdl.drawRect(x, ry, w, rowH - 2);
 
         const statusBadge = d.inDisorder ? " [!]" : d.celebrating ? " [*]" : "";
-        drawText(`${c.name}${statusBadge}`, x + 6, ry, d.inDisorder ? 255 : 240, d.inDisorder ? 140 : 244, d.inDisorder ? 140 : 252, "small", {
-          maxWidth: 162,
-          centerHeight: rowH - 2,
-        });
+        drawText(
+          `${c.name}${statusBadge}`,
+          x + 6,
+          ry,
+          d.inDisorder ? 255 : 240,
+          d.inDisorder ? 140 : 244,
+          d.inDisorder ? 140 : 252,
+          "small",
+          {
+            maxWidth: 162,
+            centerHeight: rowH - 2,
+          },
+        );
         drawText(`${c.size}`, x + 178, ry, 230, 238, 250, "small", { maxWidth: 42, centerHeight: rowH - 2 });
         const fs = d.summary.foodSurplus;
-        drawText(`${fs >= 0 ? "+" : ""}${fs}`, x + 228, ry, fs < 0 ? 245 : 140, fs < 0 ? 110 : 230, fs < 0 ? 110 : 155, "small", { maxWidth: 50, centerHeight: rowH - 2 });
-        drawText(`+${d.summary.shieldSurplus}`, x + 286, ry, 235, 195, 125, "small", { maxWidth: 50, centerHeight: rowH - 2 });
-        drawText(`${d.summary.tradeOutput}`, x + 344, ry, 245, 225, 130, "small", { maxWidth: 46, centerHeight: rowH - 2 });
-        drawText(`+${d.summary.scienceOutput}`, x + 398, ry, 125, 205, 255, "small", { maxWidth: 48, centerHeight: rowH - 2 });
-        drawText(`+${d.summary.goldOutput}`, x + 454, ry, 245, 215, 100, "small", { maxWidth: 50, centerHeight: rowH - 2 });
+        drawText(
+          `${fs >= 0 ? "+" : ""}${fs}`,
+          x + 228,
+          ry,
+          fs < 0 ? 245 : 140,
+          fs < 0 ? 110 : 230,
+          fs < 0 ? 110 : 155,
+          "small",
+          { maxWidth: 50, centerHeight: rowH - 2 },
+        );
+        drawText(`+${d.summary.shieldSurplus}`, x + 286, ry, 235, 195, 125, "small", {
+          maxWidth: 50,
+          centerHeight: rowH - 2,
+        });
+        drawText(`${d.summary.tradeOutput}`, x + 344, ry, 245, 225, 130, "small", {
+          maxWidth: 46,
+          centerHeight: rowH - 2,
+        });
+        drawText(`+${d.summary.scienceOutput}`, x + 398, ry, 125, 205, 255, "small", {
+          maxWidth: 48,
+          centerHeight: rowH - 2,
+        });
+        drawText(`+${d.summary.goldOutput}`, x + 454, ry, 245, 215, 100, "small", {
+          maxWidth: 50,
+          centerHeight: rowH - 2,
+        });
         drawText(`${d.culture}`, x + 512, ry, 215, 165, 245, "small", { maxWidth: 50, centerHeight: rowH - 2 });
 
         // Clickable Focus pill
@@ -513,7 +525,13 @@ export class EmpireModalRenderer {
           centerHeight: 22,
         });
         if (hitBot > hitTop) {
-          this.hitBoxes.push({ x: focusX, y: hitTop, w: focusW, h: hitBot - hitTop, action: { kind: "cycle_focus", cityId: c.id } });
+          this.hitBoxes.push({
+            x: focusX,
+            y: hitTop,
+            w: focusW,
+            h: hitBot - hitTop,
+            action: { kind: "cycle_focus", cityId: c.id },
+          });
         }
 
         const pInfo = productionInfo(d.production, selfNationId);
@@ -594,7 +612,9 @@ export class EmpireModalRenderer {
 
     const listY = summaryY + 26;
     const listH = h - (listY - y);
-    const rows = [...byType.entries()].sort((a, b) => b[1].count - a[1].count || UNIT_TYPES[a[0]].name.localeCompare(UNIT_TYPES[b[0]].name));
+    const rows = [...byType.entries()].sort(
+      (a, b) => b[1].count - a[1].count || UNIT_TYPES[a[0]].name.localeCompare(UNIT_TYPES[b[0]].name),
+    );
     const TYPE_ROW_H = 38;
     const UNIT_ROW_H = 30;
     let contentH = 0;
@@ -640,7 +660,13 @@ export class EmpireModalRenderer {
         const hitTop = Math.max(listY, ry);
         const hitBot = Math.min(listY + listH, ry + TYPE_ROW_H - 3);
         if (hitBot > hitTop) {
-          this.hitBoxes.push({ x, y: hitTop, w, h: hitBot - hitTop, action: { kind: "toggle_unit_type", unitType: typeId } });
+          this.hitBoxes.push({
+            x,
+            y: hitTop,
+            w,
+            h: hitBot - hitTop,
+            action: { kind: "toggle_unit_type", unitType: typeId },
+          });
         }
       }
       ry += TYPE_ROW_H;
@@ -656,7 +682,9 @@ export class EmpireModalRenderer {
           sdl.drawRect(x, ry, w, UNIT_ROW_H - 2);
           drawText(`#${u.id}`, x + 30, ry, 235, 240, 250, "small", { centerHeight: UNIT_ROW_H - 2 });
           drawText(`(${u.col},${u.row})`, x + 110, ry, 195, 210, 230, "small", { centerHeight: UNIT_ROW_H - 2 });
-          drawText(`HP ${u.hp}/${def.hitpoints}`, x + 210, ry, 235, 200, 200, "small", { centerHeight: UNIT_ROW_H - 2 });
+          drawText(`HP ${u.hp}/${def.hitpoints}`, x + 210, ry, 235, 200, 200, "small", {
+            centerHeight: UNIT_ROW_H - 2,
+          });
           drawText(
             `Moves ${(u.movesLeft / SINGLE_MOVE).toFixed(1)}/${def.moveRate}`,
             x + 330,
@@ -677,7 +705,13 @@ export class EmpireModalRenderer {
           const hitTop = Math.max(listY, ry);
           const hitBot = Math.min(listY + listH, ry + UNIT_ROW_H - 2);
           if (hitBot > hitTop) {
-            this.hitBoxes.push({ x, y: hitTop, w, h: hitBot - hitTop, action: { kind: "center_unit_id", unitId: u.id } });
+            this.hitBoxes.push({
+              x,
+              y: hitTop,
+              w,
+              h: hitBot - hitTop,
+              action: { kind: "center_unit_id", unitId: u.id },
+            });
           }
         }
         ry += UNIT_ROW_H;
@@ -873,7 +907,7 @@ export class EmpireModalRenderer {
       const pts = seriesByPlayer.get(pid)!;
       const latest = pts[pts.length - 1]?.value ?? 0;
       const info = view.players.find((p) => p.id === pid);
-      const nationName = info?.nationId ? NATIONS[info.nationId].name : info?.name ?? `P${pid}`;
+      const nationName = info?.nationId ? NATIONS[info.nationId].name : (info?.name ?? `P${pid}`);
       const [r, g, b] = getPlayerRgb(pid, view);
       sdl.setDrawColor(r, g, b, 255);
       sdl.fillRect(legX, ly + 4, 12, 12);

@@ -8,13 +8,15 @@ import {
   hexToIndex,
   SINGLE_MOVE,
   TERRAINS,
-  UNIT_TYPES,
   type TechId,
+  UNIT_TYPES,
 } from "@metis/shared";
 import {
   createGameState,
   deserializeGameState,
   execFoundCity,
+  type GameEvent,
+  type GameState,
   hashGameState,
   processBarbarianTurn,
   recomputeBorders,
@@ -23,8 +25,6 @@ import {
   resolveTurn,
   serializeGameState,
   spawnBarbarianCampAt,
-  type GameEvent,
-  type GameState,
 } from "../src/index";
 
 function createEarlyGameState(seed = 1818): GameState {
@@ -164,10 +164,24 @@ describe("Milestone 18 — Hostile Early Game, Wild Animals & Barbarian Camps", 
     const p1 = state.players.get(1)!;
     // Give P1 18 techs to verify Medieval 100g bounty
     const techs: TechId[] = [
-      "alphabet", "bronze_working", "ceremonial_burial", "code_of_laws", "currency",
-      "horseback_riding", "iron_working", "literacy", "map_making", "masonry",
-      "mathematics", "monarchy", "mysticism", "pottery", "the_wheel",
-      "warrior_code", "writing", "construction",
+      "alphabet",
+      "bronze_working",
+      "ceremonial_burial",
+      "code_of_laws",
+      "currency",
+      "horseback_riding",
+      "iron_working",
+      "literacy",
+      "map_making",
+      "masonry",
+      "mathematics",
+      "monarchy",
+      "mysticism",
+      "pottery",
+      "the_wheel",
+      "warrior_code",
+      "writing",
+      "construction",
     ];
     for (const t of techs) p1.knownTechs.add(t);
     const goldBefore = p1.gold;

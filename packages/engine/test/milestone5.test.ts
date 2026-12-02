@@ -7,8 +7,8 @@ import {
   hexNeighbors,
   hexToIndex,
   SINGLE_MOVE,
-  UNIT_TYPES,
   type TechId,
+  UNIT_TYPES,
 } from "@metis/shared";
 import {
   addSpaceshipPart,
@@ -23,17 +23,17 @@ import {
   execLaunchSpaceship,
   execMoveUnit,
   execWorkTile,
+  type GameConfig,
+  type GameEvent,
+  type GameState,
   hashGameState,
   processCityTurn,
   processClimateDegradation,
   resolveBarbarianCampCapture,
-  spawnBarbarianCampAt,
   resolveTurn,
   setDiplomaticRelation,
+  spawnBarbarianCampAt,
   spawnBarbariansAt,
-  type GameConfig,
-  type GameEvent,
-  type GameState,
   type TurnOrders,
 } from "../src/index";
 
@@ -165,7 +165,8 @@ describe("Milestone 5 — Space Race & All 5 Victory Modes", () => {
     }
     setDiplomaticRelation(state, 1, 2, "war", 0);
     const adjLand = hexNeighbors(cap, state.topology).find(
-      (h) => state.tiles[hexToIndex(h, state.topology)]!.terrain !== "ocean" &&
+      (h) =>
+        state.tiles[hexToIndex(h, state.topology)]!.terrain !== "ocean" &&
         state.tiles[hexToIndex(h, state.topology)]!.terrain !== "deep_ocean" &&
         state.tiles[hexToIndex(h, state.topology)]!.terrain !== "lake",
     )!;
@@ -180,7 +181,9 @@ describe("Milestone 5 — Space Race & All 5 Victory Modes", () => {
     expect(cap.ownerId).toBe(2);
     expect(p1.spaceship.launched).toBe(false);
     expect(p1.spaceship.structurals).toBe(0);
-    expect(events.some((e) => e.type === "spaceship_destroyed" && e.playerId === 1 && e.reason === "capital_lost")).toBe(true);
+    expect(
+      events.some((e) => e.type === "spaceship_destroyed" && e.playerId === 1 && e.reason === "capital_lost"),
+    ).toBe(true);
   });
 
   test("Allied Victory triggers when all remaining alive normal players are mutually allied", () => {
@@ -339,7 +342,9 @@ describe("Milestone 5 — Barbarian Camps, Barbarians & City Disasters", () => {
     resolveBarbarianCampCapture(state, warrior, clearEvents);
     expect(state.tiles[hexToIndex(adjLand, state.topology)]!.extras.has("barb_camp")).toBe(false);
     expect(p1.gold).toBe(startGold + 75);
-    expect(clearEvents.some((e) => e.type === "barbarian_camp_cleared" && e.playerId === 1 && e.gold === 75)).toBe(true);
+    expect(clearEvents.some((e) => e.type === "barbarian_camp_cleared" && e.playerId === 1 && e.gold === 75)).toBe(
+      true,
+    );
   });
 
   test("Engine-owned Barbarians (playerId=0) are excluded from playerOrder and award 100g leader ransom", () => {

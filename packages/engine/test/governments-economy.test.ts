@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import {
+  type CityState,
   computeTileYield,
   createEmptyTurnOrders,
   createGameState,
@@ -8,13 +9,12 @@ import {
   execSetCitySpecialists,
   execSetTaxRates,
   execStartRevolution,
+  type GameState,
   getDefensePower,
   hashGameState,
   processCityTurn,
   recomputeBorders,
   resolveTurn,
-  type CityState,
-  type GameState,
 } from "@metis/engine";
 import { hexToIndex } from "@metis/shared";
 
@@ -46,7 +46,14 @@ function makeEcoState(seed = 42): GameState {
   return state;
 }
 
-function addCity(state: GameState, ownerId: number, col: number, row: number, size: number, isCapital = false): CityState {
+function addCity(
+  state: GameState,
+  ownerId: number,
+  col: number,
+  row: number,
+  size: number,
+  isCapital = false,
+): CityState {
   const city: CityState = {
     id: state.nextCityId++,
     name: `City_${state.nextCityId}`,

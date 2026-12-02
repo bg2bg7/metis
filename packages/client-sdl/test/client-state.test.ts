@@ -1,15 +1,13 @@
 import { describe, expect, it } from "bun:test";
 import { HeuristicBot } from "@metis/bot";
 import { ClientController } from "@metis/client-sdl";
-import { createMemoryTransportPair } from "@metis/protocol";
+import { createMemoryTransportPair, flushMemoryTransports } from "@metis/protocol";
 import { GameRoom } from "@metis/server";
 
 import { selectInitialResearch } from "./test-helpers";
 
-async function flushMicrotasks(rounds = 10): Promise<void> {
-  for (let i = 0; i < rounds; i++) {
-    await new Promise((r) => setTimeout(r, 1));
-  }
+async function flushMicrotasks(_rounds?: number): Promise<void> {
+  await flushMemoryTransports();
 }
 
 describe("ClientController end-to-end flow (headless)", () => {

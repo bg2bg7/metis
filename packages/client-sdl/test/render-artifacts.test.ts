@@ -1,29 +1,17 @@
-import { describe, expect, it } from "bun:test";
-import { existsSync } from "node:fs";
-import { resolve } from "node:path";
 import { dlopen, FFIType, ptr } from "bun:ffi";
-import { createMemoryTransportPair } from "@metis/protocol";
+import { describe, expect, it } from "bun:test";
+import { resolve } from "node:path";
+import { Camera, ClientController, HEX_TILE_H, HEX_TILE_W, HexemplioAtlas, hexToWorldTopLeft } from "@metis/client-sdl";
+import { createMemoryTransportPair, flushMemoryTransports } from "@metis/protocol";
 import { GameRoom } from "@metis/server";
-import { Camera, ClientController, HexemplioAtlas, HEX_TILE_H, HEX_TILE_W, hexToWorldTopLeft } from "@metis/client-sdl";
+import { fontPath, resolveLibPath } from "../src/platform";
 import { ClientRenderer, type RenderedTextSpan } from "../src/renderer";
 import { Sdl3Context } from "../src/sdl3";
 import { selectInitialResearch } from "./test-helpers";
 
-function findSystemFont(): string | null {
-  const candidates = [
-    "/usr/share/fonts/TTF/DejaVuSans.ttf",
-    "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-    "/usr/share/fonts/liberation/LiberationSans-Regular.ttf",
-    "/usr/share/fonts/noto/NotoSans-Regular.ttf",
-  ];
-  for (const p of candidates) {
-    if (existsSync(p)) return p;
-  }
-  return null;
-}
-
 /** Yields microtask turns (the in-memory transport delivers via `queueMicrotask`) until `ready`. */
 async function settle(ready: () => boolean): Promise<void> {
+  await flushMemoryTransports();
   for (let i = 0; i < 500 && !ready(); i++) {
     await Promise.resolve();
   }
@@ -32,7 +20,7 @@ async function settle(ready: () => boolean): Promise<void> {
 
 describe("SDL3 Hexemplio rendering artifact regression", () => {
   it("renders a 5x6 hex patch at fractional zoom/pan with zero gaps and zero green border bleed", () => {
-    const lib = dlopen("libSDL3.so.0", {
+    const lib = dlopen(resolveLibPath("SDL3"), {
       SDL_SetHint: { args: [FFIType.cstring, FFIType.cstring], returns: FFIType.bool },
       SDL_RenderReadPixels: { args: [FFIType.ptr, FFIType.ptr], returns: FFIType.ptr },
       SDL_ReadSurfacePixel: {
@@ -96,7 +84,7 @@ describe("SDL3 Hexemplio rendering artifact regression", () => {
   });
 
   it("renders city labels on top of southern hex terrain and tile borders without clipping", async () => {
-    const lib = dlopen("libSDL3.so.0", {
+    const lib = dlopen(resolveLibPath("SDL3"), {
       SDL_SetHint: { args: [FFIType.cstring, FFIType.cstring], returns: FFIType.bool },
       SDL_RenderReadPixels: { args: [FFIType.ptr, FFIType.ptr], returns: FFIType.ptr },
       SDL_ReadSurfacePixel: {
@@ -121,14 +109,14 @@ describe("SDL3 Hexemplio rendering artifact regression", () => {
     room.attachConnection(pair.server);
     const ctrl = new ClientController("Human", pair.client);
     ctrl.connect();
-    await new Promise((r) => setTimeout(r, 10));
+    await flushMemoryTransports();
 
     const settler = ctrl.view!.units.find((u) => u.type === "settlers")!;
     ctrl.selectedUnitId = settler.id;
     ctrl.issueUnitOrder("found_city");
     selectInitialResearch(ctrl);
     ctrl.toggleCommitTurn();
-    await new Promise((r) => setTimeout(r, 10));
+    await flushMemoryTransports();
 
     const city = ctrl.view!.cities[0]!;
     ctrl.options.showTileBorders = true;
@@ -161,7 +149,7 @@ describe("SDL3 Hexemplio rendering artifact regression", () => {
   });
 
   it("renders the Tech Tree modal with DAG nodes, hover inspection, and Close/Goal hitboxes", async () => {
-    const lib = dlopen("libSDL3.so.0", {
+    const lib = dlopen(resolveLibPath("SDL3"), {
       SDL_SetHint: { args: [FFIType.cstring, FFIType.cstring], returns: FFIType.bool },
     });
     lib.symbols.SDL_SetHint(Buffer.from("SDL_VIDEO_DRIVER\0"), Buffer.from("dummy\0"));
@@ -180,10 +168,10 @@ describe("SDL3 Hexemplio rendering artifact regression", () => {
     room.attachConnection(pair.server);
     const ctrl = new ClientController("Human", pair.client);
     ctrl.connect();
-    await new Promise((r) => setTimeout(r, 10));
+    await flushMemoryTransports();
 
     ctrl.setResearchGoal("the_republic");
-    await new Promise((r) => setTimeout(r, 10));
+    await flushMemoryTransports();
     ctrl.openTechModal();
     renderer.techModal.hoveredTechId = "the_republic";
     renderer.render(ctrl, camera);
@@ -198,13 +186,13 @@ describe("SDL3 Hexemplio rendering artifact regression", () => {
   });
 
   it("blocks committing without research and renders the bottom-left notification until a tech is picked", async () => {
-    const lib = dlopen("libSDL3.so.0", {
+    const lib = dlopen(resolveLibPath("SDL3"), {
       SDL_SetHint: { args: [FFIType.cstring, FFIType.cstring], returns: FFIType.bool },
     });
     lib.symbols.SDL_SetHint(Buffer.from("SDL_VIDEO_DRIVER\0"), Buffer.from("dummy\0"));
     lib.symbols.SDL_SetHint(Buffer.from("SDL_RENDER_DRIVER\0"), Buffer.from("software\0"));
 
-    const sdl = Sdl3Context.create("ResearchGateHud", 1024, 680, findSystemFont());
+    const sdl = Sdl3Context.create("ResearchGateHud", 1024, 680, fontPath());
     const atlas = new HexemplioAtlas(sdl, resolve(import.meta.dir, "../../../assets/hexemplio"));
     const renderer = new ClientRenderer(sdl, atlas);
     const camera = new Camera(1024, 680);

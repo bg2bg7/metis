@@ -144,7 +144,13 @@ describe("city-center infrastructure", () => {
       ...createEmptyTurnOrders(1),
       units: [{ unitId: 1, path: [cityPos] }],
     };
-    const res = resolveTurn(s.state, new Map([[1, orders], [2, createEmptyTurnOrders(1)]]));
+    const res = resolveTurn(
+      s.state,
+      new Map([
+        [1, orders],
+        [2, createEmptyTurnOrders(1)],
+      ]),
+    );
     expect(res.rejectedOrders.get(1) ?? []).toEqual([]);
     expect(s.state.units.get(1)!.col).toBe(cityPos.col);
     expect(s.state.units.get(1)!.row).toBe(cityPos.row);
@@ -165,7 +171,13 @@ describe("worker order cancel", () => {
       ...createEmptyTurnOrders(1),
       units: [{ unitId: 1, clearStandingOrder: true }],
     };
-    resolveTurn(s.state, new Map([[1, orders], [2, createEmptyTurnOrders(1)]]));
+    resolveTurn(
+      s.state,
+      new Map([
+        [1, orders],
+        [2, createEmptyTurnOrders(1)],
+      ]),
+    );
     const after = s.state.units.get(1)!;
     expect(after.workerTask).toBeNull();
     expect(after.standingOrder).toBeNull();
@@ -181,7 +193,13 @@ describe("worker order cancel", () => {
       ...createEmptyTurnOrders(1),
       units: [{ unitId: 1, action: { kind: "skip" } }],
     };
-    resolveTurn(s.state, new Map([[1, orders], [2, createEmptyTurnOrders(1)]]));
+    resolveTurn(
+      s.state,
+      new Map([
+        [1, orders],
+        [2, createEmptyTurnOrders(1)],
+      ]),
+    );
     const after = s.state.units.get(1)!;
     expect(after.workerTask).toBeNull();
     expect(after.movesLeft).toBeGreaterThan(0);

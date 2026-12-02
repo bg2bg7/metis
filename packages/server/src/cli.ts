@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
+import { deserializeGameState, type GameState, hashGameState } from "@metis/engine";
 import { resolveMapScriptId } from "@metis/shared";
-import { deserializeGameState, hashGameState, type GameState } from "@metis/engine";
 import { startWebSocketServer } from "./ws-server";
 
 function getArg(name: string, fallback: string): string {
@@ -13,10 +13,13 @@ const seed = Number(getArg("seed", "42"));
 const width = Number(getArg("width", "32"));
 const height = Number(getArg("height", "24"));
 const minPlayers = Number(getArg("players", "2"));
+const maxPlayersRaw = getArg("max-players", "");
+const maxPlayers = maxPlayersRaw ? Number(maxPlayersRaw) : undefined;
 const maxTurns = Number(getArg("max-turns", "200"));
 const scriptArg = resolveMapScriptId(getArg("script", "pangaea"));
 const loadPath = getArg("load", "");
 const saveDir = getArg("save-dir", "saves");
+const adminToken = getArg("admin-token", "") || process.env.METIS_ADMIN_TOKEN || undefined;
 
 let initialState: GameState | undefined;
 if (loadPath) {
@@ -27,26 +30,31 @@ if (loadPath) {
   );
 }
 
-const srv = startWebSocketServer(port, {
-  minPlayers: initialState ? initialState.playerOrder.length : minPlayers,
-  config: initialState
-    ? initialState.config
-    : {
-        seed,
-        width,
-        height,
-        wrapX: true,
-        wrapY: false,
-        turnMode: "wego",
-        maxTurns,
-        mapGen: { script: scriptArg },
-      },
-  initialState,
-  saveDir,
-  onGameOver(state) {
-    console.log(`[Metis Server] Game over on turn ${state.turn}! Winner: ${state.winnerId ?? "None"}`);
+const srv = startWebSocketServer(
+  port,
+  {
+    minPlayers: initialState ? initialState.playerOrder.length : minPlayers,
+    ...(maxPlayers !== undefined && Number.isInteger(maxPlayers) && maxPlayers > 0 ? { maxPlayers } : {}),
+    config: initialState
+      ? initialState.config
+      : {
+          seed,
+          width,
+          height,
+          wrapX: true,
+          wrapY: false,
+          turnMode: "wego",
+          maxTurns,
+          mapGen: { script: scriptArg },
+        },
+    initialState,
+    saveDir,
+    onGameOver(state) {
+      console.log(`[Metis Server] Game over on turn ${state.turn}! Winner: ${state.winnerId ?? "None"}`);
+    },
   },
-});
+  { ...(adminToken ? { adminToken } : {}) },
+);
 
 console.log(
   `[Metis Server] Listening on ${srv.url} (HTTP: ${srv.httpUrl}/save, /load, /replay | mode=wego, seed=${initialState ? initialState.config.seed : seed}, players=${initialState ? initialState.playerOrder.length : minPlayers})`,

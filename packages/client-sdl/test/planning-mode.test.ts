@@ -1,16 +1,10 @@
-import { describe, expect, it } from "bun:test";
 import { dlopen, FFIType } from "bun:ffi";
+import { describe, expect, it } from "bun:test";
 import { resolve } from "node:path";
-import { hexNeighbors, hexToIndex, SINGLE_MOVE } from "@metis/shared";
-import { createMemoryTransportPair } from "@metis/protocol";
+import { createMemoryTransportPair, flushMemoryTransports } from "@metis/protocol";
 import { GameRoom } from "@metis/server";
-import {
-  Camera,
-  ClientController,
-  HexemplioAtlas,
-  matchKeybind,
-  projectPathMovement,
-} from "../src/index";
+import { hexNeighbors, hexToIndex } from "@metis/shared";
+import { Camera, ClientController, HexemplioAtlas, matchKeybind, projectPathMovement } from "../src/index";
 import { InputHandler } from "../src/input";
 import { ClientRenderer, getUnitStatusTag } from "../src/renderer";
 import { SDLK_V, Sdl3Context } from "../src/sdl3";
@@ -39,7 +33,7 @@ async function createSession() {
   const c2 = new ClientController("Rival", p2.client);
   c1.connect();
   c2.connect();
-  await new Promise((r) => setTimeout(r, 20));
+  await flushMemoryTransports();
   return { room, c1, c2 };
 }
 
@@ -54,7 +48,13 @@ describe("Move + Act Planning Mode & Transparent Planning Arrows", () => {
     const neighbors = hexNeighbors(worker, view.topology);
     const dest = neighbors.find((n) => {
       const t = view.tiles[hexToIndex(n, view.topology)];
-      return t?.terrain && t.terrain !== "ocean" && t.terrain !== "deep_ocean" && t.terrain !== "lake" && t.terrain !== "mountains";
+      return (
+        t?.terrain &&
+        t.terrain !== "ocean" &&
+        t.terrain !== "deep_ocean" &&
+        t.terrain !== "lake" &&
+        t.terrain !== "mountains"
+      );
     })!;
     const destTile = view.tiles[hexToIndex(dest, view.topology)] as { extras?: string[] };
     destTile.extras = ["road", "irrigation"];
@@ -118,7 +118,10 @@ describe("Move + Act Planning Mode & Transparent Planning Arrows", () => {
 
       // Press [V] to toggle transparent arrows
       input.processEvents(
-        [{ type: "key_down", key: SDLK_V, repeat: false }, { type: "key_up", key: SDLK_V }],
+        [
+          { type: "key_down", key: SDLK_V, repeat: false },
+          { type: "key_up", key: SDLK_V },
+        ],
         c1,
         camera,
         renderer.hudButtons,

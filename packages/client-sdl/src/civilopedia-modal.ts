@@ -1,7 +1,13 @@
 import {
   BUILDINGS,
+  type BuildingId,
   CIVILOPEDIA_CATEGORIES,
+  type CivilopediaCategory,
+  type CivilopediaListItem,
+  type CivilopediaRef,
   CLIMATE_TRANSFORMS,
+  GOVERNMENTS,
+  type GovernmentId,
   getBuildingProductionDiscountPct,
   getDirectTechPrereqs,
   getEffectiveBuildingBuildCost,
@@ -12,50 +18,38 @@ import {
   getTechDepth,
   getTechUnlocks,
   getUnitProductionDiscountPct,
-  GOVERNMENTS,
   LEADERS,
+  type LeaderId,
   listCivilopediaItems,
   NATION_IDS,
   NATIONS,
+  type NationId,
   RESOURCES,
+  type ResourceId,
   searchCivilopedia,
   TECHS,
   TERRAIN_TRANSFORMS,
   TERRAINS,
+  type TechId,
+  type TerrainId,
   TILE_EXTRAS,
   TRAIT_IDS,
   TRAITS,
-  UNIT_TYPES,
-  type BuildingId,
-  type CivilopediaCategory,
-  type CivilopediaListItem,
-  type CivilopediaRef,
-  type GovernmentId,
-  type LeaderId,
-  type NationId,
-  type ResourceId,
-  type TechId,
-  type TerrainId,
   type TraitId,
+  UNIT_TYPES,
   type UnitTypeId,
 } from "@metis/shared";
 import {
-  HexemplioAtlas,
+  type HexemplioAtlas,
   RESOURCE_TAG,
   TERRAIN_LAYER0_TAG,
   TERRAIN_LAYER1_TAG,
   TERRAIN_LAYER2_ISOLATED_TAG,
   UNIT_TAG,
 } from "./atlas";
-import {
-  SDLK_BACKSPACE,
-  SDLK_ESCAPE,
-  SDLK_F1,
-  type SdlEvent,
-  type Sdl3Context,
-} from "./sdl3";
-import { drawModalFrame, measureText, wrapTextToWidth, type DrawTextFn } from "./ui-theme";
 import { buildingEffectStrings, unitCapabilityStrings } from "./production-info";
+import { SDLK_BACKSPACE, SDLK_ESCAPE, SDLK_F1, type Sdl3Context, type SdlEvent } from "./sdl3";
+import { type DrawTextFn, drawModalFrame, measureText, wrapTextToWidth } from "./ui-theme";
 
 export type CivilopediaHit =
   | { readonly kind: "close" }
@@ -75,7 +69,7 @@ export interface CivilopediaHitBox {
   readonly action: CivilopediaHit;
 }
 
-function wrapText(text: string, maxChars: number): string[] {
+function _wrapText(text: string, maxChars: number): string[] {
   const words = text.split(/\s+/);
   const lines: string[] = [];
   let cur = "";
@@ -268,10 +262,7 @@ export class CivilopediaState {
    * Process SDL events exclusively while Civilopedia is open.
    * Returns `{ quit, closed }` so callers can sync text input state or exit cleanly.
    */
-  processEvents(
-    events: readonly SdlEvent[],
-    renderer: CivilopediaModalRenderer,
-  ): { quit: boolean; closed: boolean } {
+  processEvents(events: readonly SdlEvent[], renderer: CivilopediaModalRenderer): { quit: boolean; closed: boolean } {
     for (const ev of events) {
       if (ev.type === "quit") return { quit: true, closed: false };
       if (ev.type === "text_input") {
@@ -324,7 +315,6 @@ export class CivilopediaModalRenderer {
   private readonly atlas: HexemplioAtlas;
   hitBoxes: CivilopediaHitBox[] = [];
   private listRect = { x: 0, y: 0, w: 300, h: 500 };
-  private detailRect = { x: 320, y: 0, w: 700, h: 500 };
   maxListScroll = 0;
   maxDetailScroll = 0;
 
@@ -425,7 +415,12 @@ export class CivilopediaModalRenderer {
     const searchH = 26;
     sdl.setDrawColor(state.searchFocused ? 26 : 16, state.searchFocused ? 36 : 22, state.searchFocused ? 54 : 34, 255);
     sdl.fillRect(searchX, searchY, searchW, searchH);
-    sdl.setDrawColor(state.searchFocused ? 135 : 75, state.searchFocused ? 195 : 98, state.searchFocused ? 255 : 135, 255);
+    sdl.setDrawColor(
+      state.searchFocused ? 135 : 75,
+      state.searchFocused ? 195 : 98,
+      state.searchFocused ? 255 : 135,
+      255,
+    );
     sdl.drawRect(searchX, searchY, searchW, searchH);
     const searchDisplay = state.searchQuery
       ? `Search: ${state.searchQuery}${state.searchFocused ? "_" : ""}`
@@ -513,7 +508,6 @@ export class CivilopediaModalRenderer {
     const detailW = modalW - listW - 40;
 
     this.listRect = { x: listX, y: bodyY, w: listW, h: bodyH };
-    this.detailRect = { x: detailX, y: bodyY, w: detailW, h: bodyH };
 
     // Left list pane
     this.renderListPane(state, listX, bodyY, listW, bodyH, isGlobalSearch, drawText);
@@ -656,10 +650,7 @@ export class CivilopediaModalRenderer {
       }
     };
 
-    const addLinkRow = (
-      label: string,
-      links: readonly { readonly text: string; readonly ref: CivilopediaRef }[],
-    ) => {
+    const addLinkRow = (label: string, links: readonly { readonly text: string; readonly ref: CivilopediaRef }[]) => {
       if (links.length === 0) return;
       const labelW = Math.min(180, Math.max(96, Math.ceil(measureText(drawText, label, "small").w) + 10));
       drawText(label, innerX, cursor.y, 180, 200, 225, "small", { maxWidth: labelW, centerHeight: 22 });
@@ -746,9 +737,7 @@ export class CivilopediaModalRenderer {
       }
     } else if (state.category === "nations" || state.category === "leaders") {
       const nId =
-        state.category === "nations"
-          ? (state.selectedId as NationId)
-          : LEADERS[state.selectedId as LeaderId]?.nationId;
+        state.category === "nations" ? (state.selectedId as NationId) : LEADERS[state.selectedId as LeaderId]?.nationId;
       const sw = nId ? NATIONS[nId]?.color : null;
       if (sw) {
         sdl.setDrawColor(sw[0], sw[1], sw[2], 255);
@@ -760,7 +749,10 @@ export class CivilopediaModalRenderer {
     }
 
     const headerTextMaxW = Math.max(80, innerX + innerW - titleX);
-    drawText(headerInfo.title, titleX, cursor.y + 2, 252, 244, 200, "heading", { maxWidth: headerTextMaxW, shrinkToFit: true });
+    drawText(headerInfo.title, titleX, cursor.y + 2, 252, 244, 200, "heading", {
+      maxWidth: headerTextMaxW,
+      shrinkToFit: true,
+    });
     drawText(headerInfo.subtitle, titleX, cursor.y + 25, 155, 195, 232, "small", { maxWidth: headerTextMaxW });
     cursor.y += titleX > innerX ? 62 : 48;
 
@@ -771,7 +763,8 @@ export class CivilopediaModalRenderer {
       const tagLines = wrapTextToWidth(drawText, `"${lore.tagline}"`, loreWrapW, "small");
       const histLines = wrapTextToWidth(drawText, lore.history, loreWrapW, "small");
       const tipLines = lore.tip ? wrapTextToWidth(drawText, `Strategy: ${lore.tip}`, loreWrapW, "small") : [];
-      const boxH = 16 + tagLines.length * 18 + 6 + histLines.length * 18 + (tipLines.length > 0 ? 8 + tipLines.length * 18 : 0);
+      const boxH =
+        16 + tagLines.length * 18 + 6 + histLines.length * 18 + (tipLines.length > 0 ? 8 + tipLines.length * 18 : 0);
       sdl.fillRect(innerX, cursor.y, innerW, boxH);
       sdl.setDrawColor(82, 106, 146, 255);
       sdl.drawRect(innerX, cursor.y, innerW, boxH);
@@ -799,28 +792,82 @@ export class CivilopediaModalRenderer {
     // --- Category-Specific Live Stats & Cross-Links ---
     switch (state.category) {
       case "techs":
-        this.renderTechDetails(state.selectedId as TechId, innerX, innerW, cursor, drawText, addSectionHeader, addLinkRow);
+        this.renderTechDetails(
+          state.selectedId as TechId,
+          innerX,
+          innerW,
+          cursor,
+          drawText,
+          addSectionHeader,
+          addLinkRow,
+        );
         break;
       case "buildings":
-        this.renderBuildingDetails(state.selectedId as BuildingId, activeNationId, innerX, cursor, drawText, addSectionHeader, addLinkRow);
+        this.renderBuildingDetails(
+          state.selectedId as BuildingId,
+          activeNationId,
+          innerX,
+          cursor,
+          drawText,
+          addSectionHeader,
+          addLinkRow,
+        );
         break;
       case "units":
-        this.renderUnitDetails(state.selectedId as UnitTypeId, activeNationId, innerX, cursor, drawText, addSectionHeader, addLinkRow);
+        this.renderUnitDetails(
+          state.selectedId as UnitTypeId,
+          activeNationId,
+          innerX,
+          cursor,
+          drawText,
+          addSectionHeader,
+          addLinkRow,
+        );
         break;
       case "nations":
-        this.renderNationDetails(state.selectedId as NationId, innerX, cursor, drawText, addSectionHeader, addWrapped, addLinkRow);
+        this.renderNationDetails(
+          state.selectedId as NationId,
+          innerX,
+          cursor,
+          drawText,
+          addSectionHeader,
+          addWrapped,
+          addLinkRow,
+        );
         break;
       case "leaders":
-        this.renderLeaderDetails(state.selectedId as LeaderId, innerX, innerW, cursor, drawText, addSectionHeader, addLinkRow);
+        this.renderLeaderDetails(
+          state.selectedId as LeaderId,
+          innerX,
+          innerW,
+          cursor,
+          drawText,
+          addSectionHeader,
+          addLinkRow,
+        );
         break;
       case "traits":
         this.renderTraitDetails(state.selectedId as TraitId, innerX, cursor, drawText, addSectionHeader, addLinkRow);
         break;
       case "terrains":
-        this.renderTerrainDetails(state.selectedId as TerrainId, innerX, cursor, drawText, addSectionHeader, addLinkRow);
+        this.renderTerrainDetails(
+          state.selectedId as TerrainId,
+          innerX,
+          cursor,
+          drawText,
+          addSectionHeader,
+          addLinkRow,
+        );
         break;
       case "governments":
-        this.renderGovernmentDetails(state.selectedId as GovernmentId, innerX, cursor, drawText, addSectionHeader, addLinkRow);
+        this.renderGovernmentDetails(
+          state.selectedId as GovernmentId,
+          innerX,
+          cursor,
+          drawText,
+          addSectionHeader,
+          addLinkRow,
+        );
         break;
     }
 
@@ -836,37 +883,72 @@ export class CivilopediaModalRenderer {
       case "techs": {
         const t = TECHS[id as TechId];
         return t
-          ? { title: t.name, subtitle: `Technology  |  Tier ${getTechDepth(t.id) + 1}  |  Base Cost: ${getTechBulbCost(t.id, 0)} bulbs` }
+          ? {
+              title: t.name,
+              subtitle: `Technology  |  Tier ${getTechDepth(t.id) + 1}  |  Base Cost: ${getTechBulbCost(t.id, 0)} bulbs`,
+            }
           : { title: id, subtitle: "Technology" };
       }
       case "buildings": {
         const b = BUILDINGS[id as BuildingId];
-        const kind = b?.isGreatWonder ? "Great Wonder" : b?.isSmallWonder ? "Small Wonder" : b?.isSpacePart ? "Space Race Part" : "City Improvement";
-        return b ? { title: b.name, subtitle: `${kind}  |  Base Cost: ${b.buildCost} shields` } : { title: id, subtitle: "Building" };
+        const kind = b?.isGreatWonder
+          ? "Great Wonder"
+          : b?.isSmallWonder
+            ? "Small Wonder"
+            : b?.isSpacePart
+              ? "Space Race Part"
+              : "City Improvement";
+        return b
+          ? { title: b.name, subtitle: `${kind}  |  Base Cost: ${b.buildCost} shields` }
+          : { title: id, subtitle: "Building" };
       }
       case "units": {
         const u = UNIT_TYPES[id as UnitTypeId];
-        return u ? { title: u.name, subtitle: `Class: ${u.unitClass}  |  ATK ${u.attack} / DEF ${u.defense} / HP ${u.hitpoints} / MOV ${u.moveRate}` } : { title: id, subtitle: "Unit" };
+        return u
+          ? {
+              title: u.name,
+              subtitle: `Class: ${u.unitClass}  |  ATK ${u.attack} / DEF ${u.defense} / HP ${u.hitpoints} / MOV ${u.moveRate}`,
+            }
+          : { title: id, subtitle: "Unit" };
       }
       case "nations": {
         const n = NATIONS[id as NationId];
-        return n ? { title: n.name, subtitle: `Nation  |  ${TRAITS[n.traits[0]].name} & ${TRAITS[n.traits[1]].name}` } : { title: id, subtitle: "Nation" };
+        return n
+          ? { title: n.name, subtitle: `Nation  |  ${TRAITS[n.traits[0]].name} & ${TRAITS[n.traits[1]].name}` }
+          : { title: id, subtitle: "Nation" };
       }
       case "leaders": {
         const l = LEADERS[id as LeaderId];
-        return l ? { title: `${l.title} ${l.name}`, subtitle: `${NATIONS[l.nationId].name}  |  Archetype: ${l.personality.archetype}` } : { title: id, subtitle: "Leader" };
+        return l
+          ? {
+              title: `${l.title} ${l.name}`,
+              subtitle: `${NATIONS[l.nationId].name}  |  Archetype: ${l.personality.archetype}`,
+            }
+          : { title: id, subtitle: "Leader" };
       }
       case "traits": {
         const t = TRAITS[id as TraitId];
-        return t ? { title: t.name, subtitle: `Nation Production Trait  |  ${t.summary}` } : { title: id, subtitle: "Trait" };
+        return t
+          ? { title: t.name, subtitle: `Nation Production Trait  |  ${t.summary}` }
+          : { title: id, subtitle: "Trait" };
       }
       case "terrains": {
         const t = TERRAINS[id as TerrainId];
-        return t ? { title: t.name, subtitle: `Terrain  |  Base Yield: ${formatYield(t.baseYield.food, t.baseYield.shields, t.baseYield.trade)}` } : { title: id, subtitle: "Terrain" };
+        return t
+          ? {
+              title: t.name,
+              subtitle: `Terrain  |  Base Yield: ${formatYield(t.baseYield.food, t.baseYield.shields, t.baseYield.trade)}`,
+            }
+          : { title: id, subtitle: "Terrain" };
       }
       case "governments": {
         const g = GOVERNMENTS[id as GovernmentId];
-        return g ? { title: g.name, subtitle: `Government  |  Max Rate: ${g.maxRatePct}%  |  Unit Upkeep: ${g.unitUpkeepType}` } : { title: id, subtitle: "Government" };
+        return g
+          ? {
+              title: g.name,
+              subtitle: `Government  |  Max Rate: ${g.maxRatePct}%  |  Unit Upkeep: ${g.unitUpkeepType}`,
+            }
+          : { title: id, subtitle: "Government" };
       }
     }
   }
@@ -949,7 +1031,14 @@ export class CivilopediaModalRenderer {
         : `Build Cost: ${b.buildCost} shields`;
     drawText(costLine, innerX, cursor.y, discPct > 0 ? 145 : 225, discPct > 0 ? 238 : 232, discPct > 0 ? 175 : 245);
     cursor.y += 21;
-    drawText(`Upkeep: ${b.upkeep} gold/turn   |   Culture: +${b.culturePerTurn}/turn   |   Sabotage Vuln: ${b.sabotage}%`, innerX, cursor.y, 205, 220, 238);
+    drawText(
+      `Upkeep: ${b.upkeep} gold/turn   |   Culture: +${b.culturePerTurn}/turn   |   Sabotage Vuln: ${b.sabotage}%`,
+      innerX,
+      cursor.y,
+      205,
+      220,
+      238,
+    );
     cursor.y += 21;
 
     const effects = buildingEffectStrings(b);
@@ -965,10 +1054,7 @@ export class CivilopediaModalRenderer {
     if (b.obsoleteBy) {
       addLinkRow("Obsolete By:", [{ text: TECHS[b.obsoleteBy].name, ref: { category: "techs", id: b.obsoleteBy } }]);
     }
-    const reqBldgs: BuildingId[] = [
-      ...(b.buildingReq ? [b.buildingReq] : []),
-      ...(b.requiredBuildings ?? []),
-    ];
+    const reqBldgs: BuildingId[] = [...(b.buildingReq ? [b.buildingReq] : []), ...(b.requiredBuildings ?? [])];
     if (reqBldgs.length > 0) {
       addLinkRow(
         "Requires Bldg:",
@@ -1041,10 +1127,14 @@ export class CivilopediaModalRenderer {
       addLinkRow("Requires Tech:", [{ text: TECHS[u.techReq].name, ref: { category: "techs", id: u.techReq } }]);
     }
     if (u.govReq) {
-      addLinkRow("Requires Gov:", [{ text: GOVERNMENTS[u.govReq].name, ref: { category: "governments", id: u.govReq } }]);
+      addLinkRow("Requires Gov:", [
+        { text: GOVERNMENTS[u.govReq].name, ref: { category: "governments", id: u.govReq } },
+      ]);
     }
     if (u.obsoleteBy) {
-      addLinkRow("Upgrades To:", [{ text: UNIT_TYPES[u.obsoleteBy].name, ref: { category: "units", id: u.obsoleteBy } }]);
+      addLinkRow("Upgrades To:", [
+        { text: UNIT_TYPES[u.obsoleteBy].name, ref: { category: "units", id: u.obsoleteBy } },
+      ]);
     }
     const upgradesFrom = (Object.keys(UNIT_TYPES) as UnitTypeId[]).filter((id) => UNIT_TYPES[id].obsoleteBy === unitId);
     addLinkRow(
@@ -1159,7 +1249,10 @@ export class CivilopediaModalRenderer {
     );
 
     const discUnits = (Object.keys(UNIT_TYPES) as UnitTypeId[])
-      .filter((uid) => nationsWithTrait.length > 0 && nationsWithTrait.every((nid) => getUnitProductionDiscountPct(uid, nid) > 0))
+      .filter(
+        (uid) =>
+          nationsWithTrait.length > 0 && nationsWithTrait.every((nid) => getUnitProductionDiscountPct(uid, nid) > 0),
+      )
       .slice(0, 12);
     addLinkRow(
       "Units (-25%):",
@@ -1167,7 +1260,11 @@ export class CivilopediaModalRenderer {
     );
 
     const discBuildings = (Object.keys(BUILDINGS) as BuildingId[])
-      .filter((bid) => nationsWithTrait.length > 0 && nationsWithTrait.every((nid) => getBuildingProductionDiscountPct(bid, nid) > 0))
+      .filter(
+        (bid) =>
+          nationsWithTrait.length > 0 &&
+          nationsWithTrait.every((nid) => getBuildingProductionDiscountPct(bid, nid) > 0),
+      )
       .slice(0, 12);
     addLinkRow(
       "Buildings:",
@@ -1208,21 +1305,51 @@ export class CivilopediaModalRenderer {
 
     const tr = TERRAIN_TRANSFORMS[terrainId];
     const transformLinks: Array<{ text: string; ref: CivilopediaRef }> = [];
-    if (tr.clearResult) transformLinks.push({ text: `Clear -> ${TERRAINS[tr.clearResult].name} (${tr.clearTurns}t)`, ref: { category: "terrains", id: tr.clearResult } });
-    if (tr.plantResult) transformLinks.push({ text: `Plant -> ${TERRAINS[tr.plantResult].name} (${tr.plantTurns}t)`, ref: { category: "terrains", id: tr.plantResult } });
-    if (tr.transformResult) transformLinks.push({ text: `Transform -> ${TERRAINS[tr.transformResult].name} (${tr.transformTurns}t)`, ref: { category: "terrains", id: tr.transformResult } });
+    if (tr.clearResult)
+      transformLinks.push({
+        text: `Clear -> ${TERRAINS[tr.clearResult].name} (${tr.clearTurns}t)`,
+        ref: { category: "terrains", id: tr.clearResult },
+      });
+    if (tr.plantResult)
+      transformLinks.push({
+        text: `Plant -> ${TERRAINS[tr.plantResult].name} (${tr.plantTurns}t)`,
+        ref: { category: "terrains", id: tr.plantResult },
+      });
+    if (tr.transformResult)
+      transformLinks.push({
+        text: `Transform -> ${TERRAINS[tr.transformResult].name} (${tr.transformTurns}t)`,
+        ref: { category: "terrains", id: tr.transformResult },
+      });
     addLinkRow("Worker Ops:", transformLinks);
 
     const cl = CLIMATE_TRANSFORMS[terrainId];
     const climateLinks: Array<{ text: string; ref: CivilopediaRef }> = [];
-    if (cl.warmerWetter) climateLinks.push({ text: `Warm/Wet -> ${TERRAINS[cl.warmerWetter].name}`, ref: { category: "terrains", id: cl.warmerWetter } });
-    if (cl.warmerDrier) climateLinks.push({ text: `Warm/Dry -> ${TERRAINS[cl.warmerDrier].name}`, ref: { category: "terrains", id: cl.warmerDrier } });
-    if (cl.coolerWetter) climateLinks.push({ text: `Cool/Wet -> ${TERRAINS[cl.coolerWetter].name}`, ref: { category: "terrains", id: cl.coolerWetter } });
-    if (cl.coolerDrier) climateLinks.push({ text: `Cool/Dry -> ${TERRAINS[cl.coolerDrier].name}`, ref: { category: "terrains", id: cl.coolerDrier } });
+    if (cl.warmerWetter)
+      climateLinks.push({
+        text: `Warm/Wet -> ${TERRAINS[cl.warmerWetter].name}`,
+        ref: { category: "terrains", id: cl.warmerWetter },
+      });
+    if (cl.warmerDrier)
+      climateLinks.push({
+        text: `Warm/Dry -> ${TERRAINS[cl.warmerDrier].name}`,
+        ref: { category: "terrains", id: cl.warmerDrier },
+      });
+    if (cl.coolerWetter)
+      climateLinks.push({
+        text: `Cool/Wet -> ${TERRAINS[cl.coolerWetter].name}`,
+        ref: { category: "terrains", id: cl.coolerWetter },
+      });
+    if (cl.coolerDrier)
+      climateLinks.push({
+        text: `Cool/Dry -> ${TERRAINS[cl.coolerDrier].name}`,
+        ref: { category: "terrains", id: cl.coolerDrier },
+      });
     addLinkRow("Climate Shift:", climateLinks);
 
     // Inline Resources sub-section (20 resources surfaced under their native terrains)
-    const nativeRes = (Object.keys(RESOURCES) as ResourceId[]).filter((rid) => RESOURCES[rid].terrains.includes(terrainId));
+    const nativeRes = (Object.keys(RESOURCES) as ResourceId[]).filter((rid) =>
+      RESOURCES[rid].terrains.includes(terrainId),
+    );
     if (nativeRes.length > 0) {
       addSectionHeader("NATIVE RESOURCES");
       for (const rid of nativeRes) {
@@ -1230,7 +1357,17 @@ export class CivilopediaModalRenderer {
         const spr = this.atlas.getSprite(RESOURCE_TAG[rid]);
         let tx = innerX + 6;
         if (spr) {
-          this.sdl.drawTexture(spr.tex, spr.rect.x, spr.rect.y, spr.rect.w, spr.rect.h, innerX + 4, cursor.y - 2, 34, 20);
+          this.sdl.drawTexture(
+            spr.tex,
+            spr.rect.x,
+            spr.rect.y,
+            spr.rect.w,
+            spr.rect.h,
+            innerX + 4,
+            cursor.y - 2,
+            34,
+            20,
+          );
           tx = innerX + 44;
         }
         drawText(

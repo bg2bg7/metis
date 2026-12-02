@@ -1,6 +1,8 @@
 import {
   BUILDINGS,
   canResearchTech,
+  GOVERNMENTS,
+  type GovernmentId,
   getEffectiveBuildingBuildCost,
   getEffectiveUnitBuildCost,
   getMissingPrereqChain,
@@ -8,12 +10,11 @@ import {
   getRushBuyCost,
   getUnitUpgradeCost,
   getUpgradeTarget,
-  GOVERNMENTS,
-  hexDistance,
-  UNIT_TYPES,
-  type GovernmentId,
   type HexCoord,
+  hexDistance,
+  TECHS,
   type TechId,
+  UNIT_TYPES,
 } from "@metis/shared";
 import {
   CITY_GOVERNOR_FOCUSES,
@@ -29,6 +30,17 @@ import {
 } from "./state";
 
 export const TURN_ORDERS_VERSION = 1;
+
+export const ORDER_LIMITS = {
+  maxUnits: 1024,
+  maxCities: 512,
+  maxPathLength: 256,
+  maxBuildQueue: 32,
+  maxWorkedTiles: 32,
+  maxDiplomacyEntries: 64,
+  maxTreatyClauses: 32,
+  maxCityNameLength: 64,
+} as const;
 
 export interface UnitOrder {
   readonly unitId: number;
@@ -180,7 +192,7 @@ function isUnitOrderAction(v: unknown): v is UnitOrderAction {
     case "skip":
       return true;
     case "found_city":
-      return o.name === undefined || typeof o.name === "string";
+      return o.name === undefined || (typeof o.name === "string" && o.name.length <= ORDER_LIMITS.maxCityNameLength);
     case "work_tile":
       return typeof o.task === "string" && VALID_WORKER_TASKS.has(o.task);
     case "load":
@@ -190,13 +202,78 @@ function isUnitOrderAction(v: unknown): v is UnitOrderAction {
         typeof o.action === "string" &&
         VALID_DIPLOMAT_ACTIONS.has(o.action) &&
         (o.targetCityId === undefined || (typeof o.targetCityId === "number" && Number.isInteger(o.targetCityId))) &&
-        (o.targetUnitId === undefined || (typeof o.targetUnitId === "number" && Number.isInteger(o.targetUnitId)))
+        (o.targetUnitId === undefined || (typeof o.targetUnitId === "number" && Number.isInteger(o.targetUnitId))) &&
+        (o.targetTechId === undefined || (typeof o.targetTechId === "string" && o.targetTechId in TECHS)) &&
+        (o.targetBuildingId === undefined ||
+          (typeof o.targetBuildingId === "string" && o.targetBuildingId in BUILDINGS))
       );
     case "establish_trade_route":
     case "establish_embassy":
       return typeof o.targetCityId === "number" && Number.isInteger(o.targetCityId);
     default:
       return false;
+  }
+}
+
+function parseTreatyClause(v: unknown): TreatyClause | null {
+  if (!v || typeof v !== "object") return null;
+  const o = v as Record<string, unknown>;
+  if (typeof o.kind !== "string") return null;
+  switch (o.kind) {
+    case "cease_fire":
+    case "peace":
+    case "alliance":
+      return { kind: o.kind };
+    case "embassy":
+    case "shared_vision":
+    case "map": {
+      if (
+        typeof o.fromPlayerId !== "number" ||
+        !Number.isInteger(o.fromPlayerId) ||
+        typeof o.toPlayerId !== "number" ||
+        !Number.isInteger(o.toPlayerId) ||
+        o.fromPlayerId === o.toPlayerId
+      ) {
+        return null;
+      }
+      return { kind: o.kind, fromPlayerId: o.fromPlayerId, toPlayerId: o.toPlayerId };
+    }
+    case "gold": {
+      if (
+        typeof o.fromPlayerId !== "number" ||
+        !Number.isInteger(o.fromPlayerId) ||
+        typeof o.toPlayerId !== "number" ||
+        !Number.isInteger(o.toPlayerId) ||
+        o.fromPlayerId === o.toPlayerId ||
+        typeof o.amount !== "number" ||
+        !Number.isSafeInteger(o.amount) ||
+        o.amount <= 0
+      ) {
+        return null;
+      }
+      return { kind: "gold", fromPlayerId: o.fromPlayerId, toPlayerId: o.toPlayerId, amount: o.amount };
+    }
+    case "tech": {
+      if (
+        typeof o.fromPlayerId !== "number" ||
+        !Number.isInteger(o.fromPlayerId) ||
+        typeof o.toPlayerId !== "number" ||
+        !Number.isInteger(o.toPlayerId) ||
+        o.fromPlayerId === o.toPlayerId ||
+        typeof o.techId !== "string" ||
+        !(o.techId in TECHS)
+      ) {
+        return null;
+      }
+      return {
+        kind: "tech",
+        fromPlayerId: o.fromPlayerId,
+        toPlayerId: o.toPlayerId,
+        techId: o.techId as TechId,
+      };
+    }
+    default:
+      return null;
   }
 }
 
@@ -218,6 +295,7 @@ export function parseTurnOrders(raw: unknown): TurnOrders | null {
   if (typeof obj.version !== "number" || obj.version !== TURN_ORDERS_VERSION) return null;
   if (typeof obj.turn !== "number" || !Number.isInteger(obj.turn) || obj.turn < 1) return null;
   if (!Array.isArray(obj.units) || !Array.isArray(obj.cities)) return null;
+  if (obj.units.length > ORDER_LIMITS.maxUnits || obj.cities.length > ORDER_LIMITS.maxCities) return null;
 
   const units: UnitOrder[] = [];
   for (const item of obj.units) {
@@ -226,7 +304,7 @@ export function parseTurnOrders(raw: unknown): TurnOrders | null {
     if (typeof u.unitId !== "number" || !Number.isInteger(u.unitId)) return null;
     let path: HexCoord[] | undefined;
     if (u.path !== undefined) {
-      if (!Array.isArray(u.path)) return null;
+      if (!Array.isArray(u.path) || u.path.length > ORDER_LIMITS.maxPathLength) return null;
       path = [];
       for (const h of u.path) {
         if (!isHexCoord(h)) return null;
@@ -254,11 +332,18 @@ export function parseTurnOrders(raw: unknown): TurnOrders | null {
     if (typeof c.cityId !== "number" || !Number.isInteger(c.cityId)) return null;
     if (c.production !== undefined && !isProductionTarget(c.production)) return null;
     if (c.buildQueue !== undefined) {
-      if (!Array.isArray(c.buildQueue) || !c.buildQueue.every(isProductionTarget)) return null;
+      if (
+        !Array.isArray(c.buildQueue) ||
+        c.buildQueue.length > ORDER_LIMITS.maxBuildQueue ||
+        !c.buildQueue.every(isProductionTarget)
+      ) {
+        return null;
+      }
     }
     if (c.workedTileIndices !== undefined && c.workedTileIndices !== null) {
       if (
         !Array.isArray(c.workedTileIndices) ||
+        c.workedTileIndices.length > ORDER_LIMITS.maxWorkedTiles ||
         !c.workedTileIndices.every((n) => typeof n === "number" && Number.isInteger(n))
       ) {
         return null;
@@ -282,7 +367,10 @@ export function parseTurnOrders(raw: unknown): TurnOrders | null {
       }
     }
     if (c.governorFocus !== undefined) {
-      if (typeof c.governorFocus !== "string" || !CITY_GOVERNOR_FOCUSES.includes(c.governorFocus as CityGovernorFocus)) {
+      if (
+        typeof c.governorFocus !== "string" ||
+        !CITY_GOVERNOR_FOCUSES.includes(c.governorFocus as CityGovernorFocus)
+      ) {
         return null;
       }
     }
@@ -314,9 +402,20 @@ export function parseTurnOrders(raw: unknown): TurnOrders | null {
   if (obj.empire !== undefined) {
     if (!obj.empire || typeof obj.empire !== "object") return null;
     const e = obj.empire as Record<string, unknown>;
-    if (e.research !== undefined && typeof e.research !== "string") return null;
-    if (e.researchGoal !== undefined && e.researchGoal !== null && typeof e.researchGoal !== "string") return null;
-    if (e.revolution !== undefined && typeof e.revolution !== "string") return null;
+    if (e.research !== undefined && (typeof e.research !== "string" || !(e.research in TECHS))) return null;
+    if (
+      e.researchGoal !== undefined &&
+      e.researchGoal !== null &&
+      (typeof e.researchGoal !== "string" || !(e.researchGoal in TECHS))
+    ) {
+      return null;
+    }
+    if (
+      e.revolution !== undefined &&
+      (typeof e.revolution !== "string" || e.revolution === "anarchy" || !(e.revolution in GOVERNMENTS))
+    ) {
+      return null;
+    }
     if (e.launchSpaceship !== undefined && typeof e.launchSpaceship !== "boolean") return null;
     if (e.taxRates !== undefined) {
       if (!e.taxRates || typeof e.taxRates !== "object") return null;
@@ -353,31 +452,63 @@ export function parseTurnOrders(raw: unknown): TurnOrders | null {
   if (obj.diplomacy !== undefined) {
     if (!obj.diplomacy || typeof obj.diplomacy !== "object") return null;
     const d = obj.diplomacy as Record<string, unknown>;
+    let declareWars: number[] | undefined;
     if (d.declareWars !== undefined) {
-      if (!Array.isArray(d.declareWars) || !d.declareWars.every((n) => typeof n === "number" && Number.isInteger(n))) {
+      if (
+        !Array.isArray(d.declareWars) ||
+        d.declareWars.length > ORDER_LIMITS.maxDiplomacyEntries ||
+        !d.declareWars.every((n) => typeof n === "number" && Number.isInteger(n))
+      ) {
         return null;
       }
+      declareWars = [...(d.declareWars as number[])];
     }
+    let respondTreaties: RespondTreatyOrder[] | undefined;
     if (d.respondTreaties !== undefined) {
-      if (!Array.isArray(d.respondTreaties)) return null;
+      if (!Array.isArray(d.respondTreaties) || d.respondTreaties.length > ORDER_LIMITS.maxDiplomacyEntries) {
+        return null;
+      }
+      respondTreaties = [];
       for (const r of d.respondTreaties) {
         if (!r || typeof r !== "object") return null;
         const ro = r as Record<string, unknown>;
-        if (typeof ro.treatyId !== "number" || !Number.isInteger(ro.treatyId) || typeof ro.accept !== "boolean") return null;
+        if (typeof ro.treatyId !== "number" || !Number.isInteger(ro.treatyId) || typeof ro.accept !== "boolean") {
+          return null;
+        }
+        respondTreaties.push({ treatyId: ro.treatyId, accept: ro.accept });
       }
     }
+    let proposeTreaties: ProposeTreatyOrder[] | undefined;
     if (d.proposeTreaties !== undefined) {
-      if (!Array.isArray(d.proposeTreaties)) return null;
+      if (!Array.isArray(d.proposeTreaties) || d.proposeTreaties.length > ORDER_LIMITS.maxDiplomacyEntries) {
+        return null;
+      }
+      proposeTreaties = [];
       for (const p of d.proposeTreaties) {
         if (!p || typeof p !== "object") return null;
         const po = p as Record<string, unknown>;
-        if (typeof po.toPlayerId !== "number" || !Number.isInteger(po.toPlayerId) || !Array.isArray(po.clauses)) return null;
+        if (
+          typeof po.toPlayerId !== "number" ||
+          !Number.isInteger(po.toPlayerId) ||
+          !Array.isArray(po.clauses) ||
+          po.clauses.length === 0 ||
+          po.clauses.length > ORDER_LIMITS.maxTreatyClauses
+        ) {
+          return null;
+        }
+        const clauses: TreatyClause[] = [];
+        for (const rawClause of po.clauses) {
+          const parsedClause = parseTreatyClause(rawClause);
+          if (!parsedClause) return null;
+          clauses.push(parsedClause);
+        }
+        proposeTreaties.push({ toPlayerId: po.toPlayerId, clauses });
       }
     }
     diplomacy = {
-      ...(d.declareWars ? { declareWars: [...(d.declareWars as number[])] } : {}),
-      ...(d.respondTreaties ? { respondTreaties: [...(d.respondTreaties as RespondTreatyOrder[])] } : {}),
-      ...(d.proposeTreaties ? { proposeTreaties: [...(d.proposeTreaties as ProposeTreatyOrder[])] } : {}),
+      ...(declareWars ? { declareWars } : {}),
+      ...(respondTreaties ? { respondTreaties } : {}),
+      ...(proposeTreaties ? { proposeTreaties } : {}),
     };
   }
 
@@ -447,7 +578,7 @@ export function validateTurnOrders(view: PlayerView, orders: TurnOrders): readon
     }
     seenCities.add(co.cityId);
     const city = ownCities.get(co.cityId);
-    if (!city || !city.ownDetails) {
+    if (!city?.ownDetails) {
       issues.push({ scope: "city", entityId: co.cityId, reason: "City not found or not owned" });
       continue;
     }
@@ -459,7 +590,8 @@ export function validateTurnOrders(view: PlayerView, orders: TurnOrders): readon
         const prevCat =
           city.ownDetails.production.kind === "unit"
             ? "unit"
-            : BUILDINGS[city.ownDetails.production.id].isGreatWonder || BUILDINGS[city.ownDetails.production.id].isSmallWonder
+            : BUILDINGS[city.ownDetails.production.id].isGreatWonder ||
+                BUILDINGS[city.ownDetails.production.id].isSmallWonder
               ? "wonder"
               : "improvement";
         const buyKind: "unit" | "improvement" | "wonder" =
@@ -470,9 +602,7 @@ export function validateTurnOrders(view: PlayerView, orders: TurnOrders): readon
               : "improvement";
         const changed = target.kind !== city.ownDetails.production.kind || target.id !== city.ownDetails.production.id;
         const effectiveShieldStock =
-          changed && prevCat !== buyKind
-            ? Math.floor(city.ownDetails.shieldStock / 2)
-            : city.ownDetails.shieldStock;
+          changed && prevCat !== buyKind ? Math.floor(city.ownDetails.shieldStock / 2) : city.ownDetails.shieldStock;
         const targetCost =
           target.kind === "unit"
             ? getEffectiveUnitBuildCost(target.id, view.self.nationId)
@@ -518,7 +648,14 @@ export function validateTurnOrders(view: PlayerView, orders: TurnOrders): readon
       issues.push({ scope: "empire", reason: "Cannot change tax rates during Anarchy" });
     } else if (tax + luxury + science !== 100) {
       issues.push({ scope: "empire", reason: "Tax, luxury, and science rates must sum to 100" });
-    } else if (tax < 0 || luxury < 0 || science < 0 || tax > gov.maxRatePct || luxury > gov.maxRatePct || science > gov.maxRatePct) {
+    } else if (
+      tax < 0 ||
+      luxury < 0 ||
+      science < 0 ||
+      tax > gov.maxRatePct ||
+      luxury > gov.maxRatePct ||
+      science > gov.maxRatePct
+    ) {
       issues.push({ scope: "empire", reason: `Rates must be between 0 and ${gov.maxRatePct}` });
     }
   }
@@ -559,7 +696,8 @@ export function previewTurnOrders(view: PlayerView, orders: TurnOrders): Plannin
           : [...co.workedTileIndices]
         : c.ownDetails.workedTileIndices;
     const manualWorkers =
-      co.workedTileIndices === null || (co.governorFocus !== undefined && co.workedTileIndices === undefined && co.specialists === undefined)
+      co.workedTileIndices === null ||
+      (co.governorFocus !== undefined && co.workedTileIndices === undefined && co.specialists === undefined)
         ? false
         : co.workedTileIndices !== undefined || co.specialists !== undefined
           ? true
@@ -567,9 +705,7 @@ export function previewTurnOrders(view: PlayerView, orders: TurnOrders): Plannin
     const governorFocus = co.governorFocus ?? c.ownDetails.governorFocus;
     const specialists = co.specialists ? { ...co.specialists } : c.ownDetails.specialists;
     const cultureTargetTileIdx =
-      co.cultureTargetTileIdx !== undefined
-        ? co.cultureTargetTileIdx
-        : c.ownDetails.cultureTargetTileIdx;
+      co.cultureTargetTileIdx !== undefined ? co.cultureTargetTileIdx : c.ownDetails.cultureTargetTileIdx;
 
     const prevCat =
       c.ownDetails.production.kind === "unit"
@@ -872,8 +1008,7 @@ export class OrderDraft {
   toTurnOrders(): TurnOrders {
     const units = [...this.units.values()].sort((a, b) => a.unitId - b.unitId);
     const cities = [...this.cities.values()].sort((a, b) => a.cityId - b.cityId);
-    const hasDiplo =
-      this.declareWars.length > 0 || this.proposeTreaties.length > 0 || this.respondTreaties.length > 0;
+    const hasDiplo = this.declareWars.length > 0 || this.proposeTreaties.length > 0 || this.respondTreaties.length > 0;
     return {
       version: TURN_ORDERS_VERSION,
       turn: this.turn,

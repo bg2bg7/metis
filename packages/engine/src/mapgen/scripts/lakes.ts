@@ -58,8 +58,7 @@ export const lakesScript: MapScript = {
     }
 
     // Calibrate water quantile so Lakes stays predominantly land with meaningful water coverage
-    const targetWaterFraction =
-      params.seaLevel === "low" ? 0.12 : params.seaLevel === "high" ? 0.27 : 0.19;
+    const targetWaterFraction = params.seaLevel === "low" ? 0.12 : params.seaLevel === "high" ? 0.27 : 0.19;
     const seaLevel = quantile(elevation, targetWaterFraction);
 
     return {

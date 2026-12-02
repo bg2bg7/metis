@@ -2,19 +2,19 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import {
   MAP_SIZE_PRESETS,
-  resolveMapGenParams,
-  resolveMapScriptId,
   type MapGenParams,
   type MapSizeId,
   type RainfallId,
   type ResourceDensityId,
+  resolveMapGenParams,
+  resolveMapScriptId,
   type SeaLevelId,
   type StartBalanceId,
   type TemperatureId,
   type WorldAgeId,
 } from "@metis/shared";
 import { createGameState } from "./mapgen";
-import { analyzeMap, exportMapPpm, renderMapAscii, type MapAuditReport } from "./mapgen/inspect";
+import { analyzeMap, exportMapPpm, type MapAuditReport, renderMapAscii } from "./mapgen/inspect";
 import type { GameConfig } from "./state";
 
 function getArg(name: string, fallback: string): string {
@@ -77,24 +77,38 @@ if (auditCount > 0) {
 
   const avg = (fn: (r: (typeof reports)[number]) => number) =>
     (reports.reduce((acc, r) => acc + fn(r), 0) / reports.length).toFixed(1);
-  const min = (fn: (r: (typeof reports)[number]) => number) =>
-    Math.min(...reports.map(fn)).toFixed(1);
-  const max = (fn: (r: (typeof reports)[number]) => number) =>
-    Math.max(...reports.map(fn)).toFixed(1);
+  const min = (fn: (r: (typeof reports)[number]) => number) => Math.min(...reports.map(fn)).toFixed(1);
+  const max = (fn: (r: (typeof reports)[number]) => number) => Math.max(...reports.map(fn)).toFixed(1);
 
   console.log(`\n=== Metis Mapgen Multi-Seed Audit (${auditCount} seeds: ${seed}..${seed + auditCount - 1}) ===`);
   console.log(
     `Script: ${mapGen.script} | Size: ${width}x${height} | Players: ${playersCount} | Age: ${mapGen.worldAge} | Temp: ${mapGen.temperature} | Rain: ${mapGen.rainfall} | Sea: ${mapGen.seaLevel} | Res: ${mapGen.resources} | Starts: ${mapGen.startBalance}`,
   );
   console.log(`Elapsed: ${elapsedMs}ms (${(Number(elapsedMs) / auditCount).toFixed(1)}ms/map)\n`);
-  console.log(`  Land %:                min=${min((r) => r.landPct)}%   mean=${avg((r) => r.landPct)}%   max=${max((r) => r.landPct)}%`);
-  console.log(`  Ocean+Deep %:          min=${min((r) => r.oceanPct + r.deepOceanPct)}%   mean=${avg((r) => r.oceanPct + r.deepOceanPct)}%   max=${max((r) => r.oceanPct + r.deepOceanPct)}%`);
-  console.log(`  Lake %:                min=${min((r) => r.lakePct)}%   mean=${avg((r) => r.lakePct)}%   max=${max((r) => r.lakePct)}%`);
-  console.log(`  Primary Continent %:   min=${min((r) => r.largestContinentSharePct)}%   mean=${avg((r) => r.largestContinentSharePct)}%   max=${max((r) => r.largestContinentSharePct)}%`);
-  console.log(`  River Tiles:           min=${min((r) => r.riverTiles)}    mean=${avg((r) => r.riverTiles)}    max=${max((r) => r.riverTiles)}`);
-  console.log(`  Resources:             min=${min((r) => r.resourceCount)}    mean=${avg((r) => r.resourceCount)}    max=${max((r) => r.resourceCount)}`);
-  console.log(`  Start Yield Mean:      min=${min((r) => r.startScoreMean)}   mean=${avg((r) => r.startScoreMean)}   max=${max((r) => r.startScoreMean)}`);
-  console.log(`  Start Yield Spread:    min=${min((r) => r.startScoreSpread)}    mean=${avg((r) => r.startScoreSpread)}    max=${max((r) => r.startScoreSpread)}\n`);
+  console.log(
+    `  Land %:                min=${min((r) => r.landPct)}%   mean=${avg((r) => r.landPct)}%   max=${max((r) => r.landPct)}%`,
+  );
+  console.log(
+    `  Ocean+Deep %:          min=${min((r) => r.oceanPct + r.deepOceanPct)}%   mean=${avg((r) => r.oceanPct + r.deepOceanPct)}%   max=${max((r) => r.oceanPct + r.deepOceanPct)}%`,
+  );
+  console.log(
+    `  Lake %:                min=${min((r) => r.lakePct)}%   mean=${avg((r) => r.lakePct)}%   max=${max((r) => r.lakePct)}%`,
+  );
+  console.log(
+    `  Primary Continent %:   min=${min((r) => r.largestContinentSharePct)}%   mean=${avg((r) => r.largestContinentSharePct)}%   max=${max((r) => r.largestContinentSharePct)}%`,
+  );
+  console.log(
+    `  River Tiles:           min=${min((r) => r.riverTiles)}    mean=${avg((r) => r.riverTiles)}    max=${max((r) => r.riverTiles)}`,
+  );
+  console.log(
+    `  Resources:             min=${min((r) => r.resourceCount)}    mean=${avg((r) => r.resourceCount)}    max=${max((r) => r.resourceCount)}`,
+  );
+  console.log(
+    `  Start Yield Mean:      min=${min((r) => r.startScoreMean)}   mean=${avg((r) => r.startScoreMean)}   max=${max((r) => r.startScoreMean)}`,
+  );
+  console.log(
+    `  Start Yield Spread:    min=${min((r) => r.startScoreSpread)}    mean=${avg((r) => r.startScoreSpread)}    max=${max((r) => r.startScoreSpread)}\n`,
+  );
 } else {
   const t0 = performance.now();
   const state = createGameState(buildConfig(seed), playerSetups);

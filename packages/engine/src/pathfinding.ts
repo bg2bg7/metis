@@ -1,4 +1,5 @@
 import {
+  type HexCoord,
   hexDistance,
   hexEquals,
   hexNeighbors,
@@ -7,13 +8,12 @@ import {
   isAirClass,
   isLandClass,
   isSeaClass,
+  type MapTopology,
   SINGLE_MOVE,
   TERRAINS,
-  UNIT_TYPES,
-  type HexCoord,
-  type MapTopology,
   type TerrainId,
   type TileExtraId,
+  UNIT_TYPES,
   type UnitTypeId,
 } from "@metis/shared";
 

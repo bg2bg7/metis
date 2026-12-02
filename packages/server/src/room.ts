@@ -6,25 +6,25 @@ import {
   createGameState,
   deserializeGameState,
   ensureCityCenterInfra,
+  type GameConfig,
+  type GameEvent,
+  type GameReplayLog,
+  type GameSaveSnapshot,
+  type GameState,
   hashGameState,
+  type PlayerView,
   parseTurnOrders,
   ReplayRecorder,
   resolveTurn,
   serializeGameState,
   stringifyReplayLog,
   stringifySaveSnapshot,
-  type GameConfig,
-  type GameEvent,
-  type GameReplayLog,
-  type GameSaveSnapshot,
-  type GameState,
-  type PlayerView,
   type TurnOrders,
 } from "@metis/engine";
 import {
-  PROTOCOL_VERSION,
   type ClientMessage,
   type LobbyPlayerSummary,
+  PROTOCOL_VERSION,
   type ServerClientConnection,
 } from "@metis/protocol";
 
@@ -43,6 +43,8 @@ interface ConnectedSlot {
 export interface RoomOptions {
   readonly config: GameConfig;
   readonly minPlayers: number;
+  /** Optional upper bound on lobby player slots (defaults to unlimited for new games, or loaded player count for saves). */
+  readonly maxPlayers?: number;
   readonly autoStartWhenAllReady?: boolean;
   readonly onGameOver?: (state: GameState) => void;
   /** Optional pre-loaded GameState (from a save file) to resume when players connect. */
@@ -140,9 +142,7 @@ export class GameRoom {
     }
     const dir = this.options.saveDir ?? "saves";
     mkdirSync(dir, { recursive: true });
-    const base = sanitizeFileBase(
-      fileBaseName?.trim() || `metis-turn-${this.state.turn}-${Date.now()}`,
-    );
+    const base = sanitizeFileBase(fileBaseName?.trim() || `metis-turn-${this.state.turn}-${Date.now()}`);
     const savePath = join(dir, `${base}.metis-save.json`);
     writeFileSync(savePath, stringifySaveSnapshot(this.state), "utf8");
 
@@ -244,6 +244,10 @@ export class GameRoom {
 
     conn.onMessage((msg: ClientMessage) => {
       if (msg.type === "hello") {
+        if (slot !== null) {
+          conn.send({ type: "error", message: "Already registered" });
+          return;
+        }
         if (msg.version !== PROTOCOL_VERSION) {
           conn.send({
             type: "error",
@@ -254,6 +258,14 @@ export class GameRoom {
         }
         if (this.state !== null) {
           conn.send({ type: "error", message: "Game already in progress" });
+          conn.close();
+          return;
+        }
+        const effectiveMaxPlayers = this.pendingLoadedState
+          ? this.pendingLoadedState.playerOrder.length
+          : this.options.maxPlayers;
+        if (effectiveMaxPlayers !== undefined && this.slots.size >= effectiveMaxPlayers) {
+          conn.send({ type: "error", message: "Room is full" });
           conn.close();
           return;
         }
@@ -328,7 +340,7 @@ export class GameRoom {
           return;
         }
         const player = this.state.players.get(slot.playerId);
-        if (!player || !player.alive) {
+        if (!player?.alive) {
           conn.send({ type: "orders_rejected", seq: msg.seq, reason: "Player is not active" });
           return;
         }
@@ -613,10 +625,7 @@ export class GameRoom {
  * Callers get the room plus a plain player roster (id/name/isBot/nation/leader) so they can
  * reconnect humans and bots without ever touching the authoritative `GameState`.
  */
-export function loadRoomFromSaveFile(
-  path: string,
-  options: { readonly saveDir?: string } = {},
-): LoadedRoomInfo {
+export function loadRoomFromSaveFile(path: string, options: { readonly saveDir?: string } = {}): LoadedRoomInfo {
   const raw = readFileSync(path, "utf8");
   const state = deserializeGameState(JSON.parse(raw));
   ensureCityCenterInfra(state);

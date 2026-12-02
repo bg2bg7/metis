@@ -4,9 +4,9 @@ import {
   createGameState,
   execDiplomatAction,
   execFoundCity,
+  type GameEvent,
   getBribeUnitCost,
   getInciteRevoltCost,
-  type GameEvent,
   type UnitState,
 } from "../src";
 
@@ -97,7 +97,9 @@ describe("Milestone 4 Diplomat & Spy Espionage Suite", () => {
     expect(p2Border.shieldStock).toBe(0);
 
     const dipPoison = spawn(1, "diplomat", 4, 4);
-    expect(execDiplomatAction(state, 1, dipPoison.id, "poison_water", { targetCityId: p2Border.id }, []).ok).toBe(false);
+    expect(execDiplomatAction(state, 1, dipPoison.id, "poison_water", { targetCityId: p2Border.id }, []).ok).toBe(
+      false,
+    );
     const spy3 = spawn(1, "spy", 4, 4);
     expect(execDiplomatAction(state, 1, spy3.id, "poison_water", { targetCityId: p2Border.id }, []).ok).toBe(true);
     expect(p2Border.size).toBe(3);
@@ -115,7 +117,9 @@ describe("Milestone 4 Diplomat & Spy Espionage Suite", () => {
 
     p2.government = "democracy";
     const spyIncite = spawn(1, "spy", 4, 4);
-    expect(execDiplomatAction(state, 1, spyIncite.id, "incite_revolt", { targetCityId: p2Border.id }, []).ok).toBe(false);
+    expect(execDiplomatAction(state, 1, spyIncite.id, "incite_revolt", { targetCityId: p2Border.id }, []).ok).toBe(
+      false,
+    );
 
     p2.government = "monarchy";
     const inciteCost = getInciteRevoltCost(state, p2Border);

@@ -1,23 +1,21 @@
+import { dlopen, FFIType } from "bun:ffi";
 import { describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
-import { dlopen, FFIType } from "bun:ffi";
 import { ReplayRecorder } from "@metis/engine";
-import { createMemoryTransportPair } from "@metis/protocol";
+import { createMemoryTransportPair, flushMemoryTransports } from "@metis/protocol";
 import { GameRoom } from "@metis/server";
 import { HexemplioAtlas } from "../src/atlas";
 import { ClientController } from "../src/client-state";
-import { classifyUnitRole, EmpireModalState, getUnitStatusLabel, GRAPH_METRICS } from "../src/empire-modal";
+import { classifyUnitRole, EmpireModalState, GRAPH_METRICS, getUnitStatusLabel } from "../src/empire-modal";
 import { Camera } from "../src/hex-projection";
 import { InputHandler } from "../src/input";
 import { ClientRenderer } from "../src/renderer";
 import { ReplayViewerController } from "../src/replay-viewer";
-import { Sdl3Context, SDLK_ESCAPE, SDLK_F1, SDLK_F2, SDLK_F9 } from "../src/sdl3";
+import { SDLK_ESCAPE, SDLK_F1, SDLK_F2, SDLK_F9, Sdl3Context } from "../src/sdl3";
 import { selectInitialResearch } from "./test-helpers";
 
-async function flushMicrotasks(rounds = 8): Promise<void> {
-  for (let i = 0; i < rounds; i++) {
-    await new Promise((r) => setTimeout(r, 1));
-  }
+async function flushMicrotasks(): Promise<void> {
+  await flushMemoryTransports();
 }
 
 describe("Milestone 15 — Empire Advisors, Demographics & Graphs SDL3 Modal", () => {
@@ -292,7 +290,12 @@ describe("Milestone 15 — Empire Advisors, Demographics & Graphs SDL3 Modal", (
     const replayLog = room.exportReplayLog()!;
     expect(replayLog).not.toBeNull();
     const replay = new ReplayViewerController(replayLog, "m15-test");
-    replay.processEvents([{ type: "key_down", key: SDLK_F9, repeat: false }], camera, renderer.replayHud, renderer.spectatorInspector);
+    replay.processEvents(
+      [{ type: "key_down", key: SDLK_F9, repeat: false }],
+      camera,
+      renderer.replayHud,
+      renderer.spectatorInspector,
+    );
     expect(replay.inspector.open).toBe(true);
     expect(replay.inspector.tab).toBe("graphs");
     renderer.renderReplay(replay, camera);

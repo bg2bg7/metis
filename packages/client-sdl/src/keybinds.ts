@@ -10,14 +10,14 @@ import {
   SDLK_ESCAPE,
   SDLK_F,
   SDLK_F1,
-  SDLK_F10,
-  SDLK_F11,
   SDLK_F2,
   SDLK_F3,
   SDLK_F4,
   SDLK_F5,
   SDLK_F6,
   SDLK_F9,
+  SDLK_F10,
+  SDLK_F11,
   SDLK_G,
   SDLK_H,
   SDLK_I,
@@ -44,11 +44,7 @@ import {
   SDLK_Z,
 } from "./sdl3";
 
-export type KeybindCategory =
-  | "Navigation & Units"
-  | "Unit Orders"
-  | "Empire Screens"
-  | "Map & Turn Controls";
+export type KeybindCategory = "Navigation & Units" | "Unit Orders" | "Empire Screens" | "Map & Turn Controls";
 
 export const KEYBIND_CATEGORIES: readonly KeybindCategory[] = [
   "Navigation & Units",

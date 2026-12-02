@@ -1,8 +1,8 @@
+import { dlopen, FFIType } from "bun:ffi";
 import { describe, expect, it } from "bun:test";
 import { resolve } from "node:path";
-import { dlopen, FFIType } from "bun:ffi";
 import { setDiplomaticRelation } from "@metis/engine";
-import { createMemoryTransportPair } from "@metis/protocol";
+import { createMemoryTransportPair, flushMemoryTransports } from "@metis/protocol";
 import { GameRoom } from "@metis/server";
 import { HexemplioAtlas, UNIT_TAG } from "../src/atlas";
 import { ClientController } from "../src/client-state";
@@ -40,7 +40,7 @@ describe("Phase 3B SDL3 UI (Diplomacy Modal & Caravan/Freight Sprites)", () => {
     const c2 = new ClientController("Carthage", p2.client);
     c1.connect();
     c2.connect();
-    await new Promise((r) => setTimeout(r, 20));
+    await flushMemoryTransports();
 
     // Establish first contact & queue a treaty proposal, then commit both players so P2 receives it on turn 2
     const state = room.getState()!;
@@ -50,7 +50,7 @@ describe("Phase 3B SDL3 UI (Diplomacy Modal & Caravan/Freight Sprites)", () => {
     selectInitialResearch(c2);
     c1.toggleCommitTurn();
     c2.toggleCommitTurn();
-    await new Promise((r) => setTimeout(r, 20));
+    await flushMemoryTransports();
 
     const sdl = Sdl3Context.create("Headless M3B Test", 1024, 680, null);
     const atlas = new HexemplioAtlas(sdl, resolve(import.meta.dir, "../../../assets/hexemplio"));

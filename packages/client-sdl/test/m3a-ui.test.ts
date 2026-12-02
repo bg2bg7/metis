@@ -1,7 +1,7 @@
+import { dlopen, FFIType } from "bun:ffi";
 import { describe, expect, it } from "bun:test";
 import { resolve } from "node:path";
-import { dlopen, FFIType } from "bun:ffi";
-import { createMemoryTransportPair } from "@metis/protocol";
+import { createMemoryTransportPair, flushMemoryTransports } from "@metis/protocol";
 import { GameRoom } from "@metis/server";
 import { HexemplioAtlas } from "../src/atlas";
 import { ClientController } from "../src/client-state";
@@ -35,7 +35,7 @@ describe("Phase 3A SDL3 UI (National Borders, City Specialists, Gov/Tax Modal)",
 
     const controller = new ClientController("Human", pair.client);
     controller.connect();
-    await new Promise((r) => setTimeout(r, 15));
+    await flushMemoryTransports();
 
     expect(controller.view).not.toBeNull();
     // Queue found city and commit turn so national borders & City Modal are active
@@ -44,7 +44,7 @@ describe("Phase 3A SDL3 UI (National Borders, City Specialists, Gov/Tax Modal)",
     controller.issueUnitOrder("found_city");
     selectInitialResearch(controller);
     controller.toggleCommitTurn();
-    await new Promise((r) => setTimeout(r, 15));
+    await flushMemoryTransports();
 
     const city = controller.view!.cities.find((c) => c.ownerId === controller.view!.self.id)!;
     expect(city).toBeDefined();

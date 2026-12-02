@@ -1,12 +1,5 @@
 import { CITY_RADIUS, computeTileYield, type PlayerView, type TileView } from "@metis/engine";
-import {
-  hexDistance,
-  hexNeighbors,
-  hexSpiral,
-  hexToIndex,
-  TERRAINS,
-  type HexCoord,
-} from "@metis/shared";
+import { type HexCoord, hexDistance, hexNeighbors, hexSpiral, hexToIndex, TERRAINS } from "@metis/shared";
 
 export interface SettlerPreviewTile {
   readonly coord: HexCoord;

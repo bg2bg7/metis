@@ -1,19 +1,14 @@
-import {
-  OrderDraft,
-  type GameEvent,
-  type PlayerView,
-  type TurnOrders,
-} from "@metis/engine";
+import { type GameEvent, OrderDraft, type PlayerView, type TurnOrders } from "@metis/engine";
 import { AgentClient, type ClientTransport, type PlayerAgent } from "@metis/protocol";
 import {
-  isLandClass,
-  LEADERS,
-  UNIT_TYPES,
   type BuildingId,
   type HexCoord,
+  isLandClass,
+  LEADERS,
   type LeaderId,
   type NationId,
   type TechId,
+  UNIT_TYPES,
 } from "@metis/shared";
 import {
   buildCityProductionTurnCache,
@@ -29,10 +24,10 @@ import {
   planDynamicTaxRates,
   planEconomySpending,
   planHomeCityRebalancing,
-  planSurplusDefenderRecycling,
   planSmartDiplomacy,
-  updateMemoryFromEvents,
+  planSurplusDefenderRecycling,
   type StrategicMemory,
+  updateMemoryFromEvents,
 } from "./macro";
 import { computeKnownLandmasses, hasRemoteOverseasTargets } from "./tactics";
 import { UnitGroupManager } from "./unit-groups";
@@ -71,12 +66,8 @@ export class StrategicAgent implements PlayerAgent {
     updateMemoryFromEvents(this.memory, view, events);
 
     const known = new Set<TechId>(view.self.knownTechs);
-    const ownCities = view.cities
-      .filter((c) => c.ownerId === view.self.id)
-      .sort((a, b) => a.id - b.id);
-    const ownUnits = view.units
-      .filter((u) => u.ownerId === view.self.id)
-      .sort((a, b) => a.id - b.id);
+    const ownCities = view.cities.filter((c) => c.ownerId === view.self.id).sort((a, b) => a.id - b.id);
+    const ownUnits = view.units.filter((u) => u.ownerId === view.self.id).sort((a, b) => a.id - b.id);
 
     const warPlayers = new Set(
       view.diplomacy.filter((d) => d.state === "war" || d.state === "no_contact").map((d) => d.playerId),
@@ -121,8 +112,7 @@ export class StrategicAgent implements PlayerAgent {
         nationId: view.self.nationId,
       }) !== null;
     const openSitesAvailable =
-      ownCities.length > 0 &&
-      hasOpenCitySiteDynamic(view, ownCities, allCityCoords, landmasses, canSettleOverseas);
+      ownCities.length > 0 && hasOpenCitySiteDynamic(view, ownCities, allCityCoords, landmasses, canSettleOverseas);
 
     // 4. Empire macro posture & City Roles (Core / Fringe / Frontier / Naval Hub)
     const posture = computeEmpirePosture(
@@ -154,9 +144,7 @@ export class StrategicAgent implements PlayerAgent {
     };
 
     // 5. Dynamic Tech Selection (zero hardcoded tech lists; re-pick whenever idle or right after completing a tech)
-    const justResearched = events.some(
-      (ev) => ev.type === "tech_researched" && ev.playerId === view.self.id,
-    );
+    const justResearched = events.some((ev) => ev.type === "tech_researched" && ev.playerId === view.self.id);
     if (!view.self.currentResearch || justResearched) {
       const pick = pickBestAvailableTech(view, known, ownCities, ownUnits, valuationCtx);
       if (pick && pick !== view.self.currentResearch) {
@@ -210,10 +198,7 @@ export class StrategicAgent implements PlayerAgent {
     );
     const topProdCity = [...ownCities]
       .filter((c) => c.ownDetails && !c.ownDetails.summary.inDisorder && cityRoles.get(c.id) === "core")
-      .sort(
-        (a, b) =>
-          b.ownDetails!.summary.shieldSurplus - a.ownDetails!.summary.shieldSurplus || a.id - b.id,
-      )[0];
+      .sort((a, b) => b.ownDetails!.summary.shieldSurplus - a.ownDetails!.summary.shieldSurplus || a.id - b.id)[0];
 
     const prodTurnCache = buildCityProductionTurnCache(view, ownCities);
     const plannedWonders = new Set<BuildingId>();
@@ -259,10 +244,7 @@ export class StrategicAgent implements PlayerAgent {
         else if (uDef.igTer) plannedExplorers++;
       }
 
-      if (
-        city.ownDetails.production.kind !== desiredProd.kind ||
-        city.ownDetails.production.id !== desiredProd.id
-      ) {
+      if (city.ownDetails.production.kind !== desiredProd.kind || city.ownDetails.production.id !== desiredProd.id) {
         draft.patchCityOrder(city.id, { production: desiredProd });
       }
     }
@@ -315,9 +297,16 @@ export class StrategicAgent implements PlayerAgent {
   }
 
   private selectDedicatedExplorers(
-    view: PlayerView,
+    _view: PlayerView,
     ownCities: readonly { col: number; row: number }[],
-    ownUnits: readonly { id: number; type: keyof typeof UNIT_TYPES; col: number; row: number; transportId: number | null; standingOrder?: { autoMode?: string } | null }[],
+    ownUnits: readonly {
+      id: number;
+      type: keyof typeof UNIT_TYPES;
+      col: number;
+      row: number;
+      transportId: number | null;
+      standingOrder?: { autoMode?: string } | null;
+    }[],
     enemyUnits: readonly { col: number; row: number }[],
     unknownFraction: number,
   ): Set<number> {
@@ -338,7 +327,13 @@ export class StrategicAgent implements PlayerAgent {
     const isLandCombat = (u: { type: keyof typeof UNIT_TYPES; transportId: number | null }) => {
       if (u.transportId !== null) return false;
       const def = UNIT_TYPES[u.type];
-      return isLandClass(def.unitClass) && def.defense >= 1 && !def.canFoundCity && !def.canWorkTiles && def.bombardRate === 0;
+      return (
+        isLandClass(def.unitClass) &&
+        def.defense >= 1 &&
+        !def.canFoundCity &&
+        !def.canWorkTiles &&
+        def.bombardRate === 0
+      );
     };
     const totalCombat = ownUnits.filter(isLandCombat).length;
     const anyCityUndefended = ownCities.some(
@@ -350,19 +345,19 @@ export class StrategicAgent implements PlayerAgent {
         .filter((u) => {
           if (result.has(u.id) || !isLandCombat(u)) return false;
           // Don't send a unit exploring if a visible hostile is nearby
-          if (enemyUnits.some((e) => {
-            const dc = Math.abs(u.col - e.col);
-            const dr = Math.abs(u.row - e.row);
-            return dc + dr <= 5;
-          })) {
+          if (
+            enemyUnits.some((e) => {
+              const dc = Math.abs(u.col - e.col);
+              const dr = Math.abs(u.row - e.row);
+              return dc + dr <= 5;
+            })
+          ) {
             return false;
           }
           // Don't pull the sole garrison out of an owned city
           const inCity = ownCities.some((c) => c.col === u.col && c.row === u.row);
           if (inCity) {
-            const defendersHere = ownUnits.filter(
-              (o) => o.col === u.col && o.row === u.row && isLandCombat(o),
-            ).length;
+            const defendersHere = ownUnits.filter((o) => o.col === u.col && o.row === u.row && isLandCombat(o)).length;
             if (defendersHere <= 1) return false;
           }
           return true;

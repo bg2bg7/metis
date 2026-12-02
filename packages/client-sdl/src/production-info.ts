@@ -60,7 +60,8 @@ export function unitCapabilityStrings(u: UnitTypeDef): string[] {
 /** Short effect phrases for a building (growth, defenses, bonuses, space parts, ...). */
 export function buildingEffectStrings(b: BuildingDef): string[] {
   const effects: string[] = [];
-  if (b.growthFoodPct > 0) effects.push("Food Retention 50% (size 4), 34% (5-6), 25% (7+); cities size 1-3 keep 50% for free");
+  if (b.growthFoodPct > 0)
+    effects.push("Food Retention 50% (size 4), 34% (5-6), 25% (7+); cities size 1-3 keep 50% for free");
   if (b.foodWasteReductionPct > 0) effects.push(`Food Waste -${b.foodWasteReductionPct}%`);
   if (b.sizeCapUnlock) effects.push(`Unlocks City Size > ${b.sizeCapUnlock}`);
   if (b.landDefenseBonusPct > 0) effects.push(`Land Defense +${b.landDefenseBonusPct}%`);
@@ -87,4 +88,3 @@ export function buildingEffectStrings(b: BuildingDef): string[] {
   if (b.isSpacePart) effects.push(`Space Race: ${b.isSpacePart}`);
   return effects;
 }
-

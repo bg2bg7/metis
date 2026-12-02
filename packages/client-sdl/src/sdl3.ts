@@ -1,4 +1,4 @@
-import { CString, dlopen, FFIType, ptr, type Pointer } from "bun:ffi";
+import { CString, dlopen, FFIType, type Pointer, ptr } from "bun:ffi";
 import { resolveLibPath } from "./platform";
 
 export const SDL_INIT_VIDEO = 0x00000020;
@@ -81,7 +81,14 @@ export type SdlEvent =
   | { readonly type: "key_down"; readonly key: number; readonly repeat: boolean }
   | { readonly type: "key_up"; readonly key: number }
   | { readonly type: "text_input"; readonly text: string }
-  | { readonly type: "mouse_motion"; readonly x: number; readonly y: number; readonly dx: number; readonly dy: number; readonly buttons: number }
+  | {
+      readonly type: "mouse_motion";
+      readonly x: number;
+      readonly y: number;
+      readonly dx: number;
+      readonly dy: number;
+      readonly buttons: number;
+    }
   | { readonly type: "mouse_down"; readonly button: number; readonly x: number; readonly y: number }
   | { readonly type: "mouse_up"; readonly button: number; readonly x: number; readonly y: number }
   | { readonly type: "mouse_wheel"; readonly y: number; readonly mouseX: number; readonly mouseY: number };
@@ -216,10 +223,7 @@ export class Sdl3Context {
     this.uiScale = uiScale;
   }
 
-  private static openFontsForScale(
-    fontPath: string | null,
-    uiScale: number,
-  ): Partial<Record<FontVariant, Pointer>> {
+  private static openFontsForScale(fontPath: string | null, uiScale: number): Partial<Record<FontVariant, Pointer>> {
     const fonts: Partial<Record<FontVariant, Pointer>> = {};
     if (!fontPath) return fonts;
     for (const [variant, baseSize] of Object.entries(FONT_SIZES) as Array<[FontVariant, number]>) {
@@ -248,14 +252,7 @@ export class Sdl3Context {
 
     const winOut = new BigUint64Array(1);
     const renOut = new BigUint64Array(1);
-    const ok = sdlLib.symbols.SDL_CreateWindowAndRenderer(
-      cstr(title),
-      width,
-      height,
-      flags,
-      ptr(winOut),
-      ptr(renOut),
-    );
+    const ok = sdlLib.symbols.SDL_CreateWindowAndRenderer(cstr(title), width, height, flags, ptr(winOut), ptr(renOut));
     if (!ok) {
       throw new Error(`SDL_CreateWindowAndRenderer failed: ${sdlLib.symbols.SDL_GetError()}`);
     }
@@ -421,13 +418,7 @@ export class Sdl3Context {
     }
     measureWBuf[0] = 0;
     measureHBuf[0] = 0;
-    const ok = ttfLib.symbols.TTF_GetStringSize(
-      activeFont,
-      cstr(text),
-      0n,
-      ptr(measureWBuf),
-      ptr(measureHBuf),
-    );
+    const ok = ttfLib.symbols.TTF_GetStringSize(activeFont, cstr(text), 0n, ptr(measureWBuf), ptr(measureHBuf));
     if (!ok) {
       const sz = FONT_SIZES[variant];
       return { w: Math.ceil(text.length * sz * 0.62), h: sz + 3 };

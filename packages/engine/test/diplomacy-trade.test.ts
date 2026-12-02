@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import {
   buildPlayerView,
+  type CityState,
   createEmptyTurnOrders,
   createGameState,
   evaluateCity,
@@ -9,14 +10,13 @@ import {
   execEstablishTradeRoute,
   execProposeTreaty,
   execRespondTreaty,
+  type GameState,
   getDiplomaticRelation,
   getEmbassyTechLeakDiscount,
   getTechCatchupDiscount,
   hashGameState,
   resolveTurn,
   setDiplomaticRelation,
-  type CityState,
-  type GameState,
 } from "@metis/engine";
 import { ARMISTICE_TURNS, CEASE_FIRE_TURNS, hexToIndex } from "@metis/shared";
 

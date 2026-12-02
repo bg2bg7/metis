@@ -69,12 +69,7 @@ export const WORLD_SHAPE_META: Record<WorldShapeId, WorldShapeMeta> = {
   },
 };
 
-export const WORLD_SHAPE_IDS: readonly WorldShapeId[] = [
-  "cylindrical",
-  "flat",
-  "hex_wrap",
-  "hex_ice_wall",
-];
+export const WORLD_SHAPE_IDS: readonly WorldShapeId[] = ["cylindrical", "flat", "hex_wrap", "hex_ice_wall"];
 
 export function isWorldShapeId(v: unknown): v is WorldShapeId {
   return typeof v === "string" && (WORLD_SHAPE_IDS as readonly string[]).includes(v);
@@ -208,13 +203,7 @@ export const MAP_SCRIPT_META: Record<MapScriptId, MapScriptMeta> = {
   },
 };
 
-export const MAP_SCRIPT_IDS: readonly MapScriptId[] = [
-  "pangaea",
-  "lakes",
-  "continents",
-  "archipelago",
-  "fractal",
-];
+export const MAP_SCRIPT_IDS: readonly MapScriptId[] = ["pangaea", "lakes", "continents", "archipelago", "fractal"];
 
 export function isMapScriptId(v: unknown): v is MapScriptId {
   return typeof v === "string" && (MAP_SCRIPT_IDS as readonly string[]).includes(v);

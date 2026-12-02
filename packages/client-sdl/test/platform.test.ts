@@ -82,7 +82,6 @@ describe("resourceRoot", () => {
     process.env.METIS_HOME = root;
     expect(resourceRoot()).toBe(root);
   });
-
 });
 
 describe("resolveLibPath", () => {
@@ -98,7 +97,8 @@ describe("resolveLibPath", () => {
   test("falls back to the bare library name when nothing is bundled", () => {
     const root = makeTemp("metis-nolibs-");
     process.env.METIS_HOME = root;
-    const bare = process.platform === "win32" ? "SDL3.dll" : process.platform === "darwin" ? "libSDL3.dylib" : "libSDL3.so.0";
+    const bare =
+      process.platform === "win32" ? "SDL3.dll" : process.platform === "darwin" ? "libSDL3.dylib" : "libSDL3.so.0";
     // The repo checkout has no lib/ next to the bun binary, so the bare name is returned.
     expect(resolveLibPath("SDL3")).toBe(bare);
   });

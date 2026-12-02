@@ -185,21 +185,21 @@ export function hexDistance(a: HexCoord, b: HexCoord, topology: MapTopology): nu
 
 // Odd-q flat-top neighbor deltas (clockwise from North): even cols vs odd cols
 const EVEN_COL_DELTAS: readonly HexCoord[] = [
-  { col: 0, row: -1 },  // N
-  { col: 1, row: -1 },  // NE
-  { col: 1, row: 0 },   // SE
-  { col: 0, row: 1 },   // S
-  { col: -1, row: 0 },  // SW
+  { col: 0, row: -1 }, // N
+  { col: 1, row: -1 }, // NE
+  { col: 1, row: 0 }, // SE
+  { col: 0, row: 1 }, // S
+  { col: -1, row: 0 }, // SW
   { col: -1, row: -1 }, // NW
 ];
 
 const ODD_COL_DELTAS: readonly HexCoord[] = [
-  { col: 0, row: -1 },  // N
-  { col: 1, row: 0 },   // NE
-  { col: 1, row: 1 },   // SE
-  { col: 0, row: 1 },   // S
-  { col: -1, row: 1 },  // SW
-  { col: -1, row: 0 },  // NW
+  { col: 0, row: -1 }, // N
+  { col: 1, row: 0 }, // NE
+  { col: 1, row: 1 }, // SE
+  { col: 0, row: 1 }, // S
+  { col: -1, row: 1 }, // SW
+  { col: -1, row: 0 }, // NW
 ];
 
 /** Returns up to 6 valid wrapped neighbor hexes in deterministic clockwise order from North. */

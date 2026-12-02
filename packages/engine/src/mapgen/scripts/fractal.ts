@@ -47,8 +47,7 @@ export const fractalScript: MapScript = {
       }
     }
 
-    const targetWaterFraction =
-      params.seaLevel === "low" ? 0.52 : params.seaLevel === "high" ? 0.64 : 0.58;
+    const targetWaterFraction = params.seaLevel === "low" ? 0.52 : params.seaLevel === "high" ? 0.64 : 0.58;
     const seaLevel = quantile(elevation, targetWaterFraction);
 
     return {

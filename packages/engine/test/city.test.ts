@@ -138,7 +138,10 @@ describe("civ2civ3 city & yield rules", () => {
     expect(city.foodStock).toBe(10);
 
     // Famine at size 5 without Granary: stock 0; with Granary: 34% of size-4 box (20) = 6
-    for (const [granary, expected] of [[false, 0], [true, 6]] as const) {
+    for (const [granary, expected] of [
+      [false, 0],
+      [true, 6],
+    ] as const) {
       if (granary) city.buildings.add("granary");
       city.size = 5;
       city.workedTileIndices = [];
@@ -209,26 +212,16 @@ describe("civ2civ3 city & yield rules", () => {
     const owner = state.players.get(1)!;
 
     // Duplicate building in queue should be rejected
-    const dup = execSetCityProduction(
-      state,
-      1,
-      city.id,
+    const dup = execSetCityProduction(state, 1, city.id, { kind: "building", id: "barracks" }, [
       { kind: "building", id: "barracks" },
-      [{ kind: "building", id: "barracks" }],
-    );
+    ]);
     expect(dup.ok).toBe(false);
 
     // Valid queue: Warriors -> Barracks -> Workers
-    const ok = execSetCityProduction(
-      state,
-      1,
-      city.id,
-      { kind: "unit", id: "warriors" },
-      [
-        { kind: "building", id: "barracks" },
-        { kind: "unit", id: "workers" },
-      ],
-    );
+    const ok = execSetCityProduction(state, 1, city.id, { kind: "unit", id: "warriors" }, [
+      { kind: "building", id: "barracks" },
+      { kind: "unit", id: "workers" },
+    ]);
     expect(ok.ok).toBe(true);
 
     city.shieldStock = 10;

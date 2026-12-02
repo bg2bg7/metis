@@ -7,7 +7,7 @@ import {
   resolveTurn,
   type TurnOrders,
 } from "@metis/engine";
-import { UNIT_TYPES, type TechId } from "@metis/shared";
+import { type TechId, UNIT_TYPES } from "@metis/shared";
 import {
   chooseCityGovernorFocus,
   chooseCityProductionDynamic,
@@ -20,9 +20,9 @@ import {
   planSmartDiplomacy,
   runHeadlessBenchmark,
   runHeadlessSimulation,
+  StrategicAgent,
   scoreGovernmentForEmpire,
   scoreUnitForRole,
-  StrategicAgent,
   type ValuationContext,
 } from "../src";
 
@@ -38,9 +38,7 @@ describe("Milestone 10 — Competent Ruleset-Driven StrategicAgent", () => {
     // Balance-perturbation check: higher attack/HP yields higher attacker score without hardcoded IDs
     const weakSynthetic = { ...UNIT_TYPES.warriors, attack: 2, buildCost: 30 };
     const strongSynthetic = { ...UNIT_TYPES.warriors, attack: 6, buildCost: 30 };
-    expect(scoreUnitForRole(strongSynthetic, "attacker")).toBeGreaterThan(
-      scoreUnitForRole(weakSynthetic, "attacker"),
-    );
+    expect(scoreUnitForRole(strongSynthetic, "attacker")).toBeGreaterThan(scoreUnitForRole(weakSynthetic, "attacker"));
 
     const earlyTechs = new Set<TechId>(["bronze_working", "horseback_riding"]);
     const lateTechs = new Set<TechId>([
@@ -169,7 +167,13 @@ describe("Milestone 10 — Competent Ruleset-Driven StrategicAgent", () => {
     expect(expOrder?.action?.kind).toBe("auto_explore");
 
     // City role & governorFocus assigned
-    const roles = classifyCityRoles(view, view.cities.filter((c) => c.ownerId === 1), [], [], false);
+    const roles = classifyCityRoles(
+      view,
+      view.cities.filter((c) => c.ownerId === 1),
+      [],
+      [],
+      false,
+    );
     expect(roles.get(city.id)).toBe("core");
     const focus = chooseCityGovernorFocus(view, view.cities.find((c) => c.id === city.id)!, "core", "expand");
     expect(focus).toBe("growth");
@@ -257,7 +261,17 @@ describe("Milestone 10 — Competent Ruleset-Driven StrategicAgent", () => {
       ownUnits,
       [],
       ctx,
-      { defender: 0, attacker: 0, siege: 0, raider: 0, transport: 0, carrier: 0, naval_escort: 0, air_fighter: 0, air_bomber: 0 },
+      {
+        defender: 0,
+        attacker: 0,
+        siege: 0,
+        raider: 0,
+        transport: 0,
+        carrier: 0,
+        naval_escort: 0,
+        air_fighter: 0,
+        air_bomber: 0,
+      },
       true,
       new Set(),
       0,
@@ -310,8 +324,32 @@ describe("Milestone 10 — Competent Ruleset-Driven StrategicAgent", () => {
     // Alphabet unlocks nothing directly, yet must inherit strong multi-hop value from Literacy/Republic/University
     expect(dag.get("alphabet")!).toBeGreaterThan(30);
     expect(dag.get("writing")!).toBeGreaterThan(dag.get("alphabet")!);
-    expect(chooseVictoryGoal(view, [], { aggression: 80, expansion: 60, science: 40, infrastructure: 40, wonderAffinity: 30, navalAffinity: 40, diplomacyTrust: 30, preferredGovStyle: "military", archetype: "Conqueror" })).toBe("conquest");
-    expect(chooseVictoryGoal(view, [], { aggression: 30, expansion: 50, science: 80, infrastructure: 75, wonderAffinity: 50, navalAffinity: 40, diplomacyTrust: 50, preferredGovStyle: "economic", archetype: "Technocrat" })).toBe("space_race");
+    expect(
+      chooseVictoryGoal(view, [], {
+        aggression: 80,
+        expansion: 60,
+        science: 40,
+        infrastructure: 40,
+        wonderAffinity: 30,
+        navalAffinity: 40,
+        diplomacyTrust: 30,
+        preferredGovStyle: "military",
+        archetype: "Conqueror",
+      }),
+    ).toBe("conquest");
+    expect(
+      chooseVictoryGoal(view, [], {
+        aggression: 30,
+        expansion: 50,
+        science: 80,
+        infrastructure: 75,
+        wonderAffinity: 50,
+        navalAffinity: 40,
+        diplomacyTrust: 50,
+        preferredGovStyle: "economic",
+        archetype: "Technocrat",
+      }),
+    ).toBe("space_race");
   });
 
   test("Alliance anti-gridlock rejects a second alliance when not pursuing Allied Victory", () => {

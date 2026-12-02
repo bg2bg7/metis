@@ -2,16 +2,15 @@ import {
   BUILDINGS,
   FORTRESS_DEFENSE_BONUS_PCT,
   GOVERNMENTS,
+  type HexCoord,
   hexDistance,
   hexSpiral,
   hexToIndex,
   isAirClass,
   isLandClass,
   isSeaClass,
-  SINGLE_MOVE,
   TERRAINS,
   UNIT_TYPES,
-  type HexCoord,
 } from "@metis/shared";
 import type { CityState, GameEvent, GameState, UnitState } from "./state";
 import { hasActiveWonder } from "./wonders";
@@ -86,11 +85,7 @@ export function getDefensePower(
   const hasWalls =
     cityOnTile !== null &&
     (cityOnTile.buildings.has("city_walls") || hasActiveWonder(state, cityOnTile.ownerId, "great_wall"));
-  if (
-    isLandClass(uDef.unitClass) &&
-    hasWalls &&
-    (!aDef || (isLandClass(aDef.unitClass) && !aDef.igWall))
-  ) {
+  if (isLandClass(uDef.unitClass) && hasWalls && (!aDef || (isLandClass(aDef.unitClass) && !aDef.igWall))) {
     power *= 1 + BUILDINGS.city_walls.landDefenseBonusPct / 100;
   }
 
@@ -193,11 +188,7 @@ export interface CombatOdds {
  * Exact analytical Freeciv HP/firepower combat odds via dynamic programming.
  * Exposed for both modern client tooltips and heuristic AI decision-making.
  */
-export function predictCombatOdds(
-  state: GameState,
-  attacker: UnitState,
-  defender: UnitState,
-): CombatOdds {
+export function predictCombatOdds(state: GameState, attacker: UnitState, defender: UnitState): CombatOdds {
   const aDef = UNIT_TYPES[attacker.type];
   const dDef = UNIT_TYPES[defender.type];
   const cityOnTile = findCityAt(state, defender);
@@ -263,11 +254,7 @@ export interface CombatResult {
  * Resolves a single Freeciv civ2civ3 combat engagement (`killstack = false`).
  * Only the losing unit dies; other units stacked on the defending hex survive.
  */
-export function resolveCombat(
-  state: GameState,
-  attacker: UnitState,
-  defender: UnitState,
-): CombatResult {
+export function resolveCombat(state: GameState, attacker: UnitState, defender: UnitState): CombatResult {
   const aDef = UNIT_TYPES[attacker.type];
   const dDef = UNIT_TYPES[defender.type];
   const cityOnTile = findCityAt(state, defender);
@@ -316,11 +303,7 @@ export function resolveCombat(
  * Attacks every enemy unit on `coord` for `bombardRate` rounds, never killing
  * (clamped to min_hp = 1) and never risking the attacker's HP.
  */
-export function resolveBombard(
-  state: GameState,
-  attacker: UnitState,
-  coord: HexCoord,
-): number[] {
+export function resolveBombard(state: GameState, attacker: UnitState, coord: HexCoord): number[] {
   const aDef = UNIT_TYPES[attacker.type];
   const cityOnTile = findCityAt(state, coord);
   const attackPower = getAttackPower(attacker) * 1.2;

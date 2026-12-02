@@ -19,10 +19,7 @@ import {
   setSdlHint,
 } from "../src/sdl3";
 import { SpectatorDeltaTracker } from "../src/spectator-deltas";
-import {
-  SpectatorInspectorState,
-  type SpectatorTab,
-} from "../src/spectator-inspector";
+import { SpectatorInspectorState, type SpectatorTab } from "../src/spectator-inspector";
 import { TournamentController } from "../src/tournament-mode";
 
 function createHeadlessSdl(): Sdl3Context {
@@ -89,11 +86,7 @@ describe("SpectatorDeltaTracker & SpectatorInspector", () => {
         mapGen: { ...DEFAULT_MAPGEN_PARAMS },
         maxTurns: 40,
         barbarians: true,
-        slots: [
-          { name: "Rome" },
-          { name: "Greece" },
-          { name: "Egypt" },
-        ],
+        slots: [{ name: "Rome" }, { name: "Greece" }, { name: "Egypt" }],
       });
 
       await t.stepTurn();

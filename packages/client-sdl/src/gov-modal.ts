@@ -1,5 +1,5 @@
 import type { PlayerView } from "@metis/engine";
-import { GOVERNMENT_ORDER, GOVERNMENTS, TECHS, type CivilopediaRef, type GovernmentId } from "@metis/shared";
+import { type CivilopediaRef, GOVERNMENT_ORDER, GOVERNMENTS, type GovernmentId, TECHS } from "@metis/shared";
 import type { DrawTextFn } from "./city-modal";
 import type { Sdl3Context } from "./sdl3";
 import { drawModalFrame } from "./ui-theme";
@@ -46,12 +46,7 @@ export class GovModalRenderer {
     return null;
   }
 
-  render(
-    view: PlayerView,
-    viewportW: number,
-    viewportH: number,
-    drawText: DrawTextFn,
-  ): void {
+  render(view: PlayerView, viewportW: number, viewportH: number, drawText: DrawTextFn): void {
     this.hitBoxes = [];
     this.rowRects = [];
     const sdl = this.sdl;
@@ -87,7 +82,12 @@ export class GovModalRenderer {
     drawText("TAX / LUXURY / SCIENCE RATES", leftX, y, 255, 220, 120);
     y += 24;
 
-    const rates: Array<{ key: "tax" | "luxury" | "science"; label: string; value: number; color: [number, number, number] }> = [
+    const rates: Array<{
+      key: "tax" | "luxury" | "science";
+      label: string;
+      value: number;
+      color: [number, number, number];
+    }> = [
       { key: "tax", label: "Tax (Gold)", value: self.taxRate, color: [245, 210, 90] },
       { key: "luxury", label: "Luxury", value: self.luxuryRate, color: [235, 130, 200] },
       { key: "science", label: "Science", value: self.scienceRate, color: [110, 195, 255] },
@@ -117,7 +117,13 @@ export class GovModalRenderer {
         sdl.setDrawColor(130, 150, 185, 255);
         sdl.drawRect(minusX, y + 2, 28, 22);
         drawText("-", minusX + 10, y + 2, 240, 245, 255);
-        this.hitBoxes.push({ x: minusX, y: y + 2, w: 28, h: 22, action: { kind: "rate_delta", rate: r.key, delta: -10 } });
+        this.hitBoxes.push({
+          x: minusX,
+          y: y + 2,
+          w: 28,
+          h: 22,
+          action: { kind: "rate_delta", rate: r.key, delta: -10 },
+        });
 
         // [+] button
         const plusX = leftX + leftW - 34;
@@ -126,23 +132,50 @@ export class GovModalRenderer {
         sdl.setDrawColor(130, 150, 185, 255);
         sdl.drawRect(plusX, y + 2, 28, 22);
         drawText("+", plusX + 9, y + 2, 240, 245, 255);
-        this.hitBoxes.push({ x: plusX, y: y + 2, w: 28, h: 22, action: { kind: "rate_delta", rate: r.key, delta: 10 } });
+        this.hitBoxes.push({
+          x: plusX,
+          y: y + 2,
+          w: 28,
+          h: 22,
+          action: { kind: "rate_delta", rate: r.key, delta: 10 },
+        });
 
         y += 30;
       }
     }
 
     // Top-right: Empire Economy Summary
-    const rightX = mx + Math.floor(modalW * 0.50);
+    const rightX = mx + Math.floor(modalW * 0.5);
     let ry = my + 58;
     drawText("EMPIRE ECONOMY SUMMARY", rightX, ry, 255, 220, 120);
     ry += 24;
     const netSign = self.netGoldPerTurn >= 0 ? "+" : "";
-    drawText(`Treasury: ${self.gold}g   (${netSign}${self.netGoldPerTurn}g/turn)`, rightX, ry, self.netGoldPerTurn >= 0 ? 150 : 250, self.netGoldPerTurn >= 0 ? 235 : 115, 130);
+    drawText(
+      `Treasury: ${self.gold}g   (${netSign}${self.netGoldPerTurn}g/turn)`,
+      rightX,
+      ry,
+      self.netGoldPerTurn >= 0 ? 150 : 250,
+      self.netGoldPerTurn >= 0 ? 235 : 115,
+      130,
+    );
     ry += 22;
-    drawText(`Gross Gold: +${self.grossGoldPerTurn}g   Bldg Upkeep: -${self.totalBuildingUpkeep}g   Unit Gold: -${self.totalUnitGoldUpkeep}g`, rightX, ry, 200, 215, 235);
+    drawText(
+      `Gross Gold: +${self.grossGoldPerTurn}g   Bldg Upkeep: -${self.totalBuildingUpkeep}g   Unit Gold: -${self.totalUnitGoldUpkeep}g`,
+      rightX,
+      ry,
+      200,
+      215,
+      235,
+    );
     ry += 22;
-    drawText(`Science: +${self.sciencePerTurn} bulbs/turn   Empire Culture: ${self.culture}`, rightX, ry, 175, 215, 250);
+    drawText(
+      `Science: +${self.sciencePerTurn} bulbs/turn   Empire Culture: ${self.culture}`,
+      rightX,
+      ry,
+      175,
+      215,
+      250,
+    );
     ry += 22;
     const ownCities = view.cities.filter((c) => c.ownerId === self.id);
     const disorderCount = ownCities.filter((c) => c.ownDetails?.inDisorder).length;
@@ -157,9 +190,7 @@ export class GovModalRenderer {
     );
 
     // Bottom section: All 9 Governments table
-    const hasStatueOfLiberty = view.builtWonders.some(
-      (w) => w.id === "statue_of_liberty" && w.ownerId === self.id,
-    );
+    const hasStatueOfLiberty = view.builtWonders.some((w) => w.id === "statue_of_liberty" && w.ownerId === self.id);
     const revPreview = hasStatueOfLiberty
       ? "Statue of Liberty: 0 turns of Anarchy (instant switch!)"
       : "Revolution preview: 1-3 turns of Anarchy";
@@ -226,7 +257,11 @@ export class GovModalRenderer {
       if (isCurrent) {
         drawText("CURRENT", btnX, btnY, 120, 235, 160, "small", { maxWidth: btnW, align: "center", centerHeight: 24 });
       } else if (isTarget) {
-        drawText("TRANSITIONING", btnX, btnY, 255, 220, 110, "small", { maxWidth: btnW, align: "center", centerHeight: 24 });
+        drawText("TRANSITIONING", btnX, btnY, 255, 220, 110, "small", {
+          maxWidth: btnW,
+          align: "center",
+          centerHeight: 24,
+        });
       } else if (unlocked) {
         sdl.setDrawColor(48, 72, 108, 255);
         sdl.fillRect(btnX, btnY, btnW, 24);

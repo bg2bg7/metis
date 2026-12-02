@@ -1,16 +1,16 @@
+import { dlopen, FFIType } from "bun:ffi";
 import { describe, expect, it } from "bun:test";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
-import { dlopen, FFIType } from "bun:ffi";
 import { buildPlayerView, createGameState, resolveTurn } from "@metis/engine";
 import { createMemoryTransportPair } from "@metis/protocol";
 import { HexemplioAtlas } from "../src/atlas";
 import { ClientController } from "../src/client-state";
 import { Camera } from "../src/hex-projection";
 import { LobbyController } from "../src/lobby-screen";
-import { ClientRenderer, TOP_BAR_H, type RenderedTextSpan } from "../src/renderer";
-import { Sdl3Context, type FontVariant } from "../src/sdl3";
-import { fitTextToWidth, measureText, wrapTextToWidth, type DrawTextFn } from "../src/ui-theme";
+import { ClientRenderer, type RenderedTextSpan, TOP_BAR_H } from "../src/renderer";
+import { type FontVariant, Sdl3Context } from "../src/sdl3";
+import { type DrawTextFn, fitTextToWidth, measureText, wrapTextToWidth } from "../src/ui-theme";
 
 const sdlHintLib = dlopen("libSDL3.so.0", {
   SDL_SetHint: { args: [FFIType.cstring, FFIType.cstring], returns: FFIType.bool },
@@ -150,9 +150,7 @@ describe("SDL3 UI Text Measurement & Bounding-Box Integrity", () => {
 
         // 1b. When a multi-unit hex is selected, bottom-left pills must stack strictly above the Stack Panel
         const ownUnits = controller.view!.units.filter((u) => u.ownerId === controller.view!.self.id);
-        const stackUnit = ownUnits.find(
-          (u) => ownUnits.filter((o) => o.col === u.col && o.row === u.row).length >= 2,
-        );
+        const stackUnit = ownUnits.find((u) => ownUnits.filter((o) => o.col === u.col && o.row === u.row).length >= 2);
         if (stackUnit) {
           controller.selectedUnitId = stackUnit.id;
           spans.length = 0;

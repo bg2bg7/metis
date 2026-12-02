@@ -1,14 +1,14 @@
 import type { CityView, PlayerView, UnitView } from "@metis/engine";
 import {
+  type AttitudeTier,
+  type HexCoord,
   hexDistance,
   hexNeighbors,
   hexToIndex,
   isLandClass,
+  type LeaderPersonality,
   TERRAINS,
   UNIT_TYPES,
-  type AttitudeTier,
-  type HexCoord,
-  type LeaderPersonality,
 } from "@metis/shared";
 
 import type { VictoryGoal } from "./valuation";
@@ -39,15 +39,9 @@ export interface WarPlan {
 }
 
 /** Finds a front for `playerId`, optionally constrained to a role. */
-export function findWarFront(
-  plan: WarPlan | null,
-  playerId: number,
-  role?: WarFrontRole,
-): WarFront | null {
+export function findWarFront(plan: WarPlan | null, playerId: number, role?: WarFrontRole): WarFront | null {
   if (!plan) return null;
-  return (
-    plan.fronts.find((f) => f.targetPlayerId === playerId && (role === undefined || f.role === role)) ?? null
-  );
+  return plan.fronts.find((f) => f.targetPlayerId === playerId && (role === undefined || f.role === role)) ?? null;
 }
 
 export interface NeighborAssessment {
@@ -98,7 +92,7 @@ export function assessNeighbors(
 
   for (const rel of view.diplomacy) {
     const p = playerMap.get(rel.playerId);
-    if (!p || !p.alive || p.isBarbarian) continue;
+    if (!p?.alive || p.isBarbarian) continue;
     if (rel.state === "no_contact") continue;
 
     const theirCities = view.cities.filter((c) => c.ownerId === rel.playerId);
@@ -149,11 +143,7 @@ export function assessNeighbors(
 /**
  * Picks a safe rally hex near our frontier city closest to the war target.
  */
-export function pickRallyCoord(
-  view: PlayerView,
-  ownCities: readonly CityView[],
-  objectiveCoord: HexCoord,
-): HexCoord {
+export function pickRallyCoord(view: PlayerView, ownCities: readonly CityView[], objectiveCoord: HexCoord): HexCoord {
   let nearestCity = ownCities[0]!;
   let bestDist = Infinity;
   for (const c of ownCities) {
@@ -207,11 +197,7 @@ export function pickWarObjective(
         .filter((u) => u.ownerId === targetPlayerId && u.col === tc.col && u.row === tc.row)
         .reduce((acc, u) => acc + estimateUnitPower(u), 0);
       const priority =
-        tc.size * 6 -
-        minDist * 2.5 -
-        garrisonPower * 0.5 -
-        (requiresNaval ? 14 : 0) -
-        (tc.hasWalls ? 8 : 0);
+        tc.size * 6 - minDist * 2.5 - garrisonPower * 0.5 - (requiresNaval ? 14 : 0) - (tc.hasWalls ? 8 : 0);
       if (!best || priority > best.priority) {
         best = {
           targetCityId: tc.id,
@@ -268,9 +254,7 @@ export function pickDefensiveObjective(
     const near = threats.filter((u) => hexDistance(u, city, view.topology) <= 5);
     if (near.length === 0) continue;
     const nearest = Math.min(...near.map((u) => hexDistance(u, city, view.topology)));
-    const better =
-      near.length > bestThreats ||
-      (near.length === bestThreats && nearest < bestNearest);
+    const better = near.length > bestThreats || (near.length === bestThreats && nearest < bestNearest);
     if (better) {
       bestThreats = near.length;
       bestNearest = nearest;
@@ -324,14 +308,7 @@ export function updateWarPlan(
     });
 
     const primaryTargetId = ranked[0]!.playerId;
-    const primaryObj = pickWarObjective(
-      view,
-      landmasses,
-      ownCities,
-      primaryTargetId,
-      allEnemyCities,
-      allEnemyUnits,
-    );
+    const primaryObj = pickWarObjective(view, landmasses, ownCities, primaryTargetId, allEnemyCities, allEnemyUnits);
     if (!primaryObj) return null;
     const primarySize = defaultAssaultSize;
     const fronts: WarFront[] = [
@@ -359,14 +336,7 @@ export function updateWarPlan(
     if (activeWars.length >= 2 && landMilitary.length >= primarySize * 1.6) {
       const secondary = ranked.find((w) => w.playerId !== primaryTargetId);
       if (secondary) {
-        const secObj = pickWarObjective(
-          view,
-          landmasses,
-          ownCities,
-          secondary.playerId,
-          allEnemyCities,
-          allEnemyUnits,
-        );
+        const secObj = pickWarObjective(view, landmasses, ownCities, secondary.playerId, allEnemyCities, allEnemyUnits);
         if (secObj) {
           fronts.push({
             targetPlayerId: secondary.playerId,
@@ -389,9 +359,7 @@ export function updateWarPlan(
       const defObj = pickDefensiveObjective(view, ownCities, allEnemyUnits, war.playerId);
       if (!defObj) continue;
       const threatCount = allEnemyUnits.filter(
-        (u) =>
-          u.ownerId === war.playerId &&
-          hexDistance(u, defObj.coord, view.topology) <= 5,
+        (u) => u.ownerId === war.playerId && hexDistance(u, defObj.coord, view.topology) <= 5,
       ).length;
       fronts.push({
         targetPlayerId: war.playerId,
@@ -450,7 +418,8 @@ export function updateWarPlan(
   if (ownCities.length < minCities || view.turn < minTurn) return null;
 
   const landMilitary = ownUnits.filter(
-    (u) => isLandClass(UNIT_TYPES[u.type].unitClass) && UNIT_TYPES[u.type].attack > 0 && !UNIT_TYPES[u.type].canFoundCity,
+    (u) =>
+      isLandClass(UNIT_TYPES[u.type].unitClass) && UNIT_TYPES[u.type].attack > 0 && !UNIT_TYPES[u.type].canFoundCity,
   );
   const minMil = Math.max(2, ownCities.length + (agg >= 60 ? 0 : 1));
   if (landMilitary.length < minMil) return null;
@@ -458,9 +427,7 @@ export function updateWarPlan(
   const candidates = neighbors
     .filter((n) => {
       const validRel =
-        n.relation === "cease_fire" ||
-        n.relation === "peace" ||
-        (canTargetFinalAlly && n.relation === "alliance");
+        n.relation === "cease_fire" || n.relation === "peace" || (canTargetFinalAlly && n.relation === "alliance");
       if (!validRel) return false;
       if (n.turnsLeft !== 0) return false;
       if (n.visibleCities.length === 0) return false;

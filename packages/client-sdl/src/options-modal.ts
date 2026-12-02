@@ -1,6 +1,6 @@
 import type { ClientController } from "./client-state";
 import type { Sdl3Context } from "./sdl3";
-import { drawStyledButton, UI_THEME, type ButtonStyle, type DrawTextFn } from "./ui-theme";
+import { type ButtonStyle, type DrawTextFn, drawStyledButton, UI_THEME } from "./ui-theme";
 
 const GOLD_ACTION_STYLE: ButtonStyle = {
   bg: [86, 66, 28],
@@ -109,12 +109,7 @@ export class OptionsModalRenderer {
     this.hitBoxes.push({ x, y, w, h, action });
   }
 
-  render(
-    controller: ClientController,
-    viewportW: number,
-    viewportH: number,
-    drawText: DrawTextFn,
-  ): void {
+  render(controller: ClientController, viewportW: number, viewportH: number, drawText: DrawTextFn): void {
     this.hitBoxes = [];
     this.sliderRect = null;
     this.uiScaleSliderRect = null;
@@ -326,7 +321,13 @@ export class OptionsModalRenderer {
       const btnY = y + Math.floor((sliderRowH - btnH) / 2);
       const stepW = 26;
       drawStyledButton(sdl, minusX, btnY, stepW, btnH, "-", UI_THEME.btnSecondary, drawText, undefined, "small");
-      this.hitBoxes.push({ x: minusX, y: btnY, w: stepW, h: btnH, action: { kind: "adjust_sound_volume", delta: -0.1 } });
+      this.hitBoxes.push({
+        x: minusX,
+        y: btnY,
+        w: stepW,
+        h: btnH,
+        action: { kind: "adjust_sound_volume", delta: -0.1 },
+      });
 
       const testW = 54;
       const testX = rowX + rowW - testW - 8;
@@ -374,7 +375,16 @@ export class OptionsModalRenderer {
     y += actionH + actionGap;
 
     if (canRegenerate) {
-      drawStyledButton(sdl, rowX, y, rowW, actionH, "Regenerate Map (Turn 1)  [Ctrl+Shift+R]", GOLD_ACTION_STYLE, drawText);
+      drawStyledButton(
+        sdl,
+        rowX,
+        y,
+        rowW,
+        actionH,
+        "Regenerate Map (Turn 1)  [Ctrl+Shift+R]",
+        GOLD_ACTION_STYLE,
+        drawText,
+      );
       this.hitBoxes.push({ x: rowX, y, w: rowW, h: actionH, action: { kind: "regenerate_map" } });
       y += actionH + actionGap;
     }

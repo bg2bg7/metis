@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { DEFAULT_MAPGEN_PARAMS } from "@metis/shared";
 import type { PlayerView } from "@metis/engine";
+import { DEFAULT_MAPGEN_PARAMS } from "@metis/shared";
 import { HexemplioAtlas } from "./atlas";
 import { probeMixerLibrary, probeMixerOgg } from "./audio";
 import { CivilopediaState } from "./civilopedia-modal";

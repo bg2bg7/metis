@@ -4,10 +4,10 @@ import {
   buildPlayerView,
   createGameState,
   execFoundCity,
+  type GameEvent,
   OrderDraft,
   recomputePlayerVision,
   setDiplomaticRelation,
-  type GameEvent,
 } from "@metis/engine";
 import {
   chooseCityGovernorFocus,
@@ -18,11 +18,11 @@ import {
   planHomeCityRebalancing,
   planSurplusDefenderRecycling,
   runLeaderBenchmark,
+  StrategicAgent,
   scoreBuildingForCity,
   scoreCitySiteDynamic,
   scoreGovernmentForEmpire,
   scoreTech,
-  StrategicAgent,
   UnitGroupManager,
   updateWarPlan,
   type ValuationContext,
@@ -144,7 +144,13 @@ describe("Milestone 13 — Strategic AI Pass 2 (Multi-Front, Naval Deficit & Lea
             phase: "active",
             startedTurn: 20,
             rallyCoord: { col: 0, row: 4 },
-            objective: { targetCityId: 9, targetPlayerId: 2, coord: { col: 15, row: 4 }, priority: 20, requiresNaval: true },
+            objective: {
+              targetCityId: 9,
+              targetPlayerId: 2,
+              coord: { col: 15, row: 4 },
+              priority: 20,
+              requiresNaval: true,
+            },
             requiresNaval: true,
             targetAssaultSize: 6,
           },
@@ -246,9 +252,7 @@ describe("Milestone 13 — Strategic AI Pass 2 (Multi-Front, Naval Deficit & Lea
 
     const agent = new StrategicAgent("P1");
     const orders = agent.decideTurn(view, []);
-    const warriorIds = new Set(
-      view.units.filter((u) => u.ownerId === 1 && u.type === "warriors").map((u) => u.id),
-    );
+    const warriorIds = new Set(view.units.filter((u) => u.ownerId === 1 && u.type === "warriors").map((u) => u.id));
     const warriorAutoExplore = orders.units.filter(
       (o) => warriorIds.has(o.unitId) && o.action?.kind === "auto_explore",
     );
@@ -359,7 +363,16 @@ describe("Milestone 13 — Strategic AI Pass 2 (Multi-Front, Naval Deficit & Lea
 
   test("UnitGroupManager bombards adjacent enemies with idle catapults and stations ZoC outposts", () => {
     const state = createGameState(
-      { seed: 139, width: 20, height: 16, wrapX: true, wrapY: false, turnMode: "wego", maxTurns: 100, barbarians: false },
+      {
+        seed: 139,
+        width: 20,
+        height: 16,
+        wrapX: true,
+        wrapY: false,
+        turnMode: "wego",
+        maxTurns: 100,
+        barbarians: false,
+      },
       [
         { id: 1, name: "P1", isBot: true },
         { id: 2, name: "P2", isBot: true },
@@ -449,7 +462,16 @@ describe("Milestone 13 — Strategic AI Pass 2 (Multi-Front, Naval Deficit & Lea
 
   test("planHomeCityRebalancing re-homes units from over-encumbered cities to cities with free upkeep slots", () => {
     const state = createGameState(
-      { seed: 140, width: 20, height: 16, wrapX: true, wrapY: false, turnMode: "wego", maxTurns: 100, barbarians: false },
+      {
+        seed: 140,
+        width: 20,
+        height: 16,
+        wrapX: true,
+        wrapY: false,
+        turnMode: "wego",
+        maxTurns: 100,
+        barbarians: false,
+      },
       [
         { id: 1, name: "P1", isBot: true },
         { id: 2, name: "P2", isBot: true },
@@ -553,7 +575,16 @@ describe("Milestone 13 — Strategic AI Pass 2 (Multi-Front, Naval Deficit & Lea
 
   test("scoreGovernmentForEmpire organically favors Communism for wide wartime empires and Democracy/Federation for compact peaceful empires", () => {
     const state = createGameState(
-      { seed: 141, width: 36, height: 24, wrapX: true, wrapY: false, turnMode: "wego", maxTurns: 100, barbarians: false },
+      {
+        seed: 141,
+        width: 36,
+        height: 24,
+        wrapX: true,
+        wrapY: false,
+        turnMode: "wego",
+        maxTurns: 100,
+        barbarians: false,
+      },
       [
         { id: 1, name: "P1", isBot: true },
         { id: 2, name: "P2", isBot: true },
@@ -587,7 +618,11 @@ describe("Milestone 13 — Strategic AI Pass 2 (Multi-Front, Naval Deficit & Lea
         shieldStock: 0,
         production: { kind: "unit", id: "riflemen" },
         buildQueue: [],
-        buildings: new Set(i === 0 ? ["palace", "temple", "library", "marketplace", "courthouse", "cathedral"] : ["temple", "library", "marketplace", "courthouse", "cathedral"]),
+        buildings: new Set(
+          i === 0
+            ? ["palace", "temple", "library", "marketplace", "courthouse", "cathedral"]
+            : ["temple", "library", "marketplace", "courthouse", "cathedral"],
+        ),
         workedTileIndices: [0],
         manualWorkers: false,
         governorFocus: "balanced",
@@ -646,7 +681,16 @@ describe("Milestone 13 — Strategic AI Pass 2 (Multi-Front, Naval Deficit & Lea
 
   test("planSurplusDefenderRecycling disbands excess non-veteran defenders in safe core cities near unit cap", () => {
     const state = createGameState(
-      { seed: 142, width: 20, height: 16, wrapX: true, wrapY: false, turnMode: "wego", maxTurns: 100, barbarians: false },
+      {
+        seed: 142,
+        width: 20,
+        height: 16,
+        wrapX: true,
+        wrapY: false,
+        turnMode: "wego",
+        maxTurns: 100,
+        barbarians: false,
+      },
       [
         { id: 1, name: "P1", isBot: true },
         { id: 2, name: "P2", isBot: true },
@@ -695,15 +739,7 @@ describe("Milestone 13 — Strategic AI Pass 2 (Multi-Front, Naval Deficit & Lea
     const draft = new OrderDraft(1);
     const ordered = new Set<number>();
 
-    planSurplusDefenderRecycling(
-      draft,
-      view,
-      ownCities,
-      new Map([[cap.id, "core"]]),
-      ownUnits,
-      [],
-      ordered,
-    );
+    planSurplusDefenderRecycling(draft, view, ownCities, new Map([[cap.id, "core"]]), ownUnits, [], ordered);
 
     const disbands = draft.toTurnOrders().units.filter((o) => o.action?.kind === "disband");
     expect(disbands.length).toBe(1);
@@ -711,7 +747,16 @@ describe("Milestone 13 — Strategic AI Pass 2 (Multi-Front, Naval Deficit & Lea
 
   test("tactical pass: road fragment path slicing, City Walls odds, stack best-defender, and Move+Bombard", () => {
     const state = createGameState(
-      { seed: 707, width: 24, height: 16, wrapX: true, wrapY: false, turnMode: "wego", maxTurns: 100, barbarians: false },
+      {
+        seed: 707,
+        width: 24,
+        height: 16,
+        wrapX: true,
+        wrapY: false,
+        turnMode: "wego",
+        maxTurns: 100,
+        barbarians: false,
+      },
       [
         { id: 1, name: "P1", isBot: true },
         { id: 2, name: "P2", isBot: true },
@@ -819,10 +864,7 @@ describe("Milestone 13 — Strategic AI Pass 2 (Multi-Front, Naval Deficit & Lea
     const probNoWalls = estimateViewCombatWinProb(view, rifle, p2Pike);
     const walledView = {
       ...view,
-      cities: [
-        ...view.cities,
-        { id: 99, name: "Fort", ownerId: 2, col: 10, row: 6, size: 3, hasWalls: true },
-      ],
+      cities: [...view.cities, { id: 99, name: "Fort", ownerId: 2, col: 10, row: 6, size: 3, hasWalls: true }],
     };
     const probWalled = estimateViewCombatWinProb(walledView, rifle, p2Pike);
     expect(probWalled).toBeLessThan(probNoWalls - 0.15);
@@ -839,7 +881,16 @@ describe("Milestone 13 — Strategic AI Pass 2 (Multi-Front, Naval Deficit & Lea
 
     // Bridge Building tech ROI scales with unbridged river tiles in our cities
     const bbState = createGameState(
-      { seed: 708, width: 20, height: 14, wrapX: true, wrapY: false, turnMode: "wego", maxTurns: 100, barbarians: false },
+      {
+        seed: 708,
+        width: 20,
+        height: 14,
+        wrapX: true,
+        wrapY: false,
+        turnMode: "wego",
+        maxTurns: 100,
+        barbarians: false,
+      },
       [
         { id: 1, name: "P1", isBot: true },
         { id: 2, name: "P2", isBot: true },
@@ -882,7 +933,16 @@ describe("Milestone 13 — Strategic AI Pass 2 (Multi-Front, Naval Deficit & Lea
 
   test("late-game settling: tech-unlocked site scoring, full-map discovery, core-city Settler build, and overseas embarkation", () => {
     const state = createGameState(
-      { seed: 709, width: 32, height: 18, wrapX: true, wrapY: false, turnMode: "wego", maxTurns: 100, barbarians: false },
+      {
+        seed: 709,
+        width: 32,
+        height: 18,
+        wrapX: true,
+        wrapY: false,
+        turnMode: "wego",
+        maxTurns: 100,
+        barbarians: false,
+      },
       [
         { id: 1, name: "P1", isBot: true },
         { id: 2, name: "P2", isBot: true },
@@ -999,7 +1059,17 @@ describe("Milestone 13 — Strategic AI Pass 2 (Multi-Front, Naval Deficit & Lea
       ownUnits7,
       [],
       ctx,
-      { defender: 0, attacker: 0, siege: 0, raider: 0, transport: 0, carrier: 0, naval_escort: 0, air_fighter: 0, air_bomber: 0 },
+      {
+        defender: 0,
+        attacker: 0,
+        siege: 0,
+        raider: 0,
+        transport: 0,
+        carrier: 0,
+        naval_escort: 0,
+        air_fighter: 0,
+        air_bomber: 0,
+      },
       false,
       new Set(),
       0,
@@ -1063,7 +1133,16 @@ describe("Milestone 13 — Strategic AI Pass 2 (Multi-Front, Naval Deficit & Lea
 
   test("planDynamicTaxRates uses hysteresis deadband and +/-10% stepping without oscillating", () => {
     const state = createGameState(
-      { seed: 710, width: 20, height: 14, wrapX: true, wrapY: false, turnMode: "wego", maxTurns: 100, barbarians: false },
+      {
+        seed: 710,
+        width: 20,
+        height: 14,
+        wrapX: true,
+        wrapY: false,
+        turnMode: "wego",
+        maxTurns: 100,
+        barbarians: false,
+      },
       [
         { id: 1, name: "P1", isBot: true },
         { id: 2, name: "P2", isBot: true },
@@ -1086,7 +1165,10 @@ describe("Milestone 13 — Strategic AI Pass 2 (Multi-Front, Naval Deficit & Lea
     const ownCities = baseView.cities.filter((c) => c.ownerId === 1);
 
     // 1. Mild deficit at gold=110: steps tax up by only +10% (20 -> 30, never 20 -> 40)
-    const deficitView = { ...baseView, self: { ...baseView.self, gold: 110, netGoldPerTurn: -2, taxRate: 20, luxuryRate: 0, scienceRate: 80 } };
+    const deficitView = {
+      ...baseView,
+      self: { ...baseView.self, gold: 110, netGoldPerTurn: -2, taxRate: 20, luxuryRate: 0, scienceRate: 80 },
+    };
     const d1 = new OrderDraft(1);
     planDynamicTaxRates(d1, deficitView, ownCities);
     const r1 = d1.toTurnOrders().empire?.taxRates;
@@ -1097,7 +1179,14 @@ describe("Milestone 13 — Strategic AI Pass 2 (Multi-Front, Naval Deficit & Lea
     // 2. Next turn at tax=30 with moderate surplus (+8/t, gold=118): stays steady in deadband (no snap back to 20!)
     const steadyView = {
       ...baseView,
-      self: { ...baseView.self, gold: 118, netGoldPerTurn: 8, taxRate: r1!.tax, luxuryRate: r1!.luxury, scienceRate: r1!.science },
+      self: {
+        ...baseView.self,
+        gold: 118,
+        netGoldPerTurn: 8,
+        taxRate: r1!.tax,
+        luxuryRate: r1!.luxury,
+        scienceRate: r1!.science,
+      },
     };
     const d2 = new OrderDraft(2);
     planDynamicTaxRates(d2, steadyView, ownCities);
@@ -1106,7 +1195,16 @@ describe("Milestone 13 — Strategic AI Pass 2 (Multi-Front, Naval Deficit & Lea
 
   test("scoreCitySiteDynamic accounts for Swamp/Jungle terrain-clearing potential (higher with Engineers)", () => {
     const state = createGameState(
-      { seed: 711, width: 20, height: 14, wrapX: true, wrapY: false, turnMode: "wego", maxTurns: 100, barbarians: false },
+      {
+        seed: 711,
+        width: 20,
+        height: 14,
+        wrapX: true,
+        wrapY: false,
+        turnMode: "wego",
+        maxTurns: 100,
+        barbarians: false,
+      },
       [
         { id: 1, name: "P1", isBot: true },
         { id: 2, name: "P2", isBot: true },

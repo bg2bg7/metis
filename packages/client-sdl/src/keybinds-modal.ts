@@ -1,15 +1,6 @@
-import {
-  DEFAULT_KEYBINDS,
-  getKeybindsByCategory,
-  type KeybindCategory,
-} from "./keybinds";
+import { DEFAULT_KEYBINDS, getKeybindsByCategory, type KeybindCategory } from "./keybinds";
 import type { Sdl3Context } from "./sdl3";
-import {
-  drawModalFrame,
-  drawStyledButton,
-  UI_THEME,
-  type DrawTextFn,
-} from "./ui-theme";
+import { type DrawTextFn, drawModalFrame, drawStyledButton, UI_THEME } from "./ui-theme";
 
 export type KeybindsModalHit = { readonly kind: "close" };
 
@@ -111,11 +102,20 @@ export class KeybindsModalRenderer {
             sdl.fillRect(colX, y, colW, rowH);
           }
 
-          drawText(entry.label, colX + 8, y, UI_THEME.textPrimary[0], UI_THEME.textPrimary[1], UI_THEME.textPrimary[2], "small", {
-            maxWidth: labelW,
-            centerHeight: rowH,
-            shrinkToFit: true,
-          });
+          drawText(
+            entry.label,
+            colX + 8,
+            y,
+            UI_THEME.textPrimary[0],
+            UI_THEME.textPrimary[1],
+            UI_THEME.textPrimary[2],
+            "small",
+            {
+              maxWidth: labelW,
+              centerHeight: rowH,
+              shrinkToFit: true,
+            },
+          );
 
           const badgeX = colX + colW - keyBadgeW - 4;
           const badgeH = rowH - 4;

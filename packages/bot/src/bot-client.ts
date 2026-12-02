@@ -1,8 +1,8 @@
 import {
-  findHexPath,
-  OrderDraft,
   type CityView,
+  findHexPath,
   type GameEvent,
+  OrderDraft,
   type PlayerView,
   type ProductionTarget,
   type TileView,
@@ -11,9 +11,11 @@ import {
 } from "@metis/engine";
 import { AgentClient, type ClientTransport, type PlayerAgent } from "@metis/protocol";
 import {
+  type BuildingId,
   getAvailableTechs,
   getUnitUpgradeCost,
   getUpgradeTarget,
+  type HexCoord,
   hexDistance,
   hexNeighbors,
   hexSpiral,
@@ -22,10 +24,8 @@ import {
   isSeaClass,
   RESOURCES,
   TERRAINS,
-  UNIT_TYPES,
-  type BuildingId,
-  type HexCoord,
   type TechId,
+  UNIT_TYPES,
 } from "@metis/shared";
 import {
   chooseNavalProduction,
@@ -91,12 +91,8 @@ export class HeuristicAgent implements PlayerAgent {
     const draft = new OrderDraft(view.turn);
     const known = new Set<TechId>(view.self.knownTechs);
 
-    const ownCities = view.cities
-      .filter((c) => c.ownerId === view.self.id)
-      .sort((a, b) => a.id - b.id);
-    const ownUnits = view.units
-      .filter((u) => u.ownerId === view.self.id)
-      .sort((a, b) => a.id - b.id);
+    const ownCities = view.cities.filter((c) => c.ownerId === view.self.id).sort((a, b) => a.id - b.id);
+    const ownUnits = view.units.filter((u) => u.ownerId === view.self.id).sort((a, b) => a.id - b.id);
     const warPlayers = new Set(
       view.diplomacy.filter((d) => d.state === "war" || d.state === "no_contact").map((d) => d.playerId),
     );
@@ -184,14 +180,7 @@ export class HeuristicAgent implements PlayerAgent {
     );
 
     // 9. Combined-arms siege bombardments (resolved first so assault units can coordinate)
-    const bombardedTiles = planSiegeBombardments(
-      draft,
-      view,
-      ownUnits,
-      enemyUnits,
-      enemyCities,
-      orderedUnits,
-    );
+    const bombardedTiles = planSiegeBombardments(draft, view, ownUnits, enemyUnits, enemyCities, orderedUnits);
 
     // 10. Remaining land unit orders (upgrades, settlers, workers, military & combined-arms assault)
     const plannedCitySites: HexCoord[] = view.cities.map((c) => ({ col: c.col, row: c.row }));
@@ -248,12 +237,15 @@ export class HeuristicAgent implements PlayerAgent {
   ): ProductionTarget {
     const buildings = new Set(city.ownDetails?.buildings ?? []);
     const garrison = ownUnits.filter(
-      (u) => u.col === city.col && u.row === city.row && UNIT_TYPES[u.type].defense >= 1 && UNIT_TYPES[u.type].attack >= 1,
+      (u) =>
+        u.col === city.col && u.row === city.row && UNIT_TYPES[u.type].defense >= 1 && UNIT_TYPES[u.type].attack >= 1,
     );
 
     const bestDefender =
-      pickBestUnlockedUnit(["mech_inf", "marines", "riflemen", "musketeers", "pikemen", "phalanx", "warriors"], known) ??
-      "warriors";
+      pickBestUnlockedUnit(
+        ["mech_inf", "marines", "riflemen", "musketeers", "pikemen", "phalanx", "warriors"],
+        known,
+      ) ?? "warriors";
 
     if (garrison.length === 0) return { kind: "unit", id: bestDefender };
 
@@ -278,21 +270,29 @@ export class HeuristicAgent implements PlayerAgent {
     const hasAqueduct = buildings.has("aqueduct") || buildings.has("aqueduct_lake") || buildings.has("aqueduct_river");
     if (city.size >= 7 && !hasAqueduct && known.has("construction")) return { kind: "building", id: "aqueduct" };
     if (known.has("pottery") && !buildings.has("granary") && city.size >= 4) return { kind: "building", id: "granary" };
-    if (!buildings.has("barracks") && !buildings.has("barracks_ii") && !buildings.has("barracks_iii") && city.size >= 2) {
+    if (
+      !buildings.has("barracks") &&
+      !buildings.has("barracks_ii") &&
+      !buildings.has("barracks_iii") &&
+      city.size >= 2
+    ) {
       if (known.has("mobile_warfare")) return { kind: "building", id: "barracks_iii" };
       if (known.has("gunpowder")) return { kind: "building", id: "barracks_ii" };
       return { kind: "building", id: "barracks" };
     }
-    if (known.has("ceremonial_burial") && !buildings.has("temple") && city.size >= 4) return { kind: "building", id: "temple" };
+    if (known.has("ceremonial_burial") && !buildings.has("temple") && city.size >= 4)
+      return { kind: "building", id: "temple" };
     if (known.has("writing") && !buildings.has("library") && city.size >= 3) return { kind: "building", id: "library" };
-    if (known.has("currency") && !buildings.has("marketplace") && city.size >= 4) return { kind: "building", id: "marketplace" };
+    if (known.has("currency") && !buildings.has("marketplace") && city.size >= 4)
+      return { kind: "building", id: "marketplace" };
     if (known.has("university") && buildings.has("library") && !buildings.has("university") && city.size >= 5) {
       return { kind: "building", id: "university" };
     }
     if (known.has("banking") && buildings.has("marketplace") && !buildings.has("bank") && city.size >= 5) {
       return { kind: "building", id: "bank" };
     }
-    if (known.has("industrialization") && !buildings.has("factory") && city.size >= 6) return { kind: "building", id: "factory" };
+    if (known.has("industrialization") && !buildings.has("factory") && city.size >= 6)
+      return { kind: "building", id: "factory" };
 
     // Naval transport & escort production in coastal cities when overseas targets exist
     const navalProd = chooseNavalProduction(view, city, ownUnits, known, hasRemoteTargets);
@@ -308,7 +308,19 @@ export class HeuristicAgent implements PlayerAgent {
 
     const bestOffense =
       pickBestUnlockedUnit(
-        ["armor", "cavalry", "dragoons", "knights", "crusaders", "legion", "chariot", "archers", "horsemen", "phalanx", "warriors"],
+        [
+          "armor",
+          "cavalry",
+          "dragoons",
+          "knights",
+          "crusaders",
+          "legion",
+          "chariot",
+          "archers",
+          "horsemen",
+          "phalanx",
+          "warriors",
+        ],
         known,
       ) ?? bestDefender;
     return { kind: "unit", id: bestOffense };
@@ -373,7 +385,12 @@ export class HeuristicAgent implements PlayerAgent {
             const nt = view.tiles[hexToIndex(h, view.topology)];
             return nt?.terrain === "lake" || !!nt?.extras?.includes("irrigation") || !!nt?.extras?.includes("farmland");
           });
-        if (canIrrigateHere && tDef.canIrrigate && !extras.includes("irrigation") && (tile.terrain === "grassland" || tile.terrain === "plains")) {
+        if (
+          canIrrigateHere &&
+          tDef.canIrrigate &&
+          !extras.includes("irrigation") &&
+          (tile.terrain === "grassland" || tile.terrain === "plains")
+        ) {
           draft.setUnitOrder({ unitId: unit.id, action: { kind: "work_tile", task: "irrigation" } });
           return;
         }
@@ -465,7 +482,7 @@ export class HeuristicAgent implements PlayerAgent {
 
   private canFoundHere(view: PlayerView, coord: HexCoord, existingCities: readonly HexCoord[]): boolean {
     const tile = view.tiles[hexToIndex(coord, view.topology)];
-    if (!tile || !tile.terrain || !TERRAINS[tile.terrain].canFoundCity) return false;
+    if (!tile?.terrain || !TERRAINS[tile.terrain].canFoundCity) return false;
     return existingCities.every((c) => hexDistance(coord, c, view.topology) >= 3);
   }
 
@@ -473,7 +490,7 @@ export class HeuristicAgent implements PlayerAgent {
     let score = 0;
     for (const h of hexSpiral(coord, 2, view.topology)) {
       const t = view.tiles[hexToIndex(h, view.topology)];
-      if (!t || !t.terrain) continue;
+      if (!t?.terrain) continue;
       const def = TERRAINS[t.terrain];
       score += def.baseYield.food * 3 + def.baseYield.shields * 2 + def.baseYield.trade;
       if (t.resource) {
@@ -484,11 +501,7 @@ export class HeuristicAgent implements PlayerAgent {
     return score;
   }
 
-  private findBestCitySite(
-    view: PlayerView,
-    from: HexCoord,
-    existingCities: readonly HexCoord[],
-  ): HexCoord | null {
+  private findBestCitySite(view: PlayerView, from: HexCoord, existingCities: readonly HexCoord[]): HexCoord | null {
     let best: HexCoord | null = null;
     let bestScore = -1;
     for (const h of hexSpiral(from, 5, view.topology)) {
@@ -503,17 +516,13 @@ export class HeuristicAgent implements PlayerAgent {
     return best;
   }
 
-  private findUnimprovedCityTile(
-    view: PlayerView,
-    from: HexCoord,
-    ownCities: readonly CityView[],
-  ): HexCoord | null {
+  private findUnimprovedCityTile(view: PlayerView, from: HexCoord, ownCities: readonly CityView[]): HexCoord | null {
     let best: HexCoord | null = null;
     let bestDist = Number.POSITIVE_INFINITY;
     for (const city of ownCities) {
       for (const h of hexSpiral(city, 2, view.topology)) {
         const t = view.tiles[hexToIndex(h, view.topology)];
-        if (!t || !t.terrain || TERRAINS[t.terrain].isWater) continue;
+        if (!t?.terrain || TERRAINS[t.terrain].isWater) continue;
         const extras = t.extras ?? [];
         if (extras.includes("pollution") || extras.includes("fallout") || !extras.includes("road")) {
           const d = hexDistance(from, h, view.topology);
@@ -580,12 +589,7 @@ export class HeuristicAgent implements PlayerAgent {
     return path.slice(0, maxSteps);
   }
 
-  private exploreStep(
-    draft: OrderDraft,
-    view: PlayerView,
-    unit: UnitView,
-    enemyUnits: readonly UnitView[],
-  ): void {
+  private exploreStep(draft: OrderDraft, view: PlayerView, unit: UnitView, enemyUnits: readonly UnitView[]): void {
     const here: HexCoord = { col: unit.col, row: unit.row };
     const enemySet = new Set(enemyUnits.map((e) => hexToIndex(e, view.topology)));
     const neighbors = hexNeighbors(here, view.topology);

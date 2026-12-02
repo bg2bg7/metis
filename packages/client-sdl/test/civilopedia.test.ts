@@ -1,7 +1,7 @@
+import { dlopen, FFIType } from "bun:ffi";
 import { describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
-import { dlopen, FFIType } from "bun:ffi";
-import { createMemoryTransportPair } from "@metis/protocol";
+import { createMemoryTransportPair, flushMemoryTransports } from "@metis/protocol";
 import { GameRoom } from "@metis/server";
 import { CIVILOPEDIA_CATEGORIES, listCivilopediaItems } from "@metis/shared";
 import { HexemplioAtlas } from "../src/atlas";
@@ -11,12 +11,10 @@ import { Camera } from "../src/hex-projection";
 import { InputHandler } from "../src/input";
 import { LobbyController } from "../src/lobby-screen";
 import { ClientRenderer } from "../src/renderer";
-import { Sdl3Context, SDLK_ESCAPE, SDLK_F1, SDLK_QUESTION } from "../src/sdl3";
+import { SDLK_ESCAPE, SDLK_F1, Sdl3Context } from "../src/sdl3";
 
-async function flushMicrotasks(rounds = 8): Promise<void> {
-  for (let i = 0; i < rounds; i++) {
-    await new Promise((r) => setTimeout(r, 1));
-  }
+async function flushMicrotasks(): Promise<void> {
+  await flushMemoryTransports();
 }
 
 describe("Milestone 14 — Civilopedia State, Headless SDL3 Rendering & Modal Stacking", () => {

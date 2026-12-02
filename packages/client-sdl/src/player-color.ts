@@ -2,12 +2,12 @@ import type { PlayerView } from "@metis/engine";
 import { NATIONS } from "@metis/shared";
 
 const PLAYER_COLORS: readonly [number, number, number][] = [
-  [80, 170, 255],  // P1 Blue
-  [240, 85, 85],   // P2 Red
-  [90, 215, 110],  // P3 Green
-  [245, 200, 70],  // P4 Gold
+  [80, 170, 255], // P1 Blue
+  [240, 85, 85], // P2 Red
+  [90, 215, 110], // P3 Green
+  [245, 200, 70], // P4 Gold
   [200, 110, 240], // P5 Purple
-  [90, 225, 225],  // P6 Cyan
+  [90, 225, 225], // P6 Cyan
 ];
 
 /** Nation color for `ownerId` (barbarians are dark red), falling back to the player palette. */

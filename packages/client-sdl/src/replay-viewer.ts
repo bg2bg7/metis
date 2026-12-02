@@ -1,5 +1,5 @@
 import type { GameReplayLog, PlayerView } from "@metis/engine";
-import { ReplaySpectator, type ReplayPov } from "@metis/server";
+import { type ReplayPov, ReplaySpectator } from "@metis/server";
 import type { DrawTextFn } from "./city-modal";
 import type { Camera } from "./hex-projection";
 import {
@@ -23,11 +23,7 @@ import {
   type Sdl3Context,
   type SdlEvent,
 } from "./sdl3";
-import {
-  SpectatorInspectorState,
-  type SpectatorInspectorRenderer,
-  type SpectatorTab,
-} from "./spectator-inspector";
+import { type SpectatorInspectorRenderer, SpectatorInspectorState, type SpectatorTab } from "./spectator-inspector";
 
 export type { ReplayPov };
 
@@ -334,12 +330,7 @@ export class ReplayHudRenderer {
     this.hitBoxes.push({ x, y, w, h, hit });
   }
 
-  render(
-    replay: ReplayViewerController,
-    viewportW: number,
-    viewportH: number,
-    drawText: DrawTextFn,
-  ): void {
+  render(replay: ReplayViewerController, viewportW: number, viewportH: number, drawText: DrawTextFn): void {
     this.hitBoxes = [];
     const sdl = this.sdl;
     const session = replay.session;

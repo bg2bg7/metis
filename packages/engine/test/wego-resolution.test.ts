@@ -3,11 +3,11 @@ import {
   createEmptyTurnOrders,
   createGameState,
   execFoundCity,
+  type GameState,
   hashGameState,
   OrderDraft,
   resolveTurn,
   setDiplomaticRelation,
-  type GameState,
   type UnitState,
 } from "@metis/engine";
 import { SINGLE_MOVE, UNIT_TYPES } from "@metis/shared";
@@ -68,9 +68,21 @@ describe("WeGo Simultaneous Phased Turn Resolution", () => {
       const h2 = spawn(state, 2, "horsemen", 7, 4);
 
       const d1 = new OrderDraft(1);
-      d1.setUnitOrder({ unitId: h1.id, path: [{ col: 6, row: 4 }, { col: 7, row: 4 }] });
+      d1.setUnitOrder({
+        unitId: h1.id,
+        path: [
+          { col: 6, row: 4 },
+          { col: 7, row: 4 },
+        ],
+      });
       const d2 = new OrderDraft(1);
-      d2.setUnitOrder({ unitId: h2.id, path: [{ col: 6, row: 4 }, { col: 5, row: 4 }] });
+      d2.setUnitOrder({
+        unitId: h2.id,
+        path: [
+          { col: 6, row: 4 },
+          { col: 5, row: 4 },
+        ],
+      });
 
       const res = resolveTurn(
         state,
@@ -110,18 +122,40 @@ describe("WeGo Simultaneous Phased Turn Resolution", () => {
     });
 
     // Turn 1: moves 2 hexes to (4,4), remaining 3 steps saved as standingOrder
-    resolveTurn(state, new Map([[1, d1.toTurnOrders()], [2, createEmptyTurnOrders(1)]]));
+    resolveTurn(
+      state,
+      new Map([
+        [1, d1.toTurnOrders()],
+        [2, createEmptyTurnOrders(1)],
+      ]),
+    );
     expect(w.col).toBe(4);
     expect(w.row).toBe(4);
-    expect(w.standingOrder?.path).toEqual([{ col: 4, row: 5 }, { col: 4, row: 6 }, { col: 4, row: 7 }]);
+    expect(w.standingOrder?.path).toEqual([
+      { col: 4, row: 5 },
+      { col: 4, row: 6 },
+      { col: 4, row: 7 },
+    ]);
 
     // Turn 2 (empty orders): automatically continues standingOrder 2 hexes to (4,6)
-    resolveTurn(state, new Map([[1, createEmptyTurnOrders(2)], [2, createEmptyTurnOrders(2)]]));
+    resolveTurn(
+      state,
+      new Map([
+        [1, createEmptyTurnOrders(2)],
+        [2, createEmptyTurnOrders(2)],
+      ]),
+    );
     expect(w.row).toBe(6);
     expect(w.standingOrder?.path).toEqual([{ col: 4, row: 7 }]);
 
     // Turn 3 (empty orders): reaches (4,7) and executes terminal fortify action!
-    resolveTurn(state, new Map([[1, createEmptyTurnOrders(3)], [2, createEmptyTurnOrders(3)]]));
+    resolveTurn(
+      state,
+      new Map([
+        [1, createEmptyTurnOrders(3)],
+        [2, createEmptyTurnOrders(3)],
+      ]),
+    );
     expect(w.row).toBe(7);
     expect(w.fortified).toBe(true);
     expect(w.standingOrder).toBeNull();
@@ -157,7 +191,13 @@ describe("WeGo Simultaneous Phased Turn Resolution", () => {
       }
     }
 
-    const res = resolveTurn(state, new Map([[1, createEmptyTurnOrders(1)], [2, createEmptyTurnOrders(1)]]));
+    const res = resolveTurn(
+      state,
+      new Map([
+        [1, createEmptyTurnOrders(1)],
+        [2, createEmptyTurnOrders(1)],
+      ]),
+    );
     const wonderEvents = res.events.filter((e) => e.type === "wonder_built");
     expect(wonderEvents).toHaveLength(1);
     expect(c2.buildings.has("pyramids")).toBe(true);
@@ -180,7 +220,13 @@ describe("WeGo Simultaneous Phased Turn Resolution", () => {
     const d2 = new OrderDraft(1);
     d2.setUnitOrder({ unitId: s2.id, action: { kind: "found_city", name: "Beta" } });
 
-    resolveTurn(state, new Map([[1, d1.toTurnOrders()], [2, d2.toTurnOrders()]]));
+    resolveTurn(
+      state,
+      new Map([
+        [1, d1.toTurnOrders()],
+        [2, d2.toTurnOrders()],
+      ]),
+    );
     expect(state.cities.size).toBe(1);
     // The settler whose founding failed survives!
     const remainingSettlers = [...state.units.values()].filter((u) => u.type === "settlers");

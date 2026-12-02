@@ -15,22 +15,14 @@ function sameHex(a: HexCoord, b: HexCoord): boolean {
  * Extracts multi-step previous-turn movement trails for units currently visible
  * in `view`. Steps into non-visible tiles are excluded to preserve fog-of-war.
  */
-export function buildMovementTrails(
-  events: readonly GameEvent[],
-  view: PlayerView,
-): readonly UnitMovementTrail[] {
+export function buildMovementTrails(events: readonly GameEvent[], view: PlayerView): readonly UnitMovementTrail[] {
   const visibleUnits = new Map<number, UnitView>();
   for (const u of view.units) {
     visibleUnits.set(u.id, u);
   }
 
   const isTileVisible = (coord: HexCoord): boolean => {
-    if (
-      coord.col < 0 ||
-      coord.row < 0 ||
-      coord.col >= view.topology.width ||
-      coord.row >= view.topology.height
-    ) {
+    if (coord.col < 0 || coord.row < 0 || coord.col >= view.topology.width || coord.row >= view.topology.height) {
       return false;
     }
     const tile = view.tiles[coord.row * view.topology.width + coord.col];

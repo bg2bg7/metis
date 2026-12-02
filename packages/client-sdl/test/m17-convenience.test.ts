@@ -1,14 +1,15 @@
-import { afterAll, describe, expect, it } from "bun:test";
 import { dlopen, FFIType } from "bun:ffi";
+import { afterAll, describe, expect, it } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { createMemoryTransportPair } from "@metis/protocol";
+import { createMemoryTransportPair, flushMemoryTransports } from "@metis/protocol";
 import { GameRoom } from "@metis/server";
 import {
   AudioManager,
   Camera,
   ClientController,
+  type ClientOptions,
   DEFAULT_CLIENT_OPTIONS,
   DEFAULT_KEYBINDS,
   HexemplioAtlas,
@@ -17,7 +18,6 @@ import {
   loadClientConfig,
   matchKeybind,
   saveClientConfig,
-  type ClientOptions,
 } from "../src/index";
 import { InputHandler } from "../src/input";
 import { ClientRenderer } from "../src/renderer";
@@ -74,7 +74,7 @@ async function createHeadlessSession() {
   const c2 = new ClientController("Bob", p2.client);
   c1.connect();
   c2.connect();
-  await new Promise((r) => setTimeout(r, 20));
+  await flushMemoryTransports();
   return { room, c1, c2 };
 }
 
@@ -129,7 +129,10 @@ describe("Milestone 17 — Player Convenience, Audio Controls & Hotkey Architect
 
     // Select first idle unit with 'W' (must NOT pan camera as WASD)
     input.processEvents(
-      [{ type: "key_down", key: SDLK_W, repeat: false }, { type: "key_up", key: SDLK_W }],
+      [
+        { type: "key_down", key: SDLK_W, repeat: false },
+        { type: "key_up", key: SDLK_W },
+      ],
       c1,
       camera,
       [],
@@ -143,7 +146,10 @@ describe("Milestone 17 — Player Convenience, Audio Controls & Hotkey Architect
 
     // Cycle next with '.' -> moves to second unit and re-centers camera
     input.processEvents(
-      [{ type: "key_down", key: SDLK_PERIOD, repeat: false }, { type: "key_up", key: SDLK_PERIOD }],
+      [
+        { type: "key_down", key: SDLK_PERIOD, repeat: false },
+        { type: "key_up", key: SDLK_PERIOD },
+      ],
       c1,
       camera,
       [],
@@ -156,7 +162,10 @@ describe("Milestone 17 — Player Convenience, Audio Controls & Hotkey Architect
 
     // Cycle previous with ',' -> returns to first unit and re-centers camera back
     input.processEvents(
-      [{ type: "key_down", key: SDLK_COMMA, repeat: false }, { type: "key_up", key: SDLK_COMMA }],
+      [
+        { type: "key_down", key: SDLK_COMMA, repeat: false },
+        { type: "key_up", key: SDLK_COMMA },
+      ],
       c1,
       camera,
       [],
@@ -170,7 +179,10 @@ describe("Milestone 17 — Player Convenience, Audio Controls & Hotkey Architect
 
     // Skip current unit with Space -> queues skip, advances to next idle unit, re-centers
     input.processEvents(
-      [{ type: "key_down", key: SDLK_SPACE, repeat: false }, { type: "key_up", key: SDLK_SPACE }],
+      [
+        { type: "key_down", key: SDLK_SPACE, repeat: false },
+        { type: "key_up", key: SDLK_SPACE },
+      ],
       c1,
       camera,
       [],
@@ -187,7 +199,10 @@ describe("Milestone 17 — Player Convenience, Audio Controls & Hotkey Architect
     // Tab and Shift+Tab only reach idle units: never the unit with a drafted order
     for (let i = 0; i < ownUnits.length; i++) {
       input.processEvents(
-        [{ type: "key_down", key: SDLK_TAB, repeat: false }, { type: "key_up", key: SDLK_TAB }],
+        [
+          { type: "key_down", key: SDLK_TAB, repeat: false },
+          { type: "key_up", key: SDLK_TAB },
+        ],
         c1,
         camera,
         [],
@@ -219,7 +234,10 @@ describe("Milestone 17 — Player Convenience, Audio Controls & Hotkey Architect
     let reachedBusy = false;
     for (let i = 0; i < ownUnits.length; i++) {
       input.processEvents(
-        [{ type: "key_down", key: SDLK_PERIOD, repeat: false }, { type: "key_up", key: SDLK_PERIOD }],
+        [
+          { type: "key_down", key: SDLK_PERIOD, repeat: false },
+          { type: "key_up", key: SDLK_PERIOD },
+        ],
         c1,
         camera,
         [],
@@ -236,7 +254,10 @@ describe("Milestone 17 — Player Convenience, Audio Controls & Hotkey Architect
 
     // Reverse all-unit cycle with ',' moves off firstId and can cycle back to it
     input.processEvents(
-      [{ type: "key_down", key: SDLK_COMMA, repeat: false }, { type: "key_up", key: SDLK_COMMA }],
+      [
+        { type: "key_down", key: SDLK_COMMA, repeat: false },
+        { type: "key_up", key: SDLK_COMMA },
+      ],
       c1,
       camera,
       [],
@@ -254,7 +275,10 @@ describe("Milestone 17 — Player Convenience, Audio Controls & Hotkey Architect
     expect(c1.getIdleUnitCount()).toBe(0);
     c1.clearSelection();
     input.processEvents(
-      [{ type: "key_down", key: SDLK_TAB, repeat: false }, { type: "key_up", key: SDLK_TAB }],
+      [
+        { type: "key_down", key: SDLK_TAB, repeat: false },
+        { type: "key_up", key: SDLK_TAB },
+      ],
       c1,
       camera,
       [],
@@ -265,7 +289,10 @@ describe("Milestone 17 — Player Convenience, Audio Controls & Hotkey Architect
     expect(c1.selectedUnitId).toBeNull();
     // '.' still selects a unit when 0 units are idle
     input.processEvents(
-      [{ type: "key_down", key: SDLK_PERIOD, repeat: false }, { type: "key_up", key: SDLK_PERIOD }],
+      [
+        { type: "key_down", key: SDLK_PERIOD, repeat: false },
+        { type: "key_up", key: SDLK_PERIOD },
+      ],
       c1,
       camera,
       [],
@@ -448,7 +475,7 @@ describe("Milestone 17 — Player Convenience, Audio Controls & Hotkey Architect
       selectInitialResearch(c2);
       c1.endTurn();
       c2.endTurn();
-      await new Promise((r) => setTimeout(r, 20));
+      await flushMemoryTransports();
       expect(c1.view?.turn).toBe(2);
       expect(c1.canRegenerateMap()).toBe(false);
       expect(c1.requestRegenerateMap()).toBe(false);

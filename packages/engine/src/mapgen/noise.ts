@@ -64,12 +64,24 @@ export class GradientNoise3D {
     return GradientNoise3D.lerp(
       GradientNoise3D.lerp(
         GradientNoise3D.lerp(GradientNoise3D.grad(p[AA]!, xf, yf, zf), GradientNoise3D.grad(p[BA]!, xf - 1, yf, zf), u),
-        GradientNoise3D.lerp(GradientNoise3D.grad(p[AB]!, xf, yf - 1, zf), GradientNoise3D.grad(p[BB]!, xf - 1, yf - 1, zf), u),
+        GradientNoise3D.lerp(
+          GradientNoise3D.grad(p[AB]!, xf, yf - 1, zf),
+          GradientNoise3D.grad(p[BB]!, xf - 1, yf - 1, zf),
+          u,
+        ),
         v,
       ),
       GradientNoise3D.lerp(
-        GradientNoise3D.lerp(GradientNoise3D.grad(p[AA + 1]!, xf, yf, zf - 1), GradientNoise3D.grad(p[BA + 1]!, xf - 1, yf, zf - 1), u),
-        GradientNoise3D.lerp(GradientNoise3D.grad(p[AB + 1]!, xf, yf - 1, zf - 1), GradientNoise3D.grad(p[BB + 1]!, xf - 1, yf - 1, zf - 1), u),
+        GradientNoise3D.lerp(
+          GradientNoise3D.grad(p[AA + 1]!, xf, yf, zf - 1),
+          GradientNoise3D.grad(p[BA + 1]!, xf - 1, yf, zf - 1),
+          u,
+        ),
+        GradientNoise3D.lerp(
+          GradientNoise3D.grad(p[AB + 1]!, xf, yf - 1, zf - 1),
+          GradientNoise3D.grad(p[BB + 1]!, xf - 1, yf - 1, zf - 1),
+          u,
+        ),
         v,
       ),
       w,
@@ -80,14 +92,7 @@ export class GradientNoise3D {
    * Samples on a seamless X-wrapping cylinder when `wrapX` is true, or flat 2D plane when false.
    * `nx` and `ny` are normalized coordinates in `[0, 1]`.
    */
-  sampleMap(
-    nx: number,
-    ny: number,
-    freqX: number,
-    freqY: number,
-    wrapX: boolean,
-    zOffset = 0,
-  ): number {
+  sampleMap(nx: number, ny: number, freqX: number, freqY: number, wrapX: boolean, zOffset = 0): number {
     if (wrapX) {
       const angle = nx * Math.PI * 2;
       const radius = freqX / (Math.PI * 2);
@@ -176,7 +181,7 @@ export class GradientNoise3D {
   ): number {
     const wx = this.sampleMap(nx, ny, freqX * 0.75, freqY * 0.75, wrapX, zOffset + 11.3) * warpStrength;
     const wy = this.sampleMap(nx, ny, freqX * 0.75, freqY * 0.75, wrapX, zOffset + 23.7) * warpStrength;
-    const warpedX = wrapX ? ((nx + wx) % 1 + 1) % 1 : Math.max(0, Math.min(1, nx + wx));
+    const warpedX = wrapX ? (((nx + wx) % 1) + 1) % 1 : Math.max(0, Math.min(1, nx + wx));
     const warpedY = Math.max(0, Math.min(1, ny + wy));
     return this.fbm(warpedX, warpedY, freqX, freqY, wrapX, octaves, 2.0, 0.5, zOffset);
   }

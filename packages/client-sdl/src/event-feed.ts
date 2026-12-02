@@ -1,7 +1,7 @@
 import type { GameEvent, PlayerView } from "@metis/engine";
-import { BUILDINGS, GOVERNMENTS, LEADERS, NATIONS, TECHS, UNIT_TYPES, type HexCoord } from "@metis/shared";
-import { measureText, type DrawTextFn } from "./ui-theme";
+import { BUILDINGS, GOVERNMENTS, type HexCoord, LEADERS, NATIONS, TECHS, UNIT_TYPES } from "@metis/shared";
 import type { Sdl3Context } from "./sdl3";
+import { type DrawTextFn, measureText } from "./ui-theme";
 
 export type EventCategory = "combat" | "city" | "tech" | "diplo" | "world" | "info";
 
@@ -133,8 +133,7 @@ export function formatGameEvent(ev: GameEvent, view: PlayerView, id: number): Ev
     }
     case "production_completed": {
       const city = view.cities.find((c) => c.id === ev.cityId);
-      const itemName =
-        ev.target.kind === "unit" ? UNIT_TYPES[ev.target.id].name : BUILDINGS[ev.target.id].name;
+      const itemName = ev.target.kind === "unit" ? UNIT_TYPES[ev.target.id].name : BUILDINGS[ev.target.id].name;
       return {
         id,
         turn,

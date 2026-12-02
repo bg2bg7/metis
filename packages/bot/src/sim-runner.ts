@@ -5,27 +5,27 @@ import {
   computePlayerScore,
   createGameState,
   evaluateCity,
+  type GameEvent,
+  type GameReplayLog,
+  type GameState,
   hashGameState,
   resolveTurn,
   stringifyReplayLog,
   stringifySaveSnapshot,
-  type GameEvent,
-  type GameReplayLog,
-  type GameState,
   type TurnOrders,
 } from "@metis/engine";
+import { createMemoryTransportPair } from "@metis/protocol";
+import { GameRoom } from "@metis/server";
 import {
   getTechDepth,
   LEADERS,
-  MAP_SIZE_PRESETS,
-  resolveMapScriptId,
   type LeaderId,
+  MAP_SIZE_PRESETS,
   type MapGenParams,
   type MapScriptId,
   type NationId,
+  resolveMapScriptId,
 } from "@metis/shared";
-import { createMemoryTransportPair } from "@metis/protocol";
-import { GameRoom } from "@metis/server";
 import { HeuristicAgent, HeuristicBot } from "./bot-client";
 import { StrategicAgent, StrategicBot } from "./strategic-agent";
 
@@ -49,9 +49,7 @@ export interface HeadlessSimResult {
   readonly replayLog: GameReplayLog | null;
 }
 
-export async function runHeadlessSimulationWithReplay(
-  options: HeadlessSimOptions,
-): Promise<HeadlessSimResult> {
+export async function runHeadlessSimulationWithReplay(options: HeadlessSimOptions): Promise<HeadlessSimResult> {
   return new Promise<HeadlessSimResult>((resolve) => {
     const room = new GameRoom({
       minPlayers: options.botCount,
@@ -88,9 +86,7 @@ export async function runHeadlessSimulationWithReplay(
           ? `${kind === "strategic" ? "Strat" : "Heur"}-${i}`
           : `Bot-${i}`;
       const bot =
-        kind === "heuristic"
-          ? new HeuristicBot(label, pair.client)
-          : new StrategicBot(label, pair.client, seat);
+        kind === "heuristic" ? new HeuristicBot(label, pair.client) : new StrategicBot(label, pair.client, seat);
       bot.start();
     }
   });
@@ -141,9 +137,7 @@ export async function runHeadlessBenchmark(options: {
   const botCount = options.botCount ?? DEFAULT_BENCHMARK_CIVS;
   const width = options.width ?? DEFAULT_BENCHMARK_SIZE.width;
   const height = options.height ?? DEFAULT_BENCHMARK_SIZE.height;
-  const botKinds: BotKind[] = Array.from({ length: botCount }, (_, idx) =>
-    idx % 2 === 0 ? "strategic" : "heuristic",
-  );
+  const botKinds: BotKind[] = Array.from({ length: botCount }, (_, idx) => (idx % 2 === 0 ? "strategic" : "heuristic"));
 
   const summaries: BenchmarkSeedSummary[] = [];
   for (const script of scripts) {
@@ -189,7 +183,8 @@ export async function runHeadlessBenchmark(options: {
         }
       }
 
-      const winner = state.winnerId !== null ? state.players.get(state.winnerId)?.name ?? `P${state.winnerId}` : "None";
+      const winner =
+        state.winnerId !== null ? (state.players.get(state.winnerId)?.name ?? `P${state.winnerId}`) : "None";
       summaries.push({
         script,
         seed,
@@ -253,19 +248,15 @@ export function evaluateBenchmarkGate(
   const matches = summaries.length;
   const strategicWins = summaries.filter((s) => s.winnerName.startsWith("Strat")).length;
   const winRate = matches > 0 ? strategicWins / matches : 0;
-  const strategicAvgScore =
-    matches > 0 ? summaries.reduce((a, s) => a + s.strategicAvgScore, 0) / matches : 0;
-  const heuristicAvgScore =
-    matches > 0 ? summaries.reduce((a, s) => a + s.heuristicAvgScore, 0) / matches : 0;
+  const strategicAvgScore = matches > 0 ? summaries.reduce((a, s) => a + s.strategicAvgScore, 0) / matches : 0;
+  const heuristicAvgScore = matches > 0 ? summaries.reduce((a, s) => a + s.heuristicAvgScore, 0) / matches : 0;
   const scoreRatio =
     heuristicAvgScore > 0 ? strategicAvgScore / heuristicAvgScore : strategicAvgScore > 0 ? Infinity : 1;
   const msPerTurn = elapsedMs / Math.max(1, matches * turns);
 
   const failures: string[] = [];
   if (winRate < minWinRate) {
-    failures.push(
-      `win rate ${(winRate * 100).toFixed(1)}% < ${(minWinRate * 100).toFixed(1)}%`,
-    );
+    failures.push(`win rate ${(winRate * 100).toFixed(1)}% < ${(minWinRate * 100).toFixed(1)}%`);
   }
   if (strategicAvgScore < heuristicAvgScore * minScoreRatio) {
     failures.push(
@@ -317,9 +308,7 @@ export function evaluateLeaderGate(
     failures.push("one or more leaders played zero games");
   }
   if (scoreSpreadPct < minScoreSpreadPct) {
-    failures.push(
-      `score spread ${(scoreSpreadPct * 100).toFixed(1)}% < ${(minScoreSpreadPct * 100).toFixed(1)}%`,
-    );
+    failures.push(`score spread ${(scoreSpreadPct * 100).toFixed(1)}% < ${(minScoreSpreadPct * 100).toFixed(1)}%`);
   }
   if (msPerTurn > maxMsPerTurn) {
     failures.push(`${msPerTurn.toFixed(1)} ms/turn > ${maxMsPerTurn} ms/turn`);
@@ -587,7 +576,7 @@ export function runPerformanceProfile(options: {
 
   const totalMs = performance.now() - tStart;
   const winnerName =
-    state.winnerId !== null ? state.players.get(state.winnerId)?.name ?? `P${state.winnerId}` : "None";
+    state.winnerId !== null ? (state.players.get(state.winnerId)?.name ?? `P${state.winnerId}`) : "None";
 
   return {
     script,
@@ -661,9 +650,7 @@ if (import.meta.main) {
         `Map: ${script} (${width}x${height}) | Civs: ${bots} | AI: ${botKind} | Turns: ${turns} | Seeds: ${seeds.join(", ")}\n`,
       );
       for (const r of results) {
-        console.log(
-          `Seed ${r.seed} | Turns: ${r.turnsCompleted} | Winner: ${r.winnerName} | Hash: ${r.stateHash}`,
-        );
+        console.log(`Seed ${r.seed} | Turns: ${r.turnsCompleted} | Winner: ${r.winnerName} | Hash: ${r.stateHash}`);
         console.log(
           `  CPU: total=${r.totalMs.toFixed(0)}ms (${r.msPerTurn.toFixed(2)}ms/t) | mapgen=${r.mapgenMs.toFixed(0)}ms | view=${r.buildPlayerViewMs.toFixed(0)}ms | agent=${r.agentMs.toFixed(0)}ms | resolve=${r.resolveTurnMs.toFixed(0)}ms`,
         );
@@ -781,7 +768,9 @@ if (import.meta.main) {
     const elapsedMs = (performance.now() - t0).toFixed(1);
 
     console.log(`\n=== Metis Headless WeGo Simulation Complete ===`);
-    console.log(`Seed: ${seed} | Map: ${script} | AI: ${botKind} | Turns: ${finalState.turn - 1} | Time: ${elapsedMs}ms`);
+    console.log(
+      `Seed: ${seed} | Map: ${script} | AI: ${botKind} | Turns: ${finalState.turn - 1} | Time: ${elapsedMs}ms`,
+    );
     console.log(`Final State Hash: ${hashGameState(finalState)} | Winner: Player ${finalState.winnerId ?? "None"}\n`);
 
     if (saveReplayPath && replayLog) {

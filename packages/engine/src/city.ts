@@ -1,8 +1,15 @@
 import {
   BUILDINGS,
+  type BuildingId,
+  GOVERNMENTS,
+  type GovernmentId,
   getEffectiveBuildingBuildCost,
   getEffectiveUnitBuildCost,
-  GOVERNMENTS,
+  getFoodBoxSize,
+  getFoodWastePct,
+  getGranarySavingsPct,
+  getSavedFood,
+  type HexCoord,
   hexDistance,
   hexSpiral,
   hexToIndex,
@@ -14,14 +21,7 @@ import {
   SPECIALISTS,
   TERRAINS,
   UNIT_TYPES,
-  type BuildingId,
-  type GovernmentId,
-  type HexCoord,
   type YieldTriplet,
-  getFoodBoxSize,
-  getFoodWastePct,
-  getGranarySavingsPct,
-  getSavedFood,
 } from "@metis/shared";
 import { processCityCultureExpansion, recomputeBorders } from "./borders";
 import type {
@@ -34,11 +34,6 @@ import type {
   TileState,
 } from "./state";
 import {
-  addSpaceshipPart,
-  computeCityPollution,
-  processCityPollution,
-} from "./world-systems";
-import {
   canBuildBuildingInCity,
   canBuildUnitInCity,
   cityHasActiveBuilding,
@@ -48,6 +43,7 @@ import {
   hasActiveWonder,
   onWonderCompleted,
 } from "./wonders";
+import { addSpaceshipPart, computeCityPollution, processCityPollution } from "./world-systems";
 
 export const CITY_RADIUS = 2; // 19-tile 2-ring hex cluster
 export const MIN_CITY_DISTANCE = 2;
@@ -263,17 +259,11 @@ export interface GovernorWeights {
  * Returns deterministic yield weights for a city's Auto-Governor focus preset,
  * automatically softening food weight when the city is at its growth size cap.
  */
-export function getGovernorWeights(
-  focus: CityGovernorFocus,
-  citySize: number,
-  maxSize: number,
-): GovernorWeights {
+export function getGovernorWeights(focus: CityGovernorFocus, citySize: number, maxSize: number): GovernorWeights {
   const atCap = citySize >= maxSize;
   switch (focus) {
     case "growth":
-      return atCap
-        ? { food: 1.5, shields: 2.6, trade: 1.8 }
-        : { food: 5.5, shields: 2.0, trade: 1.1 };
+      return atCap ? { food: 1.5, shields: 2.6, trade: 1.8 } : { food: 5.5, shields: 2.0, trade: 1.1 };
     case "production":
       return { food: atCap ? 1.0 : 2.1, shields: 5.2, trade: 1.0 };
     case "trade":
@@ -284,11 +274,8 @@ export function getGovernorWeights(
       return { food: atCap ? 1.0 : 2.0, shields: 1.6, trade: 4.6 };
     case "celebrate":
       return { food: atCap ? 1.2 : 2.8, shields: 1.8, trade: 3.4 };
-    case "balanced":
     default:
-      return atCap
-        ? { food: 1.2, shields: 3.0, trade: 2.2 }
-        : { food: 3.2, shields: 2.5, trade: 1.4 };
+      return atCap ? { food: 1.2, shields: 3.0, trade: 2.2 } : { food: 3.2, shields: 2.5, trade: 1.4 };
   }
 }
 
@@ -406,8 +393,7 @@ export function assignCityWorkers(state: GameState, city: CityState): void {
           : null;
 
   if (preferSpec && chosen.length > 0) {
-    const specOutput =
-      preferSpec === "scientist" ? SPECIALISTS.scientist.scienceBonus : SPECIALISTS.taxman.goldBonus;
+    const specOutput = preferSpec === "scientist" ? SPECIALISTS.scientist.scienceBonus : SPECIALISTS.taxman.goldBonus;
     const specScore = specOutput * (focus === "science" || focus === "gold" ? 3.2 : 1.8);
 
     let specGuard = 0;
@@ -597,11 +583,8 @@ export function evaluateCity(state: GameState, city: CityState): CitySummary {
   const hasTrade = owner.knownTechs.has("trade");
 
   let corruptionPct =
-    gov.baseCorruptionPct +
-    distToCap * (hasCorp ? gov.corruptionDistPctAfterCorp : gov.corruptionDistPctBeforeCorp);
-  let wastePct =
-    gov.baseWastePct +
-    distToCap * (hasTrade ? gov.wasteDistPctAfterTrade : gov.wasteDistPctBeforeTrade);
+    gov.baseCorruptionPct + distToCap * (hasCorp ? gov.corruptionDistPctAfterCorp : gov.corruptionDistPctBeforeCorp);
+  let wastePct = gov.baseWastePct + distToCap * (hasTrade ? gov.wasteDistPctAfterTrade : gov.wasteDistPctBeforeTrade);
 
   // Palace & Courthouse halve waste/corruption
   let wasteRedPct = 0;
@@ -782,7 +765,10 @@ export function evaluateCity(state: GameState, city: CityState): CitySummary {
   if (hasActiveWonder(state, owner.id, "temple_of_artemis") && city.buildings.has("temple")) {
     buildingContent += 2;
   }
-  if (hasActiveWonder(state, owner.id, "mausoleum_of_mausolos") && (city.buildings.has("courthouse") || city.buildings.has("city_walls"))) {
+  if (
+    hasActiveWonder(state, owner.id, "mausoleum_of_mausolos") &&
+    (city.buildings.has("courthouse") || city.buildings.has("city_walls"))
+  ) {
     buildingContent += 1;
   }
   if (hasActiveWonder(state, owner.id, "statue_of_liberty")) {
@@ -799,8 +785,7 @@ export function evaluateCity(state: GameState, city: CityState): CitySummary {
 
   const goldOutput = Math.floor((rawGold * Math.max(0, goldMult)) / 100) + tithesGold;
   const luxuryOutput = Math.floor((rawLuxury * Math.max(0, luxMult)) / 100) + shakespeareLux;
-  const scienceOutput =
-    owner.government === "anarchy" ? 0 : Math.floor((rawScience * Math.max(0, sciMult)) / 100);
+  const scienceOutput = owner.government === "anarchy" ? 0 : Math.floor((rawScience * Math.max(0, sciMult)) / 100);
 
   // Full civ2civ3 Happiness pipeline:
   // 1. Base: first 4 citizens content (City_Unhappy_Size = 4), rest start unhappy

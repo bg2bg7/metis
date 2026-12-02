@@ -1,7 +1,7 @@
+import { dlopen, FFIType } from "bun:ffi";
 import { describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
-import { dlopen, FFIType } from "bun:ffi";
-import { createMemoryTransportPair } from "@metis/protocol";
+import { createMemoryTransportPair, flushMemoryTransports } from "@metis/protocol";
 import { GameRoom } from "@metis/server";
 import { HexemplioAtlas } from "../src/atlas";
 import { AudioManager } from "../src/audio";
@@ -12,7 +12,7 @@ import { InputHandler } from "../src/input";
 import { LobbyController } from "../src/lobby-screen";
 import { computeMinimapViewportBoxes, getMinimapRect, minimapPixelToHex } from "../src/minimap";
 import { BOTTOM_BAR_H, ClientRenderer } from "../src/renderer";
-import { Sdl3Context, SDLK_A, SDLK_Q } from "../src/sdl3";
+import { SDLK_A, SDLK_Q, Sdl3Context } from "../src/sdl3";
 
 describe("Milestone 6 — Client UX & Modernization", () => {
   test("Minimap coordinate conversion and cylindrical X-wrap viewport box splitting", () => {
@@ -140,7 +140,7 @@ describe("Milestone 6 — Client UX & Modernization", () => {
     const ctrl2 = new ClientController("Rival", p2Pair.client);
     ctrl1.connect();
     ctrl2.connect();
-    await new Promise((r) => setTimeout(r, 20));
+    await flushMemoryTransports();
     expect(ctrl1.view).not.toBeNull();
 
     // 3. Test Stack Selector panel by stacking P1's starting units on the same hex

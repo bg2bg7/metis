@@ -1,8 +1,8 @@
+import { dlopen, FFIType } from "bun:ffi";
 import { describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
-import { dlopen, FFIType } from "bun:ffi";
 import { buildPlayerView, mutateDirectedDiploMemory, setDiplomaticRelation } from "@metis/engine";
-import { createMemoryTransportPair } from "@metis/protocol";
+import { createMemoryTransportPair, flushMemoryTransports } from "@metis/protocol";
 import { GameRoom } from "@metis/server";
 import { HexemplioAtlas } from "../src/atlas";
 import { ClientController } from "../src/client-state";
@@ -49,7 +49,7 @@ describe("Milestone 12 SDL3 UI — Master-Detail Diplomacy Modal & Leader Dialog
     ctrl1.connect();
     ctrl2.connect();
     ctrl3.connect();
-    await new Promise((r) => setTimeout(r, 25));
+    await flushMemoryTransports();
     expect(ctrl1.view).not.toBeNull();
 
     const state = room.getState()!;

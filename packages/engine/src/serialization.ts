@@ -1,11 +1,11 @@
 import {
-  SeededRng,
   type BuildingId,
   type GovernmentId,
   type LeaderId,
   type MapTopology,
   type NationId,
   type ResourceId,
+  SeededRng,
   type TechId,
   type TerrainId,
   type TileExtraId,
@@ -13,15 +13,15 @@ import {
 } from "@metis/shared";
 import type { TurnHistoryRecord } from "./analytics";
 import {
-  compareAscii,
-  hashGameState,
   type CityGovernorFocus,
   type CitySpecialists,
   type CityState,
+  compareAscii,
   type DiplomaticRelation,
   type FoggedTileSnapshot,
   type GameConfig,
   type GameState,
+  hashGameState,
   type PlayerState,
   type ProductionTarget,
   type SpaceshipState,
@@ -225,9 +225,7 @@ export function serializeGameState(state: GameState, savedAt = new Date().toISOS
         ]),
     }));
 
-  const units: UnitState[] = [...state.units.values()]
-    .sort((a, b) => a.id - b.id)
-    .map(cloneUnit);
+  const units: UnitState[] = [...state.units.values()].sort((a, b) => a.id - b.id).map(cloneUnit);
 
   const cities: SerializedCity[] = [...state.cities.values()]
     .sort((a, b) => a.id - b.id)
@@ -512,9 +510,7 @@ export function deserializeGameState(raw: unknown): GameState {
 
   const actualHash = hashGameState(state);
   if (actualHash !== snap.stateHash) {
-    throw new Error(
-      `Save snapshot integrity check failed: expected stateHash=${snap.stateHash}, got ${actualHash}`,
-    );
+    throw new Error(`Save snapshot integrity check failed: expected stateHash=${snap.stateHash}, got ${actualHash}`);
   }
 
   return state;

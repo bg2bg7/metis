@@ -31,26 +31,14 @@ function hexEdgePoints(
   if (inset === 0) return [px1, py1, px2, py2];
   const cx = sx + CENTER_X * scale;
   const cy = sy + CENTER_Y * scale;
-  return [
-    px1 + (cx - px1) * inset,
-    py1 + (cy - py1) * inset,
-    px2 + (cx - px2) * inset,
-    py2 + (cy - py2) * inset,
-  ];
+  return [px1 + (cx - px1) * inset, py1 + (cy - py1) * inset, px2 + (cx - px2) * inset, py2 + (cy - py2) * inset];
 }
 
 /**
  * Strokes one spoke of the hex polygon (`edge` 0..5, matching N/NE/SE/S/SW/NW)
  * with the current draw colour. `inset` is a fraction of the way toward the centre.
  */
-export function strokeHexEdge(
-  sdl: Sdl3Context,
-  sx: number,
-  sy: number,
-  scale: number,
-  edge: number,
-  inset = 0,
-): void {
+export function strokeHexEdge(sdl: Sdl3Context, sx: number, sy: number, scale: number, edge: number, inset = 0): void {
   const [x1, y1, x2, y2] = hexEdgePoints(sx, sy, scale, edge, inset);
   sdl.drawLine(x1, y1, x2, y2);
 }

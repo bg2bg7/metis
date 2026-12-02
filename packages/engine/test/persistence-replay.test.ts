@@ -7,6 +7,7 @@ import {
   createEmptyTurnOrders,
   createGameState,
   deserializeGameState,
+  type GameConfig,
   hashGameState,
   parseReplayLog,
   parseSaveSnapshot,
@@ -16,9 +17,8 @@ import {
   serializeGameState,
   stringifyReplayLog,
   stringifySaveSnapshot,
-  verifyReplayLog,
-  type GameConfig,
   type TurnOrders,
+  verifyReplayLog,
 } from "../src";
 
 const TEST_CONFIG: GameConfig = {
@@ -48,10 +48,7 @@ describe("Milestone 7 — Engine Persistence & Deterministic Replays", () => {
         orders.set(pid, {
           version: 1,
           turn: state.turn,
-          units:
-            t === 0 && settlers[0]
-              ? [{ unitId: settlers[0].id, action: { kind: "found_city" } }]
-              : [],
+          units: t === 0 && settlers[0] ? [{ unitId: settlers[0].id, action: { kind: "found_city" } }] : [],
           cities: [],
           empire: t === 0 ? { research: "pottery" } : undefined,
         });

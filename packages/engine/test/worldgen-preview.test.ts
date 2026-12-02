@@ -1,10 +1,10 @@
 import { describe, expect, it } from "bun:test";
-import { SeededRng, type MapTopology } from "@metis/shared";
+import { type MapTopology, SeededRng } from "@metis/shared";
 import {
   createGameState,
+  type GameConfig,
   generateWorldPreview,
   WORLDGEN_TERRAIN_ORDER,
-  type GameConfig,
   type WorldGenStageSnapshot,
   type WorldGenTrace,
 } from "../src/index";
@@ -21,7 +21,15 @@ function makeConfig(seed: number, script: "pangaea" | "archipelago" | "continent
     maxTurns: 50,
     barbarians: false,
     goodyHuts: false,
-    mapGen: { script, worldAge: "normal", temperature: "temperate", rainfall: "normal", seaLevel: "normal", resources: "standard", startBalance: "standard" },
+    mapGen: {
+      script,
+      worldAge: "normal",
+      temperature: "temperate",
+      rainfall: "normal",
+      seaLevel: "normal",
+      resources: "standard",
+      startBalance: "standard",
+    },
   } as GameConfig;
 }
 
@@ -54,7 +62,10 @@ describe("world generator preview", () => {
       expect([...preview.resourceMask]).toEqual(state.tiles.map((t) => (t.resource ? 1 : 0)));
       for (let i = 0; i < state.playerOrder.length; i++) {
         const unit = [...state.units.values()].find((u) => u.ownerId === state.playerOrder[i]);
-        expect({ col: preview.starts[i]!.col, row: preview.starts[i]!.row }).toEqual({ col: unit!.col, row: unit!.row });
+        expect({ col: preview.starts[i]!.col, row: preview.starts[i]!.row }).toEqual({
+          col: unit!.col,
+          row: unit!.row,
+        });
       }
     }
   });

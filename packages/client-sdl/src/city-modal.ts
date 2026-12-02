@@ -1,30 +1,30 @@
 import {
   CITY_RADIUS,
-  computeTileYield,
-  getFoodBoxSize,
   type CityGovernorFocus,
   type CityView,
+  computeTileYield,
+  getFoodBoxSize,
   type PlayerView,
   type ProductionTarget,
 } from "@metis/engine";
 import {
   BUILDINGS,
+  type CivilopediaRef,
   getBuildingProductionDiscountPct,
   getEffectiveBuildingBuildCost,
   getEffectiveUnitBuildCost,
   getRushBuyCost,
   getUnitProductionDiscountPct,
+  type HexCoord,
   hexSpiral,
   hexToIndex,
-  TECHS,
-  UNIT_TYPES,
-  type CivilopediaRef,
-  type HexCoord,
   type NationId,
   type SpecialistId,
+  TECHS,
+  UNIT_TYPES,
 } from "@metis/shared";
 import {
-  HexemplioAtlas,
+  type HexemplioAtlas,
   RESOURCE_TAG,
   TERRAIN_LAYER0_TAG,
   TERRAIN_LAYER1_TAG,
@@ -33,13 +33,7 @@ import {
 import type { ClientController } from "./client-state";
 import { getTileBorderEdges } from "./hex-ownership";
 import { drawHexOutline, fillHexPolygon, strokeHexEdge } from "./hex-polygon";
-import {
-  HEX_COL_STEP,
-  HEX_ROW_STEP,
-  HEX_TILE_H,
-  HEX_TILE_W,
-  hexToWorldTopLeft,
-} from "./hex-projection";
+import { HEX_COL_STEP, HEX_ROW_STEP, HEX_TILE_H, HEX_TILE_W, hexToWorldTopLeft } from "./hex-projection";
 import { playerColor } from "./player-color";
 import {
   buildingEffectStrings,
@@ -49,7 +43,7 @@ import {
   unitClassLabel,
 } from "./production-info";
 import type { Sdl3Context } from "./sdl3";
-import { measureText, wrapTextToWidth, type DrawTextFn, type DrawTextOptions } from "./ui-theme";
+import { type DrawTextFn, measureText, wrapTextToWidth } from "./ui-theme";
 
 export type CityModalHit =
   | { readonly kind: "close" }
@@ -244,16 +238,9 @@ export class CityModalRenderer {
     if (statusTag) {
       const titleDrawnW = Math.min(titleMaxW, Math.ceil(measureText(drawText, cityTitle, "body").w));
       const sx = mx + 18 + titleDrawnW + 10;
-      drawText(
-        statusTag,
-        sx,
-        my + 13,
-        255,
-        sum.inDisorder ? 95 : 225,
-        95,
-        "small",
-        { maxWidth: Math.max(40, closeX - sx - 8) },
-      );
+      drawText(statusTag, sx, my + 13, 255, sum.inDisorder ? 95 : 225, 95, "small", {
+        maxWidth: Math.max(40, closeX - sx - 8),
+      });
     }
     drawText(
       `Food: ${details.foodStock}/${foodBox} (${sum.foodSurplus >= 0 ? "+" : ""}${sum.foodSurplus}/t${sum.wasteFood > 0 ? `, W:-${sum.wasteFood}` : ""}, ${growthTurns})   ` +
@@ -379,11 +366,20 @@ export class CityModalRenderer {
       sdl.fillRect(bx, fBtnY, fBtnW, fBtnH);
       sdl.setDrawColor(isSelected ? 150 : 75, isSelected ? 215 : 95, isSelected ? 255 : 125, 255);
       sdl.drawRect(bx, fBtnY, fBtnW, fBtnH);
-      drawText(preset.label, bx + 2, fBtnY, isSelected ? 245 : 190, isSelected ? 250 : 205, isSelected ? 255 : 225, "small", {
-        maxWidth: fBtnW - 4,
-        align: "center",
-        centerHeight: fBtnH,
-      });
+      drawText(
+        preset.label,
+        bx + 2,
+        fBtnY,
+        isSelected ? 245 : 190,
+        isSelected ? 250 : 205,
+        isSelected ? 255 : 225,
+        "small",
+        {
+          maxWidth: fBtnW - 4,
+          align: "center",
+          centerHeight: fBtnH,
+        },
+      );
       this.hitBoxes.push({
         x: bx,
         y: fBtnY,
@@ -441,7 +437,17 @@ export class CityModalRenderer {
       const baseSp = this.atlas.getSprite(TERRAIN_LAYER0_TAG[tile.terrain]);
       if (baseSp) {
         sdl.setTextureColorMod(baseSp.tex, tint, tint, tint);
-        sdl.drawTexture(baseSp.tex, baseSp.rect.x, baseSp.rect.y, baseSp.rect.w, baseSp.rect.h, item.sx - 1, item.sy, drawW + 2, drawH + 1);
+        sdl.drawTexture(
+          baseSp.tex,
+          baseSp.rect.x,
+          baseSp.rect.y,
+          baseSp.rect.w,
+          baseSp.rect.h,
+          item.sx - 1,
+          item.sy,
+          drawW + 2,
+          drawH + 1,
+        );
       }
       const l1Tag = TERRAIN_LAYER1_TAG[tile.terrain];
       if (l1Tag) {
@@ -594,7 +600,13 @@ export class CityModalRenderer {
       sdl.setDrawColor(120, 140, 175, 255);
       sdl.drawRect(mX, specBarY + 4, 20, 20);
       drawText("-", mX, specBarY + 4, 240, 245, 255, "small", { maxWidth: 20, align: "center", centerHeight: 20 });
-      this.hitBoxes.push({ x: mX, y: specBarY + 4, w: 20, h: 20, action: { kind: "specialist", specialist: s.id, delta: -1 } });
+      this.hitBoxes.push({
+        x: mX,
+        y: specBarY + 4,
+        w: 20,
+        h: 20,
+        action: { kind: "specialist", specialist: s.id, delta: -1 },
+      });
 
       const pX = sx + slotW - 26;
       sdl.setDrawColor(46, 54, 72, 255);
@@ -602,12 +614,27 @@ export class CityModalRenderer {
       sdl.setDrawColor(120, 140, 175, 255);
       sdl.drawRect(pX, specBarY + 4, 20, 20);
       drawText("+", pX, specBarY + 4, 240, 245, 255, "small", { maxWidth: 20, align: "center", centerHeight: 20 });
-      this.hitBoxes.push({ x: pX, y: specBarY + 4, w: 20, h: 20, action: { kind: "specialist", specialist: s.id, delta: 1 } });
+      this.hitBoxes.push({
+        x: pX,
+        y: specBarY + 4,
+        w: 20,
+        h: 20,
+        action: { kind: "specialist", specialist: s.id, delta: 1 },
+      });
     }
 
-    drawText("Click owned hexes: workers | unowned: next culture tile | +/- Spec", px + 10, py + ph - 20, 155, 175, 200, "small", {
-      maxWidth: pw - 20,
-    });
+    drawText(
+      "Click owned hexes: workers | unowned: next culture tile | +/- Spec",
+      px + 10,
+      py + ph - 20,
+      155,
+      175,
+      200,
+      "small",
+      {
+        maxWidth: pw - 20,
+      },
+    );
   }
 
   private renderBuildPanel(
@@ -643,8 +670,15 @@ export class CityModalRenderer {
         : BUILDINGS[details.production.id].isGreatWonder || BUILDINGS[details.production.id].isSmallWonder
           ? "wonder"
           : "improvement";
-    const buyCost = isCap ? 0 : getRushBuyCost(remShields, details.shieldStock, buyKind, Boolean(details.firstProductionTurn));
-    const canBuy = !isCap && !details.boughtThisTurn && remShields > 0 && !details.inDisorder && (controller.view?.self.gold ?? 0) >= buyCost;
+    const buyCost = isCap
+      ? 0
+      : getRushBuyCost(remShields, details.shieldStock, buyKind, Boolean(details.firstProductionTurn));
+    const canBuy =
+      !isCap &&
+      !details.boughtThisTurn &&
+      remShields > 0 &&
+      !details.inDisorder &&
+      (controller.view?.self.gold ?? 0) >= buyCost;
 
     const buyBtnW = 94;
     const pediaW = 24;
@@ -656,7 +690,9 @@ export class CityModalRenderer {
     sdl.drawRect(px + 8, y, activeRowW, 24);
     this.hoverBoxes.push({ x: px + 8, y, w: activeRowW, h: 24, target: details.production });
     drawText(
-      isCap ? `1. ${active.name} (Shields -> Gold)` : `1. ${active.name} (${details.shieldStock}/${active.cost}s, ${activeTurns})`,
+      isCap
+        ? `1. ${active.name} (Shields -> Gold)`
+        : `1. ${active.name} (${details.shieldStock}/${active.cost}s, ${activeTurns})`,
       px + 14,
       y,
       245,
@@ -850,7 +886,10 @@ export class CityModalRenderer {
     }
 
     // Production detail panel (active queue item, or whatever the mouse hovers)
-    if (this.hoveredProduction !== null && !this.hoverBoxes.some((b) => sameProductionTarget(b.target, this.hoveredProduction!))) {
+    if (
+      this.hoveredProduction !== null &&
+      !this.hoverBoxes.some((b) => sameProductionTarget(b.target, this.hoveredProduction!))
+    ) {
       this.hoveredProduction = null;
     }
     const isHovered = this.hoveredProduction !== null;
@@ -909,7 +948,9 @@ export class CityModalRenderer {
     const builtNames = details.buildings.map((b) => BUILDINGS[b].name).join(", ") || "None";
     const routeText =
       details.tradeRoutes.length > 0
-        ? details.tradeRoutes.map((r) => `${r.partnerCityName}(+${r.tradePerTurn}t${r.intercontinental ? ",IC" : ""})`).join(", ")
+        ? details.tradeRoutes
+            .map((r) => `${r.partnerCityName}(+${r.tradePerTurn}t${r.intercontinental ? ",IC" : ""})`)
+            .join(", ")
         : "None";
     drawText(`Routes: ${routeText}`, px + 10, py + ph - 44, 150, 215, 240, "small", { maxWidth: pw - 20 });
     drawText(`Built: ${builtNames}`, px + 10, py + ph - 24, 175, 195, 175, "small", { maxWidth: pw - 20 });

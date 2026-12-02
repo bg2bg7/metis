@@ -4,7 +4,7 @@ import { playerColor } from "./player-color";
 import type { Sdl3Context } from "./sdl3";
 import type { SpectatorDeltaTracker } from "./spectator-deltas";
 import type { SpectatorTab } from "./spectator-inspector";
-import { UI_THEME, type DrawTextFn, type Rgb } from "./ui-theme";
+import { type DrawTextFn, type Rgb, UI_THEME } from "./ui-theme";
 
 export type TournamentStandingsHit =
   | { readonly kind: "toggle" }
@@ -187,7 +187,9 @@ export class TournamentStandingsRenderer {
         }
 
         // Line 1: Rank + Name | Score (+delta) | War/Ally pill
-        const nameLabel = p.alive ? `#${i + 1} ${shortCivName(view, p.playerId)}` : `${shortCivName(view, p.playerId)} (X)`;
+        const nameLabel = p.alive
+          ? `#${i + 1} ${shortCivName(view, p.playerId)}`
+          : `${shortCivName(view, p.playerId)} (X)`;
         drawText(nameLabel, px + 14, cy + 4, p.alive ? 240 : 140, p.alive ? 245 : 145, p.alive ? 255 : 155, "small", {
           maxWidth: 126,
           shrinkToFit: true,
@@ -232,7 +234,9 @@ export class TournamentStandingsRenderer {
         // Line 3: Gov + Research + Units
         if (p.alive) {
           const govShort = p.anarchyTurnsLeft > 0 ? "Anarchy" : GOVERNMENTS[p.government].name;
-          const techShort = p.currentResearch ? `${TECHS[p.currentResearch].name} ${p.researchProgressPct}%` : "No tech";
+          const techShort = p.currentResearch
+            ? `${TECHS[p.currentResearch].name} ${p.researchProgressPct}%`
+            : "No tech";
           drawText(`${govShort} · ${techShort} · ${p.totalUnits}u`, px + 14, cy + 37, 136, 178, 222, "small", {
             maxWidth: PANEL_W - 26,
             shrinkToFit: true,

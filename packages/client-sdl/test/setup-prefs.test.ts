@@ -7,9 +7,9 @@ import {
   DEFAULT_TOURNAMENT_PREFS,
   DEFAULT_WORLDGEN_PREFS,
   LobbyController,
-  WorldGenController,
   loadSetupPrefs,
   saveSetupPrefs,
+  WorldGenController,
 } from "@metis/client-sdl";
 
 describe("Persisted Setup Preferences & Reset Defaults (New Game, AI Tournament, WorldGen)", () => {

@@ -1,12 +1,12 @@
 import {
   getHexWrapShifts,
+  type HexCoord,
   hexNeighbors,
   hexWorldCenterAxial,
   isInsideHexWorld,
+  type MapTopology,
   offsetToAxial,
   wrapCoord,
-  type HexCoord,
-  type MapTopology,
 } from "@metis/shared";
 
 /**
@@ -50,12 +50,7 @@ export function hexToWorldCenter(c: HexCoord): WorldPoint {
  * takes the shortest path across the cylindrical X-wrap seam instead of shooting
  * backwards across the entire map.
  */
-export function unwrapSegmentEndX(
-  x1: number,
-  x2: number,
-  mapPixelW: number,
-  wrapX: boolean,
-): number {
+export function unwrapSegmentEndX(x1: number, x2: number, mapPixelW: number, wrapX: boolean): number {
   if (!wrapX || mapPixelW <= 0) return x2;
   let dx = x2 - x1;
   if (dx > mapPixelW * 0.5) dx -= mapPixelW;
@@ -68,11 +63,7 @@ export function unwrapSegmentEndX(
  * so the segment `(p1 -> p2)` takes the shortest path across any wrap boundary instead of
  * stretching across the entire map.
  */
-export function unwrapSegmentEnd(
-  p1: WorldPoint,
-  p2: WorldPoint,
-  topology: MapTopology,
-): WorldPoint {
+export function unwrapSegmentEnd(p1: WorldPoint, p2: WorldPoint, topology: MapTopology): WorldPoint {
   if (topology.hexRadius && topology.hexRadius > 0 && topology.hexWrap) {
     let bestX = p2.x;
     let bestY = p2.y;

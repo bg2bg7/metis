@@ -1,8 +1,8 @@
 import { createGameState, type PlayerSetup } from "./mapgen";
 import { parseTurnOrders, type TurnOrders } from "./orders";
 import { resolveTurn } from "./resolution";
-import { deserializeGameState, serializeGameState, type GameSaveSnapshot } from "./serialization";
-import { hashGameState, type GameConfig, type GameEvent, type GameState } from "./state";
+import { deserializeGameState, type GameSaveSnapshot, serializeGameState } from "./serialization";
+import { type GameConfig, type GameEvent, type GameState, hashGameState } from "./state";
 
 export const REPLAY_FORMAT_VERSION = 2;
 

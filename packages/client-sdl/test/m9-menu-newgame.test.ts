@@ -1,13 +1,13 @@
+import { dlopen, FFIType } from "bun:ffi";
 import { describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
-import { dlopen, FFIType } from "bun:ffi";
-import { MAP_SIZE_PRESETS } from "@metis/shared";
 import { createMemoryTransportPair } from "@metis/protocol";
+import { MAP_SIZE_PRESETS } from "@metis/shared";
 import { HexemplioAtlas } from "../src/atlas";
 import { ClientController } from "../src/client-state";
 import { LobbyController, type MenuScreen } from "../src/lobby-screen";
 import { ClientRenderer } from "../src/renderer";
-import { Sdl3Context, SDLK_ESCAPE } from "../src/sdl3";
+import { SDLK_ESCAPE, Sdl3Context } from "../src/sdl3";
 
 function createHeadlessSdl(): Sdl3Context {
   const lib = dlopen("libSDL3.so.0", {

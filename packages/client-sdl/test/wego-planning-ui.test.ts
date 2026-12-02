@@ -1,7 +1,7 @@
+import { dlopen, FFIType } from "bun:ffi";
 import { describe, expect, it } from "bun:test";
 import { resolve } from "node:path";
-import { dlopen, FFIType } from "bun:ffi";
-import { createMemoryTransportPair } from "@metis/protocol";
+import { createMemoryTransportPair, flushMemoryTransports } from "@metis/protocol";
 import { GameRoom } from "@metis/server";
 import { hexNeighbors } from "@metis/shared";
 import { HexemplioAtlas } from "../src/atlas";
@@ -32,7 +32,7 @@ describe("WeGo SDL3 Planning Overlay & Turn Controls", () => {
     const c2 = new ClientController("Human2", p2.client);
     c1.connect();
     c2.connect();
-    await new Promise((r) => setTimeout(r, 15));
+    await flushMemoryTransports();
 
     const ownUnits = c1.view!.units.filter((u) => u.ownerId === c1.view!.self.id);
     const settler = ownUnits.find((u) => u.type === "settlers")!;
@@ -51,7 +51,7 @@ describe("WeGo SDL3 Planning Overlay & Turn Controls", () => {
     // Commit P1 (P2 hasn't committed yet -> still turn 1, P1 can uncommit!)
     selectInitialResearch(c1);
     c1.toggleCommitTurn();
-    await new Promise((r) => setTimeout(r, 10));
+    await flushMemoryTransports();
     expect(c1.committed).toBe(true);
     expect(c1.readyPlayerIds).toEqual([1]);
     expect(c1.view!.turn).toBe(1);
@@ -69,7 +69,7 @@ describe("WeGo SDL3 Planning Overlay & Turn Controls", () => {
 
       // Editing an order while committed auto-uncommits cleanly
       c1.cancelSelectedUnitOrder();
-      await new Promise((r) => setTimeout(r, 10));
+      await flushMemoryTransports();
       expect(c1.committed).toBe(false);
       expect(c1.getUnitPlans().has(warrior.id)).toBe(false);
     } finally {

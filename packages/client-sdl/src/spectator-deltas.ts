@@ -1,10 +1,5 @@
-import type {
-  DiplomaticState,
-  ObserverDiploEdge,
-  ObserverPlayerSummary,
-  PlayerView,
-} from "@metis/engine";
-import { NATIONS, type AttitudeTier } from "@metis/shared";
+import type { DiplomaticState, ObserverDiploEdge, ObserverPlayerSummary, PlayerView } from "@metis/engine";
+import { type AttitudeTier, NATIONS } from "@metis/shared";
 import type { EventLogEntry } from "./event-feed";
 
 export interface PlayerMetricDeltas {

@@ -29,7 +29,7 @@ export const pangaeaScript: MapScript = {
 
     // Slight aspect elongation so the supercontinent fills the wide map naturally
     const rx = 0.42 + (rng.next() - 0.5) * 0.05;
-    const ry = 0.40 + (rng.next() - 0.5) * 0.04;
+    const ry = 0.4 + (rng.next() - 0.5) * 0.04;
 
     const elevation = new Float64Array(count);
     const ridge = new Float64Array(count);
@@ -57,7 +57,7 @@ export const pangaeaScript: MapScript = {
         const radial = Math.sqrt((wdx / rx) ** 2 + (wdy / ry) ** 2);
 
         // Smooth continental shelf mask: 1.0 in core, tapering to 0 in outer ocean
-        const continentMask = Math.max(0, 1 - Math.pow(radial, 1.85));
+        const continentMask = Math.max(0, 1 - radial ** 1.85);
 
         // Domain-warped fBm for organic coastlines, bays, peninsulas, and coastal islands
         const coastFbm = elevNoise.domainWarpedFbm(nx, ny, 4.5, 3.5, wrapX, 0.075, 4, 0.5);
@@ -83,8 +83,7 @@ export const pangaeaScript: MapScript = {
     }
 
     // Calibrate seaLevel dynamically via quantile targeting
-    const targetWaterFraction =
-      params.seaLevel === "low" ? 0.40 : params.seaLevel === "high" ? 0.56 : 0.48;
+    const targetWaterFraction = params.seaLevel === "low" ? 0.4 : params.seaLevel === "high" ? 0.56 : 0.48;
     const seaLevel = quantile(elevation, targetWaterFraction);
 
     // Ensure main supercontinent coherence: if a secondary large landmass got detached by a narrow strait,

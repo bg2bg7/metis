@@ -1,13 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
-import {
-  loadHexemplioSpecs,
-  RESOURCE_TAG,
-  TERRAIN_LAYER0_TAG,
-  TERRAIN_LAYER1_TAG,
-  UNIT_TAG,
-} from "@metis/client-sdl";
+import { loadHexemplioSpecs, RESOURCE_TAG, TERRAIN_LAYER0_TAG, TERRAIN_LAYER1_TAG, UNIT_TAG } from "@metis/client-sdl";
 
 const ASSETS_ROOT = resolve(import.meta.dir, "../../../assets/hexemplio");
 

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { hexNeighbors, hexSpiral, hexToIndex, SINGLE_MOVE } from "@metis/shared";
 import {
-  assignCityWorkers,
   buildPlayerView,
   createGameState,
   deserializeGameState,
@@ -18,7 +18,6 @@ import {
   serializeGameState,
   type TurnOrders,
 } from "../src";
-import { hexNeighbors, hexSpiral, hexToIndex, SINGLE_MOVE } from "@metis/shared";
 
 function makeTestState(seed = 101) {
   const state = createGameState(
@@ -328,7 +327,9 @@ describe("Milestone 10 — Shared Engine Automation", () => {
     dHome.setUnitOrder({ unitId: w1Id, action: { kind: "set_home_city" } });
     const homeRes = resolveTurn(state, new Map<number, TurnOrders>([[1, dHome.toTurnOrders()]]));
     expect(state.units.get(w1Id)!.homeCityId).toBe(city.id);
-    expect(homeRes.events.some((e) => e.type === "unit_home_changed" && e.unitId === w1Id && e.cityId === city.id)).toBe(true);
+    expect(
+      homeRes.events.some((e) => e.type === "unit_home_changed" && e.unitId === w1Id && e.cityId === city.id),
+    ).toBe(true);
 
     const shieldsBeforeWonder = city.shieldStock;
     const prodPerTurn = evaluateCity(state, city).shieldSurplus;

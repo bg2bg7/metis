@@ -5,15 +5,15 @@
 import {
   ALL_BUILDING_IDS,
   BUILDINGS,
+  type BuildingId,
   getAvailableTechs,
   getUpgradeTarget,
   hexNeighbors,
   hexToIndex,
   isSeaClass,
   TERRAINS,
-  UNIT_TYPES,
-  type BuildingId,
   type TechId,
+  UNIT_TYPES,
   type UnitTypeId,
 } from "@metis/shared";
 import { getDiplomaticRelation } from "./diplomacy";
@@ -90,9 +90,7 @@ export function getEffectiveMoveRate(state: GameState, owner: PlayerState, unitT
  */
 export function getCityMaxSize(city: CityState): number {
   const hasAqueduct =
-    city.buildings.has("aqueduct") ||
-    city.buildings.has("aqueduct_lake") ||
-    city.buildings.has("aqueduct_river");
+    city.buildings.has("aqueduct") || city.buildings.has("aqueduct_lake") || city.buildings.has("aqueduct_river");
   if (!hasAqueduct) return 8;
   if (!city.buildings.has("sewer_system")) return 12;
   return 99;
@@ -273,10 +271,7 @@ export function onWonderCompleted(
     for (let i = 0; i < 2; i++) {
       const avail = getAvailableTechs(owner.knownTechs);
       if (avail.length === 0) break;
-      const chosen =
-        owner.currentResearch && avail.includes(owner.currentResearch)
-          ? owner.currentResearch
-          : avail[0]!;
+      const chosen = owner.currentResearch && avail.includes(owner.currentResearch) ? owner.currentResearch : avail[0]!;
       owner.knownTechs.add(chosen);
       events.push({ type: "tech_researched", playerId: owner.id, techId: chosen });
       if (owner.currentResearch === chosen) {
@@ -320,7 +315,11 @@ export function onWonderCompleted(
 
   // Pivot other cities producing this now-claimed Great Wonder without losing their wonder category/shields
   for (const otherCity of state.cities.values()) {
-    if (otherCity.id !== city.id && otherCity.production.kind === "building" && otherCity.production.id === buildingId) {
+    if (
+      otherCity.id !== city.id &&
+      otherCity.production.kind === "building" &&
+      otherCity.production.id === buildingId
+    ) {
       const otherOwner = state.players.get(otherCity.ownerId);
       let nextProd: { kind: "building"; id: BuildingId } | null = null;
 
@@ -375,16 +374,10 @@ export function onWonderCompleted(
  * - Great Library: gain any tech known by >= 2 other alive contacted players
  * - United Nations: heal all units +2 HP
  */
-export function applyTurnStartWonderEffects(
-  state: GameState,
-  player: PlayerState,
-  events: GameEvent[],
-): void {
+export function applyTurnStartWonderEffects(state: GameState, player: PlayerState, events: GameEvent[]): void {
   // Leonardo's Workshop: upgrade 1 obsolete unit for free per turn
   if (hasActiveWonder(state, player.id, "leonardos_workshop")) {
-    const ownUnits = [...state.units.values()]
-      .filter((u) => u.ownerId === player.id)
-      .sort((a, b) => a.id - b.id);
+    const ownUnits = [...state.units.values()].filter((u) => u.ownerId === player.id).sort((a, b) => a.id - b.id);
     for (const unit of ownUnits) {
       const target = getUpgradeTarget(unit.type, player.knownTechs);
       if (target) {
@@ -412,7 +405,7 @@ export function applyTurnStartWonderEffects(
     for (const pid of state.playerOrder) {
       if (pid === player.id) continue;
       const other = state.players.get(pid);
-      if (!other || !other.alive) continue;
+      if (!other?.alive) continue;
       if (getDiplomaticRelation(state, player.id, pid).state === "no_contact") continue;
       for (const t of other.knownTechs) {
         if (!player.knownTechs.has(t)) {

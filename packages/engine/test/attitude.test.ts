@@ -8,12 +8,12 @@ import {
   execDeclareWar,
   execProposeTreaty,
   execRespondTreaty,
+  type GameEvent,
   getDirectedDiploMemory,
   hashGameState,
   mutateDirectedDiploMemory,
   serializeGameState,
   setDiplomaticRelation,
-  type GameEvent,
 } from "../src/index";
 
 describe("Civ 4-style directed diplomatic attitude & modifiers (Milestone 12)", () => {

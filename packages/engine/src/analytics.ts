@@ -1,10 +1,10 @@
 import {
   BUILDINGS,
+  type BuildingId,
   getEffectiveBuildingBuildCost,
   getEffectiveUnitBuildCost,
   getTechBulbCost,
   UNIT_TYPES,
-  type BuildingId,
   type UnitTypeId,
 } from "@metis/shared";
 import { evaluateCity } from "./city";
@@ -201,7 +201,7 @@ export function computeDemographics(state: GameState, viewerId: number): readonl
   const aliveIds = [...state.playerOrder]
     .filter((pid) => {
       const p = state.players.get(pid);
-      return p !== undefined && p.alive && !p.isBarbarian;
+      return p?.alive && !p.isBarbarian;
     })
     .sort((a, b) => a - b);
 
@@ -221,7 +221,7 @@ export function computeDemographics(state: GameState, viewerId: number): readonl
 
   for (const pid of participantIds) {
     const p = state.players.get(pid);
-    if (!p || !p.alive) {
+    if (!p?.alive) {
       statsByPlayer.set(pid, {
         population: 0,
         gnp: 0,

@@ -81,7 +81,13 @@ describe("WeGo Move + Act Chaining & Zero-Move Arrival Carryover", () => {
       ...createEmptyTurnOrders(1),
       units: [{ unitId: 1, path: [dest], action: { kind: "work_tile", task: "irrigation" } }],
     };
-    const res = resolveTurn(state, new Map([[1, p1Orders], [2, createEmptyTurnOrders(1)]]));
+    const res = resolveTurn(
+      state,
+      new Map([
+        [1, p1Orders],
+        [2, createEmptyTurnOrders(1)],
+      ]),
+    );
     expect(res.rejectedOrders.get(1) ?? []).toEqual([]);
 
     const worker = state.units.get(1)!;
@@ -121,7 +127,13 @@ describe("WeGo Move + Act Chaining & Zero-Move Arrival Carryover", () => {
       ...createEmptyTurnOrders(1),
       units: [{ unitId: 1, path: [dest], action: { kind: "work_tile", task: "irrigation" } }],
     };
-    const res1 = resolveTurn(state, new Map([[1, p1Orders], [2, createEmptyTurnOrders(1)]]));
+    const res1 = resolveTurn(
+      state,
+      new Map([
+        [1, p1Orders],
+        [2, createEmptyTurnOrders(1)],
+      ]),
+    );
     expect(res1.rejectedOrders.get(1) ?? []).toEqual([]);
 
     const workerAfterT1 = state.units.get(1)!;
@@ -131,7 +143,13 @@ describe("WeGo Move + Act Chaining & Zero-Move Arrival Carryover", () => {
     expect(workerAfterT1.standingOrder?.action).toEqual({ kind: "work_tile", task: "irrigation" });
 
     // Turn 2 with empty orders -> standing order automatically fires irrigation!
-    const res2 = resolveTurn(state, new Map([[1, createEmptyTurnOrders(2)], [2, createEmptyTurnOrders(2)]]));
+    const res2 = resolveTurn(
+      state,
+      new Map([
+        [1, createEmptyTurnOrders(2)],
+        [2, createEmptyTurnOrders(2)],
+      ]),
+    );
     expect(res2.rejectedOrders.get(1) ?? []).toEqual([]);
     expect(state.units.get(1)!.workerTask?.kind).toBe("irrigation");
   });
@@ -166,7 +184,13 @@ describe("WeGo Move + Act Chaining & Zero-Move Arrival Carryover", () => {
       ...createEmptyTurnOrders(1),
       units: [{ unitId: 1, path: [dest], action: { kind: "found_city" } }],
     };
-    const res = resolveTurn(state, new Map([[1, p1Orders], [2, createEmptyTurnOrders(1)]]));
+    const res = resolveTurn(
+      state,
+      new Map([
+        [1, p1Orders],
+        [2, createEmptyTurnOrders(1)],
+      ]),
+    );
     expect(res.rejectedOrders.get(1) ?? []).toEqual([]);
     expect(state.units.has(1)).toBe(false);
     const founded = [...state.cities.values()].find((c) => c.col === dest.col && c.row === dest.row);

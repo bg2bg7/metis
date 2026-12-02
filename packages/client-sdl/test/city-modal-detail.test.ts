@@ -1,15 +1,15 @@
+import { dlopen, FFIType, ptr } from "bun:ffi";
 import { describe, expect, it } from "bun:test";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
-import { dlopen, FFIType, ptr } from "bun:ffi";
 import { CITY_RADIUS } from "@metis/engine";
-import { hexSpiral, hexToIndex } from "@metis/shared";
 import { createMemoryTransportPair } from "@metis/protocol";
 import { GameRoom } from "@metis/server";
+import { hexSpiral, hexToIndex } from "@metis/shared";
 import { HexemplioAtlas } from "../src/atlas";
 import { ClientController } from "../src/client-state";
-import { Camera } from "../src/hex-projection";
 import { getTileBorderEdges } from "../src/hex-ownership";
+import { Camera } from "../src/hex-projection";
 import { InputHandler } from "../src/input";
 import { ClientRenderer, type RenderedTextSpan } from "../src/renderer";
 import { Sdl3Context } from "../src/sdl3";
@@ -103,9 +103,7 @@ describe("City screen production detail, worked-tile glow, and national borders"
       expect(spans.some((s) => s.text.includes("ACTIVE"))).toBe(true);
 
       const modalCity = controller.getOpenModalCity()!;
-      const unitTarget = controller
-        .getAvailableProductionOptions(modalCity)
-        .find((o) => o.kind === "unit")!;
+      const unitTarget = controller.getAvailableProductionOptions(modalCity).find((o) => o.kind === "unit")!;
       expect(unitTarget).toBeDefined();
 
       const catalogHit = renderer.cityModal.hitBoxes.find(
@@ -187,9 +185,7 @@ describe("City screen production detail, worked-tile glow, and national borders"
     const camera = new Camera(1024, 680);
 
     const sampleTile = (tileIdx: number): number => {
-      const box = renderer.cityModal.hitBoxes.find(
-        (b) => b.action.kind === "tile" && b.action.tileIdx === tileIdx,
-      )!;
+      const box = renderer.cityModal.hitBoxes.find((b) => b.action.kind === "tile" && b.action.tileIdx === tileIdx)!;
       expect(box).toBeDefined();
       const x = Math.round(box.x + box.w * 0.35);
       const y = Math.round(box.y + box.h * 0.78);

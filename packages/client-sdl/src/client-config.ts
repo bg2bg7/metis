@@ -3,26 +3,26 @@ import { dirname, join } from "node:path";
 import {
   DEFAULT_MAPGEN_PARAMS,
   LEADERS,
+  type LeaderId,
   MAP_SCRIPT_IDS,
   MAP_SIZE_IDS,
   MAP_SIZE_PRESETS,
-  NATION_IDS,
-  RAINFALL_IDS,
-  RESOURCE_DENSITY_IDS,
-  SEA_LEVEL_IDS,
-  START_BALANCE_IDS,
-  TEMPERATURE_IDS,
-  WORLD_AGE_IDS,
-  WORLD_SHAPE_IDS,
-  type LeaderId,
   type MapScriptId,
   type MapSizeId,
+  NATION_IDS,
   type NationId,
+  RAINFALL_IDS,
   type RainfallId,
+  RESOURCE_DENSITY_IDS,
   type ResourceDensityId,
+  SEA_LEVEL_IDS,
   type SeaLevelId,
+  START_BALANCE_IDS,
   type StartBalanceId,
+  TEMPERATURE_IDS,
   type TemperatureId,
+  WORLD_AGE_IDS,
+  WORLD_SHAPE_IDS,
   type WorldAgeId,
   type WorldShapeId,
 } from "@metis/shared";
@@ -68,28 +68,20 @@ export function loadClientConfig(explicitPath?: string): ClientOptions {
   try {
     const raw = JSON.parse(readFileSync(filePath, "utf8")) as Record<string, unknown>;
     return {
-      showTileBorders:
-        typeof raw.showTileBorders === "boolean" ? raw.showTileBorders : defaults.showTileBorders,
+      showTileBorders: typeof raw.showTileBorders === "boolean" ? raw.showTileBorders : defaults.showTileBorders,
       showNationalBorders:
         typeof raw.showNationalBorders === "boolean" ? raw.showNationalBorders : defaults.showNationalBorders,
-      showMinimap:
-        typeof raw.showMinimap === "boolean" ? raw.showMinimap : defaults.showMinimap,
+      showMinimap: typeof raw.showMinimap === "boolean" ? raw.showMinimap : defaults.showMinimap,
       transparentPlanningArrows:
         typeof raw.transparentPlanningArrows === "boolean"
           ? raw.transparentPlanningArrows
           : defaults.transparentPlanningArrows,
       showMovementTrails:
-        typeof raw.showMovementTrails === "boolean"
-          ? raw.showMovementTrails
-          : defaults.showMovementTrails,
-      soundEnabled:
-        typeof raw.soundEnabled === "boolean" ? raw.soundEnabled : defaults.soundEnabled,
-      soundVolume:
-        typeof raw.soundVolume === "number" ? clampSoundVolume(raw.soundVolume) : defaults.soundVolume,
-      uiScale:
-        typeof raw.uiScale === "number" ? clampUiScale(raw.uiScale) : defaults.uiScale,
-      fullscreen:
-        typeof raw.fullscreen === "boolean" ? raw.fullscreen : defaults.fullscreen,
+        typeof raw.showMovementTrails === "boolean" ? raw.showMovementTrails : defaults.showMovementTrails,
+      soundEnabled: typeof raw.soundEnabled === "boolean" ? raw.soundEnabled : defaults.soundEnabled,
+      soundVolume: typeof raw.soundVolume === "number" ? clampSoundVolume(raw.soundVolume) : defaults.soundVolume,
+      uiScale: typeof raw.uiScale === "number" ? clampUiScale(raw.uiScale) : defaults.uiScale,
+      fullscreen: typeof raw.fullscreen === "boolean" ? raw.fullscreen : defaults.fullscreen,
     };
   } catch {
     return defaults;
@@ -322,10 +314,7 @@ export function loadSetupPrefs(explicitPath?: string): SetupPrefs {
   }
 }
 
-export function saveSetupPrefs(
-  patch: Partial<SetupPrefs>,
-  explicitPath?: string,
-): boolean {
+export function saveSetupPrefs(patch: Partial<SetupPrefs>, explicitPath?: string): boolean {
   if (!explicitPath && isHeadlessDummy()) {
     return false;
   }

@@ -109,7 +109,15 @@ describe("Milestone 4 Terrain Extras & Worker/Engineer Transformations", () => {
     expect(grass.extras.has("fallout")).toBe(false);
 
     // Worker cannot transform_terrain; Engineer can
-    const wrk: UnitState = { ...eng, id: state.nextUnitId++, type: "workers", col: 2, row: 3, workerTask: null, movesLeft: SINGLE_MOVE };
+    const wrk: UnitState = {
+      ...eng,
+      id: state.nextUnitId++,
+      type: "workers",
+      col: 2,
+      row: 3,
+      workerTask: null,
+      movesLeft: SINGLE_MOVE,
+    };
     state.units.set(wrk.id, wrk);
     expect(execWorkTile(state, 1, wrk.id, "transform_terrain").ok).toBe(false);
 

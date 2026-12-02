@@ -11,17 +11,23 @@
 set -euo pipefail
 
 export DEBIAN_FRONTEND=noninteractive
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+VERSIONS_JSON="$SCRIPT_DIR/sdl3-versions.json"
 WORK="${WORK:-/work}"
 SRC=/tmp/sdl-src
 OUT=/tmp/sdl-out
 DEST="$WORK/dist/sdl-linux"
+SUDO=""
+if [ "$(id -u)" -ne 0 ] && command -v sudo >/dev/null 2>&1; then
+  SUDO="sudo"
+fi
 
 log() { printf '[sdl-build] %s\n' "$*"; }
 
 log "installing build dependencies"
-apt-get update
-apt-get install -y --no-install-recommends \
-  build-essential cmake ninja-build git ca-certificates pkg-config patchelf \
+$SUDO apt-get update
+$SUDO apt-get install -y --no-install-recommends \
+  build-essential cmake ninja-build git ca-certificates pkg-config patchelf jq \
   libx11-dev libxext-dev libxrandr-dev libxi-dev libxcursor-dev libxfixes-dev \
   libxinerama-dev libxss-dev libxkbcommon-dev libxtst-dev libxrender-dev \
   libasound2-dev libpulse-dev libudev-dev libdbus-1-dev \
@@ -53,12 +59,16 @@ submodule_init() {
 mkdir -p "$SRC" "$OUT"
 rm -rf "$SRC"/*
 
+sdl_tag() {
+  jq -er --arg repo "$1" '.[$repo].tag' "$VERSIONS_JSON"
+}
+
 # Only the vendored dependencies that are actually used are fetched: cloning every satellite
 # (flac/opus/mpg123/...) is slow and fails on flaky networks.
-clone_tag https://github.com/libsdl-org/SDL.git release-3.4.20 SDL
-clone_tag https://github.com/libsdl-org/SDL_image.git release-3.4.8 SDL_image
-clone_tag https://github.com/libsdl-org/SDL_ttf.git release-3.2.2 SDL_ttf
-clone_tag https://github.com/libsdl-org/SDL_mixer.git release-3.2.4 SDL_mixer
+clone_tag https://github.com/libsdl-org/SDL.git "$(sdl_tag SDL)" SDL
+clone_tag https://github.com/libsdl-org/SDL_image.git "$(sdl_tag SDL_image)" SDL_image
+clone_tag https://github.com/libsdl-org/SDL_ttf.git "$(sdl_tag SDL_ttf)" SDL_ttf
+clone_tag https://github.com/libsdl-org/SDL_mixer.git "$(sdl_tag SDL_mixer)" SDL_mixer
 
 submodule_init SDL_image external/libpng external/zlib
 submodule_init SDL_ttf external/freetype
@@ -118,6 +128,8 @@ mkdir -p "$DEST"
 rm -f "$DEST"/libSDL3*.so.0*
 # -a keeps the libSDL3*.so.0 -> libSDL3*.so.0.x.y symlinks next to their targets.
 cp -a "$OUT"/lib/libSDL3*.so.0* "$DEST"/
-chown -R "${HOST_UID:-0}:${HOST_GID:-0}" "$DEST"
+if [ -n "${HOST_UID:-}" ] && [ -n "${HOST_GID:-}" ]; then
+  chown -R "${HOST_UID}:${HOST_GID}" "$DEST"
+fi
 log "copied to $DEST:"
 ls -l "$DEST"

@@ -1,4 +1,5 @@
 import {
+  type HexCoord,
   hexDistance,
   hexNeighbors,
   hexSpiral,
@@ -8,23 +9,14 @@ import {
   isSeaClass,
   TERRAIN_TRANSFORMS,
   TERRAINS,
-  UNIT_TYPES,
-  type HexCoord,
   type TerrainId,
   type TileExtraId,
+  UNIT_TYPES,
 } from "@metis/shared";
 import { hasNonAlliedForeignUnitsAt } from "./actions";
 import { computeTileYield, getGovernorWeights, type TileYieldOptions } from "./city";
 import { canAttackPlayer } from "./diplomacy";
-import type {
-  CityState,
-  GameState,
-  PlayerState,
-  TileState,
-  UnitOrderAction,
-  UnitState,
-  WorkerTaskKind,
-} from "./state";
+import type { CityState, GameState, PlayerState, TileState, UnitOrderAction, UnitState, WorkerTaskKind } from "./state";
 import { cityHasActiveBuilding, getCityMaxSize, hasActiveWonder } from "./wonders";
 
 export interface AutoPlanResult {
@@ -241,7 +233,11 @@ function isAutoStepBlockedByZoc(
 ): boolean {
   const uDef = UNIT_TYPES[unit.type];
   if (!isLandClass(uDef.unitClass) || uDef.igZoc) return false;
-  if (cache.friendlyPortTiles.has(fromIdx) || cache.friendlyPortTiles.has(toIdx) || cache.friendlyUnitTiles.has(toIdx)) {
+  if (
+    cache.friendlyPortTiles.has(fromIdx) ||
+    cache.friendlyPortTiles.has(toIdx) ||
+    cache.friendlyUnitTiles.has(toIdx)
+  ) {
     return false;
   }
   return cache.enemyZocTiles.has(fromIdx) && cache.enemyZocTiles.has(toIdx);
@@ -257,7 +253,7 @@ export function isAutomatedWorkerThreatened(
   turnCtx?: AutomationTurnContext,
 ): boolean {
   const player = state.players.get(unit.ownerId);
-  if (!player || !player.alive) return false;
+  if (!player?.alive) return false;
   const cache = turnCtx?.threatCache ?? buildThreatCache(state, player);
   const startIdx = hexToIndex(unit, state.topology);
   if (cache.friendlyPortTiles.has(startIdx) || cache.friendlyEscortTiles.has(startIdx)) {
@@ -368,13 +364,7 @@ function isExploredTilePassable(
   return true;
 }
 
-function stepMoveCost(
-  state: GameState,
-  player: PlayerState,
-  unit: UnitState,
-  fromIdx: number,
-  toIdx: number,
-): number {
+function stepMoveCost(state: GameState, player: PlayerState, unit: UnitState, fromIdx: number, toIdx: number): number {
   const uDef = UNIT_TYPES[unit.type];
   if (!isLandClass(uDef.unitClass)) return 1;
   const fromMag = tileHasKnownExtra(state, player, fromIdx, "maglev");
@@ -391,12 +381,7 @@ function stepMoveCost(
   return terrain ? Math.max(1, TERRAINS[terrain].moveCost) : 1;
 }
 
-function reconstructPathArr(
-  cameFrom: Int32Array,
-  startIdx: number,
-  goalIdx: number,
-  width: number,
-): HexCoord[] {
+function reconstructPathArr(cameFrom: Int32Array, startIdx: number, goalIdx: number, width: number): HexCoord[] {
   const rev: HexCoord[] = [];
   let cur = goalIdx;
   while (cur !== startIdx) {
@@ -423,7 +408,7 @@ export function planAutoExplore(
   turnCtx?: AutomationTurnContext,
 ): AutoPlanResult | null {
   const player = state.players.get(unit.ownerId);
-  if (!player || !player.alive || unit.transportId != null) return null;
+  if (!player?.alive || unit.transportId != null) return null;
 
   const topo = state.topology;
   const totalTiles = topo.width * topo.height;
@@ -647,7 +632,7 @@ function pickBestWorkerTask(
   workedSet: ReadonlySet<number>,
   corridorSet: ReadonlySet<number>,
   isCityCenter: boolean,
-  allCityTiles: ReadonlySet<number>,
+  _allCityTiles: ReadonlySet<number>,
 ): { task: WorkerTaskKind; score: number; turns: number } | null {
   const idx = hexToIndex(coord, state.topology);
   const tile = state.tiles[idx]!;
@@ -693,7 +678,9 @@ function pickBestWorkerTask(
       (simulateTileScore(tile, terrain, nextExtras, player, owningCity, yieldOpts) - baseScore) * workedMult;
     const roadTradeSynergy =
       workedSet.has(idx) && tDef.roadTradeBonus > 0
-        ? (player.knownTechs.has("the_republic") || player.knownTechs.has("democracy") ? 2.2 : 1.2)
+        ? player.knownTechs.has("the_republic") || player.knownTechs.has("democracy")
+          ? 2.2
+          : 1.2
         : 0;
     const logisticsBonus = (isCorridor ? 3.2 : workedSet.has(idx) ? 2.0 : 0) + roadTradeSynergy;
     if (yieldDelta + logisticsBonus > 0.25) {
@@ -742,11 +729,7 @@ function pickBestWorkerTask(
     }
 
     // 4. Farmland (when Refrigeration known & irrigation exists)
-    if (
-      extras.has("irrigation") &&
-      !extras.has("farmland") &&
-      player.knownTechs.has("refrigeration")
-    ) {
+    if (extras.has("irrigation") && !extras.has("farmland") && player.knownTechs.has("refrigeration")) {
       const nextExtras = new Set(extras);
       nextExtras.add("farmland");
       // Value farmland higher if city has Supermarket (or is large and likely to build it)
@@ -761,12 +744,7 @@ function pickBestWorkerTask(
     }
 
     // 5. Mine (exact computeTileYield delta)
-    if (
-      tDef.canMine &&
-      !extras.has("mine") &&
-      !extras.has("irrigation") &&
-      !extras.has("farmland")
-    ) {
+    if (tDef.canMine && !extras.has("mine") && !extras.has("irrigation") && !extras.has("farmland")) {
       const nextExtras = new Set(extras);
       nextExtras.add("mine");
       const delta =
@@ -796,7 +774,11 @@ interface ActiveTileWorkInfo {
   readonly totalSpeed: number;
 }
 
-function buildActiveTileWorkMap(state: GameState, playerId: number, excludeUnitId: number): Map<number, ActiveTileWorkInfo> {
+function buildActiveTileWorkMap(
+  state: GameState,
+  playerId: number,
+  excludeUnitId: number,
+): Map<number, ActiveTileWorkInfo> {
   const topo = state.topology;
   const map = new Map<number, ActiveTileWorkInfo>();
   for (const other of state.units.values()) {
@@ -836,9 +818,7 @@ function computeCoopTurnsSaved(
 
 function buildWorkerContextCache(state: GameState, player: PlayerState): WorkerContextCache {
   const topo = state.topology;
-  const ownCities = [...state.cities.values()]
-    .filter((c) => c.ownerId === player.id)
-    .sort((a, b) => a.id - b.id);
+  const ownCities = [...state.cities.values()].filter((c) => c.ownerId === player.id).sort((a, b) => a.id - b.id);
 
   const workedSet = new Set<number>();
   const cityCenterSet = new Set<number>();
@@ -891,13 +871,17 @@ export function planAutoWorker(
 ): AutoPlanResult | null {
   if (!isAutoWorkerCapable(unit) || unit.transportId != null) return null;
   const player = state.players.get(unit.ownerId);
-  if (!player || !player.alive) return null;
+  if (!player?.alive) return null;
 
   const topo = state.topology;
   const totalTiles = topo.width * topo.height;
   const startIdx = hexToIndex(unit, topo);
   const cache = turnCtx?.threatCache ?? buildThreatCache(state, player);
-  if (!cache.friendlyPortTiles.has(startIdx) && !cache.friendlyEscortTiles.has(startIdx) && cache.enemyWithin3.has(startIdx)) {
+  if (
+    !cache.friendlyPortTiles.has(startIdx) &&
+    !cache.friendlyEscortTiles.has(startIdx) &&
+    cache.enemyWithin3.has(startIdx)
+  ) {
     return planWorkerFlee(state, player, unit, cache);
   }
 
@@ -937,10 +921,7 @@ export function planAutoWorker(
 
     const curCoord: HexCoord = { col: curIdx % topo.width, row: Math.floor(curIdx / topo.width) };
 
-    if (
-      candidateIndices.has(curIdx) &&
-      !cache.enemyWithin2.has(curIdx)
-    ) {
+    if (candidateIndices.has(curIdx) && !cache.enemyWithin2.has(curIdx)) {
       let picked = wCache.taskByTile.get(curIdx);
       if (picked === undefined) {
         picked = pickBestWorkerTask(
@@ -1023,13 +1004,24 @@ function getNeededConnectTask(
   targetTier: "road" | "railroad" | "maglev",
   hasBridgeBuilding: boolean,
 ): WorkerTaskKind | null {
-  if (extras.includes("river") && !hasBridgeBuilding && !extras.includes("road") && !extras.includes("railroad") && !extras.includes("maglev")) {
+  if (
+    extras.includes("river") &&
+    !hasBridgeBuilding &&
+    !extras.includes("road") &&
+    !extras.includes("railroad") &&
+    !extras.includes("maglev")
+  ) {
     return null;
   }
   if (!extras.includes("road") && !extras.includes("railroad") && !extras.includes("maglev")) {
     return "road";
   }
-  if ((targetTier === "railroad" || targetTier === "maglev") && extras.includes("road") && !extras.includes("railroad") && !extras.includes("maglev")) {
+  if (
+    (targetTier === "railroad" || targetTier === "maglev") &&
+    extras.includes("road") &&
+    !extras.includes("railroad") &&
+    !extras.includes("maglev")
+  ) {
     return "railroad";
   }
   if (targetTier === "maglev" && extras.includes("railroad") && !extras.includes("maglev")) {
@@ -1116,7 +1108,13 @@ function computeConnectCorridors(
           const terr = getKnownTerrain(state, player, nbIdx);
           if (!terr || TERRAINS[terr].isWater || TERRAINS[terr].isImpassable) continue;
           const extras = getKnownExtras(state, player, nbIdx);
-          if (extras.includes("river") && !hasBridge && !extras.includes("road") && !extras.includes("railroad") && !extras.includes("maglev")) {
+          if (
+            extras.includes("river") &&
+            !hasBridge &&
+            !extras.includes("road") &&
+            !extras.includes("railroad") &&
+            !extras.includes("maglev")
+          ) {
             continue;
           }
           const needed = getNeededConnectTask(extras, targetTier, hasBridge);
@@ -1156,13 +1154,17 @@ export function planAutoConnect(
 ): AutoPlanResult | null {
   if (!isAutoWorkerCapable(unit) || unit.transportId != null) return null;
   const player = state.players.get(unit.ownerId);
-  if (!player || !player.alive) return null;
+  if (!player?.alive) return null;
 
   const topo = state.topology;
   const totalTiles = topo.width * topo.height;
   const startIdx = hexToIndex(unit, topo);
   const cache = turnCtx?.threatCache ?? buildThreatCache(state, player);
-  if (!cache.friendlyPortTiles.has(startIdx) && !cache.friendlyEscortTiles.has(startIdx) && cache.enemyWithin3.has(startIdx)) {
+  if (
+    !cache.friendlyPortTiles.has(startIdx) &&
+    !cache.friendlyEscortTiles.has(startIdx) &&
+    cache.enemyWithin3.has(startIdx)
+  ) {
     return planWorkerFlee(state, player, unit, cache);
   }
 

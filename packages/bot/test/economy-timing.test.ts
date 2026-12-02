@@ -1,15 +1,15 @@
 import { describe, expect, test } from "bun:test";
 import {
   buildPlayerView,
+  type CityView,
   createGameState,
   execFoundCity,
-  OrderDraft,
-  type CityView,
   type GameEvent,
+  OrderDraft,
   type PlayerView,
   type UnitView,
 } from "@metis/engine";
-import { getEffectiveBuildingBuildCost, UNIT_TYPES, type TechId } from "@metis/shared";
+import { getEffectiveBuildingBuildCost, type TechId, UNIT_TYPES } from "@metis/shared";
 import { planEconomySpending } from "../src/index";
 
 function gameWithCity(seed: number) {

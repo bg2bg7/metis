@@ -1,23 +1,28 @@
 import { BUILDINGS, type BuildingId } from "../buildings";
 import { GOVERNMENT_ORDER, GOVERNMENTS, type GovernmentId } from "../governments";
-import { LEADER_IDS, LEADERS, NATION_IDS, NATIONS, TRAIT_IDS, TRAITS, type LeaderId, type NationId, type TraitId } from "../nations";
+import {
+  LEADER_IDS,
+  LEADERS,
+  type LeaderId,
+  NATION_IDS,
+  NATIONS,
+  type NationId,
+  TRAIT_IDS,
+  TRAITS,
+  type TraitId,
+} from "../nations";
 import { getDirectTechPrereqs, TECHS, type TechId } from "../techs";
 import { TERRAINS, type TerrainId } from "../terrains";
 import { UNIT_TYPES, type UnitTypeId } from "../units";
 import { BUILDING_LORE } from "./buildings-lore";
 import { TECH_LORE } from "./techs-lore";
-import {
-  type CivilopediaCategory,
-  type CivilopediaCategoryMeta,
-  type CivilopediaListItem,
-  type LoreEntry,
-} from "./types";
+import type { CivilopediaCategory, CivilopediaCategoryMeta, CivilopediaListItem, LoreEntry } from "./types";
 import { UNIT_LORE } from "./units-lore";
 import { GOVERNMENT_LORE, LEADER_LORE, NATION_LORE, TERRAIN_LORE, TRAIT_LORE } from "./world-lore";
 
-export * from "./types";
-export * from "./techs-lore";
 export * from "./buildings-lore";
+export * from "./techs-lore";
+export * from "./types";
 export * from "./units-lore";
 export * from "./world-lore";
 
@@ -82,7 +87,8 @@ export function listCivilopediaItems(category: CivilopediaCategory): readonly Ci
             category,
             id,
             name: TECHS[id].name,
-            subtitle: prereqs.length === 0 ? "Starting Era" : `Prereqs: ${prereqs.map((p) => TECHS[p].name).join(", ")}`,
+            subtitle:
+              prereqs.length === 0 ? "Starting Era" : `Prereqs: ${prereqs.map((p) => TECHS[p].name).join(", ")}`,
           };
         })
         .sort((a, b) => a.name.localeCompare(b.name));
@@ -188,9 +194,7 @@ export function searchCivilopedia(
   category?: CivilopediaCategory | null,
 ): readonly CivilopediaListItem[] {
   const trimmed = query.trim().toLowerCase();
-  const categories: readonly CivilopediaCategory[] = category
-    ? [category]
-    : CIVILOPEDIA_CATEGORIES.map((c) => c.id);
+  const categories: readonly CivilopediaCategory[] = category ? [category] : CIVILOPEDIA_CATEGORIES.map((c) => c.id);
 
   if (!trimmed) {
     return categories.flatMap((c) => listCivilopediaItems(c));

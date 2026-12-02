@@ -1,20 +1,20 @@
-import { afterAll, describe, expect, it } from "bun:test";
 import { dlopen, FFIType } from "bun:ffi";
+import { afterAll, describe, expect, it } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { createMemoryTransportPair } from "@metis/protocol";
+import { createMemoryTransportPair, flushMemoryTransports } from "@metis/protocol";
 import { GameRoom } from "@metis/server";
 import {
   Camera,
-  clampUiScale,
   ClientController,
+  type ClientOptions,
+  clampUiScale,
   DEFAULT_CLIENT_OPTIONS,
   HexemplioAtlas,
   loadClientConfig,
   matchKeybind,
   saveClientConfig,
-  type ClientOptions,
 } from "../src/index";
 import { InputHandler } from "../src/input";
 import { ClientRenderer, getUnitFlagCode } from "../src/renderer";
@@ -51,7 +51,7 @@ async function createSession() {
   const c2 = new ClientController("EgyptPlayer", p2.client, { nationId: "egypt", leaderId: "ramesses_ii" });
   c1.connect();
   c2.connect();
-  await new Promise((r) => setTimeout(r, 20));
+  await flushMemoryTransports();
   return { room, c1, c2 };
 }
 
@@ -158,7 +158,10 @@ describe("Responsive High-Res Modals, UI Scale Slider, Default Fullscreen & Unit
       // 4. Global F11 toggles fullscreen even while Options modal is open
       const beforeFs = c1.options.fullscreen;
       input.processEvents(
-        [{ type: "key_down", key: SDLK_F11, repeat: false }, { type: "key_up", key: SDLK_F11 }],
+        [
+          { type: "key_down", key: SDLK_F11, repeat: false },
+          { type: "key_up", key: SDLK_F11 },
+        ],
         c1,
         camera,
         renderer.hudButtons,

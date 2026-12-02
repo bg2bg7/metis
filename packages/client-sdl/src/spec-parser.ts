@@ -95,8 +95,7 @@ export function parseSpecContent(content: string, assetsRoot: string): Map<strin
 
     const tags: string[] = [];
     const tagRe = /"([^"]+)"/g;
-    let m: RegExpExecArray | null;
-    while ((m = tagRe.exec(rest)) !== null) {
+    for (const m of rest.matchAll(tagRe)) {
       if (m[1]) tags.push(m[1]);
     }
 

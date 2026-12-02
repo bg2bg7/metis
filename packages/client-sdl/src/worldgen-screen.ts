@@ -1,4 +1,11 @@
 import {
+  type GameConfig,
+  generateWorldPreview,
+  WORLDGEN_TERRAIN_ORDER,
+  type WorldGenStageSnapshot,
+  type WorldPreview,
+} from "@metis/engine";
+import {
   DEFAULT_MAPGEN_PARAMS,
   getHexWrapShifts,
   getMapDimensionsForShape,
@@ -7,41 +14,29 @@ import {
   MAP_SCRIPT_IDS,
   MAP_SIZE_IDS,
   MAP_SIZE_PRESETS,
-  RAINFALL_IDS,
-  RESOURCE_DENSITY_IDS,
-  SEA_LEVEL_IDS,
-  START_BALANCE_IDS,
-  TEMPERATURE_IDS,
-  WORLD_AGE_IDS,
-  WORLD_SHAPE_IDS,
-  WORLD_SHAPE_META,
-  wrapCoord,
   type MapGenParams,
   type MapScriptId,
   type MapSizeId,
   type MapTopology,
+  RAINFALL_IDS,
   type RainfallId,
+  RESOURCE_DENSITY_IDS,
   type ResourceDensityId,
+  SEA_LEVEL_IDS,
   type SeaLevelId,
+  START_BALANCE_IDS,
   type StartBalanceId,
+  TEMPERATURE_IDS,
   type TemperatureId,
   type TerrainId,
+  WORLD_AGE_IDS,
+  WORLD_SHAPE_IDS,
+  WORLD_SHAPE_META,
   type WorldAgeId,
   type WorldShapeId,
+  wrapCoord,
 } from "@metis/shared";
-import {
-  generateWorldPreview,
-  WORLDGEN_TERRAIN_ORDER,
-  type GameConfig,
-  type WorldGenStageSnapshot,
-  type WorldPreview,
-} from "@metis/engine";
-import {
-  TERRAIN_LAYER0_TAG,
-  TERRAIN_LAYER1_TAG,
-  TERRAIN_LAYER2_ISOLATED_TAG,
-  type HexemplioAtlas,
-} from "./atlas";
+import { type HexemplioAtlas, TERRAIN_LAYER0_TAG, TERRAIN_LAYER1_TAG, TERRAIN_LAYER2_ISOLATED_TAG } from "./atlas";
 import type { DrawTextFn } from "./city-modal";
 import { DEFAULT_WORLDGEN_PREFS, loadSetupPrefs, saveSetupPrefs } from "./client-config";
 import type { LobbyLaunchAction } from "./lobby-screen";
@@ -876,7 +871,12 @@ export class WorldGenRenderer {
       copyOffsets.push({ dx: 0, dy: 0 });
     }
 
-    const cellRect = (col: number, row: number, offsetX = 0, offsetY = 0): { x: number; y: number; w: number; h: number } | null => {
+    const cellRect = (
+      col: number,
+      row: number,
+      offsetX = 0,
+      offsetY = 0,
+    ): { x: number; y: number; w: number; h: number } | null => {
       const x0 = Math.floor(ox + offsetX + col * cw);
       const x1 = Math.floor(ox + offsetX + (col + 1) * cw);
       const yBase = oy + offsetY + row * ch + (col % 2 === 1 ? ch / 2 : 0);
@@ -923,7 +923,17 @@ export class WorldGenRenderer {
               } else {
                 sdl.setTextureColorMod(base.tex, 255, 255, 255);
               }
-              sdl.drawTexture(base.tex, base.rect.x, base.rect.y, base.rect.w, base.rect.h, sx - 1, sy, snapSw + 2, snapCh + 1);
+              sdl.drawTexture(
+                base.tex,
+                base.rect.x,
+                base.rect.y,
+                base.rect.w,
+                base.rect.h,
+                sx - 1,
+                sy,
+                snapSw + 2,
+                snapCh + 1,
+              );
             }
             const l1 = TERRAIN_LAYER1_TAG[terrain];
             if (l1) this.drawSpriteAt(l1, sx, sy, snapSw, snapCh);
@@ -931,7 +941,8 @@ export class WorldGenRenderer {
             if (l2) this.drawSpriteAt(l2, sx, sy, snapSw, snapCh);
           } else {
             const rawTerrain = stage.terrain ? (WORLDGEN_TERRAIN_ORDER[stage.terrain[idx]!] ?? "ocean") : null;
-            const c = isHexIceWall && rawTerrain === "inaccessible" ? ([205, 230, 248] as const) : stageTileColor(stage, idx);
+            const c =
+              isHexIceWall && rawTerrain === "inaccessible" ? ([205, 230, 248] as const) : stageTileColor(stage, idx);
             sdl.setDrawColor(c[0], c[1], c[2], 255);
             sdl.fillRect(r.x, r.y, r.w, r.h);
           }
@@ -977,7 +988,11 @@ export class WorldGenRenderer {
           sdl.fillRect(x, y, size, size);
           sdl.setDrawColor(255, 255, 255, 255);
           sdl.drawRect(x, y, size, size);
-          drawText(String(i + 1), x, y, 255, 255, 255, "small", { align: "center", maxWidth: size, centerHeight: size });
+          drawText(String(i + 1), x, y, 255, 255, 255, "small", {
+            align: "center",
+            maxWidth: size,
+            centerHeight: size,
+          });
         });
       }
     }
@@ -1052,7 +1067,11 @@ export class WorldGenRenderer {
     this.btn(drawText, x + 104, y, 24, 22, "-", { kind: "players_delta", delta: -1 });
     sdl.setDrawColor(14, 18, 28, 255);
     sdl.fillRect(x + 130, y, 108, 22);
-    drawText(String(ctrl.players), x + 134, y, 235, 240, 250, "small", { maxWidth: 100, align: "center", centerHeight: 22 });
+    drawText(String(ctrl.players), x + 134, y, 235, 240, 250, "small", {
+      maxWidth: 100,
+      align: "center",
+      centerHeight: 22,
+    });
     this.btn(drawText, x + 240, y, 24, 22, "+", { kind: "players_delta", delta: 1 });
     y += 26;
 
@@ -1070,7 +1089,17 @@ export class WorldGenRenderer {
     y += 30;
 
     const bw = LEFT_W - 24;
-    this.btn(drawText, x, y, bw, 28, "Regenerate (new seed) [R / Space]", { kind: "regenerate" }, [42, 104, 68], [110, 190, 140]);
+    this.btn(
+      drawText,
+      x,
+      y,
+      bw,
+      28,
+      "Regenerate (new seed) [R / Space]",
+      { kind: "regenerate" },
+      [42, 104, 68],
+      [110, 190, 140],
+    );
     y += 32;
     this.btn(drawText, x, y, bw, 24, "Re-run Seed [E]", { kind: "rerun" });
     y += 28;
@@ -1078,11 +1107,23 @@ export class WorldGenRenderer {
     y += 34;
     this.btn(drawText, x, y, bw, 22, `Start Radius [O]: ${ctrl.showRadius ? "On" : "Off"}`, { kind: "toggle_radius" });
     y += 26;
-    this.btn(drawText, x, y, bw, 22, `Always Show Starts [S]: ${ctrl.alwaysShowStarts ? "On" : "Off"}`, { kind: "toggle_starts" });
+    this.btn(drawText, x, y, bw, 22, `Always Show Starts [S]: ${ctrl.alwaysShowStarts ? "On" : "Off"}`, {
+      kind: "toggle_starts",
+    });
     y += 26;
     const halfW = Math.floor((bw - 6) / 2);
     this.btn(drawText, x, y, halfW, 22, "Reset View [V]", { kind: "reset_view" });
-    this.btn(drawText, x + halfW + 6, y, bw - halfW - 6, 22, "Reset Defaults", { kind: "reset_defaults" }, [56, 48, 66], [155, 138, 185]);
+    this.btn(
+      drawText,
+      x + halfW + 6,
+      y,
+      bw - halfW - 6,
+      22,
+      "Reset Defaults",
+      { kind: "reset_defaults" },
+      [56, 48, 66],
+      [155, 138, 185],
+    );
     y += 28;
     this.btn(drawText, x, uiH - 36, bw, 26, "Back to Menu [Esc]", { kind: "back" }, [82, 48, 52], [190, 130, 135]);
     drawText("Wheel: zoom   Drag: pan   </>: stage", x, uiH - 56, 150, 160, 180, "small", { maxWidth: bw });
@@ -1125,7 +1166,9 @@ export class WorldGenRenderer {
     );
     y += 22;
     ctrl.preview.starts.forEach((s, i) => {
-      drawText(`#${i + 1}  (${s.col},${s.row})  score ${s.score}`, x, y, 255, 170, 170, "small", { maxWidth: RIGHT_W - 24 });
+      drawText(`#${i + 1}  (${s.col},${s.row})  score ${s.score}`, x, y, 255, 170, 170, "small", {
+        maxWidth: RIGHT_W - 24,
+      });
       y += 18;
     });
     y += 10;
@@ -1174,7 +1217,17 @@ export class WorldGenRenderer {
       const active = i === ctrl.stageIndex;
       const done = i < ctrl.stageIndex;
       const bg: Rgb = active ? [200, 150, 50] : done ? [44, 84, 70] : [34, 42, 58];
-      this.btn(drawText, x + i * chipW, y + 4, chipW - 2, 34, `${i + 1} ${st.label}`, { kind: "stage", index: i }, bg, active ? [255, 230, 140] : [90, 110, 140]);
+      this.btn(
+        drawText,
+        x + i * chipW,
+        y + 4,
+        chipW - 2,
+        34,
+        `${i + 1} ${st.label}`,
+        { kind: "stage", index: i },
+        bg,
+        active ? [255, 230, 140] : [90, 110, 140],
+      );
     }
     // progress sliver
     sdl.setDrawColor(90, 200, 140, 255);
@@ -1182,9 +1235,22 @@ export class WorldGenRenderer {
 
     const by = y + 52;
     this.btn(drawText, x, by, 70, 28, "|< Prev", { kind: "prev" });
-    this.btn(drawText, x + 76, by, 90, 28, ctrl.playing ? "Pause [P]" : "Play [P]", { kind: "toggle_play" }, [42, 104, 68], [110, 190, 140]);
+    this.btn(
+      drawText,
+      x + 76,
+      by,
+      90,
+      28,
+      ctrl.playing ? "Pause [P]" : "Play [P]",
+      { kind: "toggle_play" },
+      [42, 104, 68],
+      [110, 190, 140],
+    );
     this.btn(drawText, x + 172, by, 70, 28, "Next >|", { kind: "next" });
     this.btn(drawText, x + 248, by, 90, 28, `Speed ${ctrl.speed}x`, { kind: "cycle_speed" });
-    drawText("Home/End: first/last stage", x + 350, by, 150, 160, 180, "small", { centerHeight: 28, maxWidth: Math.max(60, w - 350) });
+    drawText("Home/End: first/last stage", x + 350, by, 150, 160, 180, "small", {
+      centerHeight: 28,
+      maxWidth: Math.max(60, w - 350),
+    });
   }
 }

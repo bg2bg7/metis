@@ -1,6 +1,6 @@
+import { dlopen, FFIType, type Pointer } from "bun:ffi";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
-import { dlopen, FFIType, type Pointer } from "bun:ffi";
 import { isHeadlessDummy, resolveLibPath } from "./platform";
 
 export type SoundEffectId =
@@ -124,7 +124,6 @@ function clampGain(v: number): number {
 export class AudioManager {
   private readonly symbols: MixSymbols | null;
   private readonly mixer: Pointer | null;
-  /** Kept alive so the dlopen handle outlives the mixer. */
   private readonly lib: MixLibrary | null;
   private readonly sounds = new Map<SoundEffectId, Pointer>();
   private enabled = true;
@@ -135,6 +134,11 @@ export class AudioManager {
     this.symbols = symbols;
     this.mixer = mixer;
     this.lib = lib;
+  }
+
+  /** Retains the dlopen handle for the lifetime of the AudioManager. */
+  isLoaded(): boolean {
+    return this.lib !== null && !this.destroyed;
   }
 
   static createNoop(): AudioManager {

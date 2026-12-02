@@ -1,16 +1,16 @@
+import { dlopen, FFIType } from "bun:ffi";
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { dlopen, FFIType } from "bun:ffi";
 import {
   createEmptyTurnOrders,
   createGameState,
+  type GameConfig,
   ReplayRecorder,
   resolveTurn,
   stringifyReplayLog,
   stringifySaveSnapshot,
-  type GameConfig,
   type TurnOrders,
 } from "@metis/engine";
 import { createMemoryTransportPair } from "@metis/protocol";

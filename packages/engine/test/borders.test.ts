@@ -40,9 +40,7 @@ function makeState(seed = 11) {
 describe("National Borders & Culture", () => {
   it("uses the Civ 5-style culture cost curve", () => {
     expect([0, 1, 2, 3, 4, 5].map((n) => getNextCultureTileCost(n))).toEqual([5, 10, 15, 20, 20, 20]);
-    expect([0, 1, 2, 3, 4, 5, 6, 12].map((n) => getCultureTileThreshold(n))).toEqual([
-      0, 5, 15, 30, 50, 70, 90, 210,
-    ]);
+    expect([0, 1, 2, 3, 4, 5, 6, 12].map((n) => getCultureTileThreshold(n))).toEqual([0, 5, 15, 30, 50, 70, 90, 210]);
   });
 
   it("expands city borders one tile at a time and stops after the second ring", () => {
@@ -52,7 +50,13 @@ describe("National Borders & Culture", () => {
 
     const draft = new OrderDraft(state.turn);
     draft.setUnitOrder({ unitId: settler.id, action: { kind: "found_city", name: "Roma" } });
-    resolveTurn(state, new Map([[1, draft.toTurnOrders()], [2, createEmptyTurnOrders(state.turn)]]));
+    resolveTurn(
+      state,
+      new Map([
+        [1, draft.toTurnOrders()],
+        [2, createEmptyTurnOrders(state.turn)],
+      ]),
+    );
 
     const city = [...state.cities.values()].find((c) => c.ownerId === 1)!;
 
@@ -148,11 +152,23 @@ describe("National Borders & Culture", () => {
 
     const draft = new OrderDraft(state.turn);
     draft.setUnitOrder({ unitId: worker.id, action: { kind: "work_tile", task: "fortress" } });
-    resolveTurn(state, new Map([[1, draft.toTurnOrders()], [2, createEmptyTurnOrders(state.turn)]]));
+    resolveTurn(
+      state,
+      new Map([
+        [1, draft.toTurnOrders()],
+        [2, createEmptyTurnOrders(state.turn)],
+      ]),
+    );
 
     // Advance 2 more full turns (3 total ticks including the turn started)
     for (let t = 0; t < 2; t++) {
-      resolveTurn(state, new Map([[1, createEmptyTurnOrders(state.turn)], [2, createEmptyTurnOrders(state.turn)]]));
+      resolveTurn(
+        state,
+        new Map([
+          [1, createEmptyTurnOrders(state.turn)],
+          [2, createEmptyTurnOrders(state.turn)],
+        ]),
+      );
     }
 
     expect(tile.extras.has("fortress")).toBe(true);
@@ -169,7 +185,13 @@ describe("National Borders & Culture", () => {
     const settler = [...state.units.values()].find((u) => u.ownerId === 1 && u.type === "settlers")!;
     const draft = new OrderDraft(state.turn);
     draft.setUnitOrder({ unitId: settler.id, action: { kind: "found_city", name: "Roma" } });
-    resolveTurn(state, new Map([[1, draft.toTurnOrders()], [2, createEmptyTurnOrders(state.turn)]]));
+    resolveTurn(
+      state,
+      new Map([
+        [1, draft.toTurnOrders()],
+        [2, createEmptyTurnOrders(state.turn)],
+      ]),
+    );
     const hashAfter = hashGameState(state);
     expect(hashAfter).not.toBe(hashBefore);
 
@@ -193,7 +215,13 @@ describe("National Borders & Culture", () => {
 
     const draft = new OrderDraft(state.turn);
     draft.setUnitOrder({ unitId: settler.id, action: { kind: "found_city", name: "Athena" } });
-    resolveTurn(state, new Map([[1, draft.toTurnOrders()], [2, createEmptyTurnOrders(state.turn)]]));
+    resolveTurn(
+      state,
+      new Map([
+        [1, draft.toTurnOrders()],
+        [2, createEmptyTurnOrders(state.turn)],
+      ]),
+    );
 
     const city = [...state.cities.values()].find((c) => c.ownerId === 1)!;
     expect(city.size).toBe(1);
@@ -218,7 +246,13 @@ describe("National Borders & Culture", () => {
     const hashBeforeTarget = hashGameState(state);
     const orderDraft = new OrderDraft(state.turn);
     orderDraft.patchCityOrder(city.id, { cultureTargetTileIdx: targetIdx });
-    resolveTurn(state, new Map([[1, orderDraft.toTurnOrders()], [2, createEmptyTurnOrders(state.turn)]]));
+    resolveTurn(
+      state,
+      new Map([
+        [1, orderDraft.toTurnOrders()],
+        [2, createEmptyTurnOrders(state.turn)],
+      ]),
+    );
     expect(city.cultureTargetTileIdx).toBe(targetIdx);
     expect(hashGameState(state)).not.toBe(hashBeforeTarget);
 
@@ -227,7 +261,13 @@ describe("National Borders & Culture", () => {
 
     // Advance culture to the first threshold (5) -> claims the exact selected ring-2 tile!
     city.culture = getCultureTileThreshold(1) - 2; // Palace gives +2/turn
-    resolveTurn(state, new Map([[1, createEmptyTurnOrders(state.turn)], [2, createEmptyTurnOrders(state.turn)]]));
+    resolveTurn(
+      state,
+      new Map([
+        [1, createEmptyTurnOrders(state.turn)],
+        [2, createEmptyTurnOrders(state.turn)],
+      ]),
+    );
 
     expect(state.tiles[targetIdx]!.ownerId).toBe(1);
     expect(city.claimedTileIndices).toContain(targetIdx);

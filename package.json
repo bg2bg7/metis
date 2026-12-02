@@ -1,6 +1,6 @@
 {
   "name": "metis",
-  "version": "0.1.0",
+  "version": "0.1.0-alpha",
   "private": true,
   "license": "AGPL-3.0-or-later",
   "workspaces": [
@@ -8,7 +8,10 @@
   ],
   "scripts": {
     "test": "bun test",
+    "test:perf": "METIS_RUN_PERF_TESTS=1 bun test packages/server/test/perf-sim.test.ts",
     "typecheck": "tsc --noEmit",
+    "lint": "biome check packages",
+    "format": "biome format --write packages",
     "sim": "bun run packages/bot/src/sim-runner.ts",
     "bench": "bun run packages/bot/src/sim-runner.ts --profile --turns 200 --seeds 11,42 --bots 4",
     "server": "bun run packages/server/src/cli.ts",
@@ -18,7 +21,8 @@
     "package": "bun run packages/client-sdl/scripts/build-release.ts"
   },
   "devDependencies": {
-    "@types/bun": "latest",
+    "@biomejs/biome": "^2.6.9",
+    "@types/bun": "1.4.5",
     "typescript": "^5.7.0"
   }
 }

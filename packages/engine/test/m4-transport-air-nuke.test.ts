@@ -10,10 +10,10 @@ import {
   execMoveUnit,
   execParadropUnit,
   execUnloadUnit,
+  type GameEvent,
   getStepMoveCost,
   resolveTurn,
   setDiplomaticRelation,
-  type GameEvent,
   type UnitState,
 } from "../src";
 
@@ -39,7 +39,13 @@ function makeFlatTestGame() {
   return state;
 }
 
-function addUnit(state: ReturnType<typeof makeFlatTestGame>, ownerId: number, type: UnitState["type"], col: number, row: number): UnitState {
+function addUnit(
+  state: ReturnType<typeof makeFlatTestGame>,
+  ownerId: number,
+  type: UnitState["type"],
+  col: number,
+  row: number,
+): UnitState {
   const def = UNIT_TYPES[type];
   const u: UnitState = {
     id: state.nextUnitId++,
@@ -72,7 +78,9 @@ describe("Milestone 4 Naval Transport, Air/Fuel, Paradrop & Nuclear Strike", () 
     const deepIdx = hexToIndex({ col: 8, row: 4 }, state.topology);
     const oceanIdx = hexToIndex({ col: 7, row: 4 }, state.topology);
     expect(getStepMoveCost("trireme", state.tiles[oceanIdx]!, state.tiles[deepIdx]!)).toBe(Number.POSITIVE_INFINITY);
-    expect(getStepMoveCost("trireme", state.tiles[oceanIdx]!, state.tiles[deepIdx]!, { hasLighthouse: true })).toBe(SINGLE_MOVE);
+    expect(getStepMoveCost("trireme", state.tiles[oceanIdx]!, state.tiles[deepIdx]!, { hasLighthouse: true })).toBe(
+      SINGLE_MOVE,
+    );
 
     expect(execLoadUnit(state, 1, warriors.id, trireme.id, []).ok).toBe(true);
     expect(warriors.transportId).toBe(trireme.id);
@@ -114,11 +122,23 @@ describe("Milestone 4 Naval Transport, Air/Fuel, Paradrop & Nuclear Strike", () 
     expect(para.col).toBe(5);
     expect(para.paradroppedThisTurn).toBe(true);
 
-    resolveTurn(state, new Map([[1, createEmptyTurnOrders(state.turn)], [2, createEmptyTurnOrders(state.turn)]]));
+    resolveTurn(
+      state,
+      new Map([
+        [1, createEmptyTurnOrders(state.turn)],
+        [2, createEmptyTurnOrders(state.turn)],
+      ]),
+    );
     expect(fighter.fuelLeft).toBe(1);
     expect(heli.hp).toBe(27);
 
-    const turn2 = resolveTurn(state, new Map([[1, createEmptyTurnOrders(state.turn)], [2, createEmptyTurnOrders(state.turn)]]));
+    const turn2 = resolveTurn(
+      state,
+      new Map([
+        [1, createEmptyTurnOrders(state.turn)],
+        [2, createEmptyTurnOrders(state.turn)],
+      ]),
+    );
     expect(state.units.has(fighter.id)).toBe(false);
     expect(turn2.events.some((e) => e.type === "unit_crashed_fuel" && e.unitId === fighter.id)).toBe(true);
   });

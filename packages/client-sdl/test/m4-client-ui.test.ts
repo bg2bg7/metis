@@ -1,9 +1,9 @@
+import { dlopen, FFIType } from "bun:ffi";
 import { describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
-import { dlopen, FFIType } from "bun:ffi";
-import { ALL_UNIT_IDS } from "@metis/shared";
-import { createMemoryTransportPair } from "@metis/protocol";
+import { createMemoryTransportPair, flushMemoryTransports } from "@metis/protocol";
 import { GameRoom } from "@metis/server";
+import { ALL_UNIT_IDS } from "@metis/shared";
 import { HexemplioAtlas, UNIT_TAG } from "../src/atlas";
 import { ClientController } from "../src/client-state";
 import { Camera } from "../src/hex-projection";
@@ -77,7 +77,7 @@ describe("Milestone 4 SDL3 Client Assets, Extras, Rush-Buy & Spy Modal", () => {
       const ctrl2 = new ClientController("Opponent", p2Pair.client);
       ctrl1.connect();
       ctrl2.connect();
-      await new Promise((r) => setTimeout(r, 25));
+      await flushMemoryTransports();
 
       // Queue found city for Player 1 and commit both players so city exists on turn 2
       const settler = ctrl1.view!.units.find((u) => u.ownerId === ctrl1.view!.self.id && u.type === "settlers")!;
@@ -87,7 +87,7 @@ describe("Milestone 4 SDL3 Client Assets, Extras, Rush-Buy & Spy Modal", () => {
       selectInitialResearch(ctrl2);
       ctrl1.toggleCommitTurn();
       ctrl2.toggleCommitTurn();
-      await new Promise((r) => setTimeout(r, 25));
+      await flushMemoryTransports();
       const city = ctrl1.view!.cities.find((c) => c.ownerId === ctrl1.view!.self.id)!;
 
       // Open City Modal and render (should expose Rush-Buy hitbox when affordable or catalog scroll hitboxes)
@@ -101,7 +101,9 @@ describe("Milestone 4 SDL3 Client Assets, Extras, Rush-Buy & Spy Modal", () => {
       const unit = ctrl1.view!.units.find((u) => u.ownerId === ctrl1.view!.self.id)!;
       ctrl1.spyModal = { unitId: unit.id, targetCityId: city.id };
       renderer.render(ctrl1, camera);
-      expect(renderer.spyModal.hitBoxes.some((b) => b.hit.kind === "action" && b.hit.action === "investigate_city")).toBe(true);
+      expect(
+        renderer.spyModal.hitBoxes.some((b) => b.hit.kind === "action" && b.hit.action === "investigate_city"),
+      ).toBe(true);
       ctrl1.closeSpyModal();
     } finally {
       renderer.destroy();

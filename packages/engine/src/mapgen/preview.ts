@@ -1,5 +1,5 @@
-import { resolveMapGenParams, SeededRng, type HexCoord, type MapTopology } from "@metis/shared";
-import { resolveTopologyFromConfig, type GameConfig } from "../state";
+import { type HexCoord, type MapTopology, resolveMapGenParams, SeededRng } from "@metis/shared";
+import { type GameConfig, resolveTopologyFromConfig } from "../state";
 import { analyzeMapTiles, type MapAuditReport } from "./inspect";
 import {
   generateMap,
@@ -9,8 +9,8 @@ import {
   type WorldGenTrace,
 } from "./pipeline";
 
-export { WORLDGEN_TERRAIN_ORDER };
 export type { WorldGenStageId, WorldGenStageSnapshot, WorldGenTrace } from "./pipeline";
+export { WORLDGEN_TERRAIN_ORDER };
 
 export interface WorldPreviewStart extends HexCoord {
   readonly score: number;

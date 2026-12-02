@@ -1,10 +1,12 @@
 import {
-  hexNeighbors,
   BARBARIAN_RANSOM_GOLD,
   BUILDINGS,
+  type BuildingId,
   canResearchTech,
   FORTRESS_BUILD_TURNS,
   FORTRESS_TECH_REQ,
+  GOVERNMENTS,
+  type GovernmentId,
   getEffectiveBuildingBuildCost,
   getEffectiveUnitBuildCost,
   getMissingPrereqChain,
@@ -12,25 +14,23 @@ import {
   getRushBuyCost,
   getUnitUpgradeCost,
   getUpgradeTarget,
-  GOVERNMENTS,
+  type HexCoord,
   hexDistance,
+  hexNeighbors,
   hexToIndex,
   isAirClass,
   isLandClass,
   isSeaClass,
   NATIONS,
   SINGLE_MOVE,
+  TECHS,
   TERRAIN_TRANSFORMS,
   TERRAINS,
+  type TechId,
   TILE_EXTRAS,
   UNIT_TYPES,
-  type BuildingId,
-  type GovernmentId,
-  type HexCoord,
-  type TechId,
 } from "@metis/shared";
 import { getCultureExpandableTileIndices, recomputeBorders } from "./borders";
-import { destroyPlayerSpaceship, ensureCityCenterInfra, evaluateVictoryConditions, resolveBarbarianCampCapture } from "./world-systems";
 import {
   assignCityWorkers,
   canFoundCityAt,
@@ -50,13 +50,13 @@ import {
   areAllied,
   canAttackPlayer,
   cancelTradeRoutesBetween,
-  checkFirstContacts,
   executeTreaty,
   getDiplomaticRelation,
   installTradeRoute,
   mutateDirectedDiploMemory,
   pruneInvalidTradeRoutesForCity,
   setDiplomaticRelation,
+  validateTreatyClauses,
 } from "./diplomacy";
 import { executeDiplomatAction } from "./espionage";
 import { getStepMoveCost } from "./pathfinding";
@@ -73,6 +73,12 @@ import type {
 } from "./state";
 import { recomputePlayerVision } from "./visibility";
 import { canBuildBuildingInCity, canBuildUnitInCity, hasActiveWonder } from "./wonders";
+import {
+  destroyPlayerSpaceship,
+  ensureCityCenterInfra,
+  evaluateVictoryConditions,
+  resolveBarbarianCampCapture,
+} from "./world-systems";
 
 export type ActionExecResult = { readonly ok: true } | { readonly ok: false; readonly reason: string };
 
@@ -92,7 +98,12 @@ export function hasIrrigationSource(state: GameState, coord: HexCoord): boolean 
 
 export function hasNonAlliedForeignUnitsAt(state: GameState, coord: HexCoord, playerId: number): boolean {
   for (const u of state.units.values()) {
-    if (u.ownerId !== playerId && !areAllied(state, playerId, u.ownerId) && u.col === coord.col && u.row === coord.row) {
+    if (
+      u.ownerId !== playerId &&
+      !areAllied(state, playerId, u.ownerId) &&
+      u.col === coord.col &&
+      u.row === coord.row
+    ) {
       return true;
     }
   }
@@ -149,7 +160,12 @@ export function isMoveBlockedByZoc(
 
 export function hasEnemyUnitsAt(state: GameState, coord: HexCoord, playerId: number): boolean {
   for (const u of state.units.values()) {
-    if (u.ownerId !== playerId && canAttackPlayer(state, playerId, u.ownerId) && u.col === coord.col && u.row === coord.row) {
+    if (
+      u.ownerId !== playerId &&
+      canAttackPlayer(state, playerId, u.ownerId) &&
+      u.col === coord.col &&
+      u.row === coord.row
+    ) {
       return true;
     }
   }
@@ -427,7 +443,10 @@ export function execAttackUnit(
           recomputeBorders(state);
           events.push({ type: "city_captured", cityId: enemyCity.id, oldOwnerId, newOwnerId: playerId });
         }
-        if ((targetTile.extras.has("fortress") || targetTile.extras.has("airbase")) && targetTile.fortressOwnerId !== playerId) {
+        if (
+          (targetTile.extras.has("fortress") || targetTile.extras.has("airbase")) &&
+          targetTile.fortressOwnerId !== playerId
+        ) {
           targetTile.fortressOwnerId = playerId;
           recomputeBorders(state);
         }
@@ -502,9 +521,7 @@ export function execFoundCity(
   if (!valid.ok) return valid;
 
   player.cityNameCounter += 1;
-  const nationCityName = player.nationId
-    ? NATIONS[player.nationId].cityNames[player.cityNameCounter - 1]
-    : undefined;
+  const nationCityName = player.nationId ? NATIONS[player.nationId].cityNames[player.cityNameCounter - 1] : undefined;
   const cityName = name ?? nationCityName ?? `${player.name} City ${player.cityNameCounter}`;
   const isFirstCity = ![...state.cities.values()].some((c) => c.ownerId === playerId);
 
@@ -933,6 +950,12 @@ export function execDiplomatAction(
 ): ActionExecResult {
   const unit = getOwnedUnit(state, playerId, unitId);
   if (!unit) return { ok: false, reason: "Unit not found" };
+  if (opts.targetTechId !== undefined && !(opts.targetTechId in TECHS)) {
+    return { ok: false, reason: "Unknown target technology" };
+  }
+  if (opts.targetBuildingId !== undefined && !(opts.targetBuildingId in BUILDINGS)) {
+    return { ok: false, reason: "Unknown target building" };
+  }
   return executeDiplomatAction(
     state,
     {
@@ -1029,11 +1052,12 @@ export function execProposeTreaty(
   events: GameEvent[],
 ): ActionExecResult {
   const target = state.players.get(toPlayerId);
-  if (!target || !target.alive || target.id === playerId) return { ok: false, reason: "Invalid treaty recipient" };
+  if (!target?.alive || target.id === playerId) return { ok: false, reason: "Invalid treaty recipient" };
   if (getDiplomaticRelation(state, playerId, target.id).state === "no_contact") {
     return { ok: false, reason: "Have not yet made contact with this nation" };
   }
-  if (clauses.length === 0) return { ok: false, reason: "Treaty must contain at least one clause" };
+  const clauseCheck = validateTreatyClauses(playerId, target.id, clauses);
+  if (!clauseCheck.ok) return clauseCheck;
   const proposal = {
     id: state.nextTreatyId++,
     fromPlayerId: playerId,
@@ -1107,7 +1131,7 @@ export function execDeclareWar(
 ): ActionExecResult {
   const player = state.players.get(playerId);
   const target = state.players.get(targetPlayerId);
-  if (!player || !target || !target.alive || target.id === playerId) {
+  if (!player || !target?.alive || target.id === playerId) {
     return { ok: false, reason: "Invalid target nation" };
   }
   const rel = getDiplomaticRelation(state, playerId, target.id).state;
@@ -1149,8 +1173,7 @@ export function execSetCityProduction(
   if (!player || !city || city.ownerId !== playerId) return { ok: false, reason: "City not found" };
 
   const applyProductionChange = () => {
-    const changed =
-      city.production.kind !== production.kind || city.production.id !== production.id;
+    const changed = city.production.kind !== production.kind || city.production.id !== production.id;
     if (changed && getProductionCategory(city.production) !== getProductionCategory(production)) {
       city.shieldStock = Math.floor(city.shieldStock / 2);
     }
@@ -1283,6 +1306,7 @@ export function execSetCitySpecialists(
 export function execSetResearch(state: GameState, playerId: number, techId: TechId): ActionExecResult {
   const player = state.players.get(playerId);
   if (!player) return { ok: false, reason: "Player not found" };
+  if (!(techId in TECHS)) return { ok: false, reason: `Unknown technology ${String(techId)}` };
   if (!canResearchTech(techId, player.knownTechs)) return { ok: false, reason: `Cannot research ${techId}` };
   player.currentResearch = techId;
   if (player.researchGoal === techId) player.researchGoal = null;
@@ -1296,6 +1320,7 @@ export function execSetResearchGoal(state: GameState, playerId: number, techId: 
     player.researchGoal = null;
     return { ok: true };
   }
+  if (!(techId in TECHS)) return { ok: false, reason: `Unknown technology ${String(techId)}` };
   if (player.knownTechs.has(techId)) return { ok: false, reason: `${techId} is already researched` };
   player.researchGoal = techId;
   const chain = getMissingPrereqChain(techId, player.knownTechs);
@@ -1342,6 +1367,9 @@ export function execStartRevolution(
 ): ActionExecResult {
   const player = state.players.get(playerId);
   if (!player) return { ok: false, reason: "Player not found" };
+  if ((targetGovernment as string) === "anarchy" || !(targetGovernment in GOVERNMENTS)) {
+    return { ok: false, reason: `Invalid target government ${String(targetGovernment)}` };
+  }
   const targetGov = GOVERNMENTS[targetGovernment];
   const hasLiberty = hasActiveWonder(state, playerId, "statue_of_liberty");
   if (!hasLiberty && targetGov.techReq && !player.knownTechs.has(targetGov.techReq)) {

@@ -1,19 +1,19 @@
 import {
   getLeadersForNation,
+  type HexCoord,
   LEADERS,
+  type LeaderId,
+  type MapTopology,
   NATION_IDS,
+  type NationId,
   SeededRng,
   SINGLE_MOVE,
   UNIT_TYPES,
-  type HexCoord,
-  type LeaderId,
-  type MapTopology,
-  type NationId,
 } from "@metis/shared";
 import { recordTurnSnapshot } from "./analytics";
 import { checkFirstContacts } from "./diplomacy";
 import { generateMap } from "./mapgen/pipeline";
-import { resolveTopologyFromConfig, type GameConfig, type GameState, type PlayerState, type UnitState } from "./state";
+import { type GameConfig, type GameState, type PlayerState, resolveTopologyFromConfig, type UnitState } from "./state";
 import { createEmptyVision, recomputePlayerVision } from "./visibility";
 import { createEmptySpaceship, ensureBarbarianPlayer } from "./world-systems";
 
@@ -81,9 +81,7 @@ export function createGameState(config: GameConfig, playerSetups: readonly Playe
     const setup = playerSetups[i]!;
     const start = startPositions[i]!;
     const nationId: NationId =
-      setup.nationId ??
-      availableNations[nextRandomNationIdx++] ??
-      NATION_IDS[i % NATION_IDS.length]!;
+      setup.nationId ?? availableNations[nextRandomNationIdx++] ?? NATION_IDS[i % NATION_IDS.length]!;
     let leaderId: LeaderId | undefined = setup.leaderId;
     if (!leaderId || LEADERS[leaderId].nationId !== nationId) {
       const nationLeaders = getLeadersForNation(nationId);

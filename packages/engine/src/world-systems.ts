@@ -7,12 +7,12 @@ import {
   BARBARIAN_PLAYER_ID,
   BARBARIAN_TUNING,
   BASE_CITY_POLLUTION,
-  BUILDINGS,
   CLIMATE_TRANSFORMS,
   CULTURE_VICTORY_LEAD_PCT,
   CULTURE_VICTORY_MIN_POINTS,
   evaluateSpaceship,
   getBarbarianCampBounty,
+  type HexCoord,
   hexDistance,
   hexNeighbors,
   hexSpiral,
@@ -21,11 +21,9 @@ import {
   SINGLE_MOVE,
   SPACESHIP_LIMITS,
   TERRAINS,
-  UNIT_TYPES,
-  type BuildingId,
-  type HexCoord,
   type TerrainId,
   type TileExtraId,
+  UNIT_TYPES,
   type UnitTypeId,
 } from "@metis/shared";
 import { findCityAt, resolveCombat, selectBestDefender } from "./combat";
@@ -42,7 +40,7 @@ import type {
   UnitState,
 } from "./state";
 import { createEmptyVision, ELEVATED_VISION_TERRAINS, hasLineOfSight } from "./visibility";
-import { cityHasActiveBuilding, hasActiveWonder } from "./wonders";
+import { hasActiveWonder } from "./wonders";
 
 // ============================================================================
 // Space Race
@@ -82,10 +80,7 @@ export function buildSpaceshipView(ss: SpaceshipState): SpaceshipView {
   };
 }
 
-export function canAddSpaceshipPart(
-  player: PlayerState,
-  partKind: "structural" | "component" | "module",
-): boolean {
+export function canAddSpaceshipPart(player: PlayerState, partKind: "structural" | "component" | "module"): boolean {
   const ss = player.spaceship;
   if (ss.launched) return false;
   if (partKind === "structural") {
@@ -136,10 +131,7 @@ export function addSpaceshipPart(
     ss.lifeSupport += 1;
     return "life_support";
   }
-  if (
-    ss.solarPanel * 2 < ss.habitation + ss.lifeSupport &&
-    ss.solarPanel < SPACESHIP_LIMITS.solarPanel
-  ) {
+  if (ss.solarPanel * 2 < ss.habitation + ss.lifeSupport && ss.solarPanel < SPACESHIP_LIMITS.solarPanel) {
     ss.solarPanel += 1;
     return "solar_panel";
   }
@@ -164,7 +156,7 @@ export function execLaunchSpaceship(
   events: GameEvent[],
 ): { ok: true } | { ok: false; reason: string } {
   const player = state.players.get(playerId);
-  if (!player || !player.alive || player.isBarbarian) {
+  if (!player?.alive || player.isBarbarian) {
     return { ok: false, reason: "Player not found" };
   }
   if (state.config.victorySpaceRace === false) {
@@ -199,8 +191,7 @@ export function destroyPlayerSpaceship(
   const player = state.players.get(playerId);
   if (!player) return;
   const ss = player.spaceship;
-  const hasAnyParts =
-    ss.structurals + ss.propulsion + ss.fuel + ss.habitation + ss.lifeSupport + ss.solarPanel > 0;
+  const hasAnyParts = ss.structurals + ss.propulsion + ss.fuel + ss.habitation + ss.lifeSupport + ss.solarPanel > 0;
   if (!hasAnyParts && !ss.launched) return;
   player.spaceship = createEmptySpaceship();
   events.push({ type: "spaceship_destroyed", playerId, reason });
@@ -260,12 +251,7 @@ export function computeCityPollution(
   return Math.max(0, prodPollution + popPollution + BASE_CITY_POLLUTION);
 }
 
-export function processCityPollution(
-  state: GameState,
-  city: CityState,
-  pollution: number,
-  events: GameEvent[],
-): void {
+export function processCityPollution(state: GameState, city: CityState, pollution: number, events: GameEvent[]): void {
   if (pollution <= 0) return;
   const chance = Math.min(100, pollution);
   if (state.rng.nextInt(1, 100) > chance) return;
@@ -368,13 +354,7 @@ function applyClimateWave(
     const spec = CLIMATE_TRANSFORMS[tile.terrain];
     const wet = isTileWet(state, tile);
     const nextTerrain =
-      mode === "warming"
-        ? wet
-          ? spec.warmerWetter
-          : spec.warmerDrier
-        : wet
-          ? spec.coolerWetter
-          : spec.coolerDrier;
+      mode === "warming" ? (wet ? spec.warmerWetter : spec.warmerDrier) : wet ? spec.coolerWetter : spec.coolerDrier;
     if (nextTerrain && nextTerrain !== tile.terrain) {
       // Do not turn a city tile into water/glacier
       if (TERRAINS[nextTerrain].isWater && findCityAt(state, tile)) continue;
@@ -459,7 +439,7 @@ function collectWorldKnownTechs(state: GameState): {
   let maxKnownCount = 0;
   for (const pid of state.playerOrder) {
     const p = state.players.get(pid);
-    if (!p || !p.alive || p.isBarbarian) continue;
+    if (!p?.alive || p.isBarbarian) continue;
     aliveNormal++;
     if (p.knownTechs.size > maxKnownCount) maxKnownCount = p.knownTechs.size;
     for (const t of p.knownTechs) {
@@ -523,7 +503,7 @@ function chooseAnimalForTerrain(terrain: TerrainId, state: GameState): UnitTypeI
 function isTileVisibleToAnyNormalPlayer(state: GameState, tileIdx: number): boolean {
   for (const pid of state.playerOrder) {
     const p = state.players.get(pid);
-    if (!p || !p.alive || p.isBarbarian) continue;
+    if (!p?.alive || p.isBarbarian) continue;
     if ((p.vision.levels[tileIdx] ?? 0) === 2) return true;
   }
   return false;
@@ -563,11 +543,7 @@ function createBarbarianUnit(
 /**
  * Spawns a Barbarian Camp on `coord` with a fortified garrison defender.
  */
-export function spawnBarbarianCampAt(
-  state: GameState,
-  coord: HexCoord,
-  events: GameEvent[],
-): UnitState | null {
+export function spawnBarbarianCampAt(state: GameState, coord: HexCoord, events: GameEvent[]): UnitState | null {
   if (state.config.barbarians === false) return null;
   ensureBarbarianPlayer(state);
   const idx = hexToIndex(coord, state.topology);
@@ -593,11 +569,7 @@ export function spawnBarbarianCampAt(
  * Resolves a non-barbarian land unit entering/capturing a Barbarian Camp tile,
  * destroying the camp and awarding an era-scaled gold bounty.
  */
-export function resolveBarbarianCampCapture(
-  state: GameState,
-  unit: UnitState,
-  events: GameEvent[],
-): void {
+export function resolveBarbarianCampCapture(state: GameState, unit: UnitState, events: GameEvent[]): void {
   const tile = state.tiles[hexToIndex(unit, state.topology)]!;
   if (!tile.extras.has("barb_camp")) return;
   const owner = state.players.get(unit.ownerId);
@@ -633,7 +605,11 @@ export function spawnBarbariansAt(
   const unitType = chooseBarbarianUnitType(state);
   const landSpots: HexCoord[] = [];
   const centerTile = state.tiles[hexToIndex(coord, state.topology)]!;
-  if (!TERRAINS[centerTile.terrain].isWater && !TERRAINS[centerTile.terrain].isImpassable && !findCityAt(state, coord)) {
+  if (
+    !TERRAINS[centerTile.terrain].isWater &&
+    !TERRAINS[centerTile.terrain].isImpassable &&
+    !findCityAt(state, coord)
+  ) {
     const hasForeign = [...state.units.values()].some(
       (u) => u.col === coord.col && u.row === coord.row && u.ownerId !== BARBARIAN_PLAYER_ID,
     );
@@ -687,12 +663,7 @@ function isTileInPlayerZocForBarbarian(state: GameState, coord: HexCoord): boole
   return false;
 }
 
-function isBarbMoveBlockedByZoc(
-  state: GameState,
-  unit: UnitState,
-  from: HexCoord,
-  to: HexCoord,
-): boolean {
+function isBarbMoveBlockedByZoc(state: GameState, unit: UnitState, from: HexCoord, to: HexCoord): boolean {
   const uDef = UNIT_TYPES[unit.type];
   if (!isLandClass(uDef.unitClass) || uDef.igZoc) return false;
   const fromCity = findCityAt(state, from);
@@ -807,8 +778,7 @@ export function processBarbarianTurn(state: GameState, events: GameEvent[]): voi
   if (state.turn >= BARBARIAN_CAMP_START_TURN) {
     const maxCamps = Math.max(2, Math.floor(unownedLandCount / tuning.campDensityDivisor));
     const shouldTrySpawnCamp =
-      campTiles.length < maxCamps &&
-      (state.turn === BARBARIAN_CAMP_START_TURN || state.rng.nextInt(1, 3) === 1);
+      campTiles.length < maxCamps && (state.turn === BARBARIAN_CAMP_START_TURN || state.rng.nextInt(1, 3) === 1);
 
     if (shouldTrySpawnCamp) {
       const candidates: TileState[] = [];
@@ -845,10 +815,7 @@ export function processBarbarianTurn(state: GameState, events: GameEvent[]): voi
         if (!blocked) candidates.push(t);
       }
 
-      const campsToPlace =
-        state.turn === BARBARIAN_CAMP_START_TURN
-          ? Math.min(2, maxCamps - campTiles.length)
-          : 1;
+      const campsToPlace = state.turn === BARBARIAN_CAMP_START_TURN ? Math.min(2, maxCamps - campTiles.length) : 1;
       for (let k = 0; k < campsToPlace && candidates.length > 0; k++) {
         const pickIdx = state.rng.nextInt(0, candidates.length - 1);
         const spot = candidates.splice(pickIdx, 1)[0]!;
@@ -1057,9 +1024,7 @@ export function processBarbarianTurn(state: GameState, events: GameEvent[]): voi
         if (ntDef.isWater || ntDef.isImpassable) continue;
         if (isAnimal && (nt.ownerId !== null || findCityAt(state, n))) continue;
         if (
-          [...state.units.values()].some(
-            (u) => u.col === n.col && u.row === n.row && u.ownerId !== BARBARIAN_PLAYER_ID,
-          )
+          [...state.units.values()].some((u) => u.col === n.col && u.row === n.row && u.ownerId !== BARBARIAN_PLAYER_ID)
         ) {
           continue;
         }
@@ -1114,8 +1079,7 @@ export function computePlayerScore(state: GameState, playerId: number): number {
     if (info.ownerId === playerId) wonderCount++;
   }
   const ss = player.spaceship;
-  const ssParts =
-    ss.structurals + ss.propulsion + ss.fuel + ss.habitation + ss.lifeSupport + ss.solarPanel;
+  const ssParts = ss.structurals + ss.propulsion + ss.fuel + ss.habitation + ss.lifeSupport + ss.solarPanel;
 
   return (
     totalPop * 10 +
@@ -1201,9 +1165,7 @@ export function evaluateVictoryConditions(state: GameState, events: GameEvent[])
       }
     }
     if (arrivals.length > 0) {
-      arrivals.sort(
-        (a, b) => a.launchTurn - b.launchTurn || b.population - a.population || a.pid - b.pid,
-      );
+      arrivals.sort((a, b) => a.launchTurn - b.launchTurn || b.population - a.population || a.pid - b.pid);
       finishGame([arrivals[0]!.pid], "space_race");
       return;
     }

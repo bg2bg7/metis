@@ -11,11 +11,11 @@ type BorderView = Pick<PlayerView, "tiles" | "topology">;
 function neighborCoords(col: number, row: number): readonly [number, number][] {
   const odd = col & 1;
   return [
-    [col, row - 1],           // 0: N
+    [col, row - 1], // 0: N
     [col + 1, row - 1 + odd], // 1: NE
-    [col + 1, row + odd],     // 2: SE
-    [col, row + 1],           // 3: S
-    [col - 1, row + odd],     // 4: SW
+    [col + 1, row + odd], // 2: SE
+    [col, row + 1], // 3: S
+    [col - 1, row + odd], // 4: SW
     [col - 1, row - 1 + odd], // 5: NW
   ];
 }

@@ -14,7 +14,7 @@ import type {
   UnitTypeId,
   VictoryType,
 } from "@metis/shared";
-import { resolveMapGenParams, SeededRng } from "@metis/shared";
+import { resolveMapGenParams, type SeededRng } from "@metis/shared";
 import type { DemographicsRow, TurnHistoryRecord, TurnHistoryView } from "./analytics";
 
 export interface SpaceshipState {
@@ -142,14 +142,7 @@ export interface CitySpecialists {
   scientist: number;
 }
 
-export type CityGovernorFocus =
-  | "balanced"
-  | "growth"
-  | "production"
-  | "trade"
-  | "science"
-  | "gold"
-  | "celebrate";
+export type CityGovernorFocus = "balanced" | "growth" | "production" | "trade" | "science" | "gold" | "celebrate";
 
 export const CITY_GOVERNOR_FOCUSES: readonly CityGovernorFocus[] = [
   "balanced",
@@ -684,23 +677,70 @@ export type GameEvent =
       readonly coord: HexCoord;
       readonly damagedUnitIds: readonly number[];
     }
-  | { readonly type: "city_founded"; readonly cityId: number; readonly ownerId: number; readonly name: string; readonly coord: HexCoord }
-  | { readonly type: "city_captured"; readonly cityId: number; readonly oldOwnerId: number; readonly newOwnerId: number }
+  | {
+      readonly type: "city_founded";
+      readonly cityId: number;
+      readonly ownerId: number;
+      readonly name: string;
+      readonly coord: HexCoord;
+    }
+  | {
+      readonly type: "city_captured";
+      readonly cityId: number;
+      readonly oldOwnerId: number;
+      readonly newOwnerId: number;
+    }
   | { readonly type: "city_grew"; readonly cityId: number; readonly newSize: number }
   | { readonly type: "city_disorder"; readonly cityId: number; readonly ownerId: number }
   | { readonly type: "city_celebrating"; readonly cityId: number; readonly ownerId: number }
   | { readonly type: "production_completed"; readonly cityId: number; readonly target: ProductionTarget }
-  | { readonly type: "building_sold"; readonly cityId: number; readonly ownerId: number; readonly buildingId: BuildingId; readonly refundGold: number }
-  | { readonly type: "unit_disbanded_upkeep"; readonly unitId: number; readonly ownerId: number; readonly reason: "gold" | "shield" }
-  | { readonly type: "unit_disbanded"; readonly unitId: number; readonly ownerId: number; readonly unitType: UnitTypeId }
+  | {
+      readonly type: "building_sold";
+      readonly cityId: number;
+      readonly ownerId: number;
+      readonly buildingId: BuildingId;
+      readonly refundGold: number;
+    }
+  | {
+      readonly type: "unit_disbanded_upkeep";
+      readonly unitId: number;
+      readonly ownerId: number;
+      readonly reason: "gold" | "shield";
+    }
+  | {
+      readonly type: "unit_disbanded";
+      readonly unitId: number;
+      readonly ownerId: number;
+      readonly unitType: UnitTypeId;
+    }
   | { readonly type: "unit_home_changed"; readonly unitId: number; readonly ownerId: number; readonly cityId: number }
   | { readonly type: "government_changed"; readonly playerId: number; readonly government: GovernmentId }
   | { readonly type: "first_contact"; readonly playerA: number; readonly playerB: number }
-  | { readonly type: "diplomacy_changed"; readonly playerA: number; readonly playerB: number; readonly state: DiplomaticState }
+  | {
+      readonly type: "diplomacy_changed";
+      readonly playerA: number;
+      readonly playerB: number;
+      readonly state: DiplomaticState;
+    }
   | { readonly type: "embassy_established"; readonly viewerId: number; readonly targetId: number }
-  | { readonly type: "treaty_proposed"; readonly treatyId: number; readonly fromPlayerId: number; readonly toPlayerId: number }
-  | { readonly type: "treaty_accepted"; readonly treatyId: number; readonly fromPlayerId: number; readonly toPlayerId: number }
-  | { readonly type: "treaty_rejected"; readonly treatyId: number; readonly fromPlayerId: number; readonly toPlayerId: number }
+  | {
+      readonly type: "treaty_proposed";
+      readonly treatyId: number;
+      readonly fromPlayerId: number;
+      readonly toPlayerId: number;
+    }
+  | {
+      readonly type: "treaty_accepted";
+      readonly treatyId: number;
+      readonly fromPlayerId: number;
+      readonly toPlayerId: number;
+    }
+  | {
+      readonly type: "treaty_rejected";
+      readonly treatyId: number;
+      readonly fromPlayerId: number;
+      readonly toPlayerId: number;
+    }
   | {
       readonly type: "trade_route_established";
       readonly cityAId: number;
@@ -714,15 +754,45 @@ export type GameEvent =
   | { readonly type: "tech_researched"; readonly playerId: number; readonly techId: TechId }
   | { readonly type: "tile_improved"; readonly coord: HexCoord; readonly extra: TileExtraId }
   | { readonly type: "terrain_transformed"; readonly coord: HexCoord; readonly newTerrain: TerrainId }
-  | { readonly type: "unit_upgraded"; readonly unitId: number; readonly ownerId: number; readonly fromType: UnitTypeId; readonly toType: UnitTypeId; readonly costGold: number }
-  | { readonly type: "production_bought"; readonly cityId: number; readonly ownerId: number; readonly target: ProductionTarget; readonly costGold: number }
-  | { readonly type: "wonder_built"; readonly buildingId: BuildingId; readonly cityId: number; readonly ownerId: number }
-  | { readonly type: "wonder_race_lost"; readonly buildingId: BuildingId; readonly cityId: number; readonly ownerId: number; readonly newProduction: ProductionTarget }
+  | {
+      readonly type: "unit_upgraded";
+      readonly unitId: number;
+      readonly ownerId: number;
+      readonly fromType: UnitTypeId;
+      readonly toType: UnitTypeId;
+      readonly costGold: number;
+    }
+  | {
+      readonly type: "production_bought";
+      readonly cityId: number;
+      readonly ownerId: number;
+      readonly target: ProductionTarget;
+      readonly costGold: number;
+    }
+  | {
+      readonly type: "wonder_built";
+      readonly buildingId: BuildingId;
+      readonly cityId: number;
+      readonly ownerId: number;
+    }
+  | {
+      readonly type: "wonder_race_lost";
+      readonly buildingId: BuildingId;
+      readonly cityId: number;
+      readonly ownerId: number;
+      readonly newProduction: ProductionTarget;
+    }
   | { readonly type: "unit_loaded"; readonly unitId: number; readonly transportId: number }
   | { readonly type: "unit_unloaded"; readonly unitId: number; readonly transportId: number; readonly to: HexCoord }
   | { readonly type: "unit_paradropped"; readonly unitId: number; readonly from: HexCoord; readonly to: HexCoord }
   | { readonly type: "unit_crashed_fuel"; readonly unitId: number; readonly ownerId: number; readonly coord: HexCoord }
-  | { readonly type: "nuke_detonated"; readonly attackerId: number; readonly coord: HexCoord; readonly interceptedBySdi: boolean; readonly destroyedUnitIds: readonly number[] }
+  | {
+      readonly type: "nuke_detonated";
+      readonly attackerId: number;
+      readonly coord: HexCoord;
+      readonly interceptedBySdi: boolean;
+      readonly destroyedUnitIds: readonly number[];
+    }
   | {
       readonly type: "spy_action";
       readonly actorPlayerId: number;
@@ -733,20 +803,50 @@ export type GameEvent =
       readonly coord: HexCoord;
     }
   | { readonly type: "city_investigated"; readonly viewerId: number; readonly report: InvestigatedCityReport }
-  | { readonly type: "spaceship_part_built"; readonly playerId: number; readonly cityId: number; readonly part: "structural" | "propulsion" | "fuel" | "habitation" | "life_support" | "solar_panel" }
-  | { readonly type: "spaceship_launched"; readonly playerId: number; readonly launchTurn: number; readonly arrivalTurn: number; readonly successPct: number }
-  | { readonly type: "spaceship_destroyed"; readonly playerId: number; readonly reason: "capital_lost" | "flight_failed" }
+  | {
+      readonly type: "spaceship_part_built";
+      readonly playerId: number;
+      readonly cityId: number;
+      readonly part: "structural" | "propulsion" | "fuel" | "habitation" | "life_support" | "solar_panel";
+    }
+  | {
+      readonly type: "spaceship_launched";
+      readonly playerId: number;
+      readonly launchTurn: number;
+      readonly arrivalTurn: number;
+      readonly successPct: number;
+    }
+  | {
+      readonly type: "spaceship_destroyed";
+      readonly playerId: number;
+      readonly reason: "capital_lost" | "flight_failed";
+    }
   | { readonly type: "tile_polluted"; readonly coord: HexCoord; readonly extra: "pollution" | "fallout" }
   | { readonly type: "global_warming"; readonly changedTiles: number; readonly eventCount: number }
   | { readonly type: "nuclear_winter"; readonly changedTiles: number; readonly eventCount: number }
   | { readonly type: "barbarian_camp_spawned"; readonly coord: HexCoord }
-  | { readonly type: "barbarian_camp_cleared"; readonly playerId: number; readonly gold: number; readonly coord: HexCoord }
-  | { readonly type: "tile_pillaged"; readonly coord: HexCoord; readonly extra: TileExtraId; readonly pillagerId: number }
+  | {
+      readonly type: "barbarian_camp_cleared";
+      readonly playerId: number;
+      readonly gold: number;
+      readonly coord: HexCoord;
+    }
+  | {
+      readonly type: "tile_pillaged";
+      readonly coord: HexCoord;
+      readonly extra: TileExtraId;
+      readonly pillagerId: number;
+    }
   | { readonly type: "barbarian_uprising"; readonly coord: HexCoord; readonly count: number; readonly isSea: boolean }
   | { readonly type: "barbarian_ransom"; readonly playerId: number; readonly gold: number; readonly coord: HexCoord }
   | { readonly type: "player_eliminated"; readonly playerId: number }
   | { readonly type: "turn_started"; readonly turn: number }
-  | { readonly type: "game_over"; readonly winnerId: number | null; readonly winnerIds: readonly number[]; readonly victoryType: VictoryType | null };
+  | {
+      readonly type: "game_over";
+      readonly winnerId: number | null;
+      readonly winnerIds: readonly number[];
+      readonly victoryType: VictoryType | null;
+    };
 
 export function resolveTopologyFromConfig(config: GameConfig): MapTopology {
   const mg = resolveMapGenParams(config.mapGen);
@@ -809,7 +909,9 @@ export function hashGameState(state: GameState): string {
 
   for (const tile of state.tiles) {
     const extras = [...tile.extras].sort().join(",");
-    mix(`|t:${tile.col},${tile.row},${tile.terrain},${tile.resource ?? ""},${extras},${tile.ownerId ?? ""},${tile.fortressOwnerId ?? ""},${tile.continentId},${tile.campNextSpawnTurn ?? ""}`);
+    mix(
+      `|t:${tile.col},${tile.row},${tile.terrain},${tile.resource ?? ""},${extras},${tile.ownerId ?? ""},${tile.fortressOwnerId ?? ""},${tile.continentId},${tile.campNextSpawnTurn ?? ""}`,
+    );
   }
 
   const sortedPlayers = [...state.players.values()].sort((a, b) => a.id - b.id);
@@ -864,7 +966,9 @@ export function hashGameState(state: GameState): string {
     const bldgs = [...c.buildings].sort().join(",");
     const q = c.buildQueue.map((t) => `${t.kind}:${t.id}`).join(",");
     const sp = `${c.specialists.entertainer}/${c.specialists.taxman}/${c.specialists.scientist}`;
-    const routes = c.tradeRoutes.map((r) => `${r.partnerCityId}:${r.tradePerTurn}:${r.intercontinental ? 1 : 0}`).join(",");
+    const routes = c.tradeRoutes
+      .map((r) => `${r.partnerCityId}:${r.tradePerTurn}:${r.intercontinental ? 1 : 0}`)
+      .join(",");
     const claimed = (c.claimedTileIndices ?? []).join(",");
     const worked = c.workedTileIndices.join(",");
     mix(
@@ -885,7 +989,10 @@ export function hashGameState(state: GameState): string {
 
   for (const h of state.turnHistory) {
     const pts = h.players
-      .map((p) => `${p.playerId}:${p.alive ? 1 : 0}:${p.score}/${p.population}/${p.cities}/${p.militaryPower}/${p.science}/${p.gold}/${p.culture}/${p.landTiles}`)
+      .map(
+        (p) =>
+          `${p.playerId}:${p.alive ? 1 : 0}:${p.score}/${p.population}/${p.cities}/${p.militaryPower}/${p.science}/${p.gold}/${p.culture}/${p.landTiles}`,
+      )
       .join(";");
     mix(`|th:${h.turn}=[${pts}]`);
   }

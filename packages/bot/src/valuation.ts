@@ -1,32 +1,31 @@
 import type { CityView, PlayerView, UnitView } from "@metis/engine";
 import {
   BUILDINGS,
-  getGranarySavingsPct,
+  type BuildingDef,
+  type BuildingId,
   evaluateSpaceship,
+  GOVERNMENT_ORDER,
+  GOVERNMENTS,
+  type GovernmentId,
   getAvailableTechs,
   getDirectTechPrereqs,
   getEffectiveBuildingBuildCost,
   getEffectiveUnitBuildCost,
+  getGranarySavingsPct,
   getMissingPrereqChain,
   getTechBulbCost,
   getTechUnlocks,
-  GOVERNMENT_ORDER,
-  GOVERNMENTS,
   hexDistance,
   hexNeighbors,
   hexToIndex,
   isAirClass,
   isLandClass,
   isSeaClass,
-  TECHS,
-  TERRAINS,
-  UNIT_TYPES,
-  type BuildingDef,
-  type BuildingId,
-  type GovernmentId,
   type LeaderPersonality,
   type NationId,
+  TECHS,
   type TechId,
+  UNIT_TYPES,
   type UnitTypeDef,
   type UnitTypeId,
 } from "@metis/shared";
@@ -135,11 +134,7 @@ export function classifyUnitRoles(def: UnitTypeDef): UnitRole[] {
 /**
  * Scores how effective a unit definition is for a given role strictly from ruleset stats.
  */
-export function scoreUnitForRole(
-  def: UnitTypeDef,
-  role: UnitRole,
-  nationId?: NationId | null,
-): number {
+export function scoreUnitForRole(def: UnitTypeDef, role: UnitRole, nationId?: NationId | null): number {
   const effectiveCost = nationId ? getEffectiveUnitBuildCost(def.id, nationId) : def.buildCost;
   const cost = Math.max(10, effectiveCost);
   const durability = Math.sqrt(Math.max(1, def.hitpoints) * Math.max(1, def.firepower));
@@ -155,7 +150,7 @@ export function scoreUnitForRole(
       const popPenalty = def.popCost > 0 ? 0.8 : 1.0;
       return (
         ((def.attack * durability * moveBonus * wallBonus * marineBonus * capturePenalty * siegePenalty * popPenalty) /
-          Math.pow(cost, 0.35)) *
+          cost ** 0.35) *
         (1 + def.defense * 0.04)
       );
     }
@@ -165,18 +160,17 @@ export function scoreUnitForRole(
       const bombardPenalty = def.bombardRate > 0 ? 0.45 : 1.0;
       const popPenalty = def.popCost > 0 ? 0.8 : 1.0;
       return (
-        ((def.defense * durability * pikeBonus * bombardPenalty * popPenalty) / Math.pow(cost, 0.38)) *
-        (1 + def.attack * 0.03)
+        ((def.defense * durability * pikeBonus * bombardPenalty * popPenalty) / cost ** 0.38) * (1 + def.attack * 0.03)
       );
     }
     case "raider": {
       if (!isLandClass(def.unitClass) || def.attack < 2 || def.moveRate < 4 || def.bombardRate > 0) return 0;
-      return (def.attack * durability * Math.pow(def.moveRate, 0.85)) / Math.pow(cost, 0.35);
+      return (def.attack * durability * def.moveRate ** 0.85) / cost ** 0.35;
     }
     case "siege": {
       if (!isLandClass(def.unitClass) || def.bombardRate <= 0) return 0;
       const wallBonus = def.igWall ? 1.25 : 1.0;
-      return (def.attack * def.bombardRate * Math.sqrt(Math.max(1, def.firepower)) * wallBonus) / Math.pow(cost, 0.32);
+      return (def.attack * def.bombardRate * Math.sqrt(Math.max(1, def.firepower)) * wallBonus) / cost ** 0.32;
     }
     case "explorer": {
       if (!isLandClass(def.unitClass) || def.canFoundCity || def.canWorkTiles || def.canEstablishTradeRoute) return 0;
@@ -184,8 +178,7 @@ export function scoreUnitForRole(
       const embBonus = def.canEstablishEmbassy ? 1.2 : 1.0;
       const combatFloor = def.attack > 0 || def.defense > 0 ? 1.0 + Math.min(0.35, def.defense * 0.08) : 0.9;
       return (
-        (Math.max(1, def.moveRate) * Math.max(1, def.visionRadius) * igTerBonus * embBonus * combatFloor) /
-        Math.pow(cost, 0.55)
+        (Math.max(1, def.moveRate) * Math.max(1, def.visionRadius) * igTerBonus * embBonus * combatFloor) / cost ** 0.55
       );
     }
     case "worker": {
@@ -193,47 +186,50 @@ export function scoreUnitForRole(
       const speed = def.workSpeedMultiplier ?? 1;
       const transformBonus = def.canTransformTerrain ? 1.35 : 1.0;
       const popPenalty = def.popCost > 0 ? 0.1 : 1.0;
-      return (speed * def.moveRate * transformBonus * popPenalty * 20) / Math.pow(cost, 0.35);
+      return (speed * def.moveRate * transformBonus * popPenalty * 20) / cost ** 0.35;
     }
     case "settler": {
       if (!def.canFoundCity) return 0;
-      return (def.moveRate * 25) / (Math.pow(cost, 0.35) * (1 + def.popCost * 0.15));
+      return (def.moveRate * 25) / (cost ** 0.35 * (1 + def.popCost * 0.15));
     }
     case "transport": {
       if (!isSeaClass(def.unitClass) || def.cargoCapacity <= 0) return 0;
       if (!def.cargoClasses?.some((c) => isLandClass(c))) return 0;
       const triremePenalty = def.unitClass === "trireme" ? 0.65 : 1.0;
-      return (def.cargoCapacity * def.moveRate * durability * triremePenalty) / Math.pow(cost, 0.3);
+      return (def.cargoCapacity * def.moveRate * durability * triremePenalty) / cost ** 0.3;
     }
     case "carrier": {
       if (!isSeaClass(def.unitClass) || def.cargoCapacity <= 0) return 0;
       if (!(def.cargoClasses?.some(isAirClass) ?? false)) return 0;
       if (def.cargoClasses?.some(isLandClass) ?? false) return 0;
-      return (def.cargoCapacity * def.moveRate * durability) / Math.pow(cost, 0.3);
+      return (def.cargoCapacity * def.moveRate * durability) / cost ** 0.3;
     }
     case "naval_escort": {
       if (!isSeaClass(def.unitClass) || def.attack <= 0) return 0;
       if (def.cargoCapacity > 0 && def.cargoClasses?.some((c) => isLandClass(c))) return 0;
       const antiSubBonus = def.isAntiSub ? 1.12 : 1.0;
       const aegisBonus = def.isAegis ? 1.12 : 1.0;
-      return ((def.attack + def.defense * 0.6) * durability * Math.sqrt(def.moveRate) * antiSubBonus * aegisBonus) / Math.pow(cost, 0.32);
+      return (
+        ((def.attack + def.defense * 0.6) * durability * Math.sqrt(def.moveRate) * antiSubBonus * aegisBonus) /
+        cost ** 0.32
+      );
     }
     case "air_fighter": {
       if (!isAirClass(def.unitClass) || !def.isFighter) return 0;
-      return (def.attack * durability * def.moveRate) / Math.pow(cost, 0.3);
+      return (def.attack * durability * def.moveRate) / cost ** 0.3;
     }
     case "air_bomber": {
       if (!isAirClass(def.unitClass) || def.isNuclear || def.isMissile || def.attack < 4) return 0;
-      return (def.attack * durability * Math.sqrt(def.moveRate) * Math.max(1, def.fuel)) / Math.pow(cost, 0.3);
+      return (def.attack * durability * Math.sqrt(def.moveRate) * Math.max(1, def.fuel)) / cost ** 0.3;
     }
     case "diplomat": {
       if (!def.isDiplomat && !def.isSpy) return 0;
       const spyBonus = def.isSpy ? 1.8 : 1.0;
-      return (def.moveRate * spyBonus * 15) / Math.pow(cost, 0.35);
+      return (def.moveRate * spyBonus * 15) / cost ** 0.35;
     }
     case "trade": {
       if (!def.canEstablishTradeRoute) return 0;
-      return (def.moveRate * 20) / Math.pow(cost, 0.35);
+      return (def.moveRate * 20) / cost ** 0.35;
     }
   }
 }
@@ -252,11 +248,7 @@ export function isUnitBuildable(
   if (isSeaClass(def.unitClass) && opts?.isCoastal === false) return false;
   if (def.obsoleteBy) {
     const obs = UNIT_TYPES[def.obsoleteBy];
-    if (
-      !obs.unbuildable &&
-      (!obs.techReq || known.has(obs.techReq)) &&
-      (!obs.govReq || government === obs.govReq)
-    ) {
+    if (!obs.unbuildable && (!obs.techReq || known.has(obs.techReq)) && (!obs.govReq || government === obs.govReq)) {
       return false;
     }
   }
@@ -290,10 +282,7 @@ export interface CityWaterProfile {
   readonly hasLake: boolean;
 }
 
-export function getCityWaterProfile(
-  view: PlayerView,
-  city: CityView,
-): CityWaterProfile {
+export function getCityWaterProfile(view: PlayerView, city: CityView): CityWaterProfile {
   let hasWater = false;
   let hasOcean = false;
   let hasRiver = false;
@@ -392,7 +381,10 @@ export function scoreBuildingForCity(
   const details = city.ownDetails;
   if (!details) return 0;
   const def: BuildingDef = BUILDINGS[bId];
-  if (!canBuildBuildingInView(view, city, ctx.knownTechs, bId, ctx.builtWondersGlobal, waterProfile, ownBuiltSmallWonders)) return 0;
+  if (
+    !canBuildBuildingInView(view, city, ctx.knownTechs, bId, ctx.builtWondersGlobal, waterProfile, ownBuiltSmallWonders)
+  )
+    return 0;
   if (def.isCapitalization) {
     // ROI of converting shields directly to gold (1:1) scales with shield surplus & treasury deficit
     const goldPerTurn = Math.max(1, details.summary.shieldSurplus);
@@ -417,9 +409,7 @@ export function scoreBuildingForCity(
   const turnsToBuild = remainingShields / shieldRate;
   const gov = GOVERNMENTS[view.self.government];
   const effectiveUpkeep =
-    (gov.happinessToGold && def.contentCitizens > 0) || def.upkeep <= gov.buildingUpkeepFreeUpTo
-      ? 0
-      : def.upkeep;
+    (gov.happinessToGold && def.contentCitizens > 0) || def.upkeep <= gov.buildingUpkeepFreeUpTo ? 0 : def.upkeep;
 
   // Space Race parts: top priority when Apollo Program is built and spaceship isn't launched
   if (def.isSpacePart) {
@@ -428,13 +418,13 @@ export function scoreBuildingForCity(
     const evalSs = evaluateSpaceship(ss);
     if (def.isSpacePart === "structural" && ss.structurals < Math.max(7, evalSs.requiredStructurals)) {
       const urgent = ss.structurals < evalSs.requiredStructurals ? 420 : 320;
-      return urgent / Math.pow(turnsToBuild, 0.35);
+      return urgent / turnsToBuild ** 0.35;
     }
     if (def.isSpacePart === "module" && (ss.habitation < 1 || ss.lifeSupport < 1 || ss.solarPanel < 1)) {
-      return 450 / Math.pow(turnsToBuild, 0.35);
+      return 450 / turnsToBuild ** 0.35;
     }
     if (def.isSpacePart === "component" && (ss.propulsion < 2 || ss.fuel < 2)) {
-      return 380 / Math.pow(turnsToBuild, 0.35);
+      return 380 / turnsToBuild ** 0.35;
     }
     return 0;
   }
@@ -521,7 +511,8 @@ export function scoreBuildingForCity(
         break;
       case "lighthouse":
       case "magellans_expedition":
-        wonderValue += (ctx.hasRemoteOverseasTargets ? 85 : 35) * personalityFactor(ctx.personality?.navalAffinity, 0.35);
+        wonderValue +=
+          (ctx.hasRemoteOverseasTargets ? 85 : 35) * personalityFactor(ctx.personality?.navalAffinity, 0.35);
         break;
       default:
         if (wonderValue < 60 && def.isGreatWonder) {
@@ -533,7 +524,7 @@ export function scoreBuildingForCity(
     if (isContinuing) wonderValue *= 1.4;
     wonderValue *= personalityFactor(ctx.personality?.wonderAffinity, 0.35);
     const warMult = ctx.posture === "war" && bId !== "apollo_program" ? 0.65 : 1.0;
-    return (wonderValue / Math.pow(Math.max(4, turnsToBuild), 0.5)) * warMult;
+    return (wonderValue / Math.max(4, turnsToBuild) ** 0.5) * warMult;
   }
 
   // Standard city improvements: compute direct economic/military value from BuildingDef fields
@@ -542,7 +533,7 @@ export function scoreBuildingForCity(
   const infraFactor = personalityFactor(p?.infrastructure, 0.22);
   const sciFactor = personalityFactor(p?.science, 0.25) * (ctx.victoryGoal === "space_race" ? 1.22 : 1.0);
   const aggFactor = personalityFactor(p?.aggression, 0.25) * (ctx.victoryGoal === "conquest" ? 1.15 : 1.0);
-  const navalFactor = personalityFactor(p?.navalAffinity, 0.30);
+  const navalFactor = personalityFactor(p?.navalAffinity, 0.3);
   let value = 0;
 
   // 1. Growth cap unlock (Aqueduct / Sewer) — start building before hitting the cap!
@@ -646,7 +637,8 @@ export function scoreBuildingForCity(
   if (def.producesVeteranLand) {
     const hasVetLand = details.buildings.some((b) => BUILDINGS[b].producesVeteranLand);
     if (hasVetLand) return 0;
-    const milWeight = role === "frontier" || ctx.posture === "war" || ctx.posture === "mobilize" ? 36 : role === "core" ? 26 : 10;
+    const milWeight =
+      role === "frontier" || ctx.posture === "war" || ctx.posture === "mobilize" ? 36 : role === "core" ? 26 : 10;
     value += milWeight * aggFactor;
   }
   if (def.producesVeteranSea && role === "naval_hub") {
@@ -703,13 +695,12 @@ export function scoreBuildingForCity(
   if (netValue <= 4) return 0;
 
   // Slightly favor continuing an already started building
-  const continueBonus =
-    details.production.kind === "building" && details.production.id === bId ? 1.25 : 1.0;
+  const continueBonus = details.production.kind === "building" && details.production.id === bId ? 1.25 : 1.0;
 
   // Avoid building 30-turn infrastructure in tiny fringe cities
   if (turnsToBuild > 28 && !ownBldgs.has(bId) && continueBonus === 1.0) return 0;
 
-  return (netValue / Math.pow(Math.max(2, turnsToBuild), 0.55)) * continueBonus;
+  return (netValue / Math.max(2, turnsToBuild) ** 0.55) * continueBonus;
 }
 
 /**
@@ -734,9 +725,7 @@ export function scoreGovernmentForEmpire(
   const hasRailroad = view.self.knownTechs.includes("railroad");
   const hasPyramids = view.builtWonders.some((w) => w.id === "pyramids" && w.ownerId === view.self.id);
   const penaltyActive = g.outputPenaltyThreshold !== null && !hasRailroad && !hasPyramids;
-  const outputPenaltyCost = penaltyActive
-    ? totalPop * (g.outputPenaltyThreshold! <= 2 ? 3.2 : 1.4)
-    : 0;
+  const outputPenaltyCost = penaltyActive ? totalPop * (g.outputPenaltyThreshold! <= 2 ? 3.2 : 1.4) : 0;
   let avgSciMult = 1.0;
   if (ownCities.length > 0) {
     let sumMult = 0;
@@ -753,15 +742,8 @@ export function scoreGovernmentForEmpire(
   const tradeBearingPop = totalPop * 0.65;
   const tradeWeightPerPop = warIntensity >= 2 ? 3.8 : warIntensity === 1 ? 4.8 : 6.2;
   const celebrateFrac =
-    g.celebrateTradeBonus && avgSize >= 3
-      ? g.tileTradeBonus > 0
-        ? 0.2
-        : g.bonusLuxuryPerCity >= 3
-          ? 0.72
-          : 0.32
-      : 0;
-  const tradeBonusGain =
-    (g.tileTradeBonus + celebrateFrac) * tradeBearingPop * tradeWeightPerPop * avgSciMult;
+    g.celebrateTradeBonus && avgSize >= 3 ? (g.tileTradeBonus > 0 ? 0.2 : g.bonusLuxuryPerCity >= 3 ? 0.72 : 0.32) : 0;
+  const tradeBonusGain = (g.tileTradeBonus + celebrateFrac) * tradeBearingPop * tradeWeightPerPop * avgSciMult;
 
   // 2. Corruption & Waste across empire cities
   const capital = ownCities.find((c) => c.ownDetails?.buildings.includes("palace")) ?? ownCities[0];
@@ -795,8 +777,7 @@ export function scoreGovernmentForEmpire(
     warIntensity > 0
       ? g.warUnhappyPerUnit * Math.max(0, milUnits - g.freeAggressiveUnits * cityCount) * (5.5 + warIntensity * 3.5)
       : 0;
-  const revInstabilityPenalty =
-    warIntensity > 0 && g.revolutionUnhappyTurns > 0 ? warIntensity * cityCount * 2.2 : 0;
+  const revInstabilityPenalty = warIntensity > 0 && g.revolutionUnhappyTurns > 0 ? warIntensity * cityCount * 2.2 : 0;
   const senatePenalty = warIntensity > 0 && g.hasSenate ? 16 * warIntensity : 0;
   const martialLawValue = g.martialLawMax * g.martialLawEach * cityCount * (warIntensity > 0 ? 3.0 : 0.7);
 
@@ -825,11 +806,7 @@ export function scoreGovernmentForEmpire(
     }
   }
   const freeBldgUpkeep =
-    freeBldgGoldSaved > 0
-      ? freeBldgGoldSaved * 3.2
-      : g.buildingUpkeepFreeUpTo >= 1
-        ? cityCount * 4.5
-        : 0;
+    freeBldgGoldSaved > 0 ? freeBldgGoldSaved * 3.2 : g.buildingUpkeepFreeUpTo >= 1 ? cityCount * 4.5 : 0;
   const tithesValue = tithesGoldGain * 3.2;
   const happyBonus = (g.bonusContentCitizens * 3.2 + g.bonusLuxuryPerCity * 2.4) * cityCount;
   const vetBonus = (g.landVeteranBonusPct / 100) * (warIntensity > 0 ? 20 : 6);
@@ -838,10 +815,7 @@ export function scoreGovernmentForEmpire(
   let styleBias = 0;
   if (personality?.preferredGovStyle === "military") {
     const milTraits =
-      g.martialLawMax * g.martialLawEach * 3.0 +
-      g.freeUnits * 2.5 +
-      (g.hasSenate ? -8 : 8) -
-      g.warUnhappyPerUnit * 5.0;
+      g.martialLawMax * g.martialLawEach * 3.0 + g.freeUnits * 2.5 + (g.hasSenate ? -8 : 8) - g.warUnhappyPerUnit * 5.0;
     styleBias = milTraits * Math.max(1, cityCount * 0.35);
   } else if (personality?.preferredGovStyle === "economic") {
     const econTraits =
@@ -901,7 +875,14 @@ function buildTechScoreCache(
   ctx: ValuationContext,
 ): TechScoreCache {
   const currentGov = view.self.government === "anarchy" ? "despotism" : view.self.government;
-  const currentGovScore = scoreGovernmentForEmpire(currentGov, view, ownCities, ownUnits, ctx.warIntensity, ctx.personality);
+  const currentGovScore = scoreGovernmentForEmpire(
+    currentGov,
+    view,
+    ownCities,
+    ownUnits,
+    ctx.warIntensity,
+    ctx.personality,
+  );
   const baseBestRoleScore = new Map<UnitRole, number>();
   for (const role of TECH_ROLES_TO_CHECK) {
     const curBestId = pickBestUnitForRole(role, known, currentGov, { nationId: view.self.nationId });
@@ -934,9 +915,9 @@ function scoreTechDirect(
   const aggFactor = personalityFactor(p?.aggression, 0.28) * (ctx.victoryGoal === "conquest" ? 1.3 : 1.0);
   const sciFactor = personalityFactor(p?.science, 0.25) * (ctx.victoryGoal === "space_race" ? 1.25 : 1.0);
   const wonderFactor = personalityFactor(p?.wonderAffinity, 0.32) * (ctx.victoryGoal === "culture" ? 1.35 : 1.0);
-  const navalFactor = personalityFactor(p?.navalAffinity, 0.30);
+  const navalFactor = personalityFactor(p?.navalAffinity, 0.3);
   const infraFactor = personalityFactor(p?.infrastructure, 0.22);
-  const expFactor = personalityFactor(p?.expansion, 0.20);
+  const expFactor = personalityFactor(p?.expansion, 0.2);
 
   let value = 4; // small baseline for advancing the tree
 
@@ -947,7 +928,12 @@ function scoreTechDirect(
     for (const role of TECH_ROLES_TO_CHECK) {
       const newScore = scoreUnitForRole(def, role, view.self.nationId);
       if (newScore <= 0) continue;
-      if ((role === "transport" || role === "naval_escort") && !ctx.hasRemoteOverseasTargets && (p?.navalAffinity ?? 50) < 75) continue;
+      if (
+        (role === "transport" || role === "naval_escort") &&
+        !ctx.hasRemoteOverseasTargets &&
+        (p?.navalAffinity ?? 50) < 75
+      )
+        continue;
       const curScore = cache
         ? (cache.baseBestRoleScore.get(role) ?? 0)
         : (() => {
@@ -999,7 +985,8 @@ function scoreTechDirect(
     if (bDef.shieldBonusPct && bDef.shieldBonusPct > 0) value += (34 + bDef.shieldBonusPct * 0.45) * infraFactor;
     if (bDef.contentCitizens > 0) value += 16 + bDef.contentCitizens * 8;
     if (bDef.producesVeteranLand) value += (ctx.warIntensity > 0 ? 28 : 16) * aggFactor;
-    if (bDef.wasteReductionPct > 0 || bDef.corruptionReductionPct > 0) value += (ownCities.length >= 4 ? 26 : 10) * infraFactor;
+    if (bDef.wasteReductionPct > 0 || bDef.corruptionReductionPct > 0)
+      value += (ownCities.length >= 4 ? 26 : 10) * infraFactor;
     if (bDef.landDefenseBonusPct > 0) value += (ctx.warIntensity > 0 ? 22 : 8) * aggFactor;
     if (bDef.oceanFoodBonus || bDef.oceanShieldBonus) value += (ctx.hasRemoteOverseasTargets ? 16 : 6) * navalFactor;
     if (bDef.farmlandFoodPct || bDef.roadTradeBonusPct) value += 26 * infraFactor;
@@ -1145,7 +1132,7 @@ export function scoreTech(
   const value = dagValues.get(techId) ?? scoreTechDirect(techId, view, known, ownCities, ownUnits, ctx, cache);
   const prereqCount = Math.max(1, getMissingPrereqChain(techId, known).length);
   const bulbCost = Math.max(10, getTechBulbCost(techId, known.size));
-  return value / (prereqCount * Math.pow(bulbCost / 20, 0.25));
+  return value / (prereqCount * (bulbCost / 20) ** 0.25);
 }
 
 /**
@@ -1175,7 +1162,7 @@ export function pickBestAvailableTech(
     const estCatchup = otherAliveCount > 0 ? Math.min(40, Math.round((knownByEmbassy / otherAliveCount) * 40)) : 0;
     const estLeak = Math.min(50, knownByEmbassy * 15);
     const bulbCost = Math.max(10, getTechBulbCost(t, known.size, Math.max(estCatchup, estLeak)));
-    const s = rawVal / Math.pow(bulbCost / 20, 0.25);
+    const s = rawVal / (bulbCost / 20) ** 0.25;
     if (s > bestScore) {
       bestScore = s;
       best = t;
@@ -1198,9 +1185,7 @@ export function pickBestGovernmentSwitch(
   if (view.self.government === "anarchy") return null;
   const curGov = view.self.government;
   const curScore = scoreGovernmentForEmpire(curGov, view, ownCities, ownUnits, warIntensity, personality);
-  const hasStatueOfLiberty = view.builtWonders.some(
-    (w) => w.id === "statue_of_liberty" && w.ownerId === view.self.id,
-  );
+  const hasStatueOfLiberty = view.builtWonders.some((w) => w.id === "statue_of_liberty" && w.ownerId === view.self.id);
   // Require a clear margin to justify 1–3 turns of Anarchy (higher during active war to prevent skirmish thrashing)
   const baseMargin = hasStatueOfLiberty ? 8 : Math.min(52, Math.max(18, ownCities.length * 4));
   const switchMargin = !hasStatueOfLiberty && warIntensity > 0 ? Math.round(baseMargin * 1.25) : baseMargin;

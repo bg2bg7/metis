@@ -5,31 +5,31 @@ import {
   getLeadersForNation,
   getMapDimensionsForShape,
   LEADERS,
+  type LeaderId,
   MAP_SCRIPT_IDS,
   MAP_SCRIPT_META,
   MAP_SIZE_IDS,
   MAP_SIZE_PRESETS,
+  type MapGenParams,
+  type MapScriptId,
+  type MapSizeId,
   NATION_IDS,
   NATIONS,
+  type NationId,
   RAINFALL_IDS,
+  type RainfallId,
   RESOURCE_DENSITY_IDS,
+  type ResourceDensityId,
   SEA_LEVEL_IDS,
+  type SeaLevelId,
   START_BALANCE_IDS,
+  type StartBalanceId,
   TEMPERATURE_IDS,
+  type TemperatureId,
   TRAITS,
   WORLD_AGE_IDS,
   WORLD_SHAPE_IDS,
   WORLD_SHAPE_META,
-  type LeaderId,
-  type MapGenParams,
-  type MapScriptId,
-  type MapSizeId,
-  type NationId,
-  type RainfallId,
-  type ResourceDensityId,
-  type SeaLevelId,
-  type StartBalanceId,
-  type TemperatureId,
   type WorldAgeId,
   type WorldShapeId,
 } from "@metis/shared";
@@ -38,12 +38,12 @@ import {
   DEFAULT_NEW_GAME_PREFS,
   DEFAULT_TOURNAMENT_PREFS,
   loadSetupPrefs,
-  saveSetupPrefs,
   type NewGamePrefs,
+  saveSetupPrefs,
   type TournamentPrefs,
 } from "./client-config";
 import { defaultSaveDir } from "./platform";
-import { SDLK_BACKSPACE, SDLK_ESCAPE, SDLK_F1, SDLK_RETURN, type SdlEvent, type Sdl3Context } from "./sdl3";
+import { SDLK_BACKSPACE, SDLK_ESCAPE, SDLK_F1, SDLK_RETURN, type Sdl3Context, type SdlEvent } from "./sdl3";
 import { UI_THEME, wrapTextToWidth } from "./ui-theme";
 
 export type MenuScreen =
@@ -219,10 +219,10 @@ export class LobbyController {
 
   // AI Tournament
   tournamentPlayers = 4;
-  tournamentSlots: Array<{ nationId: NationId | null; leaderId: LeaderId | null }> = Array.from(
-    { length: 8 },
-    () => ({ nationId: null, leaderId: null }),
-  );
+  tournamentSlots: Array<{ nationId: NationId | null; leaderId: LeaderId | null }> = Array.from({ length: 8 }, () => ({
+    nationId: null,
+    leaderId: null,
+  }));
 
   // Multiplayer
   hostPortText = "7777";
@@ -531,10 +531,7 @@ export class LobbyController {
     const name = this.playerName.trim() || "Player";
     const dims = getMapDimensionsForShape(this.mapSize, this.worldShape);
     const parsedSeed = Number.parseInt(this.seedText.trim(), 10);
-    const seed =
-      Number.isInteger(parsedSeed) && parsedSeed >= 1
-        ? parsedSeed
-        : Math.floor(Math.random() * 999999) + 1;
+    const seed = Number.isInteger(parsedSeed) && parsedSeed >= 1 ? parsedSeed : Math.floor(Math.random() * 999999) + 1;
     const mapGen = this.getMapGenParams();
 
     const nationPatch = {
@@ -624,7 +621,12 @@ export class LobbyController {
     };
   }
 
-  handleHit(hit: LobbyHit): { quit: boolean; launch: LobbyLaunchAction | null; openCivilopedia?: boolean; openWorldGen?: boolean } {
+  handleHit(hit: LobbyHit): {
+    quit: boolean;
+    launch: LobbyLaunchAction | null;
+    openCivilopedia?: boolean;
+    openWorldGen?: boolean;
+  } {
     switch (hit.kind) {
       case "nav":
         this.navigate(hit.screen);
@@ -716,7 +718,7 @@ export class LobbyController {
       }
       case "tournament_slot_leader": {
         const slot = this.tournamentSlots[hit.slot];
-        if (slot && slot.nationId) {
+        if (slot?.nationId) {
           const leaders = getLeadersForNation(slot.nationId).map((l) => l.id);
           if (leaders.length > 0) {
             const idx = slot.leaderId ? Math.max(0, leaders.indexOf(slot.leaderId)) : 0;
@@ -838,7 +840,11 @@ export class LobbyRenderer {
     drawText: DrawTextFn,
     placeholder?: string,
   ): void {
-    drawText(label, x, y, 195, 210, 232, "body", { maxWidth: Math.max(40, labelW - 6), centerHeight: 28, shrinkToFit: true });
+    drawText(label, x, y, 195, 210, 232, "body", {
+      maxWidth: Math.max(40, labelW - 6),
+      centerHeight: 28,
+      shrinkToFit: true,
+    });
     const fx = x + labelW;
     const fw = Math.max(60, w - labelW);
     this.sdl.setDrawColor(focused ? 34 : 20, focused ? 46 : 26, focused ? 68 : 40, 255);
@@ -895,13 +901,7 @@ export class LobbyRenderer {
     }
   }
 
-  private renderMapGenPanel(
-    lobby: LobbyController,
-    x: number,
-    y: number,
-    w: number,
-    drawText: DrawTextFn,
-  ): void {
+  private renderMapGenPanel(lobby: LobbyController, x: number, y: number, w: number, drawText: DrawTextFn): void {
     const labelW = 112;
     drawText("MAP GENERATION", x, y, 250, 225, 150);
     y += 26;
@@ -1087,12 +1087,7 @@ export class LobbyRenderer {
     );
   }
 
-  private renderMainMenu(
-    lobby: LobbyController,
-    viewportW: number,
-    viewportH: number,
-    drawText: DrawTextFn,
-  ): void {
+  private renderMainMenu(lobby: LobbyController, viewportW: number, viewportH: number, drawText: DrawTextFn): void {
     const sdl = this.sdl;
     const cardW = Math.min(460, viewportW - 40);
     const cardH = Math.min(568, viewportH - 40);
@@ -1112,8 +1107,24 @@ export class LobbyRenderer {
     sdl.setDrawColor(UI_THEME.borderOuter[0], UI_THEME.borderOuter[1], UI_THEME.borderOuter[2], 255);
     sdl.drawRect(cx, cy, cardW, cardH);
 
-    drawText("A R E T E", cx + 32, cy + 20, UI_THEME.titleGold[0], UI_THEME.titleGold[1], UI_THEME.titleGold[2], "title");
-    drawText("WeGo Grand Strategy — Native SDL3 Client", cx + 32, cy + 58, UI_THEME.textSecondary[0], UI_THEME.textSecondary[1], UI_THEME.textSecondary[2], "small");
+    drawText(
+      "A R E T E",
+      cx + 32,
+      cy + 20,
+      UI_THEME.titleGold[0],
+      UI_THEME.titleGold[1],
+      UI_THEME.titleGold[2],
+      "title",
+    );
+    drawText(
+      "WeGo Grand Strategy — Native SDL3 Client",
+      cx + 32,
+      cy + 58,
+      UI_THEME.textSecondary[0],
+      UI_THEME.textSecondary[1],
+      UI_THEME.textSecondary[2],
+      "small",
+    );
 
     sdl.setDrawColor(UI_THEME.divider[0], UI_THEME.divider[1], UI_THEME.divider[2], 255);
     sdl.drawLine(cx + 1, cy + 89, cx + cardW - 1, cy + 89);
@@ -1133,11 +1144,7 @@ export class LobbyRenderer {
     const bw = cardW - 88;
     let by = cy + 102;
     for (const item of items) {
-      const bg: [number, number, number] = item.primary
-        ? [42, 104, 68]
-        : item.danger
-          ? [96, 40, 46]
-          : [30, 42, 64];
+      const bg: [number, number, number] = item.primary ? [42, 104, 68] : item.danger ? [96, 40, 46] : [30, 42, 64];
       const border: [number, number, number] = item.primary
         ? [122, 228, 156]
         : item.danger
@@ -1150,13 +1157,7 @@ export class LobbyRenderer {
     drawText(lobby.statusMessage, cx + 32, cy + cardH - 34, 175, 195, 220);
   }
 
-  render(
-    lobby: LobbyController,
-    viewportW: number,
-    viewportH: number,
-    drawText: DrawTextFn,
-    present = true,
-  ): void {
+  render(lobby: LobbyController, viewportW: number, viewportH: number, drawText: DrawTextFn, present = true): void {
     this.hitBoxes = [];
     const sdl = this.sdl;
 
@@ -1170,9 +1171,7 @@ export class LobbyRenderer {
     }
 
     const isWide =
-      lobby.screen === "new_game" ||
-      lobby.screen === "ai_tournament" ||
-      lobby.screen === "multiplayer_host";
+      lobby.screen === "new_game" || lobby.screen === "ai_tournament" || lobby.screen === "multiplayer_host";
     const cardW = Math.min(isWide ? 940 : 720, viewportW - 36);
     const cardH = Math.min(isWide ? 560 : 480, viewportH - 36);
     const cx = Math.floor((viewportW - cardW) / 2);
@@ -1249,24 +1248,90 @@ export class LobbyRenderer {
         : "Random Nation";
       const selectorTextW = Math.max(60, leftW - 152 - 34);
       drawText("Nation:", leftX, y, 190, 208, 232, "body", { maxWidth: 112, centerHeight: 26, shrinkToFit: true });
-      this.drawBtn(leftX + 118, y, 28, 26, "<", [48, 58, 78], [130, 155, 195], { kind: "cycle_nation", delta: -1 }, drawText, 9);
+      this.drawBtn(
+        leftX + 118,
+        y,
+        28,
+        26,
+        "<",
+        [48, 58, 78],
+        [130, 155, 195],
+        { kind: "cycle_nation", delta: -1 },
+        drawText,
+        9,
+      );
       drawText(nationLabel, leftX + 152, y, 245, 235, 175, "small", { maxWidth: selectorTextW, centerHeight: 26 });
-      this.drawBtn(leftX + leftW - 28, y, 28, 26, ">", [48, 58, 78], [130, 155, 195], { kind: "cycle_nation", delta: 1 }, drawText, 9);
+      this.drawBtn(
+        leftX + leftW - 28,
+        y,
+        28,
+        26,
+        ">",
+        [48, 58, 78],
+        [130, 155, 195],
+        { kind: "cycle_nation", delta: 1 },
+        drawText,
+        9,
+      );
       y += 32;
 
       // Leader selector
       const selLeader = lobby.leaderId ? LEADERS[lobby.leaderId] : null;
       const leaderLabel = selLeader ? `${selLeader.name} (${selLeader.personality.archetype})` : "Random Leader";
       drawText("Leader:", leftX, y, 190, 208, 232, "body", { maxWidth: 112, centerHeight: 26, shrinkToFit: true });
-      this.drawBtn(leftX + 118, y, 28, 26, "<", [48, 58, 78], [130, 155, 195], { kind: "cycle_leader", delta: -1 }, drawText, 9);
+      this.drawBtn(
+        leftX + 118,
+        y,
+        28,
+        26,
+        "<",
+        [48, 58, 78],
+        [130, 155, 195],
+        { kind: "cycle_leader", delta: -1 },
+        drawText,
+        9,
+      );
       drawText(leaderLabel, leftX + 152, y, 210, 228, 248, "small", { maxWidth: selectorTextW, centerHeight: 26 });
-      this.drawBtn(leftX + leftW - 28, y, 28, 26, ">", [48, 58, 78], [130, 155, 195], { kind: "cycle_leader", delta: 1 }, drawText, 9);
+      this.drawBtn(
+        leftX + leftW - 28,
+        y,
+        28,
+        26,
+        ">",
+        [48, 58, 78],
+        [130, 155, 195],
+        { kind: "cycle_leader", delta: 1 },
+        drawText,
+        9,
+      );
       y += 34;
 
       drawText("AI Opponents:", leftX, y + 5, 190, 208, 232);
-      this.drawBtn(leftX + 118, y, 32, 26, "-", [48, 58, 78], [130, 155, 195], { kind: "bots_delta", delta: -1 }, drawText, 11);
+      this.drawBtn(
+        leftX + 118,
+        y,
+        32,
+        26,
+        "-",
+        [48, 58, 78],
+        [130, 155, 195],
+        { kind: "bots_delta", delta: -1 },
+        drawText,
+        11,
+      );
       drawText(`${lobby.bots} Bots`, leftX + 162, y + 5, 240, 245, 255);
-      this.drawBtn(leftX + 236, y, 32, 26, "+", [48, 58, 78], [130, 155, 195], { kind: "bots_delta", delta: 1 }, drawText, 10);
+      this.drawBtn(
+        leftX + 236,
+        y,
+        32,
+        26,
+        "+",
+        [48, 58, 78],
+        [130, 155, 195],
+        { kind: "bots_delta", delta: 1 },
+        drawText,
+        10,
+      );
       y += 32;
 
       drawText("Turn Limit:", leftX, y + 5, 190, 208, 232);
@@ -1314,9 +1379,18 @@ export class LobbyRenderer {
       for (let di = 0; di < descLines.length; di++) {
         drawText(descLines[di]!, leftX + 12, y + 36 + di * 18, 175, 196, 222, "small", { maxWidth: leftW - 24 });
       }
-      drawText(`Recommended: ${sizeMeta.recommendedPlayers} players (WeGo)`, leftX + 12, y + 82, 145, 172, 202, "small", {
-        maxWidth: leftW - 24,
-      });
+      drawText(
+        `Recommended: ${sizeMeta.recommendedPlayers} players (WeGo)`,
+        leftX + 12,
+        y + 82,
+        145,
+        172,
+        202,
+        "small",
+        {
+          maxWidth: leftW - 24,
+        },
+      );
 
       // Right column: Map Generation
       this.renderMapGenPanel(lobby, rightX, contentY, rightW, drawText);
@@ -1334,12 +1408,45 @@ export class LobbyRenderer {
       y += 24;
 
       drawText("AI Civs:", leftX, y + 4, 190, 208, 232);
-      this.drawBtn(leftX + 92, y, 28, 24, "-", [48, 58, 78], [130, 155, 195], { kind: "tournament_players_delta", delta: -1 }, drawText, 10);
+      this.drawBtn(
+        leftX + 92,
+        y,
+        28,
+        24,
+        "-",
+        [48, 58, 78],
+        [130, 155, 195],
+        { kind: "tournament_players_delta", delta: -1 },
+        drawText,
+        10,
+      );
       drawText(`${lobby.tournamentPlayers}`, leftX + 128, y + 4, 240, 245, 255);
-      this.drawBtn(leftX + 150, y, 28, 24, "+", [48, 58, 78], [130, 155, 195], { kind: "tournament_players_delta", delta: 1 }, drawText, 10);
+      this.drawBtn(
+        leftX + 150,
+        y,
+        28,
+        24,
+        "+",
+        [48, 58, 78],
+        [130, 155, 195],
+        { kind: "tournament_players_delta", delta: 1 },
+        drawText,
+        10,
+      );
       y += 30;
 
-      this.drawBtn(leftX, y, Math.floor(leftW * 0.48), 24, `Turns: ${lobby.maxTurns}`, [42, 54, 76], [115, 145, 195], { kind: "cycle_max_turns" }, drawText, 8);
+      this.drawBtn(
+        leftX,
+        y,
+        Math.floor(leftW * 0.48),
+        24,
+        `Turns: ${lobby.maxTurns}`,
+        [42, 54, 76],
+        [115, 145, 195],
+        { kind: "cycle_max_turns" },
+        drawText,
+        8,
+      );
       this.drawBtn(
         leftX + Math.floor(leftW * 0.52),
         y,
@@ -1362,16 +1469,68 @@ export class LobbyRenderer {
         drawText(`AI ${i + 1}:`, leftX, y + 4, 175, 195, 220, "small");
         const nx = leftX + 42;
         const nw = Math.floor((leftW - 48) * 0.5);
-        this.drawBtn(nx, y, 22, 22, "<", [42, 52, 74], [110, 140, 185], { kind: "tournament_slot_nation", slot: i, delta: -1 }, drawText, 6);
-        drawText(natLabel, nx + 24, y + 4, 235, 242, 255, "small", { maxWidth: Math.max(24, nw - 48), align: "center", shrinkToFit: true });
-        this.drawBtn(nx + nw - 22, y, 22, 22, ">", [42, 52, 74], [110, 140, 185], { kind: "tournament_slot_nation", slot: i, delta: 1 }, drawText, 6);
+        this.drawBtn(
+          nx,
+          y,
+          22,
+          22,
+          "<",
+          [42, 52, 74],
+          [110, 140, 185],
+          { kind: "tournament_slot_nation", slot: i, delta: -1 },
+          drawText,
+          6,
+        );
+        drawText(natLabel, nx + 24, y + 4, 235, 242, 255, "small", {
+          maxWidth: Math.max(24, nw - 48),
+          align: "center",
+          shrinkToFit: true,
+        });
+        this.drawBtn(
+          nx + nw - 22,
+          y,
+          22,
+          22,
+          ">",
+          [42, 52, 74],
+          [110, 140, 185],
+          { kind: "tournament_slot_nation", slot: i, delta: 1 },
+          drawText,
+          6,
+        );
 
         const lx = nx + nw + 6;
         const lw = leftW - 48 - nw;
         if (slot.nationId) {
-          this.drawBtn(lx, y, 22, 22, "<", [42, 52, 74], [110, 140, 185], { kind: "tournament_slot_leader", slot: i, delta: -1 }, drawText, 6);
-          drawText(ldrLabel, lx + 24, y + 4, 245, 225, 150, "small", { maxWidth: Math.max(24, lw - 48), align: "center", shrinkToFit: true });
-          this.drawBtn(lx + lw - 22, y, 22, 22, ">", [42, 52, 74], [110, 140, 185], { kind: "tournament_slot_leader", slot: i, delta: 1 }, drawText, 6);
+          this.drawBtn(
+            lx,
+            y,
+            22,
+            22,
+            "<",
+            [42, 52, 74],
+            [110, 140, 185],
+            { kind: "tournament_slot_leader", slot: i, delta: -1 },
+            drawText,
+            6,
+          );
+          drawText(ldrLabel, lx + 24, y + 4, 245, 225, 150, "small", {
+            maxWidth: Math.max(24, lw - 48),
+            align: "center",
+            shrinkToFit: true,
+          });
+          this.drawBtn(
+            lx + lw - 22,
+            y,
+            22,
+            22,
+            ">",
+            [42, 52, 74],
+            [110, 140, 185],
+            { kind: "tournament_slot_leader", slot: i, delta: 1 },
+            drawText,
+            6,
+          );
         } else {
           drawText("Random Leader", lx + 4, y + 4, 140, 158, 184, "small", { maxWidth: lw, align: "center" });
         }
@@ -1416,29 +1575,113 @@ export class LobbyRenderer {
         let y = subY;
         drawText("SERVER SETTINGS", leftX, y, 250, 225, 150);
         y += 26;
-        this.drawTextField(leftX, y, leftW, 118, "Player Name:", lobby.playerName, lobby.focusedField === "playerName", "playerName", drawText);
+        this.drawTextField(
+          leftX,
+          y,
+          leftW,
+          118,
+          "Player Name:",
+          lobby.playerName,
+          lobby.focusedField === "playerName",
+          "playerName",
+          drawText,
+        );
         y += 40;
-        this.drawTextField(leftX, y, leftW, 118, "Listen Port:", lobby.hostPortText, lobby.focusedField === "port", "port", drawText);
+        this.drawTextField(
+          leftX,
+          y,
+          leftW,
+          118,
+          "Listen Port:",
+          lobby.hostPortText,
+          lobby.focusedField === "port",
+          "port",
+          drawText,
+        );
         y += 40;
 
         drawText("Total Players:", leftX, y + 5, 190, 208, 232);
-        this.drawBtn(leftX + 118, y, 32, 28, "-", [48, 58, 78], [130, 155, 195], { kind: "total_players_delta", delta: -1 }, drawText, 11);
+        this.drawBtn(
+          leftX + 118,
+          y,
+          32,
+          28,
+          "-",
+          [48, 58, 78],
+          [130, 155, 195],
+          { kind: "total_players_delta", delta: -1 },
+          drawText,
+          11,
+        );
         drawText(`${lobby.hostTotalPlayers}`, leftX + 164, y + 5, 240, 245, 255);
-        this.drawBtn(leftX + 196, y, 32, 28, "+", [48, 58, 78], [130, 155, 195], { kind: "total_players_delta", delta: 1 }, drawText, 10);
+        this.drawBtn(
+          leftX + 196,
+          y,
+          32,
+          28,
+          "+",
+          [48, 58, 78],
+          [130, 155, 195],
+          { kind: "total_players_delta", delta: 1 },
+          drawText,
+          10,
+        );
         y += 40;
 
         drawText("Bot Fill:", leftX, y + 5, 190, 208, 232);
-        this.drawBtn(leftX + 118, y, 32, 28, "-", [48, 58, 78], [130, 155, 195], { kind: "bots_delta", delta: -1 }, drawText, 11);
+        this.drawBtn(
+          leftX + 118,
+          y,
+          32,
+          28,
+          "-",
+          [48, 58, 78],
+          [130, 155, 195],
+          { kind: "bots_delta", delta: -1 },
+          drawText,
+          11,
+        );
         drawText(`${lobby.hostBots}`, leftX + 164, y + 5, 240, 245, 255);
-        this.drawBtn(leftX + 196, y, 32, 28, "+", [48, 58, 78], [130, 155, 195], { kind: "bots_delta", delta: 1 }, drawText, 10);
+        this.drawBtn(
+          leftX + 196,
+          y,
+          32,
+          28,
+          "+",
+          [48, 58, 78],
+          [130, 155, 195],
+          { kind: "bots_delta", delta: 1 },
+          drawText,
+          10,
+        );
         y += 40;
 
         this.renderMapGenPanel(lobby, rightX, subY, rightW, drawText);
       } else {
         const formX = cx + 24;
         const formW = cardW - 48;
-        this.drawTextField(formX, subY, formW, 130, "Player Name:", lobby.playerName, lobby.focusedField === "playerName", "playerName", drawText);
-        this.drawTextField(formX, subY + 44, formW, 130, "Server URL:", lobby.joinUrl, lobby.focusedField === "joinUrl", "joinUrl", drawText);
+        this.drawTextField(
+          formX,
+          subY,
+          formW,
+          130,
+          "Player Name:",
+          lobby.playerName,
+          lobby.focusedField === "playerName",
+          "playerName",
+          drawText,
+        );
+        this.drawTextField(
+          formX,
+          subY + 44,
+          formW,
+          130,
+          "Server URL:",
+          lobby.joinUrl,
+          lobby.focusedField === "joinUrl",
+          "joinUrl",
+          drawText,
+        );
       }
     } else {
       // Load Game / Replays

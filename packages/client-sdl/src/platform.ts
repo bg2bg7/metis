@@ -12,10 +12,7 @@ import { dirname, join, resolve } from "node:path";
 
 export type SdlLibraryName = "SDL3" | "SDL3_image" | "SDL3_ttf" | "SDL3_mixer";
 
-export function sdlLibraryFileName(
-  base: SdlLibraryName,
-  platform: NodeJS.Platform = process.platform,
-): string {
+export function sdlLibraryFileName(base: SdlLibraryName, platform: NodeJS.Platform = process.platform): string {
   if (platform === "win32") return `${base}.dll`;
   if (platform === "darwin") return `lib${base}.dylib`;
   return `lib${base}.so.0`;

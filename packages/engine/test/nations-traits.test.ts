@@ -1,5 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import {
+  BUILDINGS,
+  getEffectiveBuildingBuildCost,
+  getEffectiveUnitBuildCost,
+  getRushBuyCost,
+  NATIONS,
+  UNIT_TYPES,
+} from "@metis/shared";
+import {
   buildPlayerView,
   computeTileYield,
   createGameState,
@@ -12,14 +20,6 @@ import {
   serializeGameState,
   type TurnOrders,
 } from "../src";
-import {
-  BUILDINGS,
-  getEffectiveBuildingBuildCost,
-  getEffectiveUnitBuildCost,
-  getRushBuyCost,
-  NATIONS,
-  UNIT_TYPES,
-} from "@metis/shared";
 
 describe("Milestone 11 — Engine Nation Traits, Effective Costs & City Naming", () => {
   test("assigns distinct deterministic nations when omitted and respects explicit nation/leader selection", () => {
@@ -67,7 +67,16 @@ describe("Milestone 11 — Engine Nation Traits, Effective Costs & City Naming",
 
   test("applies production trait discounts to completion and Rush-Buy, uses nation city names, and never alters tile yields", () => {
     const state = createGameState(
-      { seed: 404, width: 20, height: 16, wrapX: true, wrapY: false, turnMode: "wego", maxTurns: 30, barbarians: false },
+      {
+        seed: 404,
+        width: 20,
+        height: 16,
+        wrapX: true,
+        wrapY: false,
+        turnMode: "wego",
+        maxTurns: 30,
+        barbarians: false,
+      },
       [
         { id: 1, name: "GreecePlayer", isBot: false, nationId: "greece", leaderId: "pericles" },
         { id: 2, name: "RomePlayer", isBot: true, nationId: "rome", leaderId: "julius_caesar" },
@@ -81,7 +90,13 @@ describe("Milestone 11 — Engine Nation Traits, Effective Costs & City Naming",
     d1.setUnitOrder({ unitId: gSettler.id, action: { kind: "found_city" } });
     const d2 = new OrderDraft(state.turn);
     d2.setUnitOrder({ unitId: rSettler.id, action: { kind: "found_city" } });
-    resolveTurn(state, new Map<number, TurnOrders>([[1, d1.toTurnOrders()], [2, d2.toTurnOrders()]]));
+    resolveTurn(
+      state,
+      new Map<number, TurnOrders>([
+        [1, d1.toTurnOrders()],
+        [2, d2.toTurnOrders()],
+      ]),
+    );
 
     const gCity = [...state.cities.values()].find((c) => c.ownerId === 1)!;
     const rCity = [...state.cities.values()].find((c) => c.ownerId === 2)!;

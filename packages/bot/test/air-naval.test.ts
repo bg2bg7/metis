@@ -1,29 +1,16 @@
 import { describe, expect, test } from "bun:test";
 import {
   buildPlayerView,
+  type CityView,
   createGameState,
   execFoundCity,
-  OrderDraft,
-  type CityView,
   type GameEvent,
+  OrderDraft,
   type PlayerView,
   type UnitView,
 } from "@metis/engine";
-import {
-  hexDistance,
-  hexNeighbors,
-  hexSpiral,
-  hexToIndex,
-  TERRAINS,
-  UNIT_TYPES,
-} from "@metis/shared";
-import {
-  findAirBase,
-  pickDeficitMilitaryRole,
-  selectAirMission,
-  UnitGroupManager,
-  type WarPlan,
-} from "../src/index";
+import { hexDistance, hexNeighbors, hexSpiral, hexToIndex, TERRAINS, UNIT_TYPES } from "@metis/shared";
+import { findAirBase, pickDeficitMilitaryRole, selectAirMission, UnitGroupManager, type WarPlan } from "../src/index";
 import {
   classifySeaFleet,
   computeKnownLandmasses,
@@ -157,29 +144,25 @@ describe("Naval fleets and air wings", () => {
           phase: "active",
           startedTurn: 10,
           rallyCoord: { col: 0, row: 4 },
-          objective: { targetCityId: 9, targetPlayerId: 2, coord: { col: 15, row: 4 }, priority: 20, requiresNaval: true },
+          objective: {
+            targetCityId: 9,
+            targetPlayerId: 2,
+            coord: { col: 15, row: 4 },
+            priority: 20,
+            requiresNaval: true,
+          },
           requiresNaval: true,
           targetAssaultSize: 6,
         },
       ],
     };
-    const deficit = gm.computeMilitaryDeficit(
-      cities,
-      roles,
-      [],
-      plan,
-      true,
-      new Set(["flight", "advanced_flight"]),
-    );
+    const deficit = gm.computeMilitaryDeficit(cities, roles, [], plan, true, new Set(["flight", "advanced_flight"]));
     expect(deficit.carrier).toBeGreaterThan(0);
     expect(deficit.air_fighter).toBeGreaterThan(0);
     expect(deficit.air_bomber).toBeGreaterThan(0);
-    expect(
-      pickDeficitMilitaryRole(
-        { ...deficit, transport: 0, naval_escort: 0, carrier: 1 },
-        "naval_hub",
-      ),
-    ).toBe("carrier");
+    expect(pickDeficitMilitaryRole({ ...deficit, transport: 0, naval_escort: 0, carrier: 1 }, "naval_hub")).toBe(
+      "carrier",
+    );
   });
 
   test("air missions bombard cities, return on fumes, and never strike out of range", () => {
@@ -236,7 +219,9 @@ describe("Naval fleets and air wings", () => {
 
     // Carrier-based air units resolve their base through the carrier stack.
     const carrier = makeUnit(base, 64, "carrier", farTile.col, farTile.row);
-    expect(findAirBase(view, { ...bomber, transportId: carrier.id }, view.cities, [...view.units, carrier], null)).toEqual({
+    expect(
+      findAirBase(view, { ...bomber, transportId: carrier.id }, view.cities, [...view.units, carrier], null),
+    ).toEqual({
       coord: { col: farTile.col, row: farTile.row },
       cityId: null,
       carrierId: carrier.id,

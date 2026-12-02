@@ -3,11 +3,11 @@ import {
   buildPlayerView,
   createGameState,
   execFoundCity,
+  type GameEvent,
   OrderDraft,
   setDiplomaticRelation,
-  type GameEvent,
 } from "@metis/engine";
-import { LEADERS, type BuildingId, type TechId } from "@metis/shared";
+import { type BuildingId, LEADERS, type TechId } from "@metis/shared";
 import {
   assessNeighbors,
   planSmartDiplomacy,
@@ -18,10 +18,7 @@ import {
 } from "../src/index";
 import { computeKnownLandmasses } from "../src/tactics";
 
-function makeBaseContext(
-  known: ReadonlySet<TechId>,
-  leaderId?: keyof typeof LEADERS,
-): ValuationContext {
+function makeBaseContext(known: ReadonlySet<TechId>, leaderId?: keyof typeof LEADERS): ValuationContext {
   return {
     posture: "develop",
     warIntensity: 0,
@@ -173,15 +170,41 @@ describe("Leader AI Personalities & Attitude-Aware Diplomacy (Milestone 12)", ()
       type: "legion" as const,
     }));
 
-    const alexPlan = updateWarPlan(null, viewWithEnemyCity, landmasses, threeCities, sixAttackers, syntheticNeighbors, LEADERS.alexander.personality);
-    const gandhiPlan = updateWarPlan(null, viewWithEnemyCity, landmasses, threeCities, sixAttackers, syntheticNeighbors, LEADERS.gandhi.personality);
+    const alexPlan = updateWarPlan(
+      null,
+      viewWithEnemyCity,
+      landmasses,
+      threeCities,
+      sixAttackers,
+      syntheticNeighbors,
+      LEADERS.alexander.personality,
+    );
+    const gandhiPlan = updateWarPlan(
+      null,
+      viewWithEnemyCity,
+      landmasses,
+      threeCities,
+      sixAttackers,
+      syntheticNeighbors,
+      LEADERS.gandhi.personality,
+    );
     expect(alexPlan).not.toBeNull();
     expect(alexPlan!.fronts[0]!.phase).toBe("mobilize");
     expect(gandhiPlan).toBeNull();
 
     // Friendly neighbor blocks mobilization for moderate-aggression leader (Julius Caesar, agg 80 < 85)
-    const friendlyNeighbors = [{ ...syntheticNeighbors[0]!, attitudeScore: 9, attitudeTier: "friendly" as const, powerRatio: 1.5 }];
-    const caesarFriendlyPlan = updateWarPlan(null, viewWithEnemyCity, landmasses, threeCities, sixAttackers, friendlyNeighbors, LEADERS.julius_caesar.personality);
+    const friendlyNeighbors = [
+      { ...syntheticNeighbors[0]!, attitudeScore: 9, attitudeTier: "friendly" as const, powerRatio: 1.5 },
+    ];
+    const caesarFriendlyPlan = updateWarPlan(
+      null,
+      viewWithEnemyCity,
+      landmasses,
+      threeCities,
+      sixAttackers,
+      friendlyNeighbors,
+      LEADERS.julius_caesar.personality,
+    );
     expect(caesarFriendlyPlan).toBeNull();
   });
 
@@ -215,7 +238,18 @@ describe("Leader AI Personalities & Attitude-Aware Diplomacy (Milestone 12)", ()
     }));
 
     const draft = new OrderDraft(view.turn);
-    planSmartDiplomacy(draft, view, ownCities, ownUnits, [], [], neighbors, null, new Set(), LEADERS.gandhi.personality);
+    planSmartDiplomacy(
+      draft,
+      view,
+      ownCities,
+      ownUnits,
+      [],
+      [],
+      neighbors,
+      null,
+      new Set(),
+      LEADERS.gandhi.personality,
+    );
     const orders = draft.toTurnOrders();
     const resp = orders.diplomacy?.respondTreaties?.find((o) => o.treatyId === 1);
     expect(resp).toBeDefined();

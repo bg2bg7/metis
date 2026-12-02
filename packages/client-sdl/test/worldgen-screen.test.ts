@@ -1,11 +1,11 @@
+import { dlopen, FFIType } from "bun:ffi";
 import { describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
-import { dlopen, FFIType } from "bun:ffi";
 import { createGameState, WORLDGEN_TERRAIN_ORDER } from "@metis/engine";
 import { HexemplioAtlas } from "../src/atlas";
 import { LobbyController } from "../src/lobby-screen";
 import { ClientRenderer } from "../src/renderer";
-import { Sdl3Context, SDLK_ESCAPE, SDLK_LEFT, SDLK_R, SDLK_RIGHT } from "../src/sdl3";
+import { SDLK_ESCAPE, SDLK_LEFT, SDLK_R, SDLK_RIGHT, Sdl3Context } from "../src/sdl3";
 import {
   computeWorldGenLayout,
   pickWorldGenTile,

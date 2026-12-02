@@ -6,28 +6,24 @@ import type { DiploModalRenderer } from "./diplo-modal";
 import type { EmpireModalRenderer } from "./empire-modal";
 import type { EventFeedRenderer } from "./event-feed";
 import type { GovModalRenderer } from "./gov-modal";
-import { worldToHex, type Camera } from "./hex-projection";
+import { type Camera, worldToHex } from "./hex-projection";
 import { matchKeybind } from "./keybinds";
 import type { KeybindsModalRenderer } from "./keybinds-modal";
 import type { MinimapRenderer } from "./minimap";
 import type { OptionsModalRenderer } from "./options-modal";
-import { BOTTOM_BAR_H, TOP_BAR_H, type HudButtonRect } from "./renderer";
-import type { SpaceModalRenderer } from "./space-modal";
-import type { SpyModalRenderer } from "./spy-modal";
-import type { StackPanelRenderer } from "./stack-panel";
-import type { TechModalRenderer } from "./tech-modal";
+import { BOTTOM_BAR_H, type HudButtonRect, TOP_BAR_H } from "./renderer";
 import {
   SDLK_DOWN,
   SDLK_ESCAPE,
   SDLK_F1,
-  SDLK_F10,
-  SDLK_F11,
   SDLK_F2,
   SDLK_F3,
   SDLK_F4,
   SDLK_F5,
   SDLK_F6,
   SDLK_F9,
+  SDLK_F10,
+  SDLK_F11,
   SDLK_G,
   SDLK_LCTRL,
   SDLK_LEFT,
@@ -42,6 +38,10 @@ import {
   SDLK_UP,
   type SdlEvent,
 } from "./sdl3";
+import type { SpaceModalRenderer } from "./space-modal";
+import type { SpyModalRenderer } from "./spy-modal";
+import type { StackPanelRenderer } from "./stack-panel";
+import type { TechModalRenderer } from "./tech-modal";
 
 export class InputHandler {
   private readonly pressedKeys = new Set<number>();
@@ -183,11 +183,7 @@ export class InputHandler {
           this.pressedKeys.add(ev.key);
           if (!ev.repeat) {
             const shiftDown = this.pressedKeys.has(SDLK_LSHIFT) || this.pressedKeys.has(SDLK_RSHIFT);
-            if (
-              ev.key === SDLK_ESCAPE ||
-              ev.key === SDLK_QUESTION ||
-              (shiftDown && ev.key === SDLK_SLASH)
-            ) {
+            if (ev.key === SDLK_ESCAPE || ev.key === SDLK_QUESTION || (shiftDown && ev.key === SDLK_SLASH)) {
               controller.closeKeybindsModal();
             }
           }
@@ -303,9 +299,7 @@ export class InputHandler {
           if (ev.key === SDLK_ESCAPE || ev.key === SDLK_F5) {
             controller.closeGovModal();
           } else if (ev.key === SDLK_F1) {
-            controller.openCivilopedia(
-              view ? { category: "governments", id: view.self.government } : undefined,
-            );
+            controller.openCivilopedia(view ? { category: "governments", id: view.self.government } : undefined);
           }
         } else if (ev.type === "mouse_down" && ev.button === 3 && govModal) {
           const govId = govModal.hitTestRow(ev.x, ev.y);
@@ -656,9 +650,7 @@ export class InputHandler {
                 if (stackPanel.isInside(ev.x, ev.y)) break;
               }
 
-              const hit = hudButtons.find(
-                (b) => ev.x >= b.x && ev.x <= b.x + b.w && ev.y >= b.y && ev.y <= b.y + b.h,
-              );
+              const hit = hudButtons.find((b) => ev.x >= b.x && ev.x <= b.x + b.w && ev.y >= b.y && ev.y <= b.y + b.h);
               if (hit) {
                 if (hit.id === "end_turn") controller.toggleCommitTurn();
                 else if (hit.id === "reset_turn") controller.resetTurn();

@@ -1,5 +1,7 @@
 import {
   ARMISTICE_TURNS,
+  type AttitudeBreakdown,
+  type AttitudeModifier,
   attitudeScoreToTier,
   CEASE_FIRE_TURNS,
   canResearchTech,
@@ -9,8 +11,7 @@ import {
   LEADERS,
   MAX_KNOWN_TECH_DISCOUNT_PCT,
   MAX_TRADE_ROUTES_PER_CITY,
-  type AttitudeBreakdown,
-  type AttitudeModifier,
+  TECHS,
   type TechId,
 } from "@metis/shared";
 import type {
@@ -20,6 +21,7 @@ import type {
   DirectedDiploMemory,
   GameEvent,
   GameState,
+  TreatyClause,
   TreatyProposal,
 } from "./state";
 
@@ -65,11 +67,7 @@ export function setDiplomaticRelation(
 /**
  * Returns a read-only snapshot of directed diplomatic memory (`observerId` -> `subjectId`).
  */
-export function getDirectedDiploMemory(
-  state: GameState,
-  observerId: number,
-  subjectId: number,
-): DirectedDiploMemory {
+export function getDirectedDiploMemory(state: GameState, observerId: number, subjectId: number): DirectedDiploMemory {
   if (observerId === subjectId) return createEmptyDiploMemory();
   const rel = state.diplomacy.get(diploKey(observerId, subjectId));
   if (!rel) return createEmptyDiploMemory();
@@ -107,11 +105,7 @@ export function mutateDirectedDiploMemory(
  * Computes Civ 4-style directed diplomatic attitude (`observerId`'s opinion of `subjectId`)
  * with transparent `+/-` modifiers and 5-tier classification (`furious`..`friendly`).
  */
-export function computeDiplomaticAttitude(
-  state: GameState,
-  observerId: number,
-  subjectId: number,
-): AttitudeBreakdown {
+export function computeDiplomaticAttitude(state: GameState, observerId: number, subjectId: number): AttitudeBreakdown {
   if (observerId === subjectId) {
     return { score: 10, tier: "friendly", modifiers: [] };
   }
@@ -280,7 +274,7 @@ export function getTechCatchupDiscount(state: GameState, playerId: number, techI
   for (const pid of state.playerOrder) {
     if (pid === playerId) continue;
     const other = state.players.get(pid);
-    if (!other || !other.alive || other.isBarbarian) continue;
+    if (!other?.alive || other.isBarbarian) continue;
     totalOtherAlive++;
     if (other.knownTechs.has(techId)) {
       knownByOthers++;
@@ -327,7 +321,11 @@ export function checkFirstContacts(state: GameState, events: GameEvent[]): void 
       if (levels[hexToIndex(unit, state.topology)] !== VIS_VISIBLE) continue;
       if (getDiplomaticRelation(state, viewerId, unit.ownerId).state === "no_contact") {
         setDiplomaticRelation(state, viewerId, unit.ownerId, "war", 0);
-        events.push({ type: "first_contact", playerA: Math.min(viewerId, unit.ownerId), playerB: Math.max(viewerId, unit.ownerId) });
+        events.push({
+          type: "first_contact",
+          playerA: Math.min(viewerId, unit.ownerId),
+          playerB: Math.max(viewerId, unit.ownerId),
+        });
       }
     }
 
@@ -336,7 +334,11 @@ export function checkFirstContacts(state: GameState, events: GameEvent[]): void 
       if (levels[hexToIndex(city, state.topology)] !== VIS_VISIBLE) continue;
       if (getDiplomaticRelation(state, viewerId, city.ownerId).state === "no_contact") {
         setDiplomaticRelation(state, viewerId, city.ownerId, "war", 0);
-        events.push({ type: "first_contact", playerA: Math.min(viewerId, city.ownerId), playerB: Math.max(viewerId, city.ownerId) });
+        events.push({
+          type: "first_contact",
+          playerA: Math.min(viewerId, city.ownerId),
+          playerB: Math.max(viewerId, city.ownerId),
+        });
       }
     }
   }
@@ -533,6 +535,60 @@ function shareMapMemory(state: GameState, fromPlayerId: number, toPlayerId: numb
 }
 
 /**
+ * Validates that every clause in a treaty belongs strictly to the two treaty participants
+ * and has finite, safe-integer positive gold amounts and valid technology IDs.
+ */
+export function validateTreatyClauses(
+  fromPlayerId: number,
+  toPlayerId: number,
+  clauses: readonly TreatyClause[],
+): { ok: true } | { ok: false; reason: string } {
+  if (!Number.isInteger(fromPlayerId) || !Number.isInteger(toPlayerId) || fromPlayerId === toPlayerId) {
+    return { ok: false, reason: "Invalid treaty participants" };
+  }
+  if (clauses.length === 0) {
+    return { ok: false, reason: "Treaty must contain at least one clause" };
+  }
+  const isParticipantPair = (a: number, b: number): boolean =>
+    (a === fromPlayerId && b === toPlayerId) || (a === toPlayerId && b === fromPlayerId);
+
+  for (const clause of clauses) {
+    switch (clause.kind) {
+      case "cease_fire":
+      case "peace":
+      case "alliance":
+        break;
+      case "embassy":
+      case "shared_vision":
+      case "map":
+        if (!isParticipantPair(clause.fromPlayerId, clause.toPlayerId)) {
+          return { ok: false, reason: "Treaty clause participants must match treaty parties" };
+        }
+        break;
+      case "gold":
+        if (!isParticipantPair(clause.fromPlayerId, clause.toPlayerId)) {
+          return { ok: false, reason: "Gold clause participants must match treaty parties" };
+        }
+        if (typeof clause.amount !== "number" || !Number.isSafeInteger(clause.amount) || clause.amount <= 0) {
+          return { ok: false, reason: "Gold amount must be a positive integer" };
+        }
+        break;
+      case "tech":
+        if (!isParticipantPair(clause.fromPlayerId, clause.toPlayerId)) {
+          return { ok: false, reason: "Tech clause participants must match treaty parties" };
+        }
+        if (typeof clause.techId !== "string" || !(clause.techId in TECHS)) {
+          return { ok: false, reason: "Unknown technology in treaty clause" };
+        }
+        break;
+      default:
+        return { ok: false, reason: "Unknown treaty clause kind" };
+    }
+  }
+  return { ok: true };
+}
+
+/**
  * Validates and atomically executes all clauses in an accepted `TreatyProposal`.
  */
 export function executeTreaty(
@@ -542,18 +598,23 @@ export function executeTreaty(
 ): { ok: true } | { ok: false; reason: string } {
   const pA = state.players.get(proposal.fromPlayerId);
   const pB = state.players.get(proposal.toPlayerId);
-  if (!pA || !pB || !pA.alive || !pB.alive) {
+  if (!pA || !pB || !pA.alive || !pB.alive || pA.id === pB.id) {
     return { ok: false, reason: "Invalid treaty participants" };
   }
+
+  const clauseCheck = validateTreatyClauses(proposal.fromPlayerId, proposal.toPlayerId, proposal.clauses);
+  if (!clauseCheck.ok) return clauseCheck;
 
   // Validate gold & tech clauses first before mutating anything
   const goldOut = new Map<number, number>();
   for (const clause of proposal.clauses) {
     if (clause.kind === "gold") {
-      if (clause.amount <= 0) return { ok: false, reason: "Gold amount must be positive" };
+      if (!Number.isSafeInteger(clause.amount) || clause.amount <= 0) {
+        return { ok: false, reason: "Gold amount must be a positive integer" };
+      }
       const giver = state.players.get(clause.fromPlayerId);
       const total = (goldOut.get(clause.fromPlayerId) ?? 0) + clause.amount;
-      if (!giver || giver.gold < total) {
+      if (!giver || !Number.isSafeInteger(total) || giver.gold < total) {
         return { ok: false, reason: "Insufficient gold to fulfill treaty" };
       }
       goldOut.set(clause.fromPlayerId, total);

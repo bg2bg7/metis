@@ -1,16 +1,17 @@
 import {
+  type CityView,
   findHexPath,
   getStepMoveCost,
-  VETERAN_MULTIPLIERS,
-  type CityView,
   type OrderDraft,
   type PlayerView,
   type TileView,
   type UnitView,
+  VETERAN_MULTIPLIERS,
 } from "@metis/engine";
 import {
   BUILDINGS,
   FORTRESS_DEFENSE_BONUS_PCT,
+  type HexCoord,
   hexDistance,
   hexNeighbors,
   hexSpiral,
@@ -18,10 +19,8 @@ import {
   isAirClass,
   isLandClass,
   isSeaClass,
-  SINGLE_MOVE,
   TERRAINS,
   UNIT_TYPES,
-  type HexCoord,
 } from "@metis/shared";
 import { ownsWonder } from "./strategy";
 import type { WarPlan } from "./war-planner";
@@ -30,11 +29,7 @@ import type { WarPlan } from "./war-planner";
  * Fog-safe analytical combat win probability estimator operating strictly on `PlayerView`.
  * Never accesses server `GameState`.
  */
-export function estimateViewCombatWinProb(
-  view: PlayerView,
-  attacker: UnitView,
-  defender: UnitView,
-): number {
+export function estimateViewCombatWinProb(view: PlayerView, attacker: UnitView, defender: UnitView): number {
   const aDef = UNIT_TYPES[attacker.type];
   const dDef = UNIT_TYPES[defender.type];
   if (aDef.attack <= 0) return 0;
@@ -215,7 +210,7 @@ export function hasRemoteOverseasTargets(
 
 function isSafeSeaTileForUnit(view: PlayerView, unit: UnitView, idx: number): boolean {
   const t = view.tiles[idx];
-  if (!t || !t.terrain) return false;
+  if (!t?.terrain) return false;
   if (!TERRAINS[t.terrain].isWater) return false;
   const uDef = UNIT_TYPES[unit.type];
   if (uDef.unitClass === "trireme" && t.terrain === "deep_ocean" && !ownsWonder(view, "lighthouse")) {
@@ -240,8 +235,7 @@ export function pathSeaToward(
     (idx) => {
       const t: TileView = view.tiles[idx]!;
       const blocked =
-        (idx !== goalIdx && enemySet.has(idx)) ||
-        (t.terrain !== undefined && !isSafeSeaTileForUnit(view, unit, idx));
+        (idx !== goalIdx && enemySet.has(idx)) || (t.terrain !== undefined && !isSafeSeaTileForUnit(view, unit, idx));
       return {
         terrain: t.terrain,
         extras: t.extras,
@@ -265,8 +259,7 @@ export interface SeaFleet {
 /** Buckets own sea units by cargo role. Every ship lands in exactly one bucket. */
 export function classifySeaFleet(ownUnits: readonly UnitView[]): SeaFleet {
   const sea = ownUnits.filter((u) => isSeaClass(UNIT_TYPES[u.type].unitClass));
-  const hasLandCargo = (u: UnitView): boolean =>
-    UNIT_TYPES[u.type].cargoClasses?.some(isLandClass) ?? false;
+  const hasLandCargo = (u: UnitView): boolean => UNIT_TYPES[u.type].cargoClasses?.some(isLandClass) ?? false;
   const missileSubs = sea.filter((u) => {
     const classes = UNIT_TYPES[u.type].cargoClasses ?? [];
     return (
@@ -326,8 +319,7 @@ export function pickLandingBeach(
           (water.col === best.water.col &&
             (water.row < best.water.row ||
               (water.row === best.water.row &&
-                (land.col < best.land.col ||
-                  (land.col === best.land.col && land.row < best.land.row)))))))
+                (land.col < best.land.col || (land.col === best.land.col && land.row < best.land.row)))))))
     ) {
       best = { water, land: { col: land.col, row: land.row }, score };
     }
@@ -448,10 +440,7 @@ export function planNavalOperations(
       .sort((a, b) => a.targetPlayerId - b.targetPlayerId)[0] ?? null;
   const objective = remoteFront?.objective.coord ?? null;
   const beachShip = fleet.troopTransports[0] ?? fleet.escorts[0] ?? fleet.carriers[0] ?? null;
-  const beach =
-    objective && beachShip
-      ? pickLandingBeach(view, beachShip, objective, enemyUnits, enemyCities)
-      : null;
+  const beach = objective && beachShip ? pickLandingBeach(view, beachShip, objective, enemyUnits, enemyCities) : null;
 
   // 1. Loaded troop transports: unload on the beach, else sail toward it (repeat-wave ferry).
   const unitById = new Map(ownUnits.map((u) => [u.id, u]));
@@ -503,7 +492,6 @@ export function planNavalOperations(
       if (path && path.length > 0) {
         draft.setUnitOrder({ unitId: ship.id, path });
         ordered.add(ship.id);
-        continue;
       }
     }
   }
@@ -535,7 +523,8 @@ export function planNavalOperations(
     });
 
   const enemySetForEmbark = new Set(enemyUnits.map((e) => hexToIndex(e, view.topology)));
-  const pickupObjective = objective ?? (remoteEnemyCities[0] ? { col: remoteEnemyCities[0].col, row: remoteEnemyCities[0].row } : null);
+  const pickupObjective =
+    objective ?? (remoteEnemyCities[0] ? { col: remoteEnemyCities[0].col, row: remoteEnemyCities[0].row } : null);
   const pickupCity = pickupObjective ? pickNavalPickupCity(view, ownCities, pickupObjective) : null;
   const pickupShip = fleet.troopTransports[0];
   const pickupWater = pickupCity && pickupShip ? findAdjacentWater(pickupCity, pickupShip) : null;
@@ -603,7 +592,12 @@ export function planNavalOperations(
     const adjLand = hexNeighbors(ship, view.topology).find((n) => {
       const idx = hexToIndex(n, view.topology);
       const t = view.tiles[idx];
-      return t?.terrain !== undefined && !TERRAINS[t.terrain].isWater && !TERRAINS[t.terrain].isImpassable && !enemySetForEmbark.has(idx);
+      return (
+        t?.terrain !== undefined &&
+        !TERRAINS[t.terrain].isWater &&
+        !TERRAINS[t.terrain].isImpassable &&
+        !enemySetForEmbark.has(idx)
+      );
     });
     if (adjLand) {
       const adjLm = landmasses[hexToIndex(adjLand, view.topology)] ?? 0;
@@ -670,9 +664,7 @@ export function planNavalOperations(
   // 3. Escorts: one-to-one assignments to loaded transports, then loaded carriers, else explore.
   const escortPool = [...fleet.escorts, ...fleet.missileSubs].sort((a, b) => a.id - b.id);
   const assignedEscorts = new Set<number>();
-  const loadedTransports = fleet.troopTransports
-    .filter((t) => t.cargoIds.length > 0)
-    .sort((a, b) => a.id - b.id);
+  const loadedTransports = fleet.troopTransports.filter((t) => t.cargoIds.length > 0).sort((a, b) => a.id - b.id);
   const loadedCarriers = fleet.carriers.filter((c) => c.cargoIds.length > 0);
 
   const orderEscort = (ship: UnitView, escorted: UnitView): void => {
@@ -683,7 +675,10 @@ export function planNavalOperations(
         estimateViewCombatWinProb(view, ship, e) >= 0.5,
     );
     if (adjEnemy) {
-      draft.setUnitOrder({ unitId: ship.id, action: { kind: "attack", target: { col: adjEnemy.col, row: adjEnemy.row } } });
+      draft.setUnitOrder({
+        unitId: ship.id,
+        action: { kind: "attack", target: { col: adjEnemy.col, row: adjEnemy.row } },
+      });
       ordered.add(ship.id);
       return;
     }
@@ -703,9 +698,7 @@ export function planNavalOperations(
     const escort = escortPool
       .filter((e) => !assignedEscorts.has(e.id) && !ordered.has(e.id))
       .sort(
-        (a, b) =>
-          hexDistance(a, transport, view.topology) - hexDistance(b, transport, view.topology) ||
-          a.id - b.id,
+        (a, b) => hexDistance(a, transport, view.topology) - hexDistance(b, transport, view.topology) || a.id - b.id,
       )[0];
     if (!escort) continue;
     assignedEscorts.add(escort.id);
@@ -714,15 +707,11 @@ export function planNavalOperations(
   for (const escort of escortPool) {
     if (assignedEscorts.has(escort.id) || ordered.has(escort.id)) continue;
     const carrierTarget = loadedCarriers.sort(
-      (a, b) =>
-        hexDistance(escort, a, view.topology) - hexDistance(escort, b, view.topology) || a.id - b.id,
+      (a, b) => hexDistance(escort, a, view.topology) - hexDistance(escort, b, view.topology) || a.id - b.id,
     )[0];
     const emptyTransport = fleet.troopTransports
       .filter((t) => t.cargoIds.length === 0)
-      .sort(
-        (a, b) =>
-          hexDistance(escort, a, view.topology) - hexDistance(escort, b, view.topology) || a.id - b.id,
-      )[0];
+      .sort((a, b) => hexDistance(escort, a, view.topology) - hexDistance(escort, b, view.topology) || a.id - b.id)[0];
     const target = carrierTarget ?? emptyTransport;
     if (target) {
       orderEscort(escort, target);
@@ -735,7 +724,10 @@ export function planNavalOperations(
         estimateViewCombatWinProb(view, escort, e) >= 0.5,
     );
     if (adjEnemy) {
-      draft.setUnitOrder({ unitId: escort.id, action: { kind: "attack", target: { col: adjEnemy.col, row: adjEnemy.row } } });
+      draft.setUnitOrder({
+        unitId: escort.id,
+        action: { kind: "attack", target: { col: adjEnemy.col, row: adjEnemy.row } },
+      });
       ordered.add(escort.id);
       continue;
     }
@@ -783,14 +775,10 @@ export function planNavalOperations(
       continue;
     }
 
-    const homedAir = airUnits
-      .filter((u) => u.transportId === null)
-      .sort((a, b) => a.id - b.id)[0];
+    const homedAir = airUnits.filter((u) => u.transportId === null).sort((a, b) => a.id - b.id)[0];
     const homeCity = homedAir
       ? [...ownCities].sort(
-          (a, b) =>
-            hexDistance(a, homedAir, view.topology) - hexDistance(b, homedAir, view.topology) ||
-            a.id - b.id,
+          (a, b) => hexDistance(a, homedAir, view.topology) - hexDistance(b, homedAir, view.topology) || a.id - b.id,
         )[0]
       : null;
     const homeWater = homeCity ? findAdjacentWater(homeCity, carrier) : null;
@@ -809,12 +797,7 @@ export function planNavalOperations(
   return ordered;
 }
 
-function exploreSeaStep(
-  draft: OrderDraft,
-  view: PlayerView,
-  ship: UnitView,
-  enemyUnits: readonly UnitView[],
-): void {
+function exploreSeaStep(draft: OrderDraft, view: PlayerView, ship: UnitView, enemyUnits: readonly UnitView[]): void {
   const enemySet = new Set(enemyUnits.map((e) => hexToIndex(e, view.topology)));
   let bestNeighbor: HexCoord | null = null;
   let bestScore = -1;
@@ -861,7 +844,9 @@ export function planSiegeBombardments(
   );
 
   const enemySet = new Set(enemyUnits.map((e) => hexToIndex(e, view.topology)));
-  const ownCitySet = new Set(view.cities.filter((c) => c.ownerId === view.self.id).map((c) => hexToIndex(c, view.topology)));
+  const ownCitySet = new Set(
+    view.cities.filter((c) => c.ownerId === view.self.id).map((c) => hexToIndex(c, view.topology)),
+  );
   const ownUnitSet = new Set(ownUnits.map((u) => hexToIndex(u, view.topology)));
   const enemyZoc = new Set<number>();
   for (const e of enemyUnits) {
@@ -967,9 +952,7 @@ export function shouldHoldForSiegeSupport(
   if (bombardedTileIndices.has(targetIdx)) return true;
   const nearbySiege = ownUnits.some(
     (u) =>
-      UNIT_TYPES[u.type].bombardRate > 0 &&
-      u.transportId === null &&
-      hexDistance(u, targetEnemy, view.topology) <= 2,
+      UNIT_TYPES[u.type].bombardRate > 0 && u.transportId === null && hexDistance(u, targetEnemy, view.topology) <= 2,
   );
   return nearbySiege && winProb < 0.45;
 }

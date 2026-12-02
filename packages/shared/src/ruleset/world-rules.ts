@@ -85,17 +85,14 @@ export interface SpaceshipEvaluation {
  */
 export function evaluateSpaceship(parts: SpaceshipParts): SpaceshipEvaluation {
   const activeComponents = Math.min(parts.propulsion, parts.fuel);
-  const totalNonStructural =
-    parts.propulsion + parts.fuel + parts.habitation + parts.lifeSupport + parts.solarPanel;
+  const totalNonStructural = parts.propulsion + parts.fuel + parts.habitation + parts.lifeSupport + parts.solarPanel;
   // Each component/module needs structural support; minimum 1 structural per non-structural part (capped at 32)
   const requiredStructurals = Math.max(1, Math.min(SPACESHIP_LIMITS.structurals, totalNonStructural));
 
   const population = parts.habitation * 10000;
-  const supportRate =
-    parts.habitation > 0 ? Math.min(1, parts.lifeSupport / parts.habitation) : 0;
+  const supportRate = parts.habitation > 0 ? Math.min(1, parts.lifeSupport / parts.habitation) : 0;
   const energyNeeded = parts.habitation + parts.lifeSupport;
-  const energyRate =
-    energyNeeded > 0 ? Math.min(1, (parts.solarPanel * 2) / energyNeeded) : 0;
+  const energyRate = energyNeeded > 0 ? Math.min(1, (parts.solarPanel * 2) / energyNeeded) : 0;
 
   const mass =
     parts.structurals * 200 +
@@ -112,13 +109,9 @@ export function evaluateSpaceship(parts: SpaceshipParts): SpaceshipEvaluation {
 
   // Freeciv-faithful travel time: baseline ~15 turns for minimal ship, down to ~5-6 turns with 8 propulsion/fuel pairs
   const thrust = Math.max(1, activeComponents);
-  const travelTurns = canLaunch
-    ? Math.max(3, Math.min(25, Math.round(10 + mass / (thrust * 1800))))
-    : 0;
+  const travelTurns = canLaunch ? Math.max(3, Math.min(25, Math.round(10 + mass / (thrust * 1800)))) : 0;
 
-  const successPct = canLaunch
-    ? Math.max(10, Math.min(100, Math.round(supportRate * energyRate * 100)))
-    : 0;
+  const successPct = canLaunch ? Math.max(10, Math.min(100, Math.round(supportRate * energyRate * 100))) : 0;
 
   return {
     canLaunch,

@@ -1,16 +1,16 @@
 import { describe, expect, test } from "bun:test";
 import {
   buildPlayerView,
+  type CityView,
   createGameState,
   execFoundCity,
-  OrderDraft,
-  setDiplomaticRelation,
-  type CityView,
   type GameEvent,
+  OrderDraft,
   type PlayerView,
+  setDiplomaticRelation,
   type UnitView,
 } from "@metis/engine";
-import { hexDistance, hexNeighbors, hexSpiral, hexToIndex, TERRAINS, UNIT_TYPES } from "@metis/shared";
+import { hexDistance, hexSpiral, hexToIndex, TERRAINS, UNIT_TYPES } from "@metis/shared";
 import { UnitGroupManager, updateWarPlan, type WarPlan } from "../src/index";
 import { computeKnownLandmasses } from "../src/tactics";
 
@@ -51,7 +51,11 @@ function syntheticLegions(base: UnitView, count: number, coords: readonly { col:
   }));
 }
 
-function landHexesAround(view: PlayerView, center: { col: number; row: number }, radius: number): { col: number; row: number }[] {
+function landHexesAround(
+  view: PlayerView,
+  center: { col: number; row: number },
+  radius: number,
+): { col: number; row: number }[] {
   return hexSpiral(center, radius, view.topology)
     .filter((h) => {
       const t = view.tiles[hexToIndex(h, view.topology)];
@@ -104,14 +108,10 @@ describe("Multi-front war orchestration", () => {
     const coords = landHexesAround(view, p1City, 1);
     const attackers = syntheticLegions(ownUnits[0]!, 6, coords.length > 0 ? coords : [p1City]);
 
-    const plan = updateWarPlan(
-      null,
-      augmentedView,
-      landmasses,
-      ownCities,
-      attackers,
-      [neighbor(2, 10, [farCity]), neighbor(3, 6, [nearCity])],
-    );
+    const plan = updateWarPlan(null, augmentedView, landmasses, ownCities, attackers, [
+      neighbor(2, 10, [farCity]),
+      neighbor(3, 6, [nearCity]),
+    ]);
 
     expect(plan).not.toBeNull();
     const offensive = plan!.fronts.filter((f) => f.role === "offensive");
@@ -155,14 +155,10 @@ describe("Multi-front war orchestration", () => {
     const coords = landHexesAround(view, p1City, 1);
     const attackers = syntheticLegions(ownUnits[0]!, 3, coords.length > 0 ? coords : [p1City]);
 
-    const plan = updateWarPlan(
-      null,
-      augmentedView,
-      landmasses,
-      ownCities,
-      attackers,
-      [neighbor(2, 12, [farCity]), neighbor(3, 6, [nearCity])],
-    );
+    const plan = updateWarPlan(null, augmentedView, landmasses, ownCities, attackers, [
+      neighbor(2, 12, [farCity]),
+      neighbor(3, 6, [nearCity]),
+    ]);
 
     expect(plan).not.toBeNull();
     const defensive = plan!.fronts.filter((f) => f.role === "defensive");
@@ -191,7 +187,13 @@ describe("Multi-front war orchestration", () => {
           phase: "active",
           startedTurn: 1,
           rallyCoord: { col: p1City.col, row: p1City.row },
-          objective: { targetCityId: 902, targetPlayerId: 2, coord: { col: (p1City.col + 8) % 28, row: p1City.row }, priority: 10, requiresNaval: false },
+          objective: {
+            targetCityId: 902,
+            targetPlayerId: 2,
+            coord: { col: (p1City.col + 8) % 28, row: p1City.row },
+            priority: 10,
+            requiresNaval: false,
+          },
           requiresNaval: false,
           targetAssaultSize: 3,
         },
@@ -201,7 +203,13 @@ describe("Multi-front war orchestration", () => {
           phase: "active",
           startedTurn: 1,
           rallyCoord: { col: p1City.col, row: p1City.row },
-          objective: { targetCityId: 903, targetPlayerId: 3, coord: { col: (p1City.col + 5) % 28, row: p1City.row }, priority: 9, requiresNaval: false },
+          objective: {
+            targetCityId: 903,
+            targetPlayerId: 3,
+            coord: { col: (p1City.col + 5) % 28, row: p1City.row },
+            priority: 9,
+            requiresNaval: false,
+          },
           requiresNaval: false,
           targetAssaultSize: 2,
         },
@@ -210,18 +218,7 @@ describe("Multi-front war orchestration", () => {
 
     const gm = new UnitGroupManager();
     const draft = new OrderDraft(view.turn);
-    gm.executeMilitaryGroups(
-      draft,
-      view,
-      landmasses,
-      ownCities,
-      cityRoles,
-      attackers,
-      [],
-      [],
-      plan,
-      new Set(),
-    );
+    gm.executeMilitaryGroups(draft, view, landmasses, ownCities, cityRoles, attackers, [], [], plan, new Set());
 
     const assaults = gm.getGroups().filter((g) => g.kind === "assault");
     expect(assaults.length).toBe(2);
@@ -241,12 +238,11 @@ describe("Multi-front war orchestration", () => {
     const p1City = ownCities[0]!;
     const landmasses = computeKnownLandmasses(view);
 
-    const farHexes = landHexesAround(view, p1City, 3).filter(
-      (h) => hexDistance(h, p1City, view.topology) >= 2,
-    );
-    const wounded = syntheticLegions(ownUnits[0]!, 2, farHexes.length > 0 ? farHexes : [p1City]).map(
-      (u) => ({ ...u, hp: 1 }),
-    );
+    const farHexes = landHexesAround(view, p1City, 3).filter((h) => hexDistance(h, p1City, view.topology) >= 2);
+    const wounded = syntheticLegions(ownUnits[0]!, 2, farHexes.length > 0 ? farHexes : [p1City]).map((u) => ({
+      ...u,
+      hp: 1,
+    }));
     const cityRoles = new Map(ownCities.map((c) => [c.id, "core" as const]));
 
     const plan: WarPlan = {
@@ -257,7 +253,13 @@ describe("Multi-front war orchestration", () => {
           phase: "active",
           startedTurn: 1,
           rallyCoord: { col: p1City.col, row: p1City.row },
-          objective: { targetCityId: 902, targetPlayerId: 2, coord: { col: (p1City.col + 8) % 28, row: p1City.row }, priority: 10, requiresNaval: false },
+          objective: {
+            targetCityId: 902,
+            targetPlayerId: 2,
+            coord: { col: (p1City.col + 8) % 28, row: p1City.row },
+            priority: 10,
+            requiresNaval: false,
+          },
           requiresNaval: false,
           targetAssaultSize: 6,
         },
@@ -266,18 +268,7 @@ describe("Multi-front war orchestration", () => {
 
     const gm = new UnitGroupManager();
     const draft = new OrderDraft(view.turn);
-    gm.executeMilitaryGroups(
-      draft,
-      view,
-      landmasses,
-      ownCities,
-      cityRoles,
-      wounded,
-      [],
-      [],
-      plan,
-      new Set(),
-    );
+    gm.executeMilitaryGroups(draft, view, landmasses, ownCities, cityRoles, wounded, [], [], plan, new Set());
 
     const group = gm.getGroups().find((g) => g.kind === "assault")!;
     expect(group.state).toBe("regrouping");

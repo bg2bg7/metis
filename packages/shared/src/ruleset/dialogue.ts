@@ -11,13 +11,7 @@ import { LEADERS, type LeaderId, type LeaderPersonality } from "./nations";
 
 export type AttitudeTier = "furious" | "annoyed" | "cautious" | "pleased" | "friendly";
 
-export const ATTITUDE_TIERS: readonly AttitudeTier[] = [
-  "furious",
-  "annoyed",
-  "cautious",
-  "pleased",
-  "friendly",
-];
+export const ATTITUDE_TIERS: readonly AttitudeTier[] = ["furious", "annoyed", "cautious", "pleased", "friendly"];
 
 export interface AttitudeModifier {
   readonly code: string;
@@ -260,7 +254,8 @@ export const LEADER_DIALOGUE: Record<LeaderId, LeaderDialogueSet> = {
     treaty_rejected: "A poor calculation on your part. We must decline.",
   },
   bismarck: {
-    first_contact: "I am Chancellor Bismarck of Germany. Great questions are decided by iron and blood — and sharp diplomacy.",
+    first_contact:
+      "I am Chancellor Bismarck of Germany. Great questions are decided by iron and blood — and sharp diplomacy.",
     greeting_friendly: "A rare thing in politics: a partner whose word actually holds weight. Welcome.",
     greeting_pleased: "Our interests align nicely. Let us make pragmatic use of this moment.",
     greeting_cautious: "Every treaty lasts only as long as mutual interest endures. State your offer.",
@@ -302,7 +297,8 @@ export const LEADER_DIALOGUE: Record<LeaderId, LeaderDialogueSet> = {
     treaty_rejected: "Pathetic! Take this insult out of my camp!",
   },
   cyrus: {
-    first_contact: "Greetings, traveler! I am Cyrus, King of Kings of Persia. Treat others justly and our roads are yours.",
+    first_contact:
+      "Greetings, traveler! I am Cyrus, King of Kings of Persia. Treat others justly and our roads are yours.",
     greeting_friendly: "Welcome, honored ally! Persia celebrates our enduring brotherhood.",
     greeting_pleased: "May peace and abundance bless your realm. How may Persia assist you?",
     greeting_cautious: "I listen to all envoys fairly. Speak your intentions openly.",
@@ -492,10 +488,7 @@ export function getArchetypeFallbackDialogue(
  * Returns the deterministic diplomatic dialogue line for `leaderId` and `trigger`,
  * falling back to archetype-appropriate phrasing if omitted.
  */
-export function getLeaderDialogue(
-  leaderId: LeaderId | undefined,
-  trigger: DialogueTrigger,
-): string {
+export function getLeaderDialogue(leaderId: LeaderId | undefined, trigger: DialogueTrigger): string {
   if (leaderId) {
     const custom = LEADER_DIALOGUE[leaderId]?.[trigger];
     if (custom) return custom;

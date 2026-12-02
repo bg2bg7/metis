@@ -2,10 +2,10 @@ import { describe, expect, test } from "bun:test";
 import {
   buildPlayerView,
   createGameState,
-  hashGameState,
-  verifyReplayLog,
   type GameConfig,
   type GameState,
+  hashGameState,
+  verifyReplayLog,
 } from "@metis/engine";
 import { hexToIndex } from "@metis/shared";
 import { HeuristicAgent } from "../src/bot-client";
@@ -34,7 +34,11 @@ describe("Milestone 7 — Upgraded HeuristicBot", () => {
     const state = makeTwoPlayerState();
     state.units.clear();
     // Place flat grassland at (6,6), (7,6), (8,6)
-    for (const [col, row] of [[6, 6], [7, 6], [8, 6]] as const) {
+    for (const [col, row] of [
+      [6, 6],
+      [7, 6],
+      [8, 6],
+    ] as const) {
       const t = state.tiles[hexToIndex({ col, row }, state.topology)]!;
       t.terrain = "grassland";
       t.extras.clear();

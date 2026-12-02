@@ -50,8 +50,7 @@ export const archipelagoScript: MapScript = {
       }
     }
 
-    const targetWaterFraction =
-      params.seaLevel === "low" ? 0.62 : params.seaLevel === "high" ? 0.74 : 0.68;
+    const targetWaterFraction = params.seaLevel === "low" ? 0.62 : params.seaLevel === "high" ? 0.74 : 0.68;
     const seaLevel = quantile(elevation, targetWaterFraction);
 
     return {

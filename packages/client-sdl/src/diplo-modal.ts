@@ -3,16 +3,16 @@ import {
   ATTITUDE_TIER_COLORS,
   ATTITUDE_TIER_LABELS,
   attitudeTierToGreetingTrigger,
-  getLeaderDialogue,
+  type CivilopediaRef,
+  type DialogueTrigger,
   GOVERNMENTS,
+  getLeaderDialogue,
   LEADERS,
   NATIONS,
   TRAITS,
-  type CivilopediaRef,
-  type DialogueTrigger,
 } from "@metis/shared";
 import type { Sdl3Context } from "./sdl3";
-import { drawModalFrame, measureText, wrapTextToWidth, type DrawTextFn } from "./ui-theme";
+import { type DrawTextFn, drawModalFrame, measureText, wrapTextToWidth } from "./ui-theme";
 
 export type DiploModalHit =
   | { readonly kind: "close" }
@@ -138,7 +138,17 @@ export class DiploModalRenderer {
     const closeW = 104;
     const closeX = mx + modalW - closeW - 14;
     const closeY = my + 10;
-    this.drawBtn(closeX, closeY, closeW, 28, "Close [Esc]", [110, 42, 46], [220, 120, 125], { kind: "close" }, drawText);
+    this.drawBtn(
+      closeX,
+      closeY,
+      closeW,
+      28,
+      "Close [Esc]",
+      [110, 42, 46],
+      [220, 120, 125],
+      { kind: "close" },
+      drawText,
+    );
 
     const treatyH = 148;
     const bodyY = my + 54;
@@ -162,8 +172,7 @@ export class DiploModalRenderer {
       const rightW = modalW - leftW - 46;
 
       // Resolve active selected foreign player
-      const activeDiplo =
-        contacted.find((d) => d.playerId === selectedPlayerId) ?? contacted[0]!;
+      const activeDiplo = contacted.find((d) => d.playerId === selectedPlayerId) ?? contacted[0]!;
 
       // --- Left Panel: Contacted Nations List ---
       drawText("CONTACTED NATIONS", leftX, bodyY, 255, 220, 120);
@@ -189,17 +198,11 @@ export class DiploModalRenderer {
 
         const titleName = nation
           ? `${nation.name}${leader ? ` — ${leader.name}` : ""}`
-          : pInfo?.name ?? `Player ${d.playerId}`;
-        drawText(
-          `${titleName}${pInfo && !pInfo.alive ? " (Elim)" : ""}`,
-          leftX + 16,
-          rowY + 5,
-          245,
-          245,
-          250,
-          "body",
-          { maxWidth: Math.max(40, leftW - 24), shrinkToFit: true },
-        );
+          : (pInfo?.name ?? `Player ${d.playerId}`);
+        drawText(`${titleName}${pInfo && !pInfo.alive ? " (Elim)" : ""}`, leftX + 16, rowY + 5, 245, 245, 250, "body", {
+          maxWidth: Math.max(40, leftW - 24),
+          shrinkToFit: true,
+        });
 
         const attColor = ATTITUDE_TIER_COLORS[d.attitude.tier];
         const attLabel = `${ATTITUDE_TIER_LABELS[d.attitude.tier]} (${formatSignedScore(d.attitude.score)})`;
@@ -244,7 +247,7 @@ export class DiploModalRenderer {
         ? `${leader.title} ${leader.name} of ${nation?.name ?? pInfo?.name ?? "Unknown"}`
         : nation
           ? `${nation.name} (${pInfo?.name ?? `Player ${activeDiplo.playerId}`})`
-          : pInfo?.name ?? `Player ${activeDiplo.playerId}`;
+          : (pInfo?.name ?? `Player ${activeDiplo.playerId}`);
       // Compact [?] Civilopedia links for Leader / Nation
       let infoBtnX = rightX + rightW - 14;
       if (nation) {
@@ -476,7 +479,7 @@ export class DiploModalRenderer {
         const otherLeader = otherInfo?.leaderId ? LEADERS[otherInfo.leaderId].name : null;
         const otherName = otherNation
           ? `${otherNation}${otherLeader ? ` (${otherLeader})` : ""}`
-          : otherInfo?.name ?? `Player ${otherId}`;
+          : (otherInfo?.name ?? `Player ${otherId}`);
         const clauseSummary = tr.clauses.map(describeClause).join(" + ");
 
         sdl.setDrawColor(isIncoming ? 36 : 28, isIncoming ? 48 : 34, isIncoming ? 66 : 48, 255);
@@ -494,10 +497,40 @@ export class DiploModalRenderer {
         );
 
         if (isIncoming) {
-          this.drawBtn(mx + modalW - 172, ty + 3, 72, 22, "Accept", [40, 95, 58], [120, 225, 150], { kind: "respond", treatyId: tr.id, accept: true }, drawText);
-          this.drawBtn(mx + modalW - 94, ty + 3, 70, 22, "Reject", [108, 42, 46], [225, 120, 125], { kind: "respond", treatyId: tr.id, accept: false }, drawText);
+          this.drawBtn(
+            mx + modalW - 172,
+            ty + 3,
+            72,
+            22,
+            "Accept",
+            [40, 95, 58],
+            [120, 225, 150],
+            { kind: "respond", treatyId: tr.id, accept: true },
+            drawText,
+          );
+          this.drawBtn(
+            mx + modalW - 94,
+            ty + 3,
+            70,
+            22,
+            "Reject",
+            [108, 42, 46],
+            [225, 120, 125],
+            { kind: "respond", treatyId: tr.id, accept: false },
+            drawText,
+          );
         } else {
-          this.drawBtn(mx + modalW - 94, ty + 3, 70, 22, "Cancel", [82, 48, 52], [190, 130, 135], { kind: "respond", treatyId: tr.id, accept: false }, drawText);
+          this.drawBtn(
+            mx + modalW - 94,
+            ty + 3,
+            70,
+            22,
+            "Cancel",
+            [82, 48, 52],
+            [190, 130, 135],
+            { kind: "respond", treatyId: tr.id, accept: false },
+            drawText,
+          );
         }
 
         ty += 32;

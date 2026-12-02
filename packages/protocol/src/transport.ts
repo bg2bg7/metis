@@ -1,4 +1,4 @@
-import { parseServerMessage, type ClientMessage, type ServerMessage } from "./messages";
+import { type ClientMessage, parseServerMessage, type ServerMessage } from "./messages";
 
 export type MessageHandler<T> = (msg: T) => void;
 export type CloseHandler = () => void;
@@ -23,6 +23,34 @@ export interface ServerClientConnection {
   close(): void;
 }
 
+let pendingMemoryMicrotasks = 0;
+
+function scheduleMemoryTask(fn: () => void): void {
+  pendingMemoryMicrotasks++;
+  queueMicrotask(() => {
+    try {
+      fn();
+    } finally {
+      pendingMemoryMicrotasks--;
+    }
+  });
+}
+
+/**
+ * Deterministically drains all queued `MemoryTransportPair` microtask deliveries
+ * without relying on wall-clock `setTimeout` sleeps.
+ */
+export async function flushMemoryTransports(maxRounds = 64): Promise<void> {
+  for (let round = 0; round < maxRounds; round++) {
+    await Promise.resolve();
+    if (pendingMemoryMicrotasks === 0) {
+      // One extra tick to catch any synchronous re-queues triggered by handlers
+      await Promise.resolve();
+      if (pendingMemoryMicrotasks === 0) return;
+    }
+  }
+}
+
 /**
  * Zero-overhead in-memory transport pair for deterministic headless sims & tests.
  * Uses microtask queuing to preserve async message ordering without network jitter.
@@ -40,8 +68,8 @@ export function createMemoryTransportPair(connectionId: string): {
   const client: ClientTransport = {
     send(msg) {
       if (closed) return;
-      queueMicrotask(() => {
-        if (!closed && serverMsgHandler) serverMsgHandler(msg);
+      scheduleMemoryTask(() => {
+        if (serverMsgHandler) serverMsgHandler(msg);
       });
     },
     onMessage(handler) {
@@ -53,7 +81,7 @@ export function createMemoryTransportPair(connectionId: string): {
     close() {
       if (closed) return;
       closed = true;
-      queueMicrotask(() => {
+      scheduleMemoryTask(() => {
         serverCloseHandler?.();
         clientCloseHandler?.();
       });
@@ -64,8 +92,8 @@ export function createMemoryTransportPair(connectionId: string): {
     connectionId,
     send(msg) {
       if (closed) return;
-      queueMicrotask(() => {
-        if (!closed && clientMsgHandler) clientMsgHandler(msg);
+      scheduleMemoryTask(() => {
+        if (clientMsgHandler) clientMsgHandler(msg);
       });
     },
     onMessage(handler) {
@@ -77,7 +105,7 @@ export function createMemoryTransportPair(connectionId: string): {
     close() {
       if (closed) return;
       closed = true;
-      queueMicrotask(() => {
+      scheduleMemoryTask(() => {
         clientCloseHandler?.();
         serverCloseHandler?.();
       });

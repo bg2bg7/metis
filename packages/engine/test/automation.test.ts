@@ -1,16 +1,16 @@
 import { describe, expect, test } from "bun:test";
+import { hexNeighbors, hexToIndex } from "@metis/shared";
 import {
   buildPlayerView,
   createEmptyTurnOrders,
   createGameState,
+  type GameConfig,
   hashGameState,
   parseTurnOrders,
   previewTurnOrders,
   resolveTurn,
-  type GameConfig,
   type TurnOrders,
 } from "../src";
-import { hexNeighbors, hexToIndex } from "@metis/shared";
 
 const BASE_CONFIG: GameConfig = {
   seed: 101,
@@ -104,7 +104,9 @@ describe("Milestone 6 — Deterministic Unit Automation (Auto-Explore & Auto-Wor
     ]);
     const unit = [...state.units.values()].find((u) => u.ownerId === 1 && u.type !== "settlers")!;
     const neighbor = hexNeighbors(unit, state.topology).find(
-      (n) => state.tiles[hexToIndex(n, state.topology)]!.terrain !== "ocean" && state.tiles[hexToIndex(n, state.topology)]!.terrain !== "deep_ocean",
+      (n) =>
+        state.tiles[hexToIndex(n, state.topology)]!.terrain !== "ocean" &&
+        state.tiles[hexToIndex(n, state.topology)]!.terrain !== "deep_ocean",
     )!;
 
     // Place a hostile P2 unit adjacent to P1's unit

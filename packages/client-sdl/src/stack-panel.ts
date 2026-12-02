@@ -122,16 +122,10 @@ export class StackPanelRenderer {
       const moves = (u.movesLeft / SINGLE_MOVE).toFixed(1);
       const badgeStr = badges.length > 0 ? ` [${badges.join(",")}]` : "";
       const label = `${def.name} ${u.hp}/${def.hitpoints} M:${moves}${badgeStr}`;
-      drawText(
-        label,
-        x + 14,
-        ry,
-        isOwned ? 238 : 210,
-        isOwned ? 242 : 175,
-        isOwned ? 252 : 175,
-        "small",
-        { maxWidth: w - 22, centerHeight: ROW_H - 2 },
-      );
+      drawText(label, x + 14, ry, isOwned ? 238 : 210, isOwned ? 242 : 175, isOwned ? 252 : 175, "small", {
+        maxWidth: w - 22,
+        centerHeight: ROW_H - 2,
+      });
 
       if (isOwned) {
         this.hitBoxes.push({

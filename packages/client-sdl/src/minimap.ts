@@ -1,18 +1,18 @@
 import type { PlayerView } from "@metis/engine";
 import {
   axialToOffset,
+  type HexCoord,
   hexToIndex,
   hexWorldCenterAxial,
   isInsideHexWorld,
+  type MapTopology,
   NATIONS,
   offsetToAxial,
-  wrapCoord,
-  type HexCoord,
-  type MapTopology,
   type TerrainId,
+  wrapCoord,
 } from "@metis/shared";
 import type { DrawTextFn } from "./city-modal";
-import { HEX_COL_STEP, HEX_ROW_STEP, worldToHex, type Camera } from "./hex-projection";
+import { type Camera, HEX_COL_STEP, HEX_ROW_STEP, worldToHex } from "./hex-projection";
 import type { Sdl3Context } from "./sdl3";
 
 export const MINIMAP_W = 224;
@@ -321,12 +321,7 @@ export class MinimapRenderer {
   hitTest(x: number, y: number, topology: MapTopology): MinimapHit | null {
     const r = this.lastRect;
     if (!r) return null;
-    if (
-      x >= r.hideBtnX &&
-      x <= r.hideBtnX + r.hideBtnW &&
-      y >= r.hideBtnY &&
-      y <= r.hideBtnY + r.hideBtnH
-    ) {
+    if (x >= r.hideBtnX && x <= r.hideBtnX + r.hideBtnW && y >= r.hideBtnY && y <= r.hideBtnY + r.hideBtnH) {
       return { kind: "hide" };
     }
     if (

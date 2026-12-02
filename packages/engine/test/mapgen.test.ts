@@ -1,5 +1,12 @@
 import { describe, expect, it } from "bun:test";
-import { analyzeMap, createGameState, exportMapPpm, hashGameState, renderMapAscii, type GameConfig } from "@metis/engine";
+import {
+  analyzeMap,
+  createGameState,
+  exportMapPpm,
+  type GameConfig,
+  hashGameState,
+  renderMapAscii,
+} from "@metis/engine";
 import {
   hexDistance,
   hexNeighbors,
@@ -8,8 +15,8 @@ import {
   MAP_SCRIPT_IDS,
   MAP_SIZE_PRESETS,
   RESOURCES,
-  TERRAINS,
   type ResourceId,
+  TERRAINS,
 } from "@metis/shared";
 
 const PLAYERS_4 = [
@@ -76,10 +83,7 @@ describe("Milestone 9 — Modern 4-Stage Mapgen (Pangaea & Lakes)", () => {
   });
 
   it("Lakes generates wall-to-wall land with freshwater lakes and no outer ocean ring", () => {
-    const lowState = createGameState(
-      makeConfig({ seed: 77, mapGen: { script: "lakes", seaLevel: "low" } }),
-      PLAYERS_4,
-    );
+    const lowState = createGameState(makeConfig({ seed: 77, mapGen: { script: "lakes", seaLevel: "low" } }), PLAYERS_4);
     const highState = createGameState(
       makeConfig({ seed: 77, mapGen: { script: "lakes", seaLevel: "high" } }),
       PLAYERS_4,

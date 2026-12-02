@@ -12,25 +12,11 @@
  * Spy escape chance, and veteran promotion.
  */
 
-import {
-  BUILDINGS,
-  hexDistance,
-  hexToIndex,
-  UNIT_TYPES,
-  type BuildingId,
-  type TechId,
-} from "@metis/shared";
+import { BUILDINGS, type BuildingId, hexDistance, hexToIndex, type TechId, UNIT_TYPES } from "@metis/shared";
 import { recomputeBorders } from "./borders";
 import { assignCityWorkers, evaluateCity } from "./city";
 import { cancelTradeRoutesBetween, mutateDirectedDiploMemory, setDiplomaticRelation } from "./diplomacy";
-import type {
-  CityState,
-  DiplomatActionKind,
-  GameEvent,
-  GameState,
-  InvestigatedCityReport,
-  UnitState,
-} from "./state";
+import type { CityState, DiplomatActionKind, GameEvent, GameState, InvestigatedCityReport, UnitState } from "./state";
 import { recomputePlayerVision } from "./visibility";
 
 function findCapitalDist(state: GameState, city: CityState): number {
@@ -131,11 +117,7 @@ function resolveDiplomaticDefense(
 /**
  * Handles Spy survival & escape to nearest owned city (or consumption for Diplomats).
  */
-function handlePostMissionEscape(
-  state: GameState,
-  actor: UnitState,
-  baseEscapeChance: number,
-): boolean {
+function handlePostMissionEscape(state: GameState, actor: UnitState, baseEscapeChance: number): boolean {
   const isSpy = Boolean(UNIT_TYPES[actor.type].isSpy);
   if (!isSpy) {
     state.units.delete(actor.id);
@@ -424,9 +406,7 @@ export function executeDiplomatAction(
   }
 
   if (action === "sabotage_building") {
-    const destructible = ([...city.buildings] as BuildingId[])
-      .filter((bId) => BUILDINGS[bId].sabotage > 0)
-      .sort();
+    const destructible = ([...city.buildings] as BuildingId[]).filter((bId) => BUILDINGS[bId].sabotage > 0).sort();
     if (destructible.length === 0) {
       return { ok: false, reason: "No sabotageable buildings in city" };
     }

@@ -1,15 +1,26 @@
+import { dlopen, FFIType } from "bun:ffi";
 import { describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { dlopen, FFIType } from "bun:ffi";
 import { parseReplayLog, verifyReplayLog } from "@metis/engine";
 import { BARBARIAN_PLAYER_ID, DEFAULT_MAPGEN_PARAMS } from "@metis/shared";
 import { HexemplioAtlas } from "../src/atlas";
 import { Camera } from "../src/hex-projection";
 import { LobbyController } from "../src/lobby-screen";
 import { ClientRenderer } from "../src/renderer";
-import { Sdl3Context, SDLK_D, SDLK_F9, SDLK_LEFT, SDLK_O, SDLK_Q, SDLK_SPACE, SDLK_TAB, SDLK_UP, SDLK_W } from "../src/sdl3";
+import {
+  SDLK_D,
+  SDLK_F9,
+  SDLK_LEFT,
+  SDLK_O,
+  SDLK_Q,
+  SDLK_SPACE,
+  SDLK_TAB,
+  SDLK_UP,
+  SDLK_W,
+  Sdl3Context,
+} from "../src/sdl3";
 import { formatSpectatorImportantEvent, TournamentController } from "../src/tournament-mode";
 
 function createHeadlessSdl(): Sdl3Context {
@@ -260,7 +271,10 @@ describe("AI Tournament Mode", () => {
         mapGen: DEFAULT_MAPGEN_PARAMS,
         maxTurns: 40,
         barbarians: false,
-        slots: [{ nationId: "rome", leaderId: "julius_caesar" }, { nationId: "greece", leaderId: "alexander" }],
+        slots: [
+          { nationId: "rome", leaderId: "julius_caesar" },
+          { nationId: "greece", leaderId: "alexander" },
+        ],
       });
 
       expect(t.eventFeedExpanded).toBe(true);

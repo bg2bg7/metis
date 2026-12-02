@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { GameEvent, PlayerView } from "@metis/engine";
-import { createMemoryTransportPair } from "@metis/protocol";
+import { createMemoryTransportPair, flushMemoryTransports } from "@metis/protocol";
 import { GameRoom } from "@metis/server";
 import { DEFAULT_MAPGEN_PARAMS, hexNeighbors, hexToIndex } from "@metis/shared";
 import { DEFAULT_CLIENT_OPTIONS, loadClientConfig, saveClientConfig } from "../src/client-config";
@@ -12,10 +12,8 @@ import { buildMovementTrails } from "../src/movement-trails";
 import { TournamentController } from "../src/tournament-mode";
 import { selectInitialResearch } from "./test-helpers";
 
-async function flushMicrotasks(rounds = 8): Promise<void> {
-  for (let i = 0; i < rounds; i++) {
-    await new Promise((r) => setTimeout(r, 1));
-  }
+async function flushMicrotasks(): Promise<void> {
+  await flushMemoryTransports();
 }
 
 function makeMinimalView(
@@ -108,12 +106,7 @@ function makeMinimalView(
 
 describe("Trailing movement icons", () => {
   test("buildMovementTrails stitches multi-step moves and filters dead/fogged units", () => {
-    const visible = new Set<number>([
-      1 * 6 + 1,
-      1 * 6 + 2,
-      1 * 6 + 3,
-      2 * 6 + 4,
-    ]);
+    const visible = new Set<number>([1 * 6 + 1, 1 * 6 + 2, 1 * 6 + 3, 2 * 6 + 4]);
     const view = makeMinimalView(6, 4, visible, [
       {
         id: 10,
@@ -214,8 +207,9 @@ describe("Trailing movement icons", () => {
     expect(p1.options.showMovementTrails).toBe(true);
 
     const view1 = p1.view!;
-    const movable = view1.units.find((u) => u.ownerId === view1.self.id && u.type === "explorer")
-      ?? view1.units.find((u) => u.ownerId === view1.self.id)!;
+    const movable =
+      view1.units.find((u) => u.ownerId === view1.self.id && u.type === "explorer") ??
+      view1.units.find((u) => u.ownerId === view1.self.id)!;
     const origin = { col: movable.col, row: movable.row };
     const neighbor = hexNeighbors(origin, view1.topology).find((n) => {
       const tile = view1.tiles[hexToIndex(n, view1.topology)];

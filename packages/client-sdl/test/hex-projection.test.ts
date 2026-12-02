@@ -97,7 +97,13 @@ describe("flat-top Hexemplio iso-hex projection & camera", () => {
     expect(disp.row).toBe(center.row);
     const roundTrip = minimapDisplayToWorldHex(disp, TOPO, center);
     expect(roundTrip).toEqual(center);
-    const hitMid = minimapPixelToHex(rect.mapX + rect.mapW * 0.5, rect.mapY + ((center.row + 0.5) / TOPO.height) * rect.mapH, rect, TOPO, center);
+    const hitMid = minimapPixelToHex(
+      rect.mapX + rect.mapW * 0.5,
+      rect.mapY + ((center.row + 0.5) / TOPO.height) * rect.mapH,
+      rect,
+      TOPO,
+      center,
+    );
     expect(hitMid?.col).toBe(center.col);
 
     // 2. 6-way Eisenstein hexWrap recentering

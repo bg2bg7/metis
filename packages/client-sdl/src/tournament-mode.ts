@@ -7,16 +7,16 @@ import {
   BUILDINGS,
   GOVERNMENTS,
   LEADERS,
-  NATIONS,
   type LeaderId,
   type MapGenParams,
+  NATIONS,
   type NationId,
 } from "@metis/shared";
 import type { DrawTextFn } from "./city-modal";
-import { buildMovementTrails, type UnitMovementTrail } from "./movement-trails";
 import type { EventFeedRenderer, EventLogEntry } from "./event-feed";
 import type { Camera } from "./hex-projection";
 import { getMinimapRect, minimapPixelToHex } from "./minimap";
+import { buildMovementTrails, type UnitMovementTrail } from "./movement-trails";
 import { defaultSaveDir } from "./platform";
 import {
   SDLK_A,
@@ -42,11 +42,7 @@ import {
   type SdlEvent,
 } from "./sdl3";
 import { SpectatorDeltaTracker } from "./spectator-deltas";
-import {
-  SpectatorInspectorState,
-  type SpectatorInspectorRenderer,
-  type SpectatorTab,
-} from "./spectator-inspector";
+import { type SpectatorInspectorRenderer, SpectatorInspectorState, type SpectatorTab } from "./spectator-inspector";
 import type { TournamentStandingsRenderer } from "./tournament-standings";
 import { UI_THEME } from "./ui-theme";
 
@@ -278,11 +274,7 @@ export class TournamentController {
   private readyResolve: () => void = () => {};
   private cancelReadyTimer: () => void = () => {};
 
-  private constructor(
-    config: TournamentConfig,
-    room: GameRoom,
-    slotCount: number,
-  ) {
+  private constructor(config: TournamentConfig, room: GameRoom, slotCount: number) {
     this.config = config;
     this.room = room;
     this.saveDir = config.saveDir ?? defaultSaveDir();
@@ -548,8 +540,7 @@ export class TournamentController {
   /** Asynchronous frame tick — advances at most 1 turn per interval to keep SDL3 60fps responsive. */
   tick(nowMs = Date.now()): boolean {
     if (!this.playing || this.stepInFlight || this.getCurrentView().gameOver) return false;
-    const intervalMs =
-      this.speed === 0 ? 16 : this.speed === 4 ? 120 : this.speed === 2 ? 350 : 800;
+    const intervalMs = this.speed === 0 ? 16 : this.speed === 4 ? 120 : this.speed === 2 ? 350 : 800;
     if (nowMs - this.lastStepAtMs >= intervalMs) {
       this.lastStepAtMs = nowMs;
       void this.stepTurn();
@@ -559,10 +550,7 @@ export class TournamentController {
   }
 
   saveReplay(dir = this.saveDir): string {
-    const path = this.room.saveReplayToDisk(
-      `tournament-${this.config.seed}-t${this.getCurrentView().turn}`,
-      dir,
-    );
+    const path = this.room.saveReplayToDisk(`tournament-${this.config.seed}-t${this.getCurrentView().turn}`, dir);
     if (!path) throw new Error("Replay recorder unavailable: the tournament has not resolved a turn");
     this.statusMessage = `Saved replay: ${path}`;
     return path;
@@ -833,12 +821,7 @@ export class TournamentHudRenderer {
     this.hitBoxes.push({ x, y, w, h, hit });
   }
 
-  render(
-    tournament: TournamentController,
-    viewportW: number,
-    viewportH: number,
-    drawText: DrawTextFn,
-  ): void {
+  render(tournament: TournamentController, viewportW: number, viewportH: number, drawText: DrawTextFn): void {
     this.hitBoxes = [];
     const sdl = this.sdl;
     const view = tournament.getCurrentView();
@@ -866,23 +849,67 @@ export class TournamentHudRenderer {
           : "[OMNISCIENT — FULL MAP]"
         : `[FOG POV: ${povName ?? `Civ ${tournament.pov}`}]`;
 
-    drawText(
-      `AI TOURNAMENT | Turn ${view.turn}/${view.maxTurns} | ${povBadge}`,
-      14,
-      11,
-      250,
-      230,
-      150,
-      "body",
-      { maxWidth: Math.max(120, viewportW - 600), shrinkToFit: true },
-    );
+    drawText(`AI TOURNAMENT | Turn ${view.turn}/${view.maxTurns} | ${povBadge}`, 14, 11, 250, 230, 150, "body", {
+      maxWidth: Math.max(120, viewportW - 600),
+      shrinkToFit: true,
+    });
 
     const rightStart = viewportW - 586;
-    this.drawBtn(rightStart, 7, 102, 28, "Inspect [I]", [52, 74, 118], [148, 192, 250], { kind: "open_inspector", tab: "overview" }, drawText);
-    this.drawBtn(rightStart + 108, 7, 86, 28, "Units [F3]", [44, 62, 92], [125, 168, 232], { kind: "open_inspector", tab: "units" }, drawText);
-    this.drawBtn(rightStart + 200, 7, 88, 28, "Diplo [F4]", [64, 48, 96], [176, 138, 240], { kind: "open_inspector", tab: "diplomacy" }, drawText);
-    this.drawBtn(rightStart + 294, 7, 94, 28, "Graphs [F9]", [42, 64, 104], [125, 175, 245], { kind: "toggle_graphs" }, drawText);
-    this.drawBtn(rightStart + 394, 7, 96, 28, "Save Replay", [38, 68, 56], [110, 195, 150], { kind: "save_replay" }, drawText);
+    this.drawBtn(
+      rightStart,
+      7,
+      102,
+      28,
+      "Inspect [I]",
+      [52, 74, 118],
+      [148, 192, 250],
+      { kind: "open_inspector", tab: "overview" },
+      drawText,
+    );
+    this.drawBtn(
+      rightStart + 108,
+      7,
+      86,
+      28,
+      "Units [F3]",
+      [44, 62, 92],
+      [125, 168, 232],
+      { kind: "open_inspector", tab: "units" },
+      drawText,
+    );
+    this.drawBtn(
+      rightStart + 200,
+      7,
+      88,
+      28,
+      "Diplo [F4]",
+      [64, 48, 96],
+      [176, 138, 240],
+      { kind: "open_inspector", tab: "diplomacy" },
+      drawText,
+    );
+    this.drawBtn(
+      rightStart + 294,
+      7,
+      94,
+      28,
+      "Graphs [F9]",
+      [42, 64, 104],
+      [125, 175, 245],
+      { kind: "toggle_graphs" },
+      drawText,
+    );
+    this.drawBtn(
+      rightStart + 394,
+      7,
+      96,
+      28,
+      "Save Replay",
+      [38, 68, 56],
+      [110, 195, 150],
+      { kind: "save_replay" },
+      drawText,
+    );
     this.drawBtn(rightStart + 496, 7, 82, 28, "Menu [Esc]", [82, 42, 48], [195, 120, 128], { kind: "exit" }, drawText);
 
     // Bottom bar
@@ -967,15 +994,17 @@ export class TournamentHudRenderer {
       const shortName = isBarb ? "Barbarians" : p?.nationId ? NATIONS[p.nationId].name : (p?.name ?? `Civ ${pid}`);
       const label = alive ? shortName : `${shortName} (X)`;
       const bg: [number, number, number] = active
-        ? [Math.min(255, Math.floor(natColor[0] * 0.55)), Math.min(255, Math.floor(natColor[1] * 0.55)), Math.min(255, Math.floor(natColor[2] * 0.55))]
+        ? [
+            Math.min(255, Math.floor(natColor[0] * 0.55)),
+            Math.min(255, Math.floor(natColor[1] * 0.55)),
+            Math.min(255, Math.floor(natColor[2] * 0.55)),
+          ]
         : isBarb
           ? [52, 24, 28]
           : alive
             ? [28, 36, 54]
             : [36, 26, 30];
-      const border: [number, number, number] = active
-        ? [255, 232, 145]
-        : [natColor[0], natColor[1], natColor[2]];
+      const border: [number, number, number] = active ? [255, 232, 145] : [natColor[0], natColor[1], natColor[2]];
       this.drawBtn(px, r2y, Math.max(72, maxChipW), 26, label, bg, border, { kind: "set_pov", pov: pid }, drawText);
       px += Math.max(72, maxChipW) + 6;
     }
@@ -1006,9 +1035,39 @@ export class TournamentHudRenderer {
         "body",
         { maxWidth: bw - 32, align: "center" },
       );
-      this.drawBtn(bx + 40, btop + 74, 130, 26, "View Graphs [F9]", [42, 68, 114], [130, 180, 245], { kind: "toggle_graphs" }, drawText);
-      this.drawBtn(bx + 195, btop + 74, 130, 26, "Save Replay", [38, 86, 62], [115, 220, 155], { kind: "save_replay" }, drawText);
-      this.drawBtn(bx + 350, btop + 74, 130, 26, "Main Menu", [86, 42, 48], [200, 125, 132], { kind: "exit" }, drawText);
+      this.drawBtn(
+        bx + 40,
+        btop + 74,
+        130,
+        26,
+        "View Graphs [F9]",
+        [42, 68, 114],
+        [130, 180, 245],
+        { kind: "toggle_graphs" },
+        drawText,
+      );
+      this.drawBtn(
+        bx + 195,
+        btop + 74,
+        130,
+        26,
+        "Save Replay",
+        [38, 86, 62],
+        [115, 220, 155],
+        { kind: "save_replay" },
+        drawText,
+      );
+      this.drawBtn(
+        bx + 350,
+        btop + 74,
+        130,
+        26,
+        "Main Menu",
+        [86, 42, 48],
+        [200, 125, 132],
+        { kind: "exit" },
+        drawText,
+      );
     }
   }
 }

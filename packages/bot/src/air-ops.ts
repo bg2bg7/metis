@@ -1,5 +1,6 @@
-import { findHexPath, type CityView, type PlayerView, type UnitView } from "@metis/engine";
+import { type CityView, findHexPath, type PlayerView, type UnitView } from "@metis/engine";
 import {
+  type HexCoord,
   hexDistance,
   hexNeighbors,
   hexToIndex,
@@ -7,7 +8,6 @@ import {
   isSeaClass,
   TERRAINS,
   UNIT_TYPES,
-  type HexCoord,
 } from "@metis/shared";
 import { estimateViewCombatWinProb, selectViewBestDefender, slicePathByMoveBudget } from "./tactics";
 
@@ -64,18 +64,10 @@ export function findAirBase(
   const reach = def.moveRate * Math.max(1, fuelOf(unit));
   const airClass = def.unitClass;
   const carrier = ownUnits
-    .filter(
-      (u) =>
-        isCarrier(view, u) &&
-        (UNIT_TYPES[u.type].cargoClasses?.includes(airClass) ?? false),
-    )
-    .sort(
-      (a, b) =>
-        hexDistance(unit, a, view.topology) - hexDistance(unit, b, view.topology) || a.id - b.id,
-    )[0];
+    .filter((u) => isCarrier(view, u) && (UNIT_TYPES[u.type].cargoClasses?.includes(airClass) ?? false))
+    .sort((a, b) => hexDistance(unit, a, view.topology) - hexDistance(unit, b, view.topology) || a.id - b.id)[0];
   const city = [...ownCities].sort(
-    (a, b) =>
-      hexDistance(unit, a, view.topology) - hexDistance(unit, b, view.topology) || a.id - b.id,
+    (a, b) => hexDistance(unit, a, view.topology) - hexDistance(unit, b, view.topology) || a.id - b.id,
   )[0];
 
   const carrierDist = carrier ? hexDistance(unit, carrier, view.topology) : Infinity;
@@ -181,12 +173,8 @@ export function selectAirMission(
 
   // 2. Enemy stack/city at the war objective.
   if (!target && objective) {
-    const objectiveUnits = enemyUnits.filter(
-      (e) => e.col === objective.col && e.row === objective.row,
-    );
-    const objectiveCity = enemyCities.find(
-      (c) => c.col === objective.col && c.row === objective.row,
-    );
+    const objectiveUnits = enemyUnits.filter((e) => e.col === objective.col && e.row === objective.row);
+    const objectiveCity = enemyCities.find((c) => c.col === objective.col && c.row === objective.row);
     if (objectiveUnits.length >= 2 || objectiveCity) {
       target = objectiveCity ?? objectiveUnits[0]!;
       targetCoord = objective;
@@ -229,13 +217,10 @@ export function selectAirMission(
   // Path to an adjacent tile so the strike can follow the move.
   let path: HexCoord[] = [];
   if (targetDist > 1) {
-    const approaches = hexNeighbors(targetCoord, view.topology)
-      .sort(
-        (a, b) =>
-          hexDistance(unit, a, view.topology) - hexDistance(unit, b, view.topology) ||
-          a.col - b.col ||
-          a.row - b.row,
-      );
+    const approaches = hexNeighbors(targetCoord, view.topology).sort(
+      (a, b) =>
+        hexDistance(unit, a, view.topology) - hexDistance(unit, b, view.topology) || a.col - b.col || a.row - b.row,
+    );
     let best: { steps: HexCoord[]; movesLeftAfter: number } | null = null;
     for (const adj of approaches) {
       const t = view.tiles[hexToIndex(adj, view.topology)];
@@ -250,11 +235,8 @@ export function selectAirMission(
 
   const isBomber = def.bombardRate > 0 && !isMissile;
   if (isBomber) {
-    const isEnemyCity = enemyCities.some(
-      (c) => c.col === targetCoord!.col && c.row === targetCoord!.row,
-    );
-    const kind: "attack" | "bombard" =
-      enemyOnTile(targetCoord) >= 2 || isEnemyCity ? "bombard" : "attack";
+    const isEnemyCity = enemyCities.some((c) => c.col === targetCoord!.col && c.row === targetCoord!.row);
+    const kind: "attack" | "bombard" = enemyOnTile(targetCoord) >= 2 || isEnemyCity ? "bombard" : "attack";
     return { kind, target: targetCoord, path };
   }
 
@@ -265,7 +247,8 @@ export function selectAirMission(
   // Fighters prefer adjacent enemy air, else the best defender at favourable odds.
   const defender =
     selectViewBestDefender(view, targetCoord, unit, enemyUnits) ??
-    (enemyUnits.find((e) => e.col === targetCoord!.col && e.row === targetCoord!.row) ?? null);
+    enemyUnits.find((e) => e.col === targetCoord!.col && e.row === targetCoord!.row) ??
+    null;
   if (defender && estimateViewCombatWinProb(view, unit, defender) < 0.45) {
     return { kind: "hold", target: null, path: [] };
   }

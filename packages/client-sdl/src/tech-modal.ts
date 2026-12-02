@@ -1,17 +1,17 @@
 import type { PlayerView } from "@metis/engine";
 import {
   BUILDINGS,
+  type CivilopediaRef,
   canResearchTech,
+  GOVERNMENTS,
   getDirectTechPrereqs,
   getMissingPrereqChain,
   getTechBulbCost,
   getTechDepth,
   getTechUnlocks,
-  GOVERNMENTS,
   TECHS,
-  UNIT_TYPES,
-  type CivilopediaRef,
   type TechId,
+  UNIT_TYPES,
 } from "@metis/shared";
 import type { DrawTextFn } from "./city-modal";
 import type { ClientController } from "./client-state";
@@ -100,7 +100,11 @@ export class TechModalRenderer {
     const goalChain = goalTech ? new Set<TechId>(getMissingPrereqChain(goalTech, known)) : new Set<TechId>();
 
     // Full-screen frame: the tech screen owns the whole viewport, no subwindow chrome
-    const { modalW, modalH, headerBottomY: headerH } = drawModalFrame(
+    const {
+      modalW,
+      modalH,
+      headerBottomY: headerH,
+    } = drawModalFrame(
       sdl,
       viewportW,
       viewportH,
@@ -401,7 +405,8 @@ export class TechModalRenderer {
       if (!isKnown) {
         const bulbs = isActive ? view.self.researchBulbs : 0;
         const remaining = Math.max(0, cost - bulbs);
-        const turns = view.self.sciencePerTurn > 0 ? `${Math.ceil(remaining / view.self.sciencePerTurn)} turns` : "-- turns";
+        const turns =
+          view.self.sciencePerTurn > 0 ? `${Math.ceil(remaining / view.self.sciencePerTurn)} turns` : "-- turns";
         drawText(`Cost: ${bulbs}/${cost} bulbs  (${turns})`, px + 14, y, 220, 230, 245, "small", { maxWidth: innerW });
         y += 20;
 
@@ -489,9 +494,7 @@ export class TechModalRenderer {
       y += 8;
       if (!isKnown && y + 18 <= py + ph - 98) {
         const chainLen = getMissingPrereqChain(techId, known).length;
-        const hint = isAvail
-          ? "Click node to research immediately"
-          : `Click node to set Goal (${chainLen} techs)`;
+        const hint = isAvail ? "Click node to research immediately" : `Click node to set Goal (${chainLen} techs)`;
         drawText(hint, px + 14, y, 145, 210, 245, "small", { maxWidth: innerW });
       }
     }

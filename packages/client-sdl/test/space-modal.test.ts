@@ -1,8 +1,8 @@
+import { dlopen, FFIType } from "bun:ffi";
 import { describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
-import { dlopen, FFIType } from "bun:ffi";
 import { addSpaceshipPart, buildPlayerView } from "@metis/engine";
-import { createMemoryTransportPair } from "@metis/protocol";
+import { createMemoryTransportPair, flushMemoryTransports } from "@metis/protocol";
 import { GameRoom } from "@metis/server";
 import { HexemplioAtlas } from "../src/atlas";
 import { ClientController } from "../src/client-state";
@@ -48,7 +48,7 @@ describe("Milestone 5 SDL3 UI — Space & Victory Modal, Hut Sprite & Game Over 
     const ctrl2 = new ClientController("Rival", p2Pair.client);
     ctrl1.connect();
     ctrl2.connect();
-    await new Promise((r) => setTimeout(r, 20));
+    await flushMemoryTransports();
     expect(ctrl1.view).not.toBeNull();
 
     // Assemble a launchable spaceship on P1 and refresh view

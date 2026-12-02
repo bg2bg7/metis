@@ -116,3 +116,82 @@ The binaries are **unsigned**. Windows SmartScreen shows *"Windows protected you
 - **Measurement** — strict `bun run sim --benchmark --gate` (win rate, score ratio) and `--benchmark-leaders --gate` (leader score spread) gates, both with `--max-ms-per-turn` CPU budgets.
 
 **Acceptance:** enforced by the benchmark gates above — `StrategicAgent` beats `HeuristicBot` on fixed seeds, leader personalities diverge measurably, per-turn CPU stays within budget, and no fog-of-war leaks.
+
+---
+
+## v0.3-alpha — Hardening, Tooling & CI `[PLANNED]`
+
+**Goal:** close security/validation exploits, eliminate test flakiness, and establish automated CI/linting guardrails before major refactors.
+
+- **Protocol & order validation** — validate treaty clause participant ownership and finite/integer gold amounts in `orders.ts`, `actions.ts`, and `diplomacy.ts` (closing cross-player drain and `NaN` gold exploits); validate `research`, `researchGoal`, `revolution` (rejecting `"anarchy"` and unknown IDs), and diplomat target IDs; cap array lengths on incoming `TurnOrders`; validate `ServerMessage` payloads in `protocol/src/messages.ts`.
+- **Server HTTP & lobby hardening** — authenticate or restrict `POST /save`, `POST /load`, and `GET /replay` in `ws-server.ts` (preventing mid-game fog-of-war leaks and unauthorized state overwrites) and enforce body-size limits; fix duplicate `hello` ghost slots and add `maxPlayers` enforcement in `room.ts`.
+- **Linting, formatting & version hygiene** — add Biome (`lint`/`format` scripts) and pin `@types/bun` in root `package.json`; unify `METIS_VERSION`, workspace `package.json` versions, and Windows PE version in `build-release.ts` to a single source of truth; deduplicate SDL3 version pins between `build-release.ts` and `build-sdl-linux.sh` and run `--selftest` before publishing archives to `dist/release/`.
+- **CI/CD & test reliability** — add GitHub Actions CI running `typecheck`, `test`, and `--selftest`; replace `setTimeout` sleeps across tests with a deterministic `MemoryTransportPair` flush helper; separate heavy perf/sim tests from fast unit tests (removing wall-clock `< 8000ms` flake in `compliance-audit.test.ts`); fix `render-artifacts.test.ts` to use `platform.ts` and the bundled font.
+- **Protocol tests, fuzzing & compliance audit** — add dedicated `packages/protocol/test/` unit and fuzz tests (`parseClientMessage`, `parseTurnOrders`, `deserializeGameState`, and WeGo player-order permutation invariance); extend `compliance-audit.test.ts` to enforce zero `GameState` in `packages/bot/src` (except `sim-runner.ts`), full serialized-field `hashGameState()` sensitivity, and exhaustive `GameEvent` visibility coverage.
+
+**Acceptance:** zero security/validation fuzz crashes, green GitHub Actions CI + Biome check, zero `setTimeout` transport waits in tests, and `bun run typecheck && bun test` passes cleanly.
+
+---
+
+## v0.4-alpha — Engine Performance, Migrations & Modularity `[PLANNED]`
+
+**Goal:** remove quadratic/cubic simulation bottlenecks, add forward-compatible save/replay migrations, and break up monolithic engine modules.
+
+- **Simulation hot-path fixes** — eliminate O(C²×U) unit/city scanning and duplicate `evaluateCity` calls in `city.ts` via per-turn tile indices; replace O(P²×W×H) full-map scans in `computeDiplomaticAttitude()` (`diplomacy.ts`) with a border-contact matrix computed once per turn in `recomputeBorders()`; remove redundant `recomputeBorders()` calls inside `resolution.ts` Phase 7.
+- **WeGo fairness & event integrity** — shuffle player resolution order in Phases 1, 2, and 7 where simultaneous actions can collide (`resolution.ts`); fix stale defender IDs in Phase 4 `unitsByTile` buckets; capture pre-death entity metadata so `GameRoom.isEventVisibleTo` never drops `city_captured`, `unit_loaded`, or `production_completed` events; surface `resolveTurn().rejectedOrders` back to players.
+- **Save/replay migrations & ruleset fingerprint** — embed a deterministic ruleset hash in saves and replays (`serialization.ts`, `replay.ts`), add a versioned `migrateSave(vN -> vN+1)` pipeline with enum ID validation on load, cap `ReplaySession.keyframes` memory, and preserve `ReplayRecorder` + `ensureCityCenterInfra()` across `GameRoom.loadSaveSnapshot()`.
+- **Engine module decomposition** — split `actions.ts` by domain (`unit-actions`, `city-actions`, `empire-actions`, `diplomacy-actions`), extract per-phase functions out of the 790-line `resolveTurn()` in `resolution.ts`, and remove dead helpers/double `TurnOrders` parsing between `messages.ts` and `room.ts`.
+
+**Acceptance:** measurable per-turn ms reduction in `bun run bench`, zero hash regressions on fixed seeds, verified v2→v3 save migration test, and all engine unit/determinism tests pass.
+
+---
+
+## v0.5-alpha — Client Architecture & Rendering `[PLANNED]`
+
+**Goal:** unify SDL3 client modal/input architecture, eliminate idle CPU burn and per-frame recomputation, and harden FFI/HiDPI handling.
+
+- **Unified modal state & input routing** — replace the 10+ modal booleans in `client-state.ts` with a discriminated union `activeModal` (plus stackable Civilopedia) and a shared `ModalHost` interface; collapse the 17-parameter `InputHandler.processEvents` dispatch chain; fix stuck `pressedKeys` on modal open and `SDL_EVENT_WINDOW_FOCUS_LOST`; replace `as unknown as ClientController` mocks in `renderer.ts` with a narrow `MapRenderContext`.
+- **Dirty-frame rendering & per-view caching** — replace unconditional 60 FPS redraws in `cli.ts` with dirty-flag tracking and `SDL_WaitEventTimeout`; cull map rendering to camera bounds; cache `computeHexConnectionMask()`, `getTileBorderEdges()`, `projectPathMovement()`, and `computeSettlerSitePreview()` per `PlayerView`/`OrderDraft` revision instead of recomputing every frame.
+- **Text, geometry & HiDPI/Wayland** — replace `renderer.ts` `textCache` full-clear cliff with an LRU cache using white glyphs + `SDL_SetTextureColorMod`, and memoize `measureText`/`fitTextToWidth` to stop per-frame FFI `TTF_GetStringSize` churn; batch thick arrows/trails via `SDL_RenderGeometry`; enable `SDL_WINDOW_HIGH_PIXEL_DENSITY` and Wayland support in `build-sdl-linux.sh`.
+- **FFI & lifecycle safety** — eliminate 64-bit pointer truncation via `Number(...)` in `sdl3.ts`; make `dlopen` lazy (not module-load eager) and `Sdl3Context.destroy()` idempotent; fix `audio.ts` probe/init handle leaks; add `SIGINT`/`SIGTERM` cleanup and unhandled-rejection guards to the `cli.ts` loop.
+
+**Acceptance:** idle client CPU drops near zero, no stuck keys or modal overlap bugs, 64-bit pointer safety verified, and headless SDL3 render/UI tests pass.
+
+---
+
+## v0.6-alpha — Diplomacy, Gameplay & UX `[PLANNED]`
+
+**Goal:** unlock full diplomacy gameplay in the engine and UI, add WeGo turn-resolution animations, and polish everyday planning ergonomics.
+
+- **Engine diplomacy depth** — support chained tech trades (prereq + dependent tech in one treaty), proposal expiration, and gradual decay of negative `DirectedDiploMemory` in `diplomacy.ts`; add gold-per-turn, open borders, and city-trading treaty clauses.
+- **Treaty composer & diplomacy modal** — build a multi-clause treaty composer in `diplo-modal.ts` (gold, tech, shared vision, maps, treaties), add a `Declare War` confirmation dialog, show already-queued proposals from `OrderDraft`, and add scrolling for large nation/treaty lists.
+- **WeGo turn-resolution animations** — animate visible unit movements and combat events briefly on `state_update` (with an instant-skip option) instead of teleporting units solely via static trails.
+- **Planning & HUD ergonomics** — wire up the `Undo` HUD button and add Redo (`Ctrl+Y`/`Ctrl+Shift+Z`) in `client-state.ts`; fix `turn_started` clobbering high-priority status notifications and the stale `[P]` Diplomacy hint; make bottom-left alert pills (`Idle Units`, `Research required`) clickable; fix high-`uiScale` overflow in `options-modal.ts` and top-bar overlap in `renderer.ts`; add `Ctrl+V` clipboard paste and modal keyboard focus navigation.
+
+**Acceptance:** players can negotiate multi-clause treaties end-to-end, undo/redo works cleanly, turn transitions are visually readable, and UI layout holds from `1.0x` to `2.0x` scale.
+
+---
+
+## v0.7-alpha — Bot AI Observability, Diplomacy & Modularity `[PLANNED]`
+
+**Goal:** make `StrategicAgent` decisions inspectable, bring AI diplomacy up to parity with its ROI valuation engine, and decompose monolithic bot modules.
+
+- **AI decision observability** — add an opt-in `DecisionTrace` ring buffer to `StrategicAgent` recording top-N candidate scores for posture, tech, production, war plans, and diplomacy; expose it in `sim-runner.ts` and `TournamentMode`'s spectator inspector.
+- **ROI-driven diplomacy AI** — upgrade `macro.ts` diplomacy to proactively propose tech/gold/vision trades, value incoming techs via `valuation.ts`'s `computeDagTechValues()` instead of flat 45–50 gold, replace `view.turn % N` gating with per-partner cooldowns in `StrategicMemory`, and add anti-runaway coalition logic.
+- **Ruleset purity & tactical bugfixes** — remove hardcoded `"flight"`/`"advanced_flight"` tech checks and carrier/transport conflation in `unit-groups.ts`; fix `hasRemoteOverseasTargets` fallback on inland maps (`tactics.ts`); enforce round-trip fuel/move range in `air-ops.ts` so aircraft don't crash after attacking.
+- **Bot caching & decomposition** — cache `computeKnownLandmasses()` across turns when no new tiles are revealed (`tactics.ts`) and cache per-turn city-site scores (`macro.ts`); split `macro.ts` (1,943 LOC) into focused modules (`economy.ts`, `expansion.ts`, `production.ts`, `civilians.ts`, `diplomacy.ts`) and decompose `unit-groups.ts`.
+
+**Acceptance:** `bun run sim --benchmark --gate` and `--benchmark-leaders --gate` pass with improved per-turn CPU budget, zero hardcoded tech/unit leaks in `StrategicAgent`, and `DecisionTrace` available in tournament/sim output.
+
+---
+
+## v0.8-alpha — Multiplayer Readiness `[PLANNED]`
+
+**Goal:** make live WebSocket multiplayer resilient, responsive, and pleasant to host and join.
+
+- **Pre-game waiting-room lobby** — broadcast `lobby_state` from `GameRoom` and build a waiting-room UI in `client-sdl` with player roster, nation/leader selection, ready toggles (removing auto-ready on `welcome`), host start/cancel, recent servers, and copy-URL.
+- **Reconnection & session tokens** — issue per-player reconnect tokens on `welcome` so disconnected humans can rejoin an active `GameRoom` without deadlocking WeGo; cleanly resume `PlayerView` sync on reconnect.
+- **Turn timers & AFK handling** — add configurable WeGo turn timers in `GameRoom` with auto-commit on expiry and optional `StrategicAgent` takeover for disconnected players.
+- **Transport resilience & bandwidth** — enable WebSocket `perMessageDeflate` and add delta `PlayerView` updates (changed tiles/entities + incremental telemetry); add `maxPayloadLength`, `idleTimeout`, and backpressure handling in `ws-server.ts`; fix `WebSocketClientTransport` error/close lifecycle and `AgentClient.runTurn` error handling; add remote spectator WebSocket support.
+
+**Acceptance:** 2+ humans can lobby, pick nations, play a multi-turn match over WebSocket, disconnect and cleanly reconnect mid-game, and survive AFK timer expiry without stalling `GameRoom`.

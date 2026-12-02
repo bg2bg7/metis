@@ -1,4 +1,4 @@
-import type { CityView, PlayerView, ProductionTarget, UnitView } from "@metis/engine";
+import type { CityView, EffectiveUnitPlan, PlayerView, ProductionTarget, UnitView } from "@metis/engine";
 import {
   BUILDINGS,
   getEffectiveBuildingBuildCost,
@@ -166,11 +166,28 @@ export function sortOwnCities(
   return copy;
 }
 
-function unitStatusLabel(u: UnitView): string {
+/**
+ * Human-readable status for a unit in the Military tab.
+ * Returns `"Idle"` if and only if the unit satisfies the same idle predicate as
+ * `ClientController.getIdleUnits()` (moves left, not cargo, no worker task,
+ * not fortified, no standing order, and no drafted order).
+ */
+export function getUnitStatusLabel(
+  u: UnitView,
+  unitPlans?: ReadonlyMap<number, EffectiveUnitPlan>,
+): string {
+  if (u.transportId != null) return "Cargo";
   if (u.workerTask) return `${u.workerTask.kind} (${u.workerTask.turnsRemaining}t)`;
   if (u.fortified) return "Fortified";
   if (u.standingOrder?.autoMode) return `Auto: ${u.standingOrder.autoMode}`;
   if (u.standingOrder) return "Orders";
+  const plan = unitPlans?.get(u.id);
+  if (plan) {
+    if (plan.autoMode) return `Planned: Auto ${plan.autoMode}`;
+    if (plan.action) return `Planned: ${plan.action.kind}`;
+    if (plan.path.length > 0) return "Planned: Move";
+    return "Planned";
+  }
   if (u.movesLeft <= 0) return "No moves";
   return "Idle";
 }
@@ -283,6 +300,7 @@ export class EmpireModalRenderer {
     viewportH: number,
     drawText: DrawTextFn,
     observerMode = false,
+    unitPlans?: ReadonlyMap<number, EffectiveUnitPlan>,
   ): void {
     this.hitBoxes = [];
     this.maxScroll = 0;
@@ -362,7 +380,7 @@ export class EmpireModalRenderer {
         this.renderCitiesTab(view, state, bodyX, bodyY, bodyW, bodyH, drawText);
         break;
       case "military":
-        this.renderMilitaryTab(view, state, bodyX, bodyY, bodyW, bodyH, drawText);
+        this.renderMilitaryTab(view, state, bodyX, bodyY, bodyW, bodyH, drawText, unitPlans);
         break;
       case "demographics":
         this.renderDemographicsTab(view, bodyX, bodyY, bodyW, bodyH, drawText);
@@ -519,6 +537,7 @@ export class EmpireModalRenderer {
     w: number,
     h: number,
     drawText: DrawTextFn,
+    unitPlans?: ReadonlyMap<number, EffectiveUnitPlan>,
   ): void {
     const sdl = this.sdl;
     const ownUnits = view.units.filter((u) => u.ownerId === view.self.id);
@@ -648,7 +667,7 @@ export class EmpireModalRenderer {
             "small",
             { centerHeight: UNIT_ROW_H - 2 },
           );
-          drawText(unitStatusLabel(u), x + 480, ry, 220, 228, 245, "small", {
+          drawText(getUnitStatusLabel(u, unitPlans), x + 480, ry, 220, 228, 245, "small", {
             maxWidth: Math.max(80, w - 580),
             shrinkToFit: true,
             centerHeight: UNIT_ROW_H - 2,

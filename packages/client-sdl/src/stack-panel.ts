@@ -43,6 +43,10 @@ export class StackPanelRenderer {
     this.sdl = sdl;
   }
 
+  getRect(): { readonly x: number; readonly y: number; readonly w: number; readonly h: number } | null {
+    return this.panelRect;
+  }
+
   isInside(x: number, y: number): boolean {
     const r = this.panelRect;
     if (!r) return false;

@@ -115,9 +115,8 @@ describe("SDL3 UI Text Measurement & Bounding-Box Integrity", () => {
         // 1. Live HUD (with no modal)
         renderer.render(controller, camera);
         const idleCount = controller.getIdleUnitCount();
-        if (idleCount > 0) {
-          expect(spans.some((s) => s.text === `Idle Units: ${idleCount}`)).toBe(true);
-        }
+        expect(idleCount).toBeGreaterThan(0);
+        expect(spans.some((s) => s.text === `Idle Units: ${idleCount}`)).toBe(true);
         const topBarBtns = renderer.hudButtons.filter((b) => b.y < TOP_BAR_H).sort((a, b) => a.x - b.x);
         expect(topBarBtns.map((b) => b.id)).toEqual([
           "open_civilopedia",
@@ -147,6 +146,23 @@ describe("SDL3 UI Text Measurement & Bounding-Box Integrity", () => {
             expect(s.x + s.w).toBeLessThanOrEqual(btn.x + btn.w + 1);
             expect(s.y + s.h).toBeLessThanOrEqual(btn.y + btn.h + 2);
           }
+        }
+
+        // 1b. When a multi-unit hex is selected, bottom-left pills must stack strictly above the Stack Panel
+        const ownUnits = controller.view!.units.filter((u) => u.ownerId === controller.view!.self.id);
+        const stackUnit = ownUnits.find(
+          (u) => ownUnits.filter((o) => o.col === u.col && o.row === u.row).length >= 2,
+        );
+        if (stackUnit) {
+          controller.selectedUnitId = stackUnit.id;
+          spans.length = 0;
+          renderer.render(controller, camera);
+          const stackRect = renderer.stackPanel.getRect();
+          expect(stackRect).not.toBeNull();
+          const idleSpan = spans.find((s) => s.text.startsWith("Idle Units:"));
+          expect(idleSpan).toBeDefined();
+          expect(idleSpan!.y + idleSpan!.h).toBeLessThanOrEqual(stackRect!.y);
+          controller.clearSelection();
         }
 
         // 2. Render every major modal and assert zero text bleeds outside viewport

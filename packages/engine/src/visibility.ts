@@ -12,7 +12,7 @@ import {
   type TerrainId,
 } from "@metis/shared";
 import { computeDemographics, projectTurnHistoryForPlayer } from "./analytics";
-import { getCultureExpandableTileIndices, getNextCultureTileCost } from "./borders";
+import { getCultureExpandableTileIndices, getCultureTileThreshold, getNextCultureTileCost } from "./borders";
 import { evaluateCity, getWorkableTileIndices } from "./city";
 import { areAllied, computeDiplomaticAttitude, getDiplomaticRelation, hasEmbassy, hasSharedVision } from "./diplomacy";
 import {
@@ -337,6 +337,10 @@ export function buildPlayerView(state: GameState, playerId: number): PlayerView 
             workedTileIndices: [...city.workedTileIndices],
             workableTileIndices: getWorkableTileIndices(state, city),
             cultureTargetTileIdx: city.cultureTargetTileIdx ?? null,
+            nextCultureTileProgress: Math.max(
+              0,
+              city.culture - getCultureTileThreshold((city.claimedTileIndices ?? []).length),
+            ),
             nextCultureTileCost: getNextCultureTileCost((city.claimedTileIndices ?? []).length),
             cultureExpandableTileIndices: getCultureExpandableTileIndices(state, city),
             specialists: { ...city.specialists },
@@ -634,6 +638,10 @@ export function buildObserverView(state: GameState, focusPlayerId?: number, comb
               workedTileIndices: [...city.workedTileIndices],
               workableTileIndices: getWorkableTileIndices(state, city),
               cultureTargetTileIdx: city.cultureTargetTileIdx ?? null,
+              nextCultureTileProgress: Math.max(
+                0,
+                city.culture - getCultureTileThreshold((city.claimedTileIndices ?? []).length),
+              ),
               nextCultureTileCost: getNextCultureTileCost((city.claimedTileIndices ?? []).length),
               cultureExpandableTileIndices: getCultureExpandableTileIndices(state, city),
               specialists: { ...city.specialists },

@@ -232,6 +232,18 @@ describe("National Borders & Culture", () => {
     expect(state.tiles[targetIdx]!.ownerId).toBe(1);
     expect(city.claimedTileIndices).toContain(targetIdx);
     expect(city.cultureTargetTileIdx).toBeNull();
+    // PlayerView reports exact progress inside the current culture step (0/10 after claiming 1st tile at 5)
+    const afterClaimView = buildPlayerView(state, 1);
+    const afterClaimCity = afterClaimView.cities.find((c) => c.id === city.id)!;
+    expect(afterClaimCity.ownDetails!.culture).toBe(5);
+    expect(afterClaimCity.ownDetails!.nextCultureTileProgress).toBe(0);
+    expect(afterClaimCity.ownDetails!.nextCultureTileCost).toBe(10);
+
+    city.culture = 9;
+    const midStepView = buildPlayerView(state, 1);
+    const midStepCity = midStepView.cities.find((c) => c.id === city.id)!;
+    expect(midStepCity.ownDetails!.nextCultureTileProgress).toBe(4);
+    expect(midStepCity.ownDetails!.nextCultureTileCost).toBe(10);
     // Now that cultural borders cover targetIdx, the city CAN work it!
     expect(getWorkableTileIndices(state, city)).toContain(targetIdx);
     expect(execSetCityWorkers(state, 1, city.id, [targetIdx]).ok).toBe(true);

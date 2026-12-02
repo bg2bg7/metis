@@ -716,6 +716,7 @@ export class ClientRenderer {
       BOTTOM_BAR_H,
       this.drawText,
     );
+    this.renderBottomLeftPills(controller, uiH - BOTTOM_BAR_H);
 
     const modalCity = controller.getOpenModalCity();
     if (modalCity) {
@@ -736,7 +737,7 @@ export class ClientRenderer {
     } else if (controller.spaceModalOpen) {
       this.spaceModal.render(view, controller, uiW, uiH, this.drawText);
     } else if (controller.empireModal.open) {
-      this.empireModal.render(view, controller.empireModal, uiW, uiH, this.drawText, false);
+      this.empireModal.render(view, controller.empireModal, uiW, uiH, this.drawText, false, controller.getUnitPlans());
     } else if (controller.optionsModalOpen) {
       this.optionsModal.render(controller, uiW, uiH, this.drawText);
     } else if (controller.keybindsModalOpen) {
@@ -1895,33 +1896,6 @@ export class ClientRenderer {
     this.sdl.setDrawColor(60, 72, 95, 255);
     this.sdl.drawLine(0, by, W, by);
 
-    const idleCount = controller.getIdleUnitCount();
-    if (idleCount > 0) {
-      drawPillBadge(
-        this.sdl,
-        12,
-        by - 30,
-        `Idle Units: ${idleCount}`,
-        [30, 46, 66],
-        [110, 150, 210],
-        [220, 235, 255],
-        this.drawText,
-      );
-    }
-
-    if (controller.needsResearchSelection()) {
-      drawPillBadge(
-        this.sdl,
-        12,
-        idleCount > 0 ? by - 56 : by - 30,
-        "Research required — select a technology [F3]",
-        [92, 64, 18],
-        UI_THEME.warningAmber,
-        [255, 244, 214],
-        this.drawText,
-      );
-    }
-
     const selUnit = controller.getSelectedUnit();
     const selCity = controller.getSelectedCity();
 
@@ -2012,7 +1986,7 @@ export class ClientRenderer {
         { maxWidth: Math.max(120, W - 28), shrinkToFit: true },
       );
       this.drawText(
-        "Controls: Left-Click Select Unit/City | WASD/Arrows/Drag Pan | Wheel Zoom | [Tab] Next Idle | [.]/[,] Next/Prev Unit | [Enter] End Turn",
+        "Controls: Left-Click Select Unit/City | Arrows/Drag Pan | Wheel Zoom | [Tab] Next Idle | [.]/[,] Next/Prev Unit | [Enter] End Turn",
         14,
         by + 40,
         165,
@@ -2073,6 +2047,39 @@ export class ClientRenderer {
     this.drawText("Press [H] for full Victory & Space Race summary", x + 20, y + h - 28, 165, 185, 215, "small", {
       maxWidth: w - 40,
     });
+  }
+
+  private renderBottomLeftPills(controller: ClientController, by: number): void {
+    const stackRect = this.stackPanel.getRect();
+    let pillY = stackRect ? stackRect.y - 26 : by - 30;
+
+    const idleCount = controller.getIdleUnitCount();
+    if (idleCount > 0) {
+      drawPillBadge(
+        this.sdl,
+        12,
+        pillY,
+        `Idle Units: ${idleCount}`,
+        [30, 46, 66],
+        [110, 150, 210],
+        [220, 235, 255],
+        this.drawText,
+      );
+      pillY -= 26;
+    }
+
+    if (controller.needsResearchSelection()) {
+      drawPillBadge(
+        this.sdl,
+        12,
+        pillY,
+        "Research required — select a technology [F3]",
+        [92, 64, 18],
+        UI_THEME.warningAmber,
+        [255, 244, 214],
+        this.drawText,
+      );
+    }
   }
 
   destroy(): void {

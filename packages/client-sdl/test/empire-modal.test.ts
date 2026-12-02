@@ -6,7 +6,7 @@ import { createMemoryTransportPair } from "@metis/protocol";
 import { GameRoom } from "@metis/server";
 import { HexemplioAtlas } from "../src/atlas";
 import { ClientController } from "../src/client-state";
-import { classifyUnitRole, EmpireModalState, GRAPH_METRICS } from "../src/empire-modal";
+import { classifyUnitRole, EmpireModalState, getUnitStatusLabel, GRAPH_METRICS } from "../src/empire-modal";
 import { Camera } from "../src/hex-projection";
 import { InputHandler } from "../src/input";
 import { ClientRenderer } from "../src/renderer";
@@ -211,6 +211,13 @@ describe("Milestone 15 — Empire Advisors, Demographics & Graphs SDL3 Modal", (
     );
     expect(p1.empireModal.open).toBe(false);
     expect(p1.selectedUnitId).toBe(ownUnit.id);
+
+    // getUnitStatusLabel stays in lockstep with getIdleUnits() (cargo & drafted orders are not "Idle")
+    expect(getUnitStatusLabel(ownUnit)).toBe("Idle");
+    expect(getUnitStatusLabel({ ...ownUnit, transportId: 999 })).toBe("Cargo");
+    p1.issueUnitOrder("fortify");
+    expect(getUnitStatusLabel(ownUnit, p1.getUnitPlans())).toBe("Planned: fortify");
+    p1.resetTurn();
 
     // Reopen for the F1 stacking checks below
     p1.openEmpireModal("cities");

@@ -190,18 +190,22 @@ export function drawModalFrame(
   drawText: DrawTextFn,
   margin = 36,
 ): ModalFrameMetrics {
-  const [br, bg, bb, ba] = UI_THEME.backdrop;
-  sdl.setDrawColor(br, bg, bb, ba);
-  sdl.fillRect(0, 0, viewportW, viewportH);
+  if (margin > 0) {
+    const [br, bg, bb, ba] = UI_THEME.backdrop;
+    sdl.setDrawColor(br, bg, bb, ba);
+    sdl.fillRect(0, 0, viewportW, viewportH);
+  }
 
   const modalW = Math.min(maxW, viewportW - margin);
   const modalH = Math.min(maxH, viewportH - margin);
   const mx = Math.floor((viewportW - modalW) / 2);
   const my = Math.floor((viewportH - modalH) / 2);
 
-  // Subtle drop shadow
-  sdl.setDrawColor(2, 4, 8, 160);
-  sdl.fillRect(mx + 4, my + 5, modalW, modalH);
+  // Subtle drop shadow (skipped for full-screen modals)
+  if (margin > 0) {
+    sdl.setDrawColor(2, 4, 8, 160);
+    sdl.fillRect(mx + 4, my + 5, modalW, modalH);
+  }
 
   // Main slate panel
   const [pr, pg, pb, pa] = UI_THEME.panelBg;

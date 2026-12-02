@@ -234,9 +234,9 @@ export class CityModalRenderer {
 
     const cultureStatus =
       details.cultureExpandableTileIndices.length > 0
-        ? `Next tile: ${details.nextCultureTileCost} culture`
-        : "Borders complete";
-    const cityTitle = `${city.name}  (Size ${city.size})   Culture: ${details.culture} (+${sum.culturePerTurn}/t)  |  ${cultureStatus}`;
+        ? `(${details.nextCultureTileProgress}/${details.nextCultureTileCost})`
+        : "(Borders complete)";
+    const cityTitle = `${city.name}  (Size ${city.size})   Culture: ${details.culture} (+${sum.culturePerTurn}/t) ${cultureStatus}`;
     const statusTag = sum.inDisorder ? "CIVIL DISORDER!" : sum.celebrating ? "CELEBRATING" : null;
     const statusW = statusTag ? Math.ceil(measureText(drawText, statusTag, "small").w) + 12 : 0;
     const titleMaxW = Math.max(120, headerMaxW - statusW);

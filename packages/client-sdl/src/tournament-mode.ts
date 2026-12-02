@@ -596,6 +596,13 @@ export class TournamentController {
             else if (hit.kind === "tab") this.empireModal.setTab(hit.tab);
             else if (hit.kind === "sort_city") this.empireModal.toggleCitySort(hit.col);
             else if (hit.kind === "toggle_unit_type") this.empireModal.toggleUnitTypeExpanded(hit.unitType);
+            else if (hit.kind === "center_unit_id") {
+              const u = view.units.find((unit) => unit.id === hit.unitId);
+              if (u) {
+                this.empireModal.close();
+                camera.centerOn(u, view.topology);
+              }
+            }
             else if (hit.kind === "graph_metric") this.empireModal.setGraphMetric(hit.metric);
           }
         }

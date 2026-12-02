@@ -184,7 +184,7 @@ describe("Milestone 17 — Player Convenience, Audio Controls & Hotkey Architect
     // Idle pool excludes the planned unit
     expect(c1.getIdleUnitCount()).toBe(ownUnits.length - 1);
 
-    // Tab / Shift+Tab only reach idle units: never the unit with a drafted order
+    // Tab and Shift+Tab only reach idle units: never the unit with a drafted order
     for (let i = 0; i < ownUnits.length; i++) {
       input.processEvents(
         [{ type: "key_down", key: SDLK_TAB, repeat: false }, { type: "key_up", key: SDLK_TAB }],
@@ -197,8 +197,25 @@ describe("Milestone 17 — Player Convenience, Audio Controls & Hotkey Architect
       );
       expect(c1.selectedUnitId).not.toBe(firstId);
     }
+    for (let i = 0; i < ownUnits.length; i++) {
+      input.processEvents(
+        [
+          { type: "key_down", key: SDLK_LSHIFT, repeat: false },
+          { type: "key_down", key: SDLK_TAB, repeat: false },
+          { type: "key_up", key: SDLK_TAB },
+          { type: "key_up", key: SDLK_LSHIFT },
+        ],
+        c1,
+        camera,
+        [],
+        dummyRenderer,
+        dummyRenderer,
+        dummyRenderer,
+      );
+      expect(c1.selectedUnitId).not.toBe(firstId);
+    }
 
-    // '.' cycles every owned unit, so the busy unit is reachable
+    // '.' and ',' cycle every owned unit, so the busy unit is reachable in both directions
     let reachedBusy = false;
     for (let i = 0; i < ownUnits.length; i++) {
       input.processEvents(
@@ -216,6 +233,47 @@ describe("Milestone 17 — Player Convenience, Audio Controls & Hotkey Architect
       }
     }
     expect(reachedBusy).toBe(true);
+
+    // Reverse all-unit cycle with ',' moves off firstId and can cycle back to it
+    input.processEvents(
+      [{ type: "key_down", key: SDLK_COMMA, repeat: false }, { type: "key_up", key: SDLK_COMMA }],
+      c1,
+      camera,
+      [],
+      dummyRenderer,
+      dummyRenderer,
+      dummyRenderer,
+    );
+    expect(c1.selectedUnitId).not.toBe(firstId);
+
+    // When 0 units are idle, Tab / Shift+Tab do NOT fall back to busy units
+    for (const u of ownUnits) {
+      c1.selectedUnitId = u.id;
+      c1.issueUnitOrder("skip");
+    }
+    expect(c1.getIdleUnitCount()).toBe(0);
+    c1.clearSelection();
+    input.processEvents(
+      [{ type: "key_down", key: SDLK_TAB, repeat: false }, { type: "key_up", key: SDLK_TAB }],
+      c1,
+      camera,
+      [],
+      dummyRenderer,
+      dummyRenderer,
+      dummyRenderer,
+    );
+    expect(c1.selectedUnitId).toBeNull();
+    // '.' still selects a unit when 0 units are idle
+    input.processEvents(
+      [{ type: "key_down", key: SDLK_PERIOD, repeat: false }, { type: "key_up", key: SDLK_PERIOD }],
+      c1,
+      camera,
+      [],
+      dummyRenderer,
+      dummyRenderer,
+      dummyRenderer,
+    );
+    expect(c1.selectedUnitId).not.toBeNull();
 
     // Clearing drafted orders makes every unit idle again
     c1.resetTurn();

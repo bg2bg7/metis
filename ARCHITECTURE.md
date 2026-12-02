@@ -158,8 +158,8 @@ metis/
         ├── replay-viewer.ts        # Interactive SDL3 Replay Viewer over ReplaySpectator (step/play/pause, POV switcher, HASH VERIFIED badge)
         ├── production-info.ts      # Pure unit/building stat strings (class, genus, capabilities, effects) shared by the city detail panel & Civilopedia
         ├── city-modal.ts           # Interactive 19-tile citizen selector with nation borders & worked-tile glow, Governor Focus presets, discounted Build Queue and a hover-driven production-detail panel
-        ├── tech-layout.ts          # Pure top-to-bottom 87-tech layered DAG layout
-        ├── tech-modal.ts           # Scrollable DAG + right-hand hovered/active tech inspector
+        ├── tech-layout.ts          # Pure left-to-right 87-tech layered DAG layout
+        ├── tech-modal.ts           # Full-screen scrollable horizontal DAG + right-hand hovered/active tech inspector
         ├── gov-modal.ts            # Government, Revolution preview & Tax/Lux/Sci Rate modal ([F5])
         ├── diplo-modal.ts          # Master-detail Diplomacy Modal: Nations/Leaders, Dialogue, +/- Attitude & Treaties ([F4])
         ├── spy-modal.ts            # Diplomat / Spy action picker & City Investigation report
@@ -182,7 +182,7 @@ metis/
   - All randomness uses `state.rng` (`SeededRng`). `Math.random()` is forbidden in `shared/` and `engine/`.
   - All entity iterations that affect simulation order (cities, units, players, combat targets) MUST sort by numeric `id` before mutating state or consuming `rng`.
   - Every new persistent field in `GameState` MUST be mixed into `hashGameState()` in `packages/engine/src/state.ts`.
-  - Automated compliance guardrails in `packages/server/test/compliance-audit.test.ts` enforce the package DAG, manifest licenses, zero `Math.random()` / `any` / `@ts-ignore`, `hashGameState()` field sensitivity, fog-of-war event isolation, protocol validation, SDL3 `NEAREST`/clip-rect invariants, and client `GameState` isolation (no `GameState`/`createGameState`/`deserializeGameState`/`resolveTurn`/`ReplaySession`/`.getState()` in `packages/client-sdl/src`).
+  - Automated compliance guardrails in `packages/server/test/compliance-audit.test.ts` enforce the package DAG, manifest licenses, zero `Math.random()` / `any` / `@ts-ignore`, zero `.isBot` branching in `resolveTurn()`, `hashGameState()` field sensitivity, fog-of-war event isolation, protocol validation, SDL3 `NEAREST`/clip-rect invariants, and client `GameState` isolation (no `GameState`/`createGameState`/`deserializeGameState`/`resolveTurn`/`ReplaySession`/`.getState()` in `packages/client-sdl/src`).
 
 ### 3.2 Authoritative Server & Fog-of-War Isolation
 - **Rule**: Clients and bots MUST NEVER receive unseen tiles, hidden enemy units, enemy internal city details, or out-of-vision events.

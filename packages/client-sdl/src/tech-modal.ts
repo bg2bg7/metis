@@ -17,7 +17,7 @@ import type { DrawTextFn } from "./city-modal";
 import type { ClientController } from "./client-state";
 import type { Sdl3Context } from "./sdl3";
 import { buildTechTreeLayout, type TechTreeLayout } from "./tech-layout";
-import { UI_THEME } from "./ui-theme";
+import { drawModalFrame } from "./ui-theme";
 
 export type TechModalHit =
   | { readonly kind: "close" }
@@ -100,34 +100,15 @@ export class TechModalRenderer {
     const goalChain = goalTech ? new Set<TechId>(getMissingPrereqChain(goalTech, known)) : new Set<TechId>();
 
     // Full-screen frame: the tech screen owns the whole viewport, no subwindow chrome
-    const modalW = viewportW;
-    const modalH = viewportH;
-    const headerH = 46;
-    const [pr, pg, pb, pa] = UI_THEME.panelBg;
-    sdl.setDrawColor(pr, pg, pb, pa);
-    sdl.fillRect(0, 0, modalW, modalH);
-    const [hr, hg, hb, ha] = UI_THEME.headerBg;
-    sdl.setDrawColor(hr, hg, hb, ha);
-    sdl.fillRect(0, 0, modalW, headerH);
-    const [gr, gg, gb] = UI_THEME.borderGold;
-    sdl.setDrawColor(gr, gg, gb, 235);
-    sdl.fillRect(0, 0, modalW, 2);
-    const [or, og, ob] = UI_THEME.borderOuter;
-    sdl.setDrawColor(or, og, ob, 255);
-    sdl.drawRect(0, 0, modalW, modalH);
-    const [dr, dg, db] = UI_THEME.divider;
-    sdl.setDrawColor(dr, dg, db, 255);
-    sdl.drawLine(0, headerH, modalW, headerH);
-    const [tr, tg, tb] = UI_THEME.titleGold;
-    drawText(
+    const { modalW, modalH, headerBottomY: headerH } = drawModalFrame(
+      sdl,
+      viewportW,
+      viewportH,
+      viewportW,
+      viewportH,
       `Technology Tree  (${known.size}/${this.layout.nodes.length} known  |  Science: +${view.self.sciencePerTurn}/turn)`,
-      18,
-      2,
-      tr,
-      tg,
-      tb,
-      "heading",
-      { maxWidth: Math.max(120, modalW - 160), centerHeight: headerH - 2, shrinkToFit: true },
+      drawText,
+      0,
     );
 
     // Close button
@@ -542,7 +523,7 @@ export class TechModalRenderer {
       drawText("Goal: None", px + 14, goalY + 12, 155, 168, 190, "small", { maxWidth: pw - 28 });
     }
 
-    drawText("Wheel/Drag: Pan  |  [T]/[Esc]: Close", px + 14, py + ph - 24, 145, 165, 190, "small", {
+    drawText("Wheel/Drag: Pan  |  [F3]/[Esc]: Close", px + 14, py + ph - 24, 145, 165, 190, "small", {
       maxWidth: pw - 28,
     });
   }

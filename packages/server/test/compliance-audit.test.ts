@@ -92,6 +92,11 @@ describe("Pre-1.0 Codebase Compliance & Performance Guardrails", () => {
     }
   });
 
+  it("keeps resolveTurn() free of isBot simulation branching", () => {
+    const resSrc = readFileSync(join(PACKAGES_DIR, "engine/src/resolution.ts"), "utf8");
+    expect(/\.isBot\b/.test(resSrc)).toBe(false);
+  });
+
   it("preserves SDL3 NEAREST scale mode, balanced clip rects, and license/credits files", () => {
     expect(existsSync(join(REPO_ROOT, "LICENSE"))).toBe(true);
     expect(existsSync(join(REPO_ROOT, "assets/hexemplio/CREDITS.txt"))).toBe(true);

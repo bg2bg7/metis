@@ -1,7 +1,6 @@
 import {
   BUILDINGS,
   FORTRESS_HEAL_PCT,
-  getAvailableTechs,
   getEffectiveBuildingBuildCost,
   getNextTechForGoal,
   getTechBulbCost,
@@ -793,14 +792,8 @@ export function resolveTurn(
     events.push(...processEmpireUnitGoldUpkeep(state, player));
 
     // Research completion
-    if (!player.currentResearch) {
-      if (player.researchGoal) {
-        player.currentResearch = getNextTechForGoal(player.researchGoal, player.knownTechs);
-      }
-      if (!player.currentResearch && player.isBot) {
-        const avail = getAvailableTechs(player.knownTechs);
-        if (avail.length > 0) player.currentResearch = avail[0]!;
-      }
+    if (!player.currentResearch && player.researchGoal) {
+      player.currentResearch = getNextTechForGoal(player.researchGoal, player.knownTechs);
     }
     if (player.currentResearch) {
       const catchupDisc = getTechCatchupDiscount(state, pid, player.currentResearch);
@@ -815,14 +808,9 @@ export function resolveTurn(
         if (player.researchGoal === researched) {
           player.researchGoal = null;
         }
-        if (player.researchGoal) {
-          player.currentResearch = getNextTechForGoal(player.researchGoal, player.knownTechs);
-        } else if (player.isBot) {
-          const avail = getAvailableTechs(player.knownTechs);
-          player.currentResearch = avail[0] ?? null;
-        } else {
-          player.currentResearch = null;
-        }
+        player.currentResearch = player.researchGoal
+          ? getNextTechForGoal(player.researchGoal, player.knownTechs)
+          : null;
       }
     }
 

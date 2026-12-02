@@ -98,6 +98,7 @@ describe("City screen production detail, worked-tile glow, and national borders"
     try {
       controller.openCityModal(cityId);
       renderer.render(controller, camera);
+      expect(spans.some((s) => s.text.includes("Culture: 2 (+2/t) (2/5)"))).toBe(true);
       expect(spans.some((s) => s.text.includes("PRODUCTION DETAIL"))).toBe(true);
       expect(spans.some((s) => s.text.includes("ACTIVE"))).toBe(true);
 

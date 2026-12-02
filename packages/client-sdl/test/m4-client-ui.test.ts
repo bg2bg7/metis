@@ -99,7 +99,7 @@ describe("Milestone 4 SDL3 Client Assets, Extras, Rush-Buy & Spy Modal", () => {
 
       // Render Spy Action Modal headlessly
       const unit = ctrl1.view!.units.find((u) => u.ownerId === ctrl1.view!.self.id)!;
-      ctrl1.spyModal = { unitId: unit.id, targetCityId: city.id };
+      ctrl1.activeModal = { kind: "spy", target: { unitId: unit.id, targetCityId: city.id } };
       renderer.render(ctrl1, camera);
       expect(
         renderer.spyModal.hitBoxes.some((b) => b.hit.kind === "action" && b.hit.action === "investigate_city"),

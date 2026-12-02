@@ -97,24 +97,7 @@ describe("Milestone 15 — Empire Advisors, Demographics & Graphs SDL3 Modal", (
     expect(p1.view!.cities.some((c) => c.ownerId === p1.view!.self.id)).toBe(true);
 
     // Open Cities tab via F2
-    input.processEvents(
-      [{ type: "key_down", key: SDLK_F2, repeat: false }],
-      p1,
-      camera,
-      renderer.hudButtons,
-      renderer.cityModal,
-      renderer.techModal,
-      renderer.optionsModal,
-      renderer.govModal,
-      renderer.diploModal,
-      renderer.spyModal,
-      renderer.spaceModal,
-      renderer.minimap,
-      renderer.eventFeed,
-      renderer.stackPanel,
-      renderer.civilopediaModal,
-      renderer.empireModal,
-    );
+    input.processEvents([{ type: "key_down", key: SDLK_F2, repeat: false }], p1, camera, renderer.getInputUiContext());
     expect(p1.empireModal.open).toBe(true);
     expect(p1.empireModal.tab).toBe("cities");
 
@@ -140,19 +123,7 @@ describe("Milestone 15 — Empire Advisors, Demographics & Graphs SDL3 Modal", (
       [{ type: "mouse_down", button: 1, x: focusBox.x + 5, y: focusBox.y + 5 }],
       p1,
       camera,
-      renderer.hudButtons,
-      renderer.cityModal,
-      renderer.techModal,
-      renderer.optionsModal,
-      renderer.govModal,
-      renderer.diploModal,
-      renderer.spyModal,
-      renderer.spaceModal,
-      renderer.minimap,
-      renderer.eventFeed,
-      renderer.stackPanel,
-      renderer.civilopediaModal,
-      renderer.empireModal,
+      renderer.getInputUiContext(),
     );
     const ownCity = p1.getPreviewView()!.cities.find((c) => c.ownerId === p1.view!.self.id)!;
     expect(ownCity.ownDetails!.governorFocus).toBe("growth");
@@ -169,19 +140,7 @@ describe("Milestone 15 — Empire Advisors, Demographics & Graphs SDL3 Modal", (
       [{ type: "mouse_down", button: 1, x: typeBox.x + 5, y: typeBox.y + 5 }],
       p1,
       camera,
-      renderer.hudButtons,
-      renderer.cityModal,
-      renderer.techModal,
-      renderer.optionsModal,
-      renderer.govModal,
-      renderer.diploModal,
-      renderer.spyModal,
-      renderer.spaceModal,
-      renderer.minimap,
-      renderer.eventFeed,
-      renderer.stackPanel,
-      renderer.civilopediaModal,
-      renderer.empireModal,
+      renderer.getInputUiContext(),
     );
     expect(p1.empireModal.isUnitTypeExpanded(ownUnit.type)).toBe(true);
     renderer.render(p1, camera);
@@ -193,19 +152,7 @@ describe("Milestone 15 — Empire Advisors, Demographics & Graphs SDL3 Modal", (
       [{ type: "mouse_down", button: 1, x: unitBox.x + 5, y: unitBox.y + 5 }],
       p1,
       camera,
-      renderer.hudButtons,
-      renderer.cityModal,
-      renderer.techModal,
-      renderer.optionsModal,
-      renderer.govModal,
-      renderer.diploModal,
-      renderer.spyModal,
-      renderer.spaceModal,
-      renderer.minimap,
-      renderer.eventFeed,
-      renderer.stackPanel,
-      renderer.civilopediaModal,
-      renderer.empireModal,
+      renderer.getInputUiContext(),
     );
     expect(p1.empireModal.open).toBe(false);
     expect(p1.selectedUnitId).toBe(ownUnit.id);
@@ -222,24 +169,7 @@ describe("Milestone 15 — Empire Advisors, Demographics & Graphs SDL3 Modal", (
     renderer.render(p1, camera);
 
     // Pressing F1 stacks Civilopedia on top of Empire modal
-    input.processEvents(
-      [{ type: "key_down", key: SDLK_F1, repeat: false }],
-      p1,
-      camera,
-      renderer.hudButtons,
-      renderer.cityModal,
-      renderer.techModal,
-      renderer.optionsModal,
-      renderer.govModal,
-      renderer.diploModal,
-      renderer.spyModal,
-      renderer.spaceModal,
-      renderer.minimap,
-      renderer.eventFeed,
-      renderer.stackPanel,
-      renderer.civilopediaModal,
-      renderer.empireModal,
-    );
+    input.processEvents([{ type: "key_down", key: SDLK_F1, repeat: false }], p1, camera, renderer.getInputUiContext());
     expect(p1.civilopedia.open).toBe(true);
     expect(p1.empireModal.open).toBe(true);
     renderer.render(p1, camera);
@@ -249,19 +179,7 @@ describe("Milestone 15 — Empire Advisors, Demographics & Graphs SDL3 Modal", (
       [{ type: "key_down", key: SDLK_ESCAPE, repeat: false }],
       p1,
       camera,
-      renderer.hudButtons,
-      renderer.cityModal,
-      renderer.techModal,
-      renderer.optionsModal,
-      renderer.govModal,
-      renderer.diploModal,
-      renderer.spyModal,
-      renderer.spaceModal,
-      renderer.minimap,
-      renderer.eventFeed,
-      renderer.stackPanel,
-      renderer.civilopediaModal,
-      renderer.empireModal,
+      renderer.getInputUiContext(),
     );
     expect(p1.civilopedia.open).toBe(false);
     expect(p1.empireModal.open).toBe(true);
@@ -270,19 +188,7 @@ describe("Milestone 15 — Empire Advisors, Demographics & Graphs SDL3 Modal", (
       [{ type: "key_down", key: SDLK_ESCAPE, repeat: false }],
       p1,
       camera,
-      renderer.hudButtons,
-      renderer.cityModal,
-      renderer.techModal,
-      renderer.optionsModal,
-      renderer.govModal,
-      renderer.diploModal,
-      renderer.spyModal,
-      renderer.spaceModal,
-      renderer.minimap,
-      renderer.eventFeed,
-      renderer.stackPanel,
-      renderer.civilopediaModal,
-      renderer.empireModal,
+      renderer.getInputUiContext(),
     );
     expect(p1.empireModal.open).toBe(false);
 

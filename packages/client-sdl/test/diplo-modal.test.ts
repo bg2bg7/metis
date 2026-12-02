@@ -63,7 +63,7 @@ describe("Milestone 12 SDL3 UI — Master-Detail Diplomacy Modal & Leader Dialog
 
     // Open Diplomacy Modal and render
     ctrl1.openDiploModal();
-    expect(ctrl1.diploModalOpen).toBe(true);
+    expect(ctrl1.activeModal?.kind).toBe("diplo");
     renderer.render(ctrl1, camera);
 
     const selectBoxes = renderer.diploModal.hitBoxes.filter((b) => b.action.kind === "select_player");

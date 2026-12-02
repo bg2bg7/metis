@@ -65,7 +65,7 @@ describe("Milestone 5 SDL3 UI — Space & Victory Modal, Hut Sprite & Game Over 
 
     // Open Space & Victory modal and render
     ctrl1.openSpaceModal();
-    expect(ctrl1.spaceModalOpen).toBe(true);
+    expect(ctrl1.activeModal?.kind).toBe("space");
     renderer.render(ctrl1, camera);
 
     // Hitboxes should include both Close and Launch Spaceship

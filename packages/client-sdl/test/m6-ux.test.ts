@@ -180,17 +180,7 @@ describe("Milestone 6 — Client UX & Modernization", () => {
       ],
       ctrl1,
       camera,
-      renderer.hudButtons,
-      renderer.cityModal,
-      renderer.techModal,
-      renderer.optionsModal,
-      renderer.govModal,
-      renderer.diploModal,
-      renderer.spyModal,
-      renderer.spaceModal,
-      renderer.minimap,
-      renderer.eventFeed,
-      renderer.stackPanel,
+      renderer.getInputUiContext(),
     );
     expect(ctrl1.eventFeedExpanded).toBe(true);
     expect(ctrl1.getUnitPlans().get(ownUnits[0]!.id)?.autoMode).toBeDefined();

@@ -80,6 +80,8 @@ export function probeMixerLibrary(): boolean {
     return loaded.sym.MIX_Version() !== 0;
   } catch {
     return false;
+  } finally {
+    loaded.lib.close();
   }
 }
 
@@ -87,7 +89,7 @@ export function probeMixerLibrary(): boolean {
 export function probeMixerOgg(oggPath: string): boolean {
   const loaded = loadMixerSymbols();
   if (!loaded) return false;
-  const { sym } = loaded;
+  const { lib, sym } = loaded;
   let inited = false;
   let mixer: Pointer | null = null;
   try {
@@ -104,6 +106,7 @@ export function probeMixerOgg(oggPath: string): boolean {
   } finally {
     if (mixer) sym.MIX_DestroyMixer(mixer);
     if (inited) sym.MIX_Quit();
+    lib.close();
   }
 }
 
@@ -153,13 +156,18 @@ export class AudioManager {
     const loaded = loadMixerSymbols();
     if (!loaded) return AudioManager.createNoop();
     const { lib, sym } = loaded;
+    let inited = false;
+    let mixer: Pointer | null = null;
     try {
       if (!sym.MIX_Init()) {
+        lib.close();
         return AudioManager.createNoop();
       }
-      const mixer = sym.MIX_CreateMixerDevice(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, null);
+      inited = true;
+      mixer = sym.MIX_CreateMixerDevice(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, null);
       if (!mixer) {
         sym.MIX_Quit();
+        lib.close();
         return AudioManager.createNoop();
       }
       const mgr = new AudioManager(sym, mixer, lib);
@@ -170,15 +178,18 @@ export class AudioManager {
         if (!audio) {
           const fullPath = resolve(soundsDir, file);
           if (!existsSync(fullPath)) continue;
-          const loaded = sym.MIX_LoadAudio(mixer, cstr(fullPath), true);
-          if (!loaded) continue;
-          audio = loaded;
+          const loadedAudio = sym.MIX_LoadAudio(mixer, cstr(fullPath), true);
+          if (!loadedAudio) continue;
+          audio = loadedAudio;
           loadedByFile.set(file, audio);
         }
         mgr.sounds.set(id, audio);
       }
       return mgr;
     } catch {
+      if (mixer) sym.MIX_DestroyMixer(mixer);
+      if (inited) sym.MIX_Quit();
+      lib.close();
       return AudioManager.createNoop();
     }
   }
@@ -231,5 +242,6 @@ export class AudioManager {
       this.symbols.MIX_DestroyMixer(this.mixer);
       this.symbols.MIX_Quit();
     }
+    this.lib?.close();
   }
 }

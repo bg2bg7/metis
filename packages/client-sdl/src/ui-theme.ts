@@ -60,8 +60,17 @@ export function measureText(
   };
 }
 
+const MAX_FIT_CACHE = 2048;
+const fitTextCaches = new WeakMap<DrawTextFn, Map<string, string>>();
+
+/** Clears the memoized `fitTextToWidth` cache for a `DrawTextFn` (e.g. on UI scale or DPI change). */
+export function clearFitTextCache(drawText: DrawTextFn): void {
+  fitTextCaches.get(drawText)?.clear();
+}
+
 /**
  * Truncates `text` with `"…"` so its measured pixel width is `<= maxWidth`.
+ * Memoized per `DrawTextFn` with a bounded LRU cache to avoid repeated binary-search FFI calls.
  */
 export function fitTextToWidth(
   drawText: DrawTextFn,
@@ -70,22 +79,50 @@ export function fitTextToWidth(
   variant: FontVariant = "body",
 ): string {
   if (!text || maxWidth <= 0) return "";
-  if (measureText(drawText, text, variant).w <= maxWidth) return text;
-  const ellipsis = "…";
-  if (measureText(drawText, ellipsis, variant).w > maxWidth) return "";
+  const wBucket = Math.floor(maxWidth);
+  let cache = fitTextCaches.get(drawText);
+  const key = `${variant}\0${wBucket}\0${text}`;
+  if (cache) {
+    const hit = cache.get(key);
+    if (hit !== undefined) {
+      cache.delete(key);
+      cache.set(key, hit);
+      return hit;
+    }
+  } else {
+    cache = new Map();
+    fitTextCaches.set(drawText, cache);
+  }
 
-  let lo = 0;
-  let hi = text.length;
-  while (lo < hi) {
-    const mid = (lo + hi + 1) >> 1;
-    const cand = `${text.slice(0, mid).trimEnd()}${ellipsis}`;
-    if (measureText(drawText, cand, variant).w <= maxWidth) {
-      lo = mid;
+  let result: string;
+  if (measureText(drawText, text, variant).w <= maxWidth) {
+    result = text;
+  } else {
+    const ellipsis = "…";
+    if (measureText(drawText, ellipsis, variant).w > maxWidth) {
+      result = "";
     } else {
-      hi = mid - 1;
+      let lo = 0;
+      let hi = text.length;
+      while (lo < hi) {
+        const mid = (lo + hi + 1) >> 1;
+        const cand = `${text.slice(0, mid).trimEnd()}${ellipsis}`;
+        if (measureText(drawText, cand, variant).w <= maxWidth) {
+          lo = mid;
+        } else {
+          hi = mid - 1;
+        }
+      }
+      result = lo > 0 ? `${text.slice(0, lo).trimEnd()}${ellipsis}` : ellipsis;
     }
   }
-  return lo > 0 ? `${text.slice(0, lo).trimEnd()}${ellipsis}` : ellipsis;
+
+  if (cache.size >= MAX_FIT_CACHE) {
+    const oldest = cache.keys().next().value;
+    if (oldest !== undefined) cache.delete(oldest);
+  }
+  cache.set(key, result);
+  return result;
 }
 
 /**

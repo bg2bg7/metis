@@ -76,7 +76,7 @@ describe("ClientController end-to-end flow (headless)", () => {
     expect(ownCity.ownDetails!.workableTileIndices.length).toBeGreaterThan(0);
 
     client.openCityModal(ownCity.id);
-    expect(client.openCityModalId).toBe(ownCity.id);
+    expect(client.activeModal).toEqual({ kind: "city", cityId: ownCity.id });
 
     // Toggle a workable tile manually -> reflected live in previewView!
     const altTile = ownCity.ownDetails!.workableTileIndices.find(
@@ -115,26 +115,26 @@ describe("ClientController end-to-end flow (headless)", () => {
     expect(qCity.ownDetails!.buildQueue).toHaveLength(0);
 
     client.closeCityModal();
-    expect(client.openCityModalId).toBeNull();
+    expect(client.activeModal).toBeNull();
 
     // Options menu & Show Tile Borders toggle
     expect(client.options.showTileBorders).toBe(false);
-    expect(client.optionsModalOpen).toBe(false);
+    expect(client.activeModal).toBeNull();
     client.toggleOptionsModal();
-    expect(client.optionsModalOpen).toBe(true);
+    expect(client.activeModal?.kind).toBe("options");
     client.toggleTileBorders();
     expect(client.options.showTileBorders).toBe(true);
     client.closeOptionsModal();
-    expect(client.optionsModalOpen).toBe(false);
+    expect(client.activeModal).toBeNull();
 
     // Tech Tree modal & goal selection (live preview + persisted on commit)
     client.toggleTechModal();
-    expect(client.techModalOpen).toBe(true);
+    expect(client.activeModal?.kind).toBe("tech");
     client.setResearchGoal("the_republic");
     expect(client.getPreviewView()!.self.researchGoal).toBe("the_republic");
     expect(client.getPreviewView()!.self.currentResearch).not.toBeNull();
     client.closeTechModal();
-    expect(client.techModalOpen).toBe(false);
+    expect(client.activeModal).toBeNull();
 
     // Commit turn 2 -> bot plays -> turn advances to 3 with researchGoal persisted
     client.toggleCommitTurn();

@@ -124,10 +124,7 @@ describe("Move + Act Planning Mode & Transparent Planning Arrows", () => {
         ],
         c1,
         camera,
-        renderer.hudButtons,
-        renderer.cityModal,
-        renderer.techModal,
-        renderer.optionsModal,
+        renderer.getInputUiContext(),
       );
       expect(c1.options.transparentPlanningArrows).toBe(true);
       renderer.render(c1, camera);

@@ -166,47 +166,47 @@ describe("SDL3 UI Text Measurement & Bounding-Box Integrity", () => {
         // 2. Render every major modal and assert zero text bleeds outside viewport
         const modalChecks: Array<() => void> = [
           () => {
-            controller.openCityModalId = city.id;
+            controller.openCityModal(city.id);
             renderer.render(controller, camera);
-            controller.openCityModalId = null;
+            controller.closeCityModal();
           },
           () => {
-            controller.techModalOpen = true;
+            controller.openTechModal();
             renderer.render(controller, camera);
-            controller.techModalOpen = false;
+            controller.closeTechModal();
           },
           () => {
-            controller.diploModalOpen = true;
+            controller.openDiploModal();
             renderer.render(controller, camera);
-            controller.diploModalOpen = false;
+            controller.closeDiploModal();
           },
           () => {
-            controller.govModalOpen = true;
+            controller.openGovModal();
             renderer.render(controller, camera);
-            controller.govModalOpen = false;
+            controller.closeGovModal();
           },
           () => {
-            controller.spaceModalOpen = true;
+            controller.openSpaceModal();
             renderer.render(controller, camera);
-            controller.spaceModalOpen = false;
+            controller.closeSpaceModal();
           },
           () => {
-            controller.optionsModalOpen = true;
+            controller.openOptionsModal();
             renderer.render(controller, camera);
-            controller.optionsModalOpen = false;
+            controller.closeOptionsModal();
           },
           () => {
-            controller.empireModal.open = true;
+            controller.openEmpireModal("cities");
             for (const tab of ["cities", "military", "demographics", "graphs"] as const) {
               controller.empireModal.tab = tab;
               renderer.render(controller, camera);
             }
-            controller.empireModal.open = false;
+            controller.closeEmpireModal();
           },
           () => {
-            controller.civilopedia.open = true;
+            controller.openCivilopedia();
             renderer.render(controller, camera);
-            controller.civilopedia.open = false;
+            controller.closeCivilopedia();
           },
         ];
 

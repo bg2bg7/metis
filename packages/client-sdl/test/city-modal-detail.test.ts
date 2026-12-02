@@ -128,10 +128,7 @@ describe("City screen production detail, worked-tile glow, and national borders"
         ],
         controller,
         camera,
-        renderer.hudButtons,
-        renderer.cityModal,
-        renderer.techModal,
-        renderer.optionsModal,
+        renderer.getInputUiContext(),
       );
       expect(renderer.cityModal.hoveredProduction).toEqual(unitTarget);
 

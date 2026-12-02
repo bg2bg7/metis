@@ -9,6 +9,7 @@ export * from "./keybinds";
 export * from "./keybinds-modal";
 export * from "./lobby-screen";
 export * from "./minimap";
+export * from "./modal-host";
 export * from "./options-modal";
 export * from "./platform";
 export * from "./space-modal";

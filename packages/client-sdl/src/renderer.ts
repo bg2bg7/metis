@@ -11,6 +11,7 @@ import type {
 import {
   BUILDINGS,
   GOVERNMENTS,
+  type HexCoord,
   hexToIndex,
   isInsideHexWorld,
   NATIONS,
@@ -30,7 +31,15 @@ import {
 } from "./atlas";
 import { CityModalRenderer } from "./city-modal";
 import { CivilopediaModalRenderer, type CivilopediaState } from "./civilopedia-modal";
-import { type ClientController, projectPathMovement } from "./client-state";
+import {
+  type ActiveModal,
+  type ClientController,
+  type ClientOptions,
+  type HoverOddsPreview,
+  type MapEventMarker,
+  type ProjectedPathMovement,
+  projectPathMovement,
+} from "./client-state";
 import { DiploModalRenderer } from "./diplo-modal";
 import { EmpireModalRenderer } from "./empire-modal";
 import { EventFeedRenderer } from "./event-feed";
@@ -41,6 +50,7 @@ import {
   type Camera,
   getHexWrapPixelShifts,
   HEX_COL_STEP,
+  HEX_ROW_STEP,
   HEX_TILE_H,
   HEX_TILE_W,
   hexToWorldCenter,
@@ -50,11 +60,13 @@ import {
 import { KeybindsModalRenderer } from "./keybinds-modal";
 import { type LobbyController, LobbyRenderer } from "./lobby-screen";
 import { MinimapRenderer } from "./minimap";
+import { createModalHosts, type InputUiContext, type ModalHost } from "./modal-host";
+import type { UnitMovementTrail } from "./movement-trails";
 import { OptionsModalRenderer } from "./options-modal";
 import { playerColor } from "./player-color";
 import { REPLAY_BOTTOM_BAR_H, ReplayHudRenderer, type ReplayViewerController } from "./replay-viewer";
 import type { FontVariant, Sdl3Context } from "./sdl3";
-import { computeSettlerSitePreview } from "./settler-preview";
+import { computeSettlerSitePreview, type SettlerSitePreview } from "./settler-preview";
 import { SpaceModalRenderer } from "./space-modal";
 import { SpectatorInspectorRenderer } from "./spectator-inspector";
 import { SpyModalRenderer } from "./spy-modal";
@@ -68,6 +80,7 @@ import {
 } from "./tournament-mode";
 import { TournamentStandingsRenderer } from "./tournament-standings";
 import {
+  clearFitTextCache,
   type DrawTextFn,
   type DrawTextOptions,
   drawPillBadge,
@@ -281,6 +294,126 @@ interface CachedText {
   h: number;
 }
 
+const MAX_TEXT_CACHE = 1024;
+const FLOATS_PER_VERTEX = 8; // SDL_Vertex: x, y, r, g, b, a, u, v
+
+/**
+ * Narrow read-only context required by `ClientRenderer.renderMap()`.
+ * Allows Replay and Tournament modes to render maps without mocking `ClientController`.
+ */
+export interface MapRenderContext {
+  readonly options: Pick<
+    ClientOptions,
+    "showTileBorders" | "showNationalBorders" | "transparentPlanningArrows" | "showMovementTrails"
+  >;
+  readonly selectedUnitId: number | null;
+  readonly selectedCityId: number | null;
+  readonly hasOpenModal: boolean;
+  readonly recentMapMarkers: readonly MapEventMarker[];
+  readonly recentMovementTrails: readonly UnitMovementTrail[];
+  readonly hoveredHex: HexCoord | null;
+  readonly hoverPath: readonly HexCoord[];
+  readonly hoverOdds: HoverOddsPreview | null;
+  readonly draftRevision?: number;
+  getUnitPlans(): ReadonlyMap<number, EffectiveUnitPlan>;
+  getSelectedUnit(): UnitView | null;
+}
+
+interface ViewRenderCache {
+  readonly cityByIdx: Map<number, CityView>;
+  readonly unitsByIdx: Map<number, UnitView[]>;
+  readonly connectionMasks: Map<string, HexConnectionMask>;
+  readonly borderEdges: Map<number, readonly number[]>;
+}
+
+/**
+ * Growable vertex batch for solid-color 2D geometry rendered in a single `SDL_RenderGeometry` call.
+ */
+class GeometryBatch {
+  private buf = new Float32Array(2048 * FLOATS_PER_VERTEX);
+  private vertexCount = 0;
+
+  clear(): void {
+    this.vertexCount = 0;
+  }
+
+  private ensureCapacity(extraVertices: number): void {
+    const needed = (this.vertexCount + extraVertices) * FLOATS_PER_VERTEX;
+    if (needed <= this.buf.length) return;
+    let nextLen = this.buf.length;
+    while (nextLen < needed) nextLen *= 2;
+    const grown = new Float32Array(nextLen);
+    grown.set(this.buf);
+    this.buf = grown;
+  }
+
+  private pushVertex(x: number, y: number, r: number, g: number, b: number, a: number): void {
+    const o = this.vertexCount * FLOATS_PER_VERTEX;
+    this.buf[o] = x;
+    this.buf[o + 1] = y;
+    this.buf[o + 2] = r;
+    this.buf[o + 3] = g;
+    this.buf[o + 4] = b;
+    this.buf[o + 5] = a;
+    this.buf[o + 6] = 0;
+    this.buf[o + 7] = 0;
+    this.vertexCount++;
+  }
+
+  pushTriangle(
+    x1: number,
+    y1: number,
+    x2: number,
+    y2: number,
+    x3: number,
+    y3: number,
+    rgba: readonly [number, number, number, number],
+  ): void {
+    this.ensureCapacity(3);
+    const r = rgba[0] / 255;
+    const g = rgba[1] / 255;
+    const b = rgba[2] / 255;
+    const a = rgba[3] / 255;
+    this.pushVertex(x1, y1, r, g, b, a);
+    this.pushVertex(x2, y2, r, g, b, a);
+    this.pushVertex(x3, y3, r, g, b, a);
+  }
+
+  pushQuad(
+    x1: number,
+    y1: number,
+    x2: number,
+    y2: number,
+    x3: number,
+    y3: number,
+    x4: number,
+    y4: number,
+    rgba: readonly [number, number, number, number],
+  ): void {
+    this.ensureCapacity(6);
+    const r = rgba[0] / 255;
+    const g = rgba[1] / 255;
+    const b = rgba[2] / 255;
+    const a = rgba[3] / 255;
+    this.pushVertex(x1, y1, r, g, b, a);
+    this.pushVertex(x2, y2, r, g, b, a);
+    this.pushVertex(x3, y3, r, g, b, a);
+    this.pushVertex(x1, y1, r, g, b, a);
+    this.pushVertex(x3, y3, r, g, b, a);
+    this.pushVertex(x4, y4, r, g, b, a);
+  }
+
+  pushRect(x: number, y: number, w: number, h: number, rgba: readonly [number, number, number, number]): void {
+    this.pushQuad(x, y, x + w, y, x + w, y + h, x, y + h, rgba);
+  }
+
+  flush(sdl: Sdl3Context): void {
+    if (this.vertexCount === 0) return;
+    sdl.renderGeometry(this.buf, this.vertexCount);
+    this.vertexCount = 0;
+  }
+}
+
 export interface HexConnectionMask {
   readonly n: 0 | 1;
   readonly e: 0 | 1;
@@ -356,6 +489,17 @@ export class ClientRenderer {
   private readonly sdl: Sdl3Context;
   private readonly atlas: HexemplioAtlas;
   private readonly textCache = new Map<string, CachedText>();
+  private readonly viewCaches = new WeakMap<PlayerView, ViewRenderCache>();
+  private readonly geoBatch = new GeometryBatch();
+  private pathProjView: PlayerView | null = null;
+  private pathProjDraftRev = -1;
+  private readonly pathProjCache = new Map<string, ProjectedPathMovement>();
+  private settlerCache: {
+    readonly view: PlayerView;
+    readonly col: number;
+    readonly row: number;
+    readonly preview: SettlerSitePreview;
+  } | null = null;
   /** Optional diagnostic hook used by headless UI bounds tests. */
   onTextDraw: ((span: RenderedTextSpan) => void) | null = null;
   readonly cityModal: CityModalRenderer;
@@ -377,6 +521,7 @@ export class ClientRenderer {
   readonly tournamentHud: TournamentHudRenderer;
   readonly spectatorInspector: SpectatorInspectorRenderer;
   readonly tournamentStandings: TournamentStandingsRenderer;
+  readonly modalHosts: ReadonlyMap<ActiveModal["kind"], ModalHost>;
   hudButtons: HudButtonRect[] = [];
 
   constructor(sdl: Sdl3Context, atlas: HexemplioAtlas) {
@@ -401,6 +546,33 @@ export class ClientRenderer {
     this.tournamentHud = new TournamentHudRenderer(sdl);
     this.spectatorInspector = new SpectatorInspectorRenderer(sdl, atlas);
     this.tournamentStandings = new TournamentStandingsRenderer(sdl);
+    this.modalHosts = createModalHosts({
+      cityModal: this.cityModal,
+      techModal: this.techModal,
+      optionsModal: this.optionsModal,
+      govModal: this.govModal,
+      diploModal: this.diploModal,
+      spyModal: this.spyModal,
+      spaceModal: this.spaceModal,
+      empireModal: this.empireModal,
+      keybindsModal: this.keybindsModal,
+    });
+  }
+
+  getInputUiContext(): InputUiContext {
+    return {
+      hudButtons: this.hudButtons,
+      minimap: this.minimap,
+      eventFeed: this.eventFeed,
+      stackPanel: this.stackPanel,
+      civilopediaModal: this.civilopediaModal,
+      modalHosts: this.modalHosts,
+      pixelDensity: this.sdl.getPixelDensity(),
+    };
+  }
+
+  getTextCacheSize(): number {
+    return this.textCache.size;
   }
 
   clearTextCache(): void {
@@ -408,6 +580,92 @@ export class ClientRenderer {
       this.sdl.destroyTexture(old.tex);
     }
     this.textCache.clear();
+    clearFitTextCache(this.drawText);
+  }
+
+  private getViewCache(view: PlayerView): ViewRenderCache {
+    let cache = this.viewCaches.get(view);
+    if (!cache) {
+      const cityByIdx = new Map<number, CityView>();
+      for (const c of view.cities) {
+        cityByIdx.set(hexToIndex(c, view.topology), c);
+      }
+      const unitsByIdx = new Map<number, UnitView[]>();
+      for (const u of view.units) {
+        const idx = hexToIndex(u, view.topology);
+        const arr = unitsByIdx.get(idx);
+        if (arr) arr.push(u);
+        else unitsByIdx.set(idx, [u]);
+      }
+      cache = {
+        cityByIdx,
+        unitsByIdx,
+        connectionMasks: new Map(),
+        borderEdges: new Map(),
+      };
+      this.viewCaches.set(view, cache);
+    }
+    return cache;
+  }
+
+  private getCachedConnectionMask(
+    view: PlayerView,
+    cache: ViewRenderCache,
+    tile: TileView,
+    kind: string,
+    matches: (neighbor: TileView) => boolean,
+  ): HexConnectionMask {
+    const key = `${kind}:${tile.row * view.topology.width + tile.col}`;
+    let mask = cache.connectionMasks.get(key);
+    if (!mask) {
+      mask = computeHexConnectionMask(view, tile, matches);
+      cache.connectionMasks.set(key, mask);
+    }
+    return mask;
+  }
+
+  private getCachedBorderEdges(view: PlayerView, cache: ViewRenderCache, tile: TileView): readonly number[] {
+    const idx = tile.row * view.topology.width + tile.col;
+    let edges = cache.borderEdges.get(idx);
+    if (!edges) {
+      edges = getTileBorderEdges(tile, view);
+      cache.borderEdges.set(idx, edges);
+    }
+    return edges;
+  }
+
+  private getCachedPathProjection(
+    view: PlayerView,
+    draftRevision: number,
+    unit: UnitView,
+    path: readonly HexCoord[],
+  ): ProjectedPathMovement {
+    if (this.pathProjView !== view || this.pathProjDraftRev !== draftRevision) {
+      this.pathProjView = view;
+      this.pathProjDraftRev = draftRevision;
+      this.pathProjCache.clear();
+    }
+    const key = `${unit.id}:${unit.col},${unit.row}:${unit.movesLeft}:${path.length}:${path[path.length - 1]?.col},${path[path.length - 1]?.row}`;
+    let proj = this.pathProjCache.get(key);
+    if (!proj) {
+      proj = projectPathMovement(view, unit, path);
+      this.pathProjCache.set(key, proj);
+    }
+    return proj;
+  }
+
+  private getCachedSettlerPreview(view: PlayerView, center: HexCoord): SettlerSitePreview {
+    if (
+      this.settlerCache &&
+      this.settlerCache.view === view &&
+      this.settlerCache.col === center.col &&
+      this.settlerCache.row === center.row
+    ) {
+      return this.settlerCache.preview;
+    }
+    const preview = computeSettlerSitePreview(view, center);
+    this.settlerCache = { view, col: center.col, row: center.row, preview };
+    return preview;
   }
 
   renderLobby(
@@ -418,9 +676,10 @@ export class ClientRenderer {
     uiScale = 1.0,
   ): void {
     const scale = Math.max(0.75, Math.min(2.0, uiScale));
-    const uiW = Math.floor(viewportW / scale);
-    const uiH = Math.floor(viewportH / scale);
-    this.sdl.setRenderScale(scale);
+    const effectiveScale = scale * this.sdl.getPixelDensity();
+    const uiW = Math.floor(viewportW / effectiveScale);
+    const uiH = Math.floor(viewportH / effectiveScale);
+    this.sdl.setRenderScale(effectiveScale);
     const showPedia = Boolean(civilopedia?.open);
     this.lobbyRenderer.render(lobby, uiW, uiH, this.drawText, !showPedia);
     if (showPedia && civilopedia) {
@@ -434,9 +693,10 @@ export class ClientRenderer {
 
   renderWorldGen(worldgen: WorldGenController, viewportW: number, viewportH: number, uiScale = 1.0): void {
     const scale = Math.max(0.75, Math.min(2.0, uiScale));
-    const uiW = Math.floor(viewportW / scale);
-    const uiH = Math.floor(viewportH / scale);
-    this.sdl.setRenderScale(scale);
+    const effectiveScale = scale * this.sdl.getPixelDensity();
+    const uiW = Math.floor(viewportW / effectiveScale);
+    const uiH = Math.floor(viewportH / effectiveScale);
+    this.sdl.setRenderScale(effectiveScale);
     this.worldGenRenderer.render(worldgen, uiW, uiH, this.drawText);
     this.sdl.setRenderScale(1.0);
   }
@@ -449,29 +709,17 @@ export class ClientRenderer {
 
     const view = replay.getCurrentView();
     const scale = Math.max(0.75, Math.min(2.0, uiScale));
-    const readOnlyController = {
+    const effectiveScale = scale * sdl.getPixelDensity();
+    const mapCtx: MapRenderContext = {
       options: {
         showTileBorders: false,
         showNationalBorders: true,
-        showMinimap: true,
         transparentPlanningArrows: false,
         showMovementTrails: true,
-        soundEnabled: false,
-        soundVolume: 0.8,
-        uiScale: scale,
-        fullscreen: false,
       },
       selectedUnitId: null,
       selectedCityId: null,
-      openCityModalId: null,
-      techModalOpen: false,
-      optionsModalOpen: false,
-      keybindsModalOpen: false,
-      govModalOpen: false,
-      diploModalOpen: false,
-      spaceModalOpen: false,
-      spyModal: null,
-      investigatedCity: null,
+      hasOpenModal: false,
       recentMapMarkers: [],
       recentMovementTrails: [],
       hoveredHex: null,
@@ -479,13 +727,13 @@ export class ClientRenderer {
       hoverOdds: null,
       getUnitPlans: () => new Map(),
       getSelectedUnit: () => null,
-    } as unknown as ClientController;
+    };
 
-    this.renderMap(view, readOnlyController, camera);
+    this.renderMap(view, mapCtx, camera);
 
-    const uiW = Math.floor(camera.viewportW / scale);
-    const uiH = Math.floor(camera.viewportH / scale);
-    sdl.setRenderScale(scale);
+    const uiW = Math.floor(camera.viewportW / effectiveScale);
+    const uiH = Math.floor(camera.viewportH / effectiveScale);
+    sdl.setRenderScale(effectiveScale);
     this.minimap.render(view, camera, REPLAY_BOTTOM_BAR_H, this.drawText, uiW, uiH);
     this.replayHud.render(replay, uiW, uiH, this.drawText);
     if (replay.inspector.open) {
@@ -508,29 +756,17 @@ export class ClientRenderer {
 
     const view = tournament.getCurrentView();
     const scale = Math.max(0.75, Math.min(2.0, uiScale));
-    const readOnlyController = {
+    const effectiveScale = scale * sdl.getPixelDensity();
+    const mapCtx: MapRenderContext = {
       options: {
         showTileBorders: false,
         showNationalBorders: true,
-        showMinimap: true,
         transparentPlanningArrows: false,
         showMovementTrails: true,
-        soundEnabled: false,
-        soundVolume: 0.8,
-        uiScale: scale,
-        fullscreen: false,
       },
       selectedUnitId: null,
       selectedCityId: null,
-      openCityModalId: null,
-      techModalOpen: false,
-      optionsModalOpen: false,
-      keybindsModalOpen: false,
-      govModalOpen: false,
-      diploModalOpen: false,
-      spaceModalOpen: false,
-      spyModal: null,
-      investigatedCity: null,
+      hasOpenModal: false,
       recentMapMarkers: [],
       recentMovementTrails: tournament.getRecentMovementTrails(view),
       hoveredHex: null,
@@ -538,13 +774,13 @@ export class ClientRenderer {
       hoverOdds: null,
       getUnitPlans: () => new Map(),
       getSelectedUnit: () => null,
-    } as unknown as ClientController;
+    };
 
-    this.renderMap(view, readOnlyController, camera);
+    this.renderMap(view, mapCtx, camera);
 
-    const uiW = Math.floor(camera.viewportW / scale);
-    const uiH = Math.floor(camera.viewportH / scale);
-    sdl.setRenderScale(scale);
+    const uiW = Math.floor(camera.viewportW / effectiveScale);
+    const uiH = Math.floor(camera.viewportH / effectiveScale);
+    sdl.setRenderScale(effectiveScale);
     this.minimap.render(view, camera, TOURNAMENT_BOTTOM_BAR_H, this.drawText, uiW, uiH);
     this.tournamentHud.render(tournament, uiW, uiH, this.drawText);
     this.tournamentStandings.render(
@@ -578,22 +814,33 @@ export class ClientRenderer {
     sdl.present();
   }
 
-  private getTextEntry(text: string, r = 240, g = 240, b = 245, variant: FontVariant = "body"): CachedText | null {
+  /**
+   * True LRU white-glyph text texture cache.
+   * Glyphs are rasterized once in white `(255,255,255)` and tinted via `SDL_SetTextureColorMod`,
+   * eliminating color-duplicate textures and full-clear cache cliffs.
+   */
+  private getTextEntry(text: string, variant: FontVariant = "body"): CachedText | null {
     if (!text) return null;
-    const key = `${variant}:${r},${g},${b}:${text}`;
+    const key = `${variant}\0${text}`;
     let entry = this.textCache.get(key);
-    if (!entry) {
-      if (this.textCache.size > 700) {
-        for (const old of this.textCache.values()) {
-          this.sdl.destroyTexture(old.tex);
-        }
-        this.textCache.clear();
-      }
-      const created = this.sdl.createTextTexture(text, r, g, b, 255, variant);
-      if (!created) return null;
-      entry = created;
+    if (entry) {
+      // Promote to MRU
+      this.textCache.delete(key);
       this.textCache.set(key, entry);
+      return entry;
     }
+    if (this.textCache.size >= MAX_TEXT_CACHE) {
+      const oldestKey = this.textCache.keys().next().value;
+      if (oldestKey !== undefined) {
+        const oldest = this.textCache.get(oldestKey);
+        if (oldest) this.sdl.destroyTexture(oldest.tex);
+        this.textCache.delete(oldestKey);
+      }
+    }
+    const created = this.sdl.createTextTexture(text, 255, 255, 255, 255, variant);
+    if (!created) return null;
+    entry = created;
+    this.textCache.set(key, entry);
     return entry;
   }
 
@@ -636,7 +883,7 @@ export class ClientRenderer {
         }
       }
 
-      const entry = this.getTextEntry(finalText, r, g, b, activeVariant);
+      const entry = this.getTextEntry(finalText, activeVariant);
       if (!entry) return;
 
       let drawX = x;
@@ -650,6 +897,7 @@ export class ClientRenderer {
 
       const drawY = opts?.centerHeight !== undefined ? Math.floor(y + (opts.centerHeight - entry.h) / 2) : y;
 
+      this.sdl.setTextureColorMod(entry.tex, r, g, b);
       this.sdl.drawFullTexture(entry.tex, drawX, drawY, entry.w, entry.h);
       if (this.onTextDraw) {
         this.onTextDraw({
@@ -674,23 +922,39 @@ export class ClientRenderer {
     sdl.clear();
 
     const uiScale = Math.max(0.75, Math.min(2.0, controller.options.uiScale ?? 1.0));
-    const uiW = Math.floor(camera.viewportW / uiScale);
-    const uiH = Math.floor(camera.viewportH / uiScale);
+    const effectiveScale = uiScale * sdl.getPixelDensity();
+    const uiW = Math.floor(camera.viewportW / effectiveScale);
+    const uiH = Math.floor(camera.viewportH / effectiveScale);
 
     const view = controller.getPreviewView();
     if (!view) {
-      sdl.setRenderScale(uiScale);
+      sdl.setRenderScale(effectiveScale);
       this.drawText(controller.statusMessage, 24, 24);
       sdl.setRenderScale(1.0);
       sdl.present();
       return;
     }
 
-    // Passes 1-4: Map rendering at native 1.0 physical scale (independent scroll zoom)
-    this.renderMap(view, controller, camera);
+    const mapCtx: MapRenderContext = {
+      options: controller.options,
+      selectedUnitId: controller.selectedUnitId,
+      selectedCityId: controller.selectedCityId,
+      hasOpenModal: controller.hasBlockingModal(),
+      recentMapMarkers: controller.recentMapMarkers,
+      recentMovementTrails: controller.recentMovementTrails,
+      hoveredHex: controller.hoveredHex,
+      hoverPath: controller.hoverPath,
+      hoverOdds: controller.hoverOdds,
+      draftRevision: controller.draftRevision,
+      getUnitPlans: () => controller.getUnitPlans(),
+      getSelectedUnit: () => controller.getSelectedUnit(),
+    };
 
-    // UI Pass: HUD, overlays, and modals scaled cleanly by uiScale
-    sdl.setRenderScale(uiScale);
+    // Passes 1-4: Map rendering at native 1.0 physical scale (independent scroll zoom)
+    this.renderMap(view, mapCtx, camera);
+
+    // UI Pass: HUD, overlays, and modals scaled cleanly by uiScale * pixelDensity
+    sdl.setRenderScale(effectiveScale);
     this.renderHud(view, controller, uiW, uiH);
 
     if (controller.options.showMinimap) {
@@ -717,34 +981,9 @@ export class ClientRenderer {
     );
     this.renderBottomLeftPills(controller, uiH - BOTTOM_BAR_H);
 
-    const modalCity = controller.getOpenModalCity();
-    if (modalCity) {
-      this.cityModal.render(view, modalCity, controller, uiW, uiH, this.drawText);
-    } else if (controller.techModalOpen) {
-      this.techModal.render(view, controller, uiW, uiH, this.drawText);
-    } else if (controller.govModalOpen) {
-      this.govModal.render(view, uiW, uiH, this.drawText);
-    } else if (controller.diploModalOpen) {
-      this.diploModal.render(
-        view,
-        uiW,
-        uiH,
-        this.drawText,
-        controller.selectedDiploPlayerId,
-        controller.lastDiploEventByPlayer,
-      );
-    } else if (controller.spaceModalOpen) {
-      this.spaceModal.render(view, controller, uiW, uiH, this.drawText);
-    } else if (controller.empireModal.open) {
-      this.empireModal.render(view, controller.empireModal, uiW, uiH, this.drawText, false, controller.getUnitPlans());
-    } else if (controller.optionsModalOpen) {
-      this.optionsModal.render(controller, uiW, uiH, this.drawText);
-    } else if (controller.keybindsModalOpen) {
-      this.keybindsModal.render(uiW, uiH, this.drawText);
-    } else if (controller.spyModal) {
-      this.spyModal.renderActionPicker(view, controller.spyModal, uiW, uiH, this.drawText);
-    } else if (controller.investigatedCity) {
-      this.spyModal.renderInvestigationReport(controller.investigatedCity, uiW, uiH, this.drawText);
+    if (controller.activeModal) {
+      const host = this.modalHosts.get(controller.activeModal.kind);
+      host?.render(controller.activeModal, view, controller, uiW, uiH, this.drawText);
     } else if (view.gameOver) {
       this.renderGameOverBanner(view, uiW, uiH);
     }
@@ -783,41 +1022,61 @@ export class ClientRenderer {
     const sx2 = x2 - ux * (headLen * 0.55);
     const sy2 = y2 - uy * (headLen * 0.55);
 
-    // 1. Dark outer casing
+    // 1. Dark outer casing quad
     const halfOuter = (thickness + 2) * 0.5;
-    this.sdl.setDrawColor(outline[0], outline[1], outline[2], outline[3]);
-    for (let o = -halfOuter; o <= halfOuter; o += 0.9) {
-      this.sdl.drawLine(x1 + px * o, y1 + py * o, sx2 + px * o, sy2 + py * o);
-    }
+    this.geoBatch.pushQuad(
+      x1 - px * halfOuter,
+      y1 - py * halfOuter,
+      sx2 - px * halfOuter,
+      sy2 - py * halfOuter,
+      sx2 + px * halfOuter,
+      sy2 + py * halfOuter,
+      x1 + px * halfOuter,
+      y1 + py * halfOuter,
+      outline,
+    );
 
-    // 2. Bright inner shaft
+    // 2. Bright inner shaft quad
     const halfInner = thickness * 0.5;
-    this.sdl.setDrawColor(color[0], color[1], color[2], color[3]);
-    for (let o = -halfInner; o <= halfInner; o += 0.9) {
-      this.sdl.drawLine(x1 + px * o, y1 + py * o, sx2 + px * o, sy2 + py * o);
-    }
+    this.geoBatch.pushQuad(
+      x1 - px * halfInner,
+      y1 - py * halfInner,
+      sx2 - px * halfInner,
+      sy2 - py * halfInner,
+      sx2 + px * halfInner,
+      sy2 + py * halfInner,
+      x1 + px * halfInner,
+      y1 + py * halfInner,
+      color,
+    );
 
     // 3. Crisp layered triangle arrowhead at endpoint
     if (withArrowhead && headLen >= 4) {
       const headHalfW = headLen * 0.62;
+      const outBaseX = x2 - ux * (headLen + 1.5);
+      const outBaseY = y2 - uy * (headLen + 1.5);
+      const outW = headHalfW + 1.5;
+      this.geoBatch.pushTriangle(
+        x2 + ux * 1.2,
+        y2 + uy * 1.2,
+        outBaseX - px * outW,
+        outBaseY - py * outW,
+        outBaseX + px * outW,
+        outBaseY + py * outW,
+        outline,
+      );
+
       const baseX = x2 - ux * headLen;
       const baseY = y2 - uy * headLen;
-      // Dark outline for arrowhead
-      this.sdl.setDrawColor(outline[0], outline[1], outline[2], outline[3]);
-      for (let t = 0; t <= 1.01; t += 0.12) {
-        const w = (headHalfW + 1.5) * t;
-        const cx = x2 - ux * ((headLen + 1.5) * t);
-        const cy = y2 - uy * ((headLen + 1.5) * t);
-        this.sdl.drawLine(cx - px * w, cy - py * w, cx + px * w, cy + py * w);
-      }
-      // Bright arrowhead fill
-      this.sdl.setDrawColor(color[0], color[1], color[2], color[3]);
-      for (let t = 0; t <= 1.01; t += 0.14) {
-        const w = headHalfW * t;
-        const cx = x2 + (baseX - x2) * t;
-        const cy = y2 + (baseY - y2) * t;
-        this.sdl.drawLine(cx - px * w, cy - py * w, cx + px * w, cy + py * w);
-      }
+      this.geoBatch.pushTriangle(
+        x2,
+        y2,
+        baseX - px * headHalfW,
+        baseY - py * headHalfW,
+        baseX + px * headHalfW,
+        baseY + py * headHalfW,
+        color,
+      );
     }
   }
 
@@ -838,7 +1097,7 @@ export class ClientRenderer {
     const px = -uy;
     const py = ux;
 
-    // 1. Dashed trail shaft along the segment
+    // 1. Dashed trail shaft along the segment (batched quads)
     const dashLen = 6;
     const gapLen = 5;
     const step = dashLen + gapLen;
@@ -849,17 +1108,31 @@ export class ClientRenderer {
       const bx = x1 + ux * dEnd;
       const by = y1 + uy * dEnd;
 
-      this.sdl.setDrawColor(outline[0], outline[1], outline[2], outline[3]);
-      for (let o = -1.6; o <= 1.6; o += 0.8) {
-        this.sdl.drawLine(ax + px * o, ay + py * o, bx + px * o, by + py * o);
-      }
-      this.sdl.setDrawColor(color[0], color[1], color[2], color[3]);
-      for (let o = -0.8; o <= 0.8; o += 0.8) {
-        this.sdl.drawLine(ax + px * o, ay + py * o, bx + px * o, by + py * o);
-      }
+      this.geoBatch.pushQuad(
+        ax - px * 1.6,
+        ay - py * 1.6,
+        bx - px * 1.6,
+        by - py * 1.6,
+        bx + px * 1.6,
+        by + py * 1.6,
+        ax + px * 1.6,
+        ay + py * 1.6,
+        outline,
+      );
+      this.geoBatch.pushQuad(
+        ax - px * 0.8,
+        ay - py * 0.8,
+        bx - px * 0.8,
+        by - py * 0.8,
+        bx + px * 0.8,
+        by + py * 0.8,
+        ax + px * 0.8,
+        ay + py * 0.8,
+        color,
+      );
     }
 
-    // 2. Directional chevron pointing toward (x2, y2) at 60% along the segment
+    // 2. Directional chevron pointing toward (x2, y2) at 62% along the segment
     const tipDist = len * 0.62;
     const tipX = x1 + ux * tipDist;
     const tipY = y1 + uy * tipDist;
@@ -870,36 +1143,37 @@ export class ClientRenderer {
     const rightX = tipX - ux * armBack - px * armSpread;
     const rightY = tipY - uy * armBack - py * armSpread;
 
-    this.sdl.setDrawColor(outline[0], outline[1], outline[2], outline[3]);
-    for (let o = -1.5; o <= 1.5; o += 0.75) {
-      this.sdl.drawLine(leftX + ux * o, leftY + uy * o, tipX + ux * o, tipY + uy * o);
-      this.sdl.drawLine(rightX + ux * o, rightY + uy * o, tipX + ux * o, tipY + uy * o);
-    }
-    this.sdl.setDrawColor(color[0], color[1], color[2], color[3]);
-    for (let o = -0.7; o <= 0.7; o += 0.7) {
-      this.sdl.drawLine(leftX + ux * o, leftY + uy * o, tipX + ux * o, tipY + uy * o);
-      this.sdl.drawLine(rightX + ux * o, rightY + uy * o, tipX + ux * o, tipY + uy * o);
-    }
+    const pushStroke = (
+      ax: number,
+      ay: number,
+      bx: number,
+      by: number,
+      halfW: number,
+      rgba: readonly [number, number, number, number],
+    ) => {
+      const sdx = bx - ax;
+      const sdy = by - ay;
+      const slen = Math.hypot(sdx, sdy);
+      if (slen < 0.5) return;
+      const nx = (-sdy / slen) * halfW;
+      const ny = (sdx / slen) * halfW;
+      this.geoBatch.pushQuad(ax - nx, ay - ny, bx - nx, by - ny, bx + nx, by + ny, ax + nx, ay + ny, rgba);
+    };
+
+    pushStroke(leftX, leftY, tipX, tipY, 1.5, outline);
+    pushStroke(rightX, rightY, tipX, tipY, 1.5, outline);
+    pushStroke(leftX, leftY, tipX, tipY, 0.75, color);
+    pushStroke(rightX, rightY, tipX, tipY, 0.75, color);
   }
 
-  private renderMap(view: PlayerView, controller: ClientController, camera: Camera): void {
+  renderMap(view: PlayerView, controller: MapRenderContext, camera: Camera): void {
     const { topology } = view;
     const mapPixelW = topology.width * HEX_COL_STEP;
     const z = camera.zoom;
     const tileW = Math.ceil(HEX_TILE_W * z);
     const tileH = Math.ceil(HEX_TILE_H * z);
-
-    const cityByIdx = new Map<number, CityView>();
-    for (const c of view.cities) {
-      cityByIdx.set(hexToIndex(c, topology), c);
-    }
-    const unitsByIdx = new Map<number, UnitView[]>();
-    for (const u of view.units) {
-      const idx = hexToIndex(u, topology);
-      const arr = unitsByIdx.get(idx);
-      if (arr) arr.push(u);
-      else unitsByIdx.set(idx, [u]);
-    }
+    const viewCache = this.getViewCache(view);
+    const { cityByIdx, unitsByIdx } = viewCache;
 
     const wrapShifts = topology.wrapX ? [-mapPixelW, 0, mapPixelW] : [0];
     const tileWrapOffsets: readonly { readonly x: number; readonly y: number }[] =
@@ -907,7 +1181,7 @@ export class ClientRenderer {
         ? [{ x: 0, y: 0 }, ...getHexWrapPixelShifts(topology.hexRadius)]
         : wrapShifts.map((x) => ({ x, y: 0 }));
 
-    // Collect culled visible tiles once in north-to-south painter's order
+    // Cull directly to camera bounds per wrap shift in north-to-south painter's order
     const visibleDraws: Array<{
       readonly tile: TileView;
       readonly idx: number;
@@ -917,19 +1191,32 @@ export class ClientRenderer {
       readonly unitsHere: UnitView[] | undefined;
     }> = [];
 
-    for (let row = 0; row < topology.height; row++) {
-      for (let parity = 0; parity <= 1; parity++) {
-        for (let col = parity; col < topology.width; col += 2) {
-          if (topology.hexRadius && !isInsideHexWorld({ col, row }, topology)) continue;
-          const idx = row * topology.width + col;
-          const tile = view.tiles[idx]!;
-          if (tile.visibility === "unknown") continue;
+    const viewWorldW = camera.viewportW / z;
+    const viewWorldTop = camera.y + TOP_BAR_H / z;
+    const viewWorldBottom = camera.y + (camera.viewportH - BOTTOM_BAR_H) / z;
 
-          const tl = hexToWorldTopLeft({ col, row });
-          const city = cityByIdx.get(idx);
-          const unitsHere = unitsByIdx.get(idx);
+    for (const shift of tileWrapOffsets) {
+      const localLeft = camera.x - shift.x;
+      const localRight = localLeft + viewWorldW;
+      const localTop = viewWorldTop - shift.y;
+      const localBottom = viewWorldBottom - shift.y;
 
-          for (const shift of tileWrapOffsets) {
+      const minRow = Math.max(0, Math.floor((localTop - HEX_TILE_H) / HEX_ROW_STEP));
+      const maxRow = Math.min(topology.height - 1, Math.ceil((localBottom + HEX_TILE_H) / HEX_ROW_STEP));
+      const minCol = Math.max(0, Math.floor((localLeft - HEX_TILE_W) / HEX_COL_STEP));
+      const maxCol = Math.min(topology.width - 1, Math.ceil((localRight + HEX_TILE_W) / HEX_COL_STEP));
+      if (minRow > maxRow || minCol > maxCol) continue;
+
+      for (let row = minRow; row <= maxRow; row++) {
+        for (let parity = 0; parity <= 1; parity++) {
+          const startCol = (minCol & 1) === parity ? minCol : minCol + 1;
+          for (let col = startCol; col <= maxCol; col += 2) {
+            if (topology.hexRadius && !isInsideHexWorld({ col, row }, topology)) continue;
+            const idx = row * topology.width + col;
+            const tile = view.tiles[idx]!;
+            if (tile.visibility === "unknown") continue;
+
+            const tl = hexToWorldTopLeft({ col, row });
             const sx = Math.floor((tl.x + shift.x - camera.x) * z);
             const sy = Math.floor((tl.y + shift.y - camera.y) * z);
             if (
@@ -940,7 +1227,14 @@ export class ClientRenderer {
             ) {
               continue;
             }
-            visibleDraws.push({ tile, idx, sx, sy, city, unitsHere });
+            visibleDraws.push({
+              tile,
+              idx,
+              sx,
+              sy,
+              city: cityByIdx.get(idx),
+              unitsHere: unitsByIdx.get(idx),
+            });
           }
         }
       }
@@ -948,7 +1242,7 @@ export class ClientRenderer {
 
     // Pass 1: Terrain tiles & optional hex tile borders
     for (const d of visibleDraws) {
-      this.drawTile(view, d.tile, d.sx, d.sy, tileW, tileH);
+      this.drawTile(view, viewCache, d.tile, d.sx, d.sy, tileW, tileH);
       if (controller.options.showTileBorders) {
         drawHexOutline(this.sdl, d.sx, d.sy, z, 220, 230, 245, 70);
       }
@@ -962,7 +1256,7 @@ export class ClientRenderer {
         const [r, g, b] = playerColor(ownerId, view);
         const alpha = d.tile.visibility === "fogged" ? 150 : 235;
         this.sdl.setDrawColor(r, g, b, alpha);
-        for (const e of getTileBorderEdges(d.tile, view)) {
+        for (const e of this.getCachedBorderEdges(view, viewCache, d.tile)) {
           // Draw 2px crisp border line (slightly inset toward tile center on second pass)
           strokeHexEdge(this.sdl, d.sx, d.sy, z, e);
           strokeHexEdge(this.sdl, d.sx, d.sy, z, e, 0.05);
@@ -982,6 +1276,7 @@ export class ClientRenderer {
     }
 
     // Pass 3: Previous-turn trailing movement icons + queued WeGo planning paths/actions + hover path
+    this.geoBatch.clear();
     if (controller.options.showMovementTrails && controller.recentMovementTrails?.length > 0) {
       for (const trail of controller.recentMovementTrails) {
         if (trail.steps.length < 2) continue;
@@ -1013,10 +1308,8 @@ export class ClientRenderer {
             }
             this.drawMovementTrailSegment(x1, y1, x2, y2, trailColor, trailOutline);
             if (i === 0) {
-              this.sdl.setDrawColor(trailOutline[0], trailOutline[1], trailOutline[2], trailOutline[3]);
-              this.sdl.fillRect(x1 - 3, y1 - 3, 6, 6);
-              this.sdl.setDrawColor(trailColor[0], trailColor[1], trailColor[2], trailColor[3]);
-              this.sdl.fillRect(x1 - 2, y1 - 2, 4, 4);
+              this.geoBatch.pushRect(x1 - 3, y1 - 3, 6, 6, trailOutline);
+              this.geoBatch.pushRect(x1 - 2, y1 - 2, 4, 4, trailColor);
             }
           }
         }
@@ -1030,6 +1323,16 @@ export class ClientRenderer {
     }
     const transparentArrows = Boolean(controller.options.transparentPlanningArrows);
 
+    // Collect arrow geometry first so all trails + arrows flush in a single SDL_RenderGeometry call
+    const plannedDecorations: Array<{
+      readonly unit: UnitView;
+      readonly plan: EffectiveUnitPlan;
+      readonly destCoord: HexCoord;
+      readonly isSelected: boolean;
+      readonly rgb: readonly [number, number, number];
+      readonly arrowAlpha: number;
+    }> = [];
+
     for (const [unitId, plan] of unitPlans.entries()) {
       const unit = unitById.get(unitId);
       if (!unit) continue;
@@ -1037,17 +1340,20 @@ export class ClientRenderer {
       const isCombatAction =
         plan.action?.kind === "attack" || plan.action?.kind === "bombard" || plan.action?.kind === "detonate_nuke";
 
-      const [pr, pg, pb]: readonly [number, number, number] = isCombatAction
+      const rgb: readonly [number, number, number] = isCombatAction
         ? [248, 92, 96]
         : isSelected
           ? [92, 240, 255]
           : plan.isStanding
             ? [152, 218, 138]
             : [122, 206, 242];
+      const [pr, pg, pb] = rgb;
 
       const arrowAlpha = transparentArrows ? (isSelected ? 140 : 76) : isSelected ? 240 : plan.isStanding ? 198 : 218;
       const outlineAlpha = Math.round(arrowAlpha * 0.85);
       const shaftThickness = isSelected ? 5 : 4;
+      const fillRgba: readonly [number, number, number, number] = [pr, pg, pb, arrowAlpha];
+      const outlineRgba: readonly [number, number, number, number] = [10, 14, 22, outlineAlpha];
 
       // Draw thick dark-outlined directional arrow segments along planned path
       let prevCoord = { col: unit.col, row: unit.row };
@@ -1070,30 +1376,30 @@ export class ClientRenderer {
           ) {
             continue;
           }
-          this.drawThickArrowSegment(
-            x1,
-            y1,
-            x2,
-            y2,
-            shaftThickness,
-            [pr, pg, pb, arrowAlpha],
-            [10, 14, 22, outlineAlpha],
-            isLastStep,
-          );
+          this.drawThickArrowSegment(x1, y1, x2, y2, shaftThickness, fillRgba, outlineRgba, isLastStep);
           if (!isLastStep) {
-            this.sdl.setDrawColor(10, 14, 22, outlineAlpha);
-            this.sdl.fillRect(x2 - 5, y2 - 5, 10, 10);
-            this.sdl.setDrawColor(pr, pg, pb, arrowAlpha);
-            this.sdl.fillRect(x2 - 3, y2 - 3, 6, 6);
+            this.geoBatch.pushRect(x2 - 5, y2 - 5, 10, 10, outlineRgba);
+            this.geoBatch.pushRect(x2 - 3, y2 - 3, 6, 6, fillRgba);
           }
         }
         prevCoord = step;
       }
 
+      plannedDecorations.push({ unit, plan, destCoord: prevCoord, isSelected, rgb, arrowAlpha });
+    }
+
+    // Flush all batched movement trails and planning arrows in one GPU call
+    this.geoBatch.flush(this.sdl);
+
+    const draftRev = controller.draftRevision ?? 0;
+    for (const dec of plannedDecorations) {
+      const { unit, plan, destCoord, isSelected, rgb, arrowAlpha } = dec;
+      const [pr, pg, pb] = rgb;
+
       // Draw translucent ghost unit sprite at planned destination hex
       if (plan.path.length > 0) {
         const ghostAlpha = transparentArrows ? (isSelected ? 95 : 64) : isSelected ? 160 : 125;
-        const destTl = hexToWorldTopLeft(prevCoord);
+        const destTl = hexToWorldTopLeft(destCoord);
         const uSp = this.atlas.getSprite(UNIT_TAG[unit.type]);
         if (uSp) {
           const uW = tileW * 0.62;
@@ -1120,91 +1426,13 @@ export class ClientRenderer {
           ? plan.action.target
           : plan.action && (plan.action.kind === "unload" || plan.action.kind === "paradrop")
             ? plan.action.to
-            : prevCoord;
+            : destCoord;
 
-      let actionTag = "";
-      if (plan.action) {
-        switch (plan.action.kind) {
-          case "attack":
-            actionTag = "ATK";
-            break;
-          case "bombard":
-            actionTag = "BMD";
-            break;
-          case "found_city":
-            actionTag = "CITY";
-            break;
-          case "fortify":
-            actionTag = "FRT";
-            break;
-          case "work_tile":
-            actionTag =
-              plan.action.task === "irrigation"
-                ? "IRRIG"
-                : plan.action.task === "farmland"
-                  ? "FARM"
-                  : plan.action.task === "mine"
-                    ? "MINE"
-                    : plan.action.task === "road"
-                      ? "ROAD"
-                      : plan.action.task === "railroad"
-                        ? "RAIL"
-                        : plan.action.task === "maglev"
-                          ? "MAG"
-                          : plan.action.task === "fortress"
-                            ? "FORT"
-                            : plan.action.task === "airbase"
-                              ? "AIRB"
-                              : "WORK";
-            break;
-          case "upgrade":
-            actionTag = "UPG";
-            break;
-          case "load":
-            actionTag = "LOAD";
-            break;
-          case "unload":
-            actionTag = "UNLD";
-            break;
-          case "paradrop":
-            actionTag = "DROP";
-            break;
-          case "detonate_nuke":
-            actionTag = "NUKE";
-            break;
-          case "diplomat_action":
-            actionTag = "SPY";
-            break;
-          case "establish_trade_route":
-            actionTag = "TRD";
-            break;
-          case "establish_embassy":
-            actionTag = "EMB";
-            break;
-          case "auto_explore":
-            actionTag = "A-E";
-            break;
-          case "auto_worker":
-            actionTag = "A-W";
-            break;
-          case "auto_connect":
-            actionTag = "A-C";
-            break;
-          case "disband":
-            actionTag = "DIS";
-            break;
-          case "set_home_city":
-            actionTag = "HOME";
-            break;
-          default:
-            actionTag = "SKIP";
-            break;
-        }
-      }
+      const actionTag = plan.action ? formatOrderActionShort(plan.action) : "";
 
       let moveTag = "";
       if (plan.path.length > 0) {
-        const proj = projectPathMovement(view, unit, plan.path);
+        const proj = this.getCachedPathProjection(view, draftRev, unit, plan.path);
         if (proj.arrivalTurns > 0) {
           moveTag = `T+${proj.arrivalTurns}`;
         } else if (proj.movesLeftOnArrival > 0) {
@@ -1238,22 +1466,13 @@ export class ClientRenderer {
       }
     }
 
-    const anyModalOpen =
-      controller.openCityModalId !== null ||
-      controller.techModalOpen ||
-      controller.optionsModalOpen ||
-      controller.keybindsModalOpen ||
-      controller.govModalOpen ||
-      controller.diploModalOpen ||
-      controller.spaceModalOpen ||
-      Boolean(controller.empireModal?.open) ||
-      Boolean(controller.civilopedia?.open);
+    const anyModalOpen = controller.hasOpenModal;
 
     // Settler 19-tile city-radius yield preview (Pass 3)
     const selectedUnit = controller.getSelectedUnit();
     const settlerPreview =
       !anyModalOpen && selectedUnit && UNIT_TYPES[selectedUnit.type].canFoundCity
-        ? computeSettlerSitePreview(view, controller.hoveredHex ?? { col: selectedUnit.col, row: selectedUnit.row })
+        ? this.getCachedSettlerPreview(view, controller.hoveredHex ?? { col: selectedUnit.col, row: selectedUnit.row })
         : null;
 
     if (settlerPreview) {
@@ -1434,7 +1653,15 @@ export class ClientRenderer {
     this.sdl.drawTexture(sp.tex, sp.rect.x, sp.rect.y, sp.rect.w, sp.rect.h, x, y, w, h);
   }
 
-  private drawTile(view: PlayerView, tile: TileView, sx: number, sy: number, w: number, h: number): void {
+  private drawTile(
+    view: PlayerView,
+    viewCache: ViewRenderCache,
+    tile: TileView,
+    sx: number,
+    sy: number,
+    w: number,
+    h: number,
+  ): void {
     if (!tile.terrain) return;
     const tint = tile.visibility === "fogged" ? 135 : 255;
 
@@ -1480,7 +1707,13 @@ export class ClientRenderer {
 
     const l2Prefix = TERRAIN_LAYER2_PREFIX[tile.terrain];
     if (l2Prefix) {
-      const tMask = computeHexConnectionMask(view, tile, (nt) => nt.terrain === tile.terrain);
+      const tMask = this.getCachedConnectionMask(
+        view,
+        viewCache,
+        tile,
+        `l2:${tile.terrain}`,
+        (nt) => nt.terrain === tile.terrain,
+      );
       this.drawSpriteAt(`${l2Prefix}_${formatHexemplioMask(tMask)}`, sx, sy, w, h, tint);
     }
 
@@ -1489,13 +1722,15 @@ export class ClientRenderer {
 
     // Connected rivers on land tiles (linking to adjacent rivers and water bodies)
     if (extras.includes("river")) {
-      const rMask = computeHexConnectionMask(view, tile, (nt) =>
+      const rMask = this.getCachedConnectionMask(view, viewCache, tile, "river", (nt) =>
         Boolean(nt.extras?.includes("river") || (nt.terrain && TERRAINS[nt.terrain].isWater)),
       );
       this.drawSpriteAt(`road.river_s_${formatHexemplioMask(rMask)}`, sx, sy, w, h, tint);
     } else if (isWaterTile) {
       // River mouths / outlets flowing into adjacent water tiles
-      const outMask = computeHexConnectionMask(view, tile, (nt) => Boolean(nt.extras?.includes("river")));
+      const outMask = this.getCachedConnectionMask(view, viewCache, tile, "river_out", (nt) =>
+        Boolean(nt.extras?.includes("river")),
+      );
       for (const dir of HEXEMPLIO_DIR_ORDER) {
         if (outMask[dir]) {
           this.drawSpriteAt(`road.river_outlet_${dir}`, sx, sy, w, h, tint);
@@ -1514,15 +1749,17 @@ export class ClientRenderer {
 
     // Connected Maglev / Railroad / Road networks
     if (extras.includes("maglev")) {
-      const mMask = computeHexConnectionMask(view, tile, (nt) => Boolean(nt.extras?.includes("maglev")));
+      const mMask = this.getCachedConnectionMask(view, viewCache, tile, "maglev", (nt) =>
+        Boolean(nt.extras?.includes("maglev")),
+      );
       this.drawSpriteAt(`road.maglev_${formatHexemplioMask(mMask)}`, sx, sy, w, h, tint);
     } else if (extras.includes("railroad")) {
-      const rrMask = computeHexConnectionMask(view, tile, (nt) =>
+      const rrMask = this.getCachedConnectionMask(view, viewCache, tile, "railroad", (nt) =>
         Boolean(nt.extras?.includes("railroad") || nt.extras?.includes("maglev")),
       );
       this.drawSpriteAt(`road.rail_${formatHexemplioMask(rrMask)}`, sx, sy, w, h, tint);
     } else if (extras.includes("road")) {
-      const rdMask = computeHexConnectionMask(view, tile, (nt) =>
+      const rdMask = this.getCachedConnectionMask(view, viewCache, tile, "road", (nt) =>
         Boolean(nt.extras?.includes("road") || nt.extras?.includes("railroad") || nt.extras?.includes("maglev")),
       );
       let anyConn = false;
@@ -1598,7 +1835,7 @@ export class ClientRenderer {
   ): void {
     const [r, g, b] = playerColor(city.ownerId, view);
     const label = `${city.name} [${city.size}]`;
-    const entry = this.getTextEntry(label, 245, 245, 250);
+    const entry = this.getTextEntry(label);
     const textW = entry ? entry.w : label.length * 8;
     const bw = Math.max(76, textW + 16);
     const bh = 22;
@@ -1612,6 +1849,7 @@ export class ClientRenderer {
     this.sdl.setDrawColor(selected ? 255 : 95, selected ? 240 : 115, selected ? 120 : 145, 255);
     this.sdl.drawRect(bx, by, bw, bh);
     if (entry) {
+      this.sdl.setTextureColorMod(entry.tex, 245, 245, 250);
       this.sdl.drawFullTexture(entry.tex, bx + 9, by + Math.floor((bh - entry.h) * 0.5), entry.w, entry.h);
     }
   }

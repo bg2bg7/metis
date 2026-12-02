@@ -129,29 +129,18 @@ describe("Milestone 14 — Civilopedia State, Headless SDL3 Rendering & Modal St
 
     // Open Tech Modal, then press F1 -> Civilopedia stacks on top
     p1.toggleTechModal();
-    expect(p1.techModalOpen).toBe(true);
+    expect(p1.activeModal?.kind).toBe("tech");
     renderer.render(p1, camera);
 
     const resF1 = input.processEvents(
       [{ type: "key_down", key: SDLK_F1, repeat: false }],
       p1,
       camera,
-      renderer.hudButtons,
-      renderer.cityModal,
-      renderer.techModal,
-      renderer.optionsModal,
-      renderer.govModal,
-      renderer.diploModal,
-      renderer.spyModal,
-      renderer.spaceModal,
-      renderer.minimap,
-      renderer.eventFeed,
-      renderer.stackPanel,
-      renderer.civilopediaModal,
+      renderer.getInputUiContext(),
     );
     expect(resF1.quit).toBe(false);
     expect(p1.civilopedia.open).toBe(true);
-    expect(p1.techModalOpen).toBe(true);
+    expect(p1.activeModal?.kind).toBe("tech");
     expect(textInputActive).toBe(true);
 
     // Render stacked Civilopedia over Tech Modal
@@ -162,43 +151,16 @@ describe("Milestone 14 — Civilopedia State, Headless SDL3 Rendering & Modal St
       [{ type: "key_down", key: SDLK_ESCAPE, repeat: false }],
       p1,
       camera,
-      renderer.hudButtons,
-      renderer.cityModal,
-      renderer.techModal,
-      renderer.optionsModal,
-      renderer.govModal,
-      renderer.diploModal,
-      renderer.spyModal,
-      renderer.spaceModal,
-      renderer.minimap,
-      renderer.eventFeed,
-      renderer.stackPanel,
-      renderer.civilopediaModal,
+      renderer.getInputUiContext(),
     );
     expect(resEsc.quit).toBe(false);
     expect(p1.civilopedia.open).toBe(false);
-    expect(p1.techModalOpen).toBe(true);
+    expect(p1.activeModal?.kind).toBe("tech");
     expect(textInputActive).toBe(false);
 
     // Close Tech Modal, then open Civilopedia from map via 'F1' hotkey
     p1.closeTechModal();
-    input.processEvents(
-      [{ type: "key_down", key: SDLK_F1, repeat: false }],
-      p1,
-      camera,
-      renderer.hudButtons,
-      renderer.cityModal,
-      renderer.techModal,
-      renderer.optionsModal,
-      renderer.govModal,
-      renderer.diploModal,
-      renderer.spyModal,
-      renderer.spaceModal,
-      renderer.minimap,
-      renderer.eventFeed,
-      renderer.stackPanel,
-      renderer.civilopediaModal,
-    );
+    input.processEvents([{ type: "key_down", key: SDLK_F1, repeat: false }], p1, camera, renderer.getInputUiContext());
     expect(p1.civilopedia.open).toBe(true);
 
     // Cleanup

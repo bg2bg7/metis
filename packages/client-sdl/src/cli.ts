@@ -232,7 +232,7 @@ async function main(): Promise<void> {
     fullscreen: startFullscreen,
     uiScale: clientOptions.uiScale,
   });
-  const winSize = sdl.getWindowSize();
+  const winSize = sdl.getPixelSize();
   const atlas = new HexemplioAtlas(sdl, assetsRoot);
   const audio = AudioManager.create(soundsRoot);
   audio.setEnabled(clientOptions.soundEnabled);
@@ -275,30 +275,48 @@ async function main(): Promise<void> {
     return t;
   };
 
+  let dirty = true;
+  const markDirty = () => {
+    dirty = true;
+  };
+
+  const syncWindowMetrics = () => {
+    if (sdl.refreshPixelDensity()) {
+      renderer.clearTextCache();
+    }
+    const sz = sdl.getPixelSize();
+    camera.resize(sz.w, sz.h);
+    dirty = true;
+  };
+
   const wireSessionCallbacks = (s: ActiveSession) => {
+    s.controller.onStateChange = markDirty;
     s.controller.onReturnToMainMenu = () => {
       returnToMenuRequested = true;
+      dirty = true;
     };
     s.controller.onTextInputChange = (active) => {
       if (active) sdl.startTextInput();
       else sdl.stopTextInput();
+      dirty = true;
     };
     s.controller.onUiScaleChange = (scale) => {
       clientOptions.uiScale = scale;
       if (sdl.setUiScale(scale)) {
         renderer.clearTextCache();
       }
+      dirty = true;
     };
     s.controller.onFullscreenChange = (fullscreen) => {
       clientOptions.fullscreen = fullscreen;
       sdl.setFullscreen(fullscreen);
-      const sz = sdl.getWindowSize();
-      camera.resize(sz.w, sz.h);
+      syncWindowMetrics();
     };
     if (s.action.kind === "start_local") {
       s.controller.onRegenerateMap = () => {
         if (s.controller.canRegenerateMap()) {
           regenerateRequested = true;
+          dirty = true;
         }
       };
     }
@@ -356,263 +374,299 @@ async function main(): Promise<void> {
   }
 
   let running = true;
-  const cleanupAndExit = () => {
+  let cleanedUp = false;
+  const cleanupAndExit = (exitCode = 0) => {
+    if (cleanedUp) return;
+    cleanedUp = true;
     running = false;
-    session?.transport.close();
-    session?.hostedServer?.stop();
-    audio.destroy();
-    renderer.destroy();
-    atlas.destroy();
-    sdl.destroy();
-    process.exit(0);
+    try {
+      session?.transport.close();
+      session?.hostedServer?.stop();
+    } catch {
+      // Best-effort network shutdown
+    }
+    try {
+      audio.destroy();
+      renderer.destroy();
+      atlas.destroy();
+      sdl.destroy();
+    } catch {
+      // Best-effort native resource teardown
+    }
+    process.exit(exitCode);
+  };
+
+  const logFatalAndExit = (err: unknown) => {
+    console.error("[Metis Client] Fatal error:", err);
+    try {
+      const logDir = join(userDataDir(), "logs");
+      mkdirSync(logDir, { recursive: true });
+      const detail = err instanceof Error ? (err.stack ?? err.message) : String(err);
+      writeFileSync(join(logDir, "crash.log"), `${new Date().toISOString()}\n${detail}\n`, { flag: "a" });
+    } catch {
+      // Never let crash logging mask the crash.
+    }
+    cleanupAndExit(1);
+  };
+
+  process.on("SIGINT", () => cleanupAndExit(0));
+  process.on("SIGTERM", () => cleanupAndExit(0));
+  process.on("unhandledRejection", (reason) => logFatalAndExit(reason));
+
+  const handleGlobalWindowEvents = (evs: readonly SdlEvent[]) => {
+    for (const ev of evs) {
+      if (ev.type === "window_pixel_size_changed" || ev.type === "window_display_scale_changed") {
+        syncWindowMetrics();
+      } else if (ev.type === "window_resized") {
+        const sz = sdl.getPixelSize();
+        camera.resize(sz.w, sz.h);
+        dirty = true;
+      } else if (ev.type === "window_exposed") {
+        dirty = true;
+      } else if (ev.type === "key_down" && !ev.repeat && ev.key === SDLK_F11) {
+        clientOptions.fullscreen = !clientOptions.fullscreen;
+        sdl.setFullscreen(clientOptions.fullscreen);
+        saveClientConfig(clientOptions);
+        syncWindowMetrics();
+      }
+    }
   };
 
   const loop = async (): Promise<void> => {
     if (!running) return;
-    const events = sdl.pollEvents();
+    try {
+      const isActive =
+        input.hasActivePanKeys() ||
+        Boolean(tournament?.playing) ||
+        Boolean(replayViewer?.playing) ||
+        Boolean(worldgen) ||
+        Boolean(session?.controller.committed);
 
-    if (tournament) {
-      for (const ev of events) {
-        if (ev.type === "key_down" && !ev.repeat && ev.key === SDLK_F11) {
-          clientOptions.fullscreen = !clientOptions.fullscreen;
-          sdl.setFullscreen(clientOptions.fullscreen);
-          saveClientConfig(clientOptions);
-          const sz = sdl.getWindowSize();
-          camera.resize(sz.w, sz.h);
-        }
-      }
-      tournament.tick();
-      const scale = Math.max(0.75, Math.min(2.0, clientOptions.uiScale));
-      const uiW = Math.floor(camera.viewportW / scale);
-      const uiH = Math.floor(camera.viewportH / scale);
-      const tres = tournament.processEvents(
-        scaleEvents(events, scale),
-        camera,
-        renderer.tournamentHud,
-        uiW,
-        uiH,
-        renderer.spectatorInspector,
-        scale,
-        renderer.eventFeed,
-        renderer.tournamentStandings,
-      );
-      if (tres.quit) {
-        cleanupAndExit();
-        return;
-      }
-      if (tres.exitTournament) {
-        tournament = null;
-        lobby = new LobbyController(saveDir);
-        lobby.playerName = playerName;
-        sdl.startTextInput();
-      } else {
-        renderer.renderTournament(tournament, camera, clientOptions.uiScale);
-      }
-      setTimeout(() => void loop(), 16);
-      return;
-    }
+      const events = dirty ? sdl.pollEvents() : sdl.waitEvents(isActive ? 16 : 50);
+      if (events.length > 0) dirty = true;
 
-    if (replayViewer) {
-      for (const ev of events) {
-        if (ev.type === "key_down" && !ev.repeat && ev.key === SDLK_F11) {
-          clientOptions.fullscreen = !clientOptions.fullscreen;
-          sdl.setFullscreen(clientOptions.fullscreen);
-          saveClientConfig(clientOptions);
-          const sz = sdl.getWindowSize();
-          camera.resize(sz.w, sz.h);
-        }
-      }
-      replayViewer.tick();
-      const res = replayViewer.processEvents(
-        scaleEvents(events, clientOptions.uiScale),
-        camera,
-        renderer.replayHud,
-        renderer.spectatorInspector,
-      );
-      if (res.quit) {
-        cleanupAndExit();
-        return;
-      }
-      if (res.exitReplay) {
-        replayViewer = null;
-        lobby = new LobbyController(saveDir);
-        lobby.playerName = playerName;
-        lobby.navigate("replays");
-        sdl.startTextInput();
-      } else {
-        renderer.renderReplay(replayViewer, camera, clientOptions.uiScale);
-      }
-      setTimeout(() => void loop(), 16);
-      return;
-    }
-
-    if (worldgen && !session) {
-      for (const ev of events) {
-        if (ev.type === "window_resized") {
-          camera.resize(ev.width, ev.height);
-        } else if (ev.type === "key_down" && !ev.repeat && ev.key === SDLK_F11) {
-          clientOptions.fullscreen = !clientOptions.fullscreen;
-          sdl.setFullscreen(clientOptions.fullscreen);
-          saveClientConfig(clientOptions);
-          const sz = sdl.getWindowSize();
-          camera.resize(sz.w, sz.h);
-        }
-      }
-      worldgen.update(performance.now());
-      const wres = worldgen.processEvents(scaleEvents(events, clientOptions.uiScale), renderer.worldGenRenderer);
-      if (wres.quit) {
-        cleanupAndExit();
-        return;
-      }
-      if (wres.back) {
-        const name = worldgen.playerName;
-        worldgen = null;
-        lobby = new LobbyController(saveDir);
-        lobby.playerName = name;
-      } else if (wres.launch && wres.launch.kind !== "open_replay" && wres.launch.kind !== "start_tournament") {
-        try {
-          session = launchSession(wres.launch, camera, audio, clientOptions, saveDir);
-          wireSessionCallbacks(session);
-          sdl.stopTextInput();
-          worldgen = null;
-        } catch (err) {
-          if (worldgen) worldgen.statusMessage = `Failed: ${err instanceof Error ? err.message : String(err)}`;
-        }
-      }
-      if (worldgen) {
-        renderer.renderWorldGen(worldgen, camera.viewportW, camera.viewportH, clientOptions.uiScale);
-      }
-      setTimeout(() => void loop(), 16);
-      return;
-    }
-
-    if (lobby && !session) {
-      for (const ev of events) {
-        if (ev.type === "window_resized") {
-          camera.resize(ev.width, ev.height);
-        } else if (ev.type === "key_down" && !ev.repeat && ev.key === SDLK_F11) {
-          clientOptions.fullscreen = !clientOptions.fullscreen;
-          sdl.setFullscreen(clientOptions.fullscreen);
-          saveClientConfig(clientOptions);
-          const sz = sdl.getWindowSize();
-          camera.resize(sz.w, sz.h);
-        }
-      }
-      const uiEvents = scaleEvents(events, clientOptions.uiScale);
-      if (lobbyCivilopedia.open) {
-        const pRes = lobbyCivilopedia.processEvents(uiEvents, renderer.civilopediaModal);
-        if (pRes.quit) {
-          cleanupAndExit();
+      if (tournament) {
+        handleGlobalWindowEvents(events);
+        const prevTurn = tournament.getCurrentView().turn;
+        tournament.tick();
+        if (tournament.playing || tournament.getCurrentView().turn !== prevTurn) dirty = true;
+        const scale = Math.max(0.75, Math.min(2.0, clientOptions.uiScale));
+        const effectiveScale = scale * sdl.getPixelDensity();
+        const uiW = Math.floor(camera.viewportW / effectiveScale);
+        const uiH = Math.floor(camera.viewportH / effectiveScale);
+        const tres = tournament.processEvents(
+          scaleEvents(events, scale),
+          camera,
+          renderer.tournamentHud,
+          uiW,
+          uiH,
+          renderer.spectatorInspector,
+          scale,
+          renderer.eventFeed,
+          renderer.tournamentStandings,
+        );
+        if (tres.quit) {
+          cleanupAndExit(0);
           return;
         }
-        renderer.renderLobby(lobby, camera.viewportW, camera.viewportH, lobbyCivilopedia, clientOptions.uiScale);
-        setTimeout(() => void loop(), 16);
+        if (tres.exitTournament) {
+          tournament = null;
+          lobby = new LobbyController(saveDir);
+          lobby.playerName = playerName;
+          sdl.startTextInput();
+          dirty = true;
+        } else if (dirty) {
+          renderer.renderTournament(tournament, camera, clientOptions.uiScale);
+          dirty = false;
+        }
+        setTimeout(() => void loop(), 0);
         return;
       }
-      const res = lobby.processEvents(uiEvents, renderer.lobbyRenderer);
-      if (res.quit) {
-        cleanupAndExit();
+
+      if (replayViewer) {
+        handleGlobalWindowEvents(events);
+        const prevTurn = replayViewer.getCurrentView().turn;
+        replayViewer.tick();
+        if (replayViewer.playing || replayViewer.getCurrentView().turn !== prevTurn) dirty = true;
+        const res = replayViewer.processEvents(
+          scaleEvents(events, clientOptions.uiScale),
+          camera,
+          renderer.replayHud,
+          renderer.spectatorInspector,
+        );
+        if (res.quit) {
+          cleanupAndExit(0);
+          return;
+        }
+        if (res.exitReplay) {
+          replayViewer = null;
+          lobby = new LobbyController(saveDir);
+          lobby.playerName = playerName;
+          lobby.navigate("replays");
+          sdl.startTextInput();
+          dirty = true;
+        } else if (dirty) {
+          renderer.renderReplay(replayViewer, camera, clientOptions.uiScale);
+          dirty = false;
+        }
+        setTimeout(() => void loop(), 0);
         return;
       }
-      if (res.openCivilopedia) {
-        lobbyCivilopedia.openTo();
-        renderer.renderLobby(lobby, camera.viewportW, camera.viewportH, lobbyCivilopedia, clientOptions.uiScale);
-        setTimeout(() => void loop(), 16);
-        return;
-      }
-      if (res.openWorldGen) {
-        const parsedSeed = Number.parseInt(lobby.seedText.trim(), 10);
-        worldgen = new WorldGenController({
-          playerName: lobby.playerName,
-          ...(Number.isInteger(parsedSeed) && parsedSeed >= 1 ? { seed: parsedSeed } : {}),
-        });
-        lobby = null;
-        renderer.renderWorldGen(worldgen, camera.viewportW, camera.viewportH, clientOptions.uiScale);
-        setTimeout(() => void loop(), 16);
-        return;
-      }
-      if (res.launch) {
-        try {
-          if (res.launch.kind === "open_replay") {
-            replayViewer = launchReplay(res.launch.path, camera);
-          } else if (res.launch.kind === "start_tournament") {
-            tournament = await launchTournament({
-              seed: res.launch.seed,
-              width: res.launch.width,
-              height: res.launch.height,
-              wrapX: res.launch.wrapX,
-              mapGen: res.launch.mapGen,
-              maxTurns: res.launch.maxTurns,
-              barbarians: res.launch.barbarians,
-              slots: res.launch.slots,
-              saveDir,
-            });
-          } else {
-            session = launchSession(res.launch, camera, audio, clientOptions, saveDir);
+
+      if (worldgen && !session) {
+        handleGlobalWindowEvents(events);
+        worldgen.update(performance.now());
+        const wres = worldgen.processEvents(scaleEvents(events, clientOptions.uiScale), renderer.worldGenRenderer);
+        if (wres.quit) {
+          cleanupAndExit(0);
+          return;
+        }
+        if (wres.back) {
+          const name = worldgen.playerName;
+          worldgen = null;
+          lobby = new LobbyController(saveDir);
+          lobby.playerName = name;
+          dirty = true;
+        } else if (wres.launch && wres.launch.kind !== "open_replay" && wres.launch.kind !== "start_tournament") {
+          try {
+            session = launchSession(wres.launch, camera, audio, clientOptions, saveDir);
             wireSessionCallbacks(session);
-          }
-          sdl.stopTextInput();
-          lobby = null;
-        } catch (err) {
-          if (lobby) {
-            lobby.statusMessage = `Failed: ${err instanceof Error ? err.message : String(err)}`;
+            sdl.stopTextInput();
+            worldgen = null;
+            dirty = true;
+          } catch (err) {
+            if (worldgen) worldgen.statusMessage = `Failed: ${err instanceof Error ? err.message : String(err)}`;
+            dirty = true;
           }
         }
-      } else {
-        renderer.renderLobby(lobby, camera.viewportW, camera.viewportH, lobbyCivilopedia, clientOptions.uiScale);
-      }
-      setTimeout(() => void loop(), 16);
-      return;
-    }
-
-    if (session) {
-      const res = input.processEvents(
-        events,
-        session.controller,
-        camera,
-        renderer.hudButtons,
-        renderer.cityModal,
-        renderer.techModal,
-        renderer.optionsModal,
-        renderer.govModal,
-        renderer.diploModal,
-        renderer.spyModal,
-        renderer.spaceModal,
-        renderer.minimap,
-        renderer.eventFeed,
-        renderer.stackPanel,
-        renderer.civilopediaModal,
-        renderer.empireModal,
-        renderer.keybindsModal,
-      );
-      if (res.quit) {
-        cleanupAndExit();
+        if (worldgen && dirty) {
+          renderer.renderWorldGen(worldgen, camera.viewportW, camera.viewportH, clientOptions.uiScale);
+          dirty = false;
+        }
+        setTimeout(() => void loop(), 0);
         return;
       }
-      if (regenerateRequested && session.action.kind === "start_local") {
-        regenerateRequested = false;
-        const currentOptions: ClientOptions = { ...session.controller.options };
-        const nextSeed = rollDifferentSeed(session.action.seed);
-        const nextAction = { ...session.action, seed: nextSeed };
-        session.transport.close();
-        session.hostedServer?.stop();
-        session = launchSession(nextAction, camera, audio, currentOptions, saveDir);
-        wireSessionCallbacks(session);
-        session.controller.statusMessage = `World regenerated (Seed: ${nextSeed})`;
-        renderer.render(session.controller, camera);
-      } else if (returnToMenuRequested) {
-        returnToMenuRequested = false;
-        session.transport.close();
-        session.hostedServer?.stop();
-        session = null;
-        lobby = new LobbyController(saveDir);
-        lobby.playerName = playerName;
-        sdl.startTextInput();
-      } else {
-        renderer.render(session.controller, camera);
+
+      if (lobby && !session) {
+        handleGlobalWindowEvents(events);
+        const uiEvents = scaleEvents(events, clientOptions.uiScale);
+        if (lobbyCivilopedia.open) {
+          const pRes = lobbyCivilopedia.processEvents(uiEvents, renderer.civilopediaModal);
+          if (pRes.quit) {
+            cleanupAndExit(0);
+            return;
+          }
+          if (dirty) {
+            renderer.renderLobby(lobby, camera.viewportW, camera.viewportH, lobbyCivilopedia, clientOptions.uiScale);
+            dirty = false;
+          }
+          setTimeout(() => void loop(), 0);
+          return;
+        }
+        const res = lobby.processEvents(uiEvents, renderer.lobbyRenderer);
+        if (res.quit) {
+          cleanupAndExit(0);
+          return;
+        }
+        if (res.openCivilopedia) {
+          lobbyCivilopedia.openTo();
+          renderer.renderLobby(lobby, camera.viewportW, camera.viewportH, lobbyCivilopedia, clientOptions.uiScale);
+          dirty = false;
+          setTimeout(() => void loop(), 0);
+          return;
+        }
+        if (res.openWorldGen) {
+          const parsedSeed = Number.parseInt(lobby.seedText.trim(), 10);
+          worldgen = new WorldGenController({
+            playerName: lobby.playerName,
+            ...(Number.isInteger(parsedSeed) && parsedSeed >= 1 ? { seed: parsedSeed } : {}),
+          });
+          lobby = null;
+          renderer.renderWorldGen(worldgen, camera.viewportW, camera.viewportH, clientOptions.uiScale);
+          dirty = false;
+          setTimeout(() => void loop(), 0);
+          return;
+        }
+        if (res.launch) {
+          try {
+            if (res.launch.kind === "open_replay") {
+              replayViewer = launchReplay(res.launch.path, camera);
+            } else if (res.launch.kind === "start_tournament") {
+              tournament = await launchTournament({
+                seed: res.launch.seed,
+                width: res.launch.width,
+                height: res.launch.height,
+                wrapX: res.launch.wrapX,
+                mapGen: res.launch.mapGen,
+                maxTurns: res.launch.maxTurns,
+                barbarians: res.launch.barbarians,
+                slots: res.launch.slots,
+                saveDir,
+              });
+            } else {
+              session = launchSession(res.launch, camera, audio, clientOptions, saveDir);
+              wireSessionCallbacks(session);
+            }
+            sdl.stopTextInput();
+            lobby = null;
+            dirty = true;
+          } catch (err) {
+            if (lobby) {
+              lobby.statusMessage = `Failed: ${err instanceof Error ? err.message : String(err)}`;
+            }
+            dirty = true;
+          }
+        } else if (dirty) {
+          renderer.renderLobby(lobby, camera.viewportW, camera.viewportH, lobbyCivilopedia, clientOptions.uiScale);
+          dirty = false;
+        }
+        setTimeout(() => void loop(), 0);
+        return;
       }
+
+      if (session) {
+        for (const ev of events) {
+          if (ev.type === "window_display_scale_changed") {
+            syncWindowMetrics();
+          }
+        }
+        const res = input.processEvents(events, session.controller, camera, renderer.getInputUiContext());
+        if (res.quit) {
+          cleanupAndExit(0);
+          return;
+        }
+        if (res.dirty) dirty = true;
+
+        if (regenerateRequested && session.action.kind === "start_local") {
+          regenerateRequested = false;
+          const currentOptions: ClientOptions = { ...session.controller.options };
+          const nextSeed = rollDifferentSeed(session.action.seed);
+          const nextAction = { ...session.action, seed: nextSeed };
+          session.transport.close();
+          session.hostedServer?.stop();
+          session = launchSession(nextAction, camera, audio, currentOptions, saveDir);
+          wireSessionCallbacks(session);
+          session.controller.statusMessage = `World regenerated (Seed: ${nextSeed})`;
+          renderer.render(session.controller, camera);
+          dirty = false;
+        } else if (returnToMenuRequested) {
+          returnToMenuRequested = false;
+          session.transport.close();
+          session.hostedServer?.stop();
+          session = null;
+          lobby = new LobbyController(saveDir);
+          lobby.playerName = playerName;
+          sdl.startTextInput();
+          dirty = true;
+        } else if (dirty) {
+          renderer.render(session.controller, camera);
+          dirty = false;
+        }
+      }
+      setTimeout(() => void loop(), 0);
+    } catch (err) {
+      logFatalAndExit(err);
     }
-    setTimeout(() => void loop(), 16);
   };
 
   setTimeout(() => void loop(), 0);

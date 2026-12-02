@@ -137,11 +137,11 @@ metis/
     │   └── sim-runner.ts           # `bun run sim` headless multi-bot WeGo sim & `--benchmark` A/B runner CLI
     └── client-sdl/src/
         ├── index.ts                # Package re-export of client modules
-        ├── sdl3.ts                 # bun:ffi bindings (libSDL3, libSDL3_image, libSDL3_ttf 4-tier typography, text input)
-        ├── ui-theme.ts             # Shared Imperial Slate & Gold palette, modal frames, buttons, badges & tooltips
+        ├── sdl3.ts                 # Lazy bun:ffi bindings (64-bit safe read.ptr, HiDPI, SDL_WaitEventTimeout, SDL_RenderGeometry, memoized measureText, idempotent destroy)
+        ├── ui-theme.ts             # Shared Imperial Slate & Gold palette, modal frames, buttons, badges, tooltips & memoized fitTextToWidth
         ├── client-config.ts        # XDG-backed client options persistence (fullscreen, UI scale, sound, borders)
         ├── settler-preview.ts      # Fog-safe Settler 19-tile city-radius yield preview & site validity calculator
-        ├── audio.ts                # Optional libSDL3_mixer 3.x SFX manager with semantic cues (no-op in headless mode)
+        ├── audio.ts                # Optional libSDL3_mixer 3.x SFX manager with leak-free dlopen lifecycle (no-op in headless mode)
         ├── spec-parser.ts          # Pure Freeciv .spec sprite-sheet parser
         ├── atlas.ts                # Lazy GPU texture atlas + tag mappings (NEAREST scale mode)
         ├── hex-projection.ts       # Flat-top Hexemplio projection (63x64) & Camera
@@ -150,7 +150,8 @@ metis/
         ├── player-color.ts         # Nation colors from NATIONS with player-palette fallback (world map, city map, trails)
         ├── keybinds.ts             # Canonical hotkey table (F1-F9, WASD, action keys) shared by input & help UI
         ├── keybinds-modal.ts       # Keybind reference modal
-        ├── client-state.ts         # Pure WeGo ClientController (OrderDraft, PlanningPreview, eventLog, automation, save hook)
+        ├── client-state.ts         # Pure WeGo ClientController (OrderDraft, PlanningPreview, ActiveModal union + stackable civilopedia, revision/dirty hooks)
+        ├── modal-host.ts           # Shared ModalHost interface & InputUiContext registry unifying render + input dispatch for all 10 modals
         ├── minimap.ts              # Docked fog-of-war minimap with nation colors, X-wrap & hex-wrap viewport box, click/drag pan
         ├── movement-trails.ts      # Fog-safe per-turn unit movement trail extraction for the map overlay
         ├── event-feed.ts           # Collapsible scrollable Turn Event & Notification Feed ([Q])
@@ -170,9 +171,9 @@ metis/
         ├── empire-modal.ts         # Unified 4-tab Empire Advisors (Cities, Military), Demographics & Turn-History Graphs ([F2]/[F9])
         ├── civilopedia-modal.ts    # Overlay Civilopedia modal: 8 tabs, live search, Back/Forward, sprites & cross-links ([F1]/[?])
         ├── options-modal.ts        # Options modal (Tile/National Borders, Minimap, Sound, Save [Ctrl+S], Return to Main Menu)
-        ├── renderer.ts             # 4-pass layered map renderer + HUD overlays + modals + lobby + replay/tournament mode
-        ├── input.ts                # SDL3 event router (modal isolation, overlays, camera, hotkeys, Ctrl+S save)
-        └── cli.ts                  # `bun run client` entrypoint (Lobby or direct --seed/--connect/--load/--replay/--tournament/--quick); loads saves via server `loadRoomFromSaveFile`
+        ├── renderer.ts             # 4-pass camera-culled MapRenderContext renderer, per-view caches, LRU white-glyph textCache, batched SDL_RenderGeometry arrows/trails & ModalHost dispatch
+        ├── input.ts                # 4-arg SDL3 event router (ModalHost isolation, stuck-key reset on modal/focus loss, HiDPI coords, camera, hotkeys)
+        └── cli.ts                  # `bun run client` dirty-frame adaptive SDL_WaitEventTimeout loop with SIGINT/SIGTERM & crash cleanup
 ```
 
 ---
@@ -217,7 +218,7 @@ metis/
 
 ### 3.5 Input, Selection & Modal Isolation
 - **No Auto-Selection**: Units are NOT auto-selected on `game_start` or `turn_started` (`Tab` jumps to the next movable unit).
-- **Modal Exclusivity**: When any modal is open — `civilopedia.open`, `empireModal.open`, `keybindsModalOpen`, `techModalOpen`, `spaceModalOpen`, `diploModalOpen`, `govModalOpen`, `optionsModalOpen`, `spyModal || investigatedCity`, or `openCityModalId !== null` — `InputHandler` routes all events exclusively to that modal and suppresses map pan/hover/clicks.
+- **Modal Exclusivity**: When any modal is open — `civilopedia.open` (stackable overlay) or `activeModal !== null` (`city`, `tech`, `gov`, `diplo`, `space`, `empire`, `options`, `keybinds`, `spy`, `investigation`) — `InputHandler` routes all events exclusively through `ModalHost`, clears held `pressedKeys`/drag state on modal open and `window_focus_lost`, and suppresses map pan/hover/clicks.
 - **`Escape` Semantics**: `Escape` closes the currently open modal, or calls `controller.clearSelection()` (clearing `selectedUnitId`, `selectedCityId`, `hoverPath`, `hoverOdds`). `Escape` MUST NEVER quit the application.
 
 ### 3.6 WeGo Simultaneous Turn Resolution

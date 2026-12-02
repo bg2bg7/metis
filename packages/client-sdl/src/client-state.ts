@@ -56,6 +56,22 @@ export interface SpyModalTarget {
   readonly targetUnitId?: number;
 }
 
+/**
+ * Discriminated union of mutually exclusive main modals.
+ * Civilopedia is intentionally separate so it can stack cleanly on top of any active modal.
+ */
+export type ActiveModal =
+  | { readonly kind: "city"; readonly cityId: number }
+  | { readonly kind: "tech" }
+  | { readonly kind: "gov" }
+  | { readonly kind: "diplo" }
+  | { readonly kind: "space" }
+  | { readonly kind: "empire" }
+  | { readonly kind: "options" }
+  | { readonly kind: "keybinds" }
+  | { readonly kind: "spy"; readonly target: SpyModalTarget }
+  | { readonly kind: "investigation"; readonly report: InvestigatedCityReport };
+
 const VETERAN_MULTS = [1.0, 1.5, 1.75, 2.0] as const;
 
 export interface HoverOddsPreview {
@@ -145,21 +161,17 @@ export class ClientController {
 
   selectedUnitId: number | null = null;
   selectedCityId: number | null = null;
-  openCityModalId: number | null = null;
+  activeModal: ActiveModal | null = null;
   cityCatalogScroll = 0;
-  techModalOpen = false;
-  optionsModalOpen = false;
-  keybindsModalOpen = false;
-  govModalOpen = false;
-  diploModalOpen = false;
   selectedDiploPlayerId: number | null = null;
   lastDiploEventByPlayer: Map<number, { readonly trigger: DialogueTrigger; readonly turn: number }> = new Map();
-  spaceModalOpen = false;
-  spyModal: SpyModalTarget | null = null;
-  investigatedCity: InvestigatedCityReport | null = null;
   readonly civilopedia = new CivilopediaState();
   readonly empireModal = new EmpireModalState();
   onTextInputChange?: (active: boolean) => void;
+  onStateChange?: () => void;
+  viewRevision = 0;
+  draftRevision = 0;
+  stateRevision = 0;
   paradropMode = false;
   options: ClientOptions = {
     showTileBorders: false,
@@ -220,14 +232,45 @@ export class ClientController {
     });
   }
 
+  notifyStateChange(): void {
+    this.stateRevision++;
+    this.onStateChange?.();
+  }
+
+  hasBlockingModal(): boolean {
+    return this.civilopedia.open || this.activeModal !== null;
+  }
+
+  private setActiveModal(next: ActiveModal | null): void {
+    if (this.activeModal?.kind === "empire" && next?.kind !== "empire") {
+      this.empireModal.close();
+    }
+    this.activeModal = next;
+    if (next !== null) {
+      this.hoverPath = [];
+      this.hoverOdds = null;
+    }
+    this.notifyStateChange();
+  }
+
+  closeActiveModal(): void {
+    if (this.civilopedia.open) {
+      this.closeCivilopedia();
+      return;
+    }
+    this.setActiveModal(null);
+  }
+
   openCivilopedia(ref?: CivilopediaRef): void {
     this.civilopedia.openTo(ref);
     this.onTextInputChange?.(true);
+    this.notifyStateChange();
   }
 
   closeCivilopedia(): void {
     this.civilopedia.close();
     this.onTextInputChange?.(false);
+    this.notifyStateChange();
   }
 
   toggleCivilopedia(ref?: CivilopediaRef): void {
@@ -239,22 +282,20 @@ export class ClientController {
   }
 
   openEmpireModal(tab: EmpireModalTab = "cities"): void {
-    this.openCityModalId = null;
-    this.techModalOpen = false;
-    this.optionsModalOpen = false;
-    this.govModalOpen = false;
-    this.diploModalOpen = false;
-    this.spaceModalOpen = false;
     this.empireModal.openTo(tab);
+    this.setActiveModal({ kind: "empire" });
   }
 
   closeEmpireModal(): void {
     this.empireModal.close();
+    if (this.activeModal?.kind === "empire") {
+      this.setActiveModal(null);
+    }
   }
 
   toggleEmpireModal(tab: EmpireModalTab = "cities"): void {
-    if (this.empireModal.open && this.empireModal.tab === tab) {
-      this.empireModal.close();
+    if (this.activeModal?.kind === "empire" && this.empireModal.tab === tab) {
+      this.closeEmpireModal();
     } else {
       this.openEmpireModal(tab);
     }
@@ -307,6 +348,7 @@ export class ClientController {
       return;
     }
     this.preview = previewTurnOrders(this.view, this.draft.toTurnOrders());
+    this.viewRevision++;
   }
 
   private onDraftMutated(message?: string): void {
@@ -314,8 +356,10 @@ export class ClientController {
       this.committed = false;
       this.submitOrders(false);
     }
+    this.draftRevision++;
     this.refreshPreview();
     if (message) this.statusMessage = message;
+    this.notifyStateChange();
   }
 
   private handleMessage(msg: ServerMessage): void {
@@ -350,11 +394,11 @@ export class ClientController {
         if (this.selectedCityId !== null && !msg.view.cities.some((c) => c.id === this.selectedCityId)) {
           this.selectedCityId = null;
         }
-        if (
-          this.openCityModalId !== null &&
-          !msg.view.cities.some((c) => c.id === this.openCityModalId && c.ownerId === msg.view.self.id)
-        ) {
-          this.openCityModalId = null;
+        if (this.activeModal?.kind === "city") {
+          const openCityId = this.activeModal.cityId;
+          if (!msg.view.cities.some((c) => c.id === openCityId && c.ownerId === msg.view.self.id)) {
+            this.activeModal = null;
+          }
         }
         this.recentMapMarkers = [];
         this.recentMovementTrails = buildMovementTrails(msg.events, msg.view);
@@ -492,7 +536,7 @@ export class ClientController {
           } else if (ev.type === "spy_action") {
             this.statusMessage = ev.detail;
           } else if (ev.type === "city_investigated" && ev.viewerId === msg.view.self.id) {
-            this.investigatedCity = ev.report;
+            this.setActiveModal({ kind: "investigation", report: ev.report });
           } else if (ev.type === "unit_crashed_fuel") {
             cueSfx("combat");
             this.statusMessage = `Air unit ran out of fuel and crashed!`;
@@ -563,6 +607,7 @@ export class ClientController {
       default:
         break;
     }
+    this.notifyStateChange();
   }
 
   getPreviewView(): PlayerView | null {
@@ -591,8 +636,9 @@ export class ClientController {
 
   getOpenModalCity(): CityView | null {
     const v = this.getPreviewView();
-    if (!v || this.openCityModalId === null) return null;
-    return v.cities.find((c) => c.id === this.openCityModalId && c.ownerId === v.self.id) ?? null;
+    if (!v || this.activeModal?.kind !== "city") return null;
+    const cityId = this.activeModal.cityId;
+    return v.cities.find((c) => c.id === cityId && c.ownerId === v.self.id) ?? null;
   }
 
   isMyTurn(): boolean {
@@ -669,135 +715,88 @@ export class ClientController {
     if (!city) return;
     this.selectedCityId = city.id;
     this.selectedUnitId = null;
-    this.openCityModalId = city.id;
-    this.techModalOpen = false;
-    this.optionsModalOpen = false;
-    this.govModalOpen = false;
-    this.diploModalOpen = false;
-    this.hoverPath = [];
-    this.hoverOdds = null;
+    this.setActiveModal({ kind: "city", cityId: city.id });
   }
 
   closeCityModal(): void {
-    this.openCityModalId = null;
+    if (this.activeModal?.kind === "city") this.setActiveModal(null);
   }
 
   openOptionsModal(): void {
-    this.optionsModalOpen = true;
-    this.keybindsModalOpen = false;
-    this.techModalOpen = false;
-    this.govModalOpen = false;
-    this.diploModalOpen = false;
-    this.spaceModalOpen = false;
-    this.openCityModalId = null;
-    this.hoverPath = [];
-    this.hoverOdds = null;
+    this.setActiveModal({ kind: "options" });
   }
 
   closeOptionsModal(): void {
-    this.optionsModalOpen = false;
+    if (this.activeModal?.kind === "options") this.setActiveModal(null);
   }
 
   toggleOptionsModal(): void {
-    if (this.optionsModalOpen) this.closeOptionsModal();
+    if (this.activeModal?.kind === "options") this.closeOptionsModal();
     else this.openOptionsModal();
   }
 
   openKeybindsModal(): void {
-    this.keybindsModalOpen = true;
-    this.optionsModalOpen = false;
-    this.techModalOpen = false;
-    this.govModalOpen = false;
-    this.diploModalOpen = false;
-    this.spaceModalOpen = false;
-    this.openCityModalId = null;
-    this.hoverPath = [];
-    this.hoverOdds = null;
+    this.setActiveModal({ kind: "keybinds" });
   }
 
   closeKeybindsModal(): void {
-    this.keybindsModalOpen = false;
+    if (this.activeModal?.kind === "keybinds") this.setActiveModal(null);
   }
 
   toggleKeybindsModal(): void {
-    if (this.keybindsModalOpen) this.closeKeybindsModal();
+    if (this.activeModal?.kind === "keybinds") this.closeKeybindsModal();
     else this.openKeybindsModal();
   }
 
   openTechModal(): void {
-    this.techModalOpen = true;
-    this.optionsModalOpen = false;
-    this.govModalOpen = false;
-    this.diploModalOpen = false;
-    this.openCityModalId = null;
-    this.hoverPath = [];
-    this.hoverOdds = null;
+    this.setActiveModal({ kind: "tech" });
   }
 
   closeTechModal(): void {
-    this.techModalOpen = false;
+    if (this.activeModal?.kind === "tech") this.setActiveModal(null);
   }
 
   toggleTechModal(): void {
-    if (this.techModalOpen) this.closeTechModal();
+    if (this.activeModal?.kind === "tech") this.closeTechModal();
     else this.openTechModal();
   }
 
   openGovModal(): void {
-    this.govModalOpen = true;
-    this.techModalOpen = false;
-    this.optionsModalOpen = false;
-    this.diploModalOpen = false;
-    this.openCityModalId = null;
-    this.hoverPath = [];
-    this.hoverOdds = null;
+    this.setActiveModal({ kind: "gov" });
   }
 
   closeGovModal(): void {
-    this.govModalOpen = false;
+    if (this.activeModal?.kind === "gov") this.setActiveModal(null);
   }
 
   toggleGovModal(): void {
-    if (this.govModalOpen) this.closeGovModal();
+    if (this.activeModal?.kind === "gov") this.closeGovModal();
     else this.openGovModal();
   }
 
   openDiploModal(): void {
-    this.diploModalOpen = true;
-    this.techModalOpen = false;
-    this.optionsModalOpen = false;
-    this.govModalOpen = false;
-    this.openCityModalId = null;
-    this.hoverPath = [];
-    this.hoverOdds = null;
+    this.setActiveModal({ kind: "diplo" });
   }
 
   closeDiploModal(): void {
-    this.diploModalOpen = false;
+    if (this.activeModal?.kind === "diplo") this.setActiveModal(null);
   }
 
   toggleDiploModal(): void {
-    if (this.diploModalOpen) this.closeDiploModal();
+    if (this.activeModal?.kind === "diplo") this.closeDiploModal();
     else this.openDiploModal();
   }
 
   openSpaceModal(): void {
-    this.spaceModalOpen = true;
-    this.techModalOpen = false;
-    this.optionsModalOpen = false;
-    this.govModalOpen = false;
-    this.diploModalOpen = false;
-    this.openCityModalId = null;
-    this.hoverPath = [];
-    this.hoverOdds = null;
+    this.setActiveModal({ kind: "space" });
   }
 
   closeSpaceModal(): void {
-    this.spaceModalOpen = false;
+    if (this.activeModal?.kind === "space") this.setActiveModal(null);
   }
 
   toggleSpaceModal(): void {
-    if (this.spaceModalOpen) this.closeSpaceModal();
+    if (this.activeModal?.kind === "space") this.closeSpaceModal();
     else this.openSpaceModal();
   }
 
@@ -1202,7 +1201,7 @@ export class ClientController {
   private recomputeHover(): void {
     this.hoverPath = [];
     this.hoverOdds = null;
-    if (!this.view || !this.hoveredHex || this.openCityModalId !== null) return;
+    if (!this.view || !this.hoveredHex || this.hasBlockingModal()) return;
 
     const unit = this.getSelectedUnit();
     if (!unit || unit.ownerId !== this.view.self.id) return;
@@ -1276,7 +1275,7 @@ export class ClientController {
   }
 
   rightClickHex(target: HexCoord): void {
-    if (!this.view || !this.canEditOrders() || this.openCityModalId !== null) return;
+    if (!this.view || !this.canEditOrders() || this.hasBlockingModal()) return;
     const unit = this.getSelectedUnit();
     if (!unit || unit.movesLeft <= 0) return;
 
@@ -1501,23 +1500,23 @@ export class ClientController {
       (c) => c.ownerId !== this.view!.self.id && hexDistance(unit, c, this.view!.topology) <= 1,
     );
     if (adjCity) {
-      this.spyModal = { unitId: unit.id, targetCityId: adjCity.id };
+      this.setActiveModal({ kind: "spy", target: { unitId: unit.id, targetCityId: adjCity.id } });
       return true;
     }
     const adjUnit = this.view.units.find(
       (u) => u.ownerId !== this.view!.self.id && hexDistance(unit, u, this.view!.topology) <= 1,
     );
     if (adjUnit) {
-      this.spyModal = { unitId: unit.id, targetUnitId: adjUnit.id };
+      this.setActiveModal({ kind: "spy", target: { unitId: unit.id, targetUnitId: adjUnit.id } });
       return true;
     }
     return false;
   }
 
   executeSpyAction(action: DiplomatActionKind): void {
-    if (!this.spyModal || !this.canEditOrders()) return;
-    const target = this.spyModal;
-    this.spyModal = null;
+    if (this.activeModal?.kind !== "spy" || !this.canEditOrders()) return;
+    const target = this.activeModal.target;
+    this.setActiveModal(null);
     this.draft.setUnitOrder({
       unitId: target.unitId,
       action: {
@@ -1531,11 +1530,11 @@ export class ClientController {
   }
 
   closeSpyModal(): void {
-    this.spyModal = null;
+    if (this.activeModal?.kind === "spy") this.setActiveModal(null);
   }
 
   closeInvestigatedCity(): void {
-    this.investigatedCity = null;
+    if (this.activeModal?.kind === "investigation") this.setActiveModal(null);
   }
 
   /**

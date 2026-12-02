@@ -125,7 +125,7 @@ describe("Milestone 17 — Player Convenience, Audio Controls & Hotkey Architect
 
     const camera = new Camera(1280, 720);
     const input = new InputHandler();
-    const dummyRenderer = {} as never;
+    const emptyUi = { hudButtons: [], modalHosts: new Map() };
 
     // Select first idle unit with 'W' (must NOT pan camera as WASD)
     input.processEvents(
@@ -135,10 +135,7 @@ describe("Milestone 17 — Player Convenience, Audio Controls & Hotkey Architect
       ],
       c1,
       camera,
-      [],
-      dummyRenderer,
-      dummyRenderer,
-      dummyRenderer,
+      emptyUi,
     );
     const firstId = c1.selectedUnitId;
     expect(firstId).not.toBeNull();
@@ -152,10 +149,7 @@ describe("Milestone 17 — Player Convenience, Audio Controls & Hotkey Architect
       ],
       c1,
       camera,
-      [],
-      dummyRenderer,
-      dummyRenderer,
-      dummyRenderer,
+      emptyUi,
     );
     expect(c1.selectedUnitId).toBe(u1.id);
     expect(camera.x !== camAfterFirst.x || camera.y !== camAfterFirst.y).toBe(true);
@@ -168,10 +162,7 @@ describe("Milestone 17 — Player Convenience, Audio Controls & Hotkey Architect
       ],
       c1,
       camera,
-      [],
-      dummyRenderer,
-      dummyRenderer,
-      dummyRenderer,
+      emptyUi,
     );
     expect(c1.selectedUnitId).toBe(firstId);
     expect(Math.abs(camera.x - camAfterFirst.x)).toBeLessThan(1);
@@ -185,10 +176,7 @@ describe("Milestone 17 — Player Convenience, Audio Controls & Hotkey Architect
       ],
       c1,
       camera,
-      [],
-      dummyRenderer,
-      dummyRenderer,
-      dummyRenderer,
+      emptyUi,
     );
     expect(c1.getUnitPlans().has(firstId!)).toBe(true);
     expect(c1.selectedUnitId).toBe(u1.id);
@@ -205,10 +193,7 @@ describe("Milestone 17 — Player Convenience, Audio Controls & Hotkey Architect
         ],
         c1,
         camera,
-        [],
-        dummyRenderer,
-        dummyRenderer,
-        dummyRenderer,
+        emptyUi,
       );
       expect(c1.selectedUnitId).not.toBe(firstId);
     }
@@ -222,10 +207,7 @@ describe("Milestone 17 — Player Convenience, Audio Controls & Hotkey Architect
         ],
         c1,
         camera,
-        [],
-        dummyRenderer,
-        dummyRenderer,
-        dummyRenderer,
+        emptyUi,
       );
       expect(c1.selectedUnitId).not.toBe(firstId);
     }
@@ -240,10 +222,7 @@ describe("Milestone 17 — Player Convenience, Audio Controls & Hotkey Architect
         ],
         c1,
         camera,
-        [],
-        dummyRenderer,
-        dummyRenderer,
-        dummyRenderer,
+        emptyUi,
       );
       if (c1.selectedUnitId === firstId) {
         reachedBusy = true;
@@ -260,10 +239,7 @@ describe("Milestone 17 — Player Convenience, Audio Controls & Hotkey Architect
       ],
       c1,
       camera,
-      [],
-      dummyRenderer,
-      dummyRenderer,
-      dummyRenderer,
+      emptyUi,
     );
     expect(c1.selectedUnitId).not.toBe(firstId);
 
@@ -281,10 +257,7 @@ describe("Milestone 17 — Player Convenience, Audio Controls & Hotkey Architect
       ],
       c1,
       camera,
-      [],
-      dummyRenderer,
-      dummyRenderer,
-      dummyRenderer,
+      emptyUi,
     );
     expect(c1.selectedUnitId).toBeNull();
     // '.' still selects a unit when 0 units are idle
@@ -295,10 +268,7 @@ describe("Milestone 17 — Player Convenience, Audio Controls & Hotkey Architect
       ],
       c1,
       camera,
-      [],
-      dummyRenderer,
-      dummyRenderer,
-      dummyRenderer,
+      emptyUi,
     );
     expect(c1.selectedUnitId).not.toBeNull();
 
@@ -308,25 +278,9 @@ describe("Milestone 17 — Player Convenience, Audio Controls & Hotkey Architect
 
     // Arrow key pans camera
     const beforePanX = camera.x;
-    input.processEvents(
-      [{ type: "key_down", key: SDLK_LEFT, repeat: false }],
-      c1,
-      camera,
-      [],
-      dummyRenderer,
-      dummyRenderer,
-      dummyRenderer,
-    );
+    input.processEvents([{ type: "key_down", key: SDLK_LEFT, repeat: false }], c1, camera, emptyUi);
     expect(camera.x).not.toBe(beforePanX);
-    input.processEvents(
-      [{ type: "key_up", key: SDLK_LEFT }],
-      c1,
-      camera,
-      [],
-      dummyRenderer,
-      dummyRenderer,
-      dummyRenderer,
-    );
+    input.processEvents([{ type: "key_up", key: SDLK_LEFT }], c1, camera, emptyUi);
   });
 
   it("manages AudioManager volume/mute and round-trips ClientOptions config persistence", () => {
@@ -407,20 +361,7 @@ describe("Milestone 17 — Player Convenience, Audio Controls & Hotkey Architect
         [{ type: "mouse_down", button: 1, x: volUpBox!.x + 4, y: volUpBox!.y + 4 }],
         c1,
         camera,
-        renderer.hudButtons,
-        renderer.cityModal,
-        renderer.techModal,
-        renderer.optionsModal,
-        renderer.govModal,
-        renderer.diploModal,
-        renderer.spyModal,
-        renderer.spaceModal,
-        renderer.minimap,
-        renderer.eventFeed,
-        renderer.stackPanel,
-        renderer.civilopediaModal,
-        renderer.empireModal,
-        renderer.keybindsModal,
+        renderer.getInputUiContext(),
       );
       expect(c1.options.soundVolume).toBeCloseTo(Math.min(1, initialVol + 0.1), 2);
 
@@ -429,23 +370,9 @@ describe("Milestone 17 — Player Convenience, Audio Controls & Hotkey Architect
         [{ type: "mouse_down", button: 1, x: keybindsBox!.x + 10, y: keybindsBox!.y + 10 }],
         c1,
         camera,
-        renderer.hudButtons,
-        renderer.cityModal,
-        renderer.techModal,
-        renderer.optionsModal,
-        renderer.govModal,
-        renderer.diploModal,
-        renderer.spyModal,
-        renderer.spaceModal,
-        renderer.minimap,
-        renderer.eventFeed,
-        renderer.stackPanel,
-        renderer.civilopediaModal,
-        renderer.empireModal,
-        renderer.keybindsModal,
+        renderer.getInputUiContext(),
       );
-      expect(c1.keybindsModalOpen).toBe(true);
-      expect(c1.optionsModalOpen).toBe(false);
+      expect(c1.activeModal?.kind).toBe("keybinds");
       renderer.render(c1, camera);
       expect(renderer.keybindsModal instanceof KeybindsModalRenderer).toBe(true);
       expect(renderer.keybindsModal.hitBoxes.some((b) => b.action.kind === "close")).toBe(true);
@@ -463,10 +390,7 @@ describe("Milestone 17 — Player Convenience, Audio Controls & Hotkey Architect
         ],
         c1,
         camera,
-        renderer.hudButtons,
-        renderer.cityModal,
-        renderer.techModal,
-        renderer.optionsModal,
+        renderer.getInputUiContext(),
       );
       expect(regenCalls).toBe(1);
 

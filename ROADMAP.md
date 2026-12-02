@@ -150,7 +150,9 @@ The binaries are **unsigned**. Windows SmartScreen shows *"Windows protected you
 
 ---
 
-## v0.5-alpha — Client Architecture & Rendering `[PLANNED]`
+## v0.5-alpha — Client Architecture & Rendering `[COMPLETE]`
+
+**Status:** complete (2026-12-02). Not yet packaged as a release; `METIS_VERSION` remains `0.1.0-alpha`.
 
 **Goal:** unify SDL3 client modal/input architecture, eliminate idle CPU burn and per-frame recomputation, and harden FFI/HiDPI handling.
 

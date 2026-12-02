@@ -148,10 +148,7 @@ describe("Responsive High-Res Modals, UI Scale Slider, Default Fullscreen & Unit
         [{ type: "mouse_down", button: 1, x: physX, y: physY }],
         c1,
         camera,
-        renderer.hudButtons,
-        renderer.cityModal,
-        renderer.techModal,
-        renderer.optionsModal,
+        renderer.getInputUiContext(),
       );
       expect(c1.options.uiScale).toBe(1.55);
 
@@ -164,10 +161,7 @@ describe("Responsive High-Res Modals, UI Scale Slider, Default Fullscreen & Unit
         ],
         c1,
         camera,
-        renderer.hudButtons,
-        renderer.cityModal,
-        renderer.techModal,
-        renderer.optionsModal,
+        renderer.getInputUiContext(),
       );
       expect(c1.options.fullscreen).toBe(!beforeFs);
       expect(fsChanges).toBe(1);

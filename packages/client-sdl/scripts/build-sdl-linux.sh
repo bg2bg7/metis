@@ -30,6 +30,7 @@ $SUDO apt-get install -y --no-install-recommends \
   build-essential cmake ninja-build git ca-certificates pkg-config patchelf jq \
   libx11-dev libxext-dev libxrandr-dev libxi-dev libxcursor-dev libxfixes-dev \
   libxinerama-dev libxss-dev libxkbcommon-dev libxtst-dev libxrender-dev \
+  libwayland-dev wayland-protocols libdecor-0-dev \
   libasound2-dev libpulse-dev libudev-dev libdbus-1-dev \
   libegl1-mesa-dev libgles2-mesa-dev libvulkan-dev
 
@@ -88,7 +89,9 @@ build_install() {
 
 build_install SDL \
   -DSDL_SHARED=ON -DSDL_STATIC=OFF -DSDL_TESTS=OFF -DSDL_EXAMPLES=OFF -DSDL_WERROR=OFF \
-  -DSDL_WAYLAND=OFF -DSDL_X11=ON
+  -DSDL_WAYLAND=ON -DSDL_WAYLAND_SHARED=ON \
+  -DSDL_WAYLAND_LIBDECOR=ON -DSDL_WAYLAND_LIBDECOR_SHARED=ON \
+  -DSDL_X11=ON -DSDL_X11_SHARED=ON
 
 build_install SDL_image \
   -DCMAKE_PREFIX_PATH="$OUT" -DSDLIMAGE_VENDORED=ON -DSDLIMAGE_DEPS_SHARED=OFF \

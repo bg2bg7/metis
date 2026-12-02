@@ -1,18 +1,29 @@
 import {
+  BUILDINGS,
   type BuildingId,
+  GOVERNMENTS,
   type GovernmentId,
+  LEADERS,
   type LeaderId,
   type MapTopology,
+  NATIONS,
   type NationId,
+  RESOURCES,
   type ResourceId,
+  RULESET_HASH,
   SeededRng,
+  TECHS,
+  TERRAINS,
   type TechId,
   type TerrainId,
+  TILE_EXTRAS,
   type TileExtraId,
+  UNIT_TYPES,
   type VictoryType,
 } from "@metis/shared";
 import type { TurnHistoryRecord } from "./analytics";
 import {
+  CITY_GOVERNOR_FOCUSES,
   type CityGovernorFocus,
   type CitySpecialists,
   type CityState,
@@ -31,7 +42,11 @@ import {
   type UnitState,
 } from "./state";
 
-export const SAVE_FORMAT_VERSION = 2;
+export const SAVE_FORMAT_VERSION = 3;
+export const MIN_SUPPORTED_SAVE_VERSION = 2;
+
+const VALID_VICTORY_TYPES = new Set<string>(["conquest", "allied", "space_race", "culture", "score"]);
+const VALID_GOVERNOR_FOCUSES = new Set<string>(CITY_GOVERNOR_FOCUSES);
 
 export interface SerializedTile {
   readonly col: number;
@@ -105,6 +120,7 @@ export interface SerializedCity {
 export interface GameSaveSnapshot {
   readonly format: "metis-save";
   readonly version: number;
+  readonly rulesetHash: string;
   readonly savedAt: string;
   readonly stateHash: string;
   readonly config: GameConfig;
@@ -288,6 +304,7 @@ export function serializeGameState(state: GameState, savedAt = new Date().toISOS
   return {
     format: "metis-save",
     version: SAVE_FORMAT_VERSION,
+    rulesetHash: RULESET_HASH,
     savedAt,
     stateHash: hashGameState(state),
     config: { ...state.config },
@@ -321,19 +338,181 @@ export function serializeGameState(state: GameState, savedAt = new Date().toISOS
   };
 }
 
+function migrateSaveV2ToV3(snap: Record<string, unknown>): Record<string, unknown> {
+  return {
+    ...snap,
+    version: 3,
+    rulesetHash: typeof snap.rulesetHash === "string" ? snap.rulesetHash : RULESET_HASH,
+  };
+}
+
 /**
- * Validates and reconstructs a `GameState` from a `GameSaveSnapshot`, verifying its deterministic `stateHash`.
+ * Runs sequential version migrations (`vN -> vN+1`) up to `SAVE_FORMAT_VERSION`.
+ * Throws on unsupported or future save versions.
  */
-export function deserializeGameState(raw: unknown): GameState {
+export function migrateSave(raw: unknown): GameSaveSnapshot {
   if (!raw || typeof raw !== "object") {
     throw new Error("Invalid save snapshot: expected object");
   }
-  const snap = raw as Partial<GameSaveSnapshot>;
-  if (snap.format !== "metis-save") {
-    throw new Error(`Invalid save format: expected "metis-save", got ${String(snap.format)}`);
+  const obj = raw as Record<string, unknown>;
+  if (obj.format !== "metis-save") {
+    throw new Error(`Invalid save format: expected "metis-save", got ${String(obj.format)}`);
   }
-  if (snap.version !== SAVE_FORMAT_VERSION) {
-    throw new Error(`Unsupported save version: expected ${SAVE_FORMAT_VERSION}, got ${String(snap.version)}`);
+  const initialVersion = obj.version;
+  if (
+    typeof initialVersion !== "number" ||
+    !Number.isInteger(initialVersion) ||
+    initialVersion < MIN_SUPPORTED_SAVE_VERSION ||
+    initialVersion > SAVE_FORMAT_VERSION
+  ) {
+    throw new Error(
+      `Unsupported save version: expected ${MIN_SUPPORTED_SAVE_VERSION}..${SAVE_FORMAT_VERSION}, got ${String(initialVersion)}`,
+    );
+  }
+
+  let current: Record<string, unknown> = obj;
+  let version = initialVersion;
+  while (version < SAVE_FORMAT_VERSION) {
+    if (version === 2) {
+      current = migrateSaveV2ToV3(current);
+      version = 3;
+    } else {
+      throw new Error(`No save migrator registered for version ${version}`);
+    }
+  }
+  return current as unknown as GameSaveSnapshot;
+}
+
+function assertProductionTargetValid(target: unknown, label: string): void {
+  if (!target || typeof target !== "object") {
+    throw new Error(`Invalid ${label}: expected production target object`);
+  }
+  const t = target as { kind?: unknown; id?: unknown };
+  if (t.kind === "unit") {
+    if (typeof t.id !== "string" || !(t.id in UNIT_TYPES)) {
+      throw new Error(`Invalid ${label}: unknown unit type "${String(t.id)}"`);
+    }
+  } else if (t.kind === "building") {
+    if (typeof t.id !== "string" || !(t.id in BUILDINGS)) {
+      throw new Error(`Invalid ${label}: unknown building "${String(t.id)}"`);
+    }
+  } else {
+    throw new Error(`Invalid ${label}: unknown production kind "${String(t.kind)}"`);
+  }
+}
+
+function validateSnapshotEnums(snap: GameSaveSnapshot): void {
+  if (snap.victoryType !== null && snap.victoryType !== undefined && !VALID_VICTORY_TYPES.has(snap.victoryType)) {
+    throw new Error(`Invalid save snapshot: unknown victoryType "${String(snap.victoryType)}"`);
+  }
+
+  for (let i = 0; i < snap.tiles.length; i++) {
+    const t = snap.tiles[i]!;
+    if (typeof t.terrain !== "string" || !(t.terrain in TERRAINS)) {
+      throw new Error(`Invalid save snapshot: unknown terrain "${String(t.terrain)}" on tile ${i}`);
+    }
+    if (t.resource !== null && (typeof t.resource !== "string" || !(t.resource in RESOURCES))) {
+      throw new Error(`Invalid save snapshot: unknown resource "${String(t.resource)}" on tile ${i}`);
+    }
+    if (!Array.isArray(t.extras)) {
+      throw new Error(`Invalid save snapshot: malformed extras on tile ${i}`);
+    }
+    for (const ex of t.extras) {
+      if ((ex as string) === "hut") continue;
+      if (typeof ex !== "string" || !(ex in TILE_EXTRAS)) {
+        throw new Error(`Invalid save snapshot: unknown tile extra "${String(ex)}" on tile ${i}`);
+      }
+    }
+  }
+
+  for (const p of snap.players) {
+    if (typeof p.government !== "string" || !(p.government in GOVERNMENTS)) {
+      throw new Error(`Invalid save snapshot: unknown government "${String(p.government)}" on player ${p.id}`);
+    }
+    if (
+      p.targetGovernment !== null &&
+      (typeof p.targetGovernment !== "string" || !(p.targetGovernment in GOVERNMENTS))
+    ) {
+      throw new Error(
+        `Invalid save snapshot: unknown targetGovernment "${String(p.targetGovernment)}" on player ${p.id}`,
+      );
+    }
+    if (p.nationId !== undefined && (typeof p.nationId !== "string" || !(p.nationId in NATIONS))) {
+      throw new Error(`Invalid save snapshot: unknown nationId "${String(p.nationId)}" on player ${p.id}`);
+    }
+    if (p.leaderId !== undefined && (typeof p.leaderId !== "string" || !(p.leaderId in LEADERS))) {
+      throw new Error(`Invalid save snapshot: unknown leaderId "${String(p.leaderId)}" on player ${p.id}`);
+    }
+    if (p.currentResearch !== null && (typeof p.currentResearch !== "string" || !(p.currentResearch in TECHS))) {
+      throw new Error(
+        `Invalid save snapshot: unknown currentResearch "${String(p.currentResearch)}" on player ${p.id}`,
+      );
+    }
+    if (p.researchGoal !== null && (typeof p.researchGoal !== "string" || !(p.researchGoal in TECHS))) {
+      throw new Error(`Invalid save snapshot: unknown researchGoal "${String(p.researchGoal)}" on player ${p.id}`);
+    }
+    for (const tech of p.knownTechs) {
+      if (typeof tech !== "string" || !(tech in TECHS)) {
+        throw new Error(`Invalid save snapshot: unknown tech "${String(tech)}" on player ${p.id}`);
+      }
+    }
+    for (const [, m] of p.visionMemory) {
+      if (typeof m.terrain !== "string" || !(m.terrain in TERRAINS)) {
+        throw new Error(`Invalid save snapshot: unknown visionMemory terrain "${String(m.terrain)}"`);
+      }
+      if (m.resource !== null && (typeof m.resource !== "string" || !(m.resource in RESOURCES))) {
+        throw new Error(`Invalid save snapshot: unknown visionMemory resource "${String(m.resource)}"`);
+      }
+      for (const ex of m.extras) {
+        if ((ex as string) === "hut") continue;
+        if (typeof ex !== "string" || !(ex in TILE_EXTRAS)) {
+          throw new Error(`Invalid save snapshot: unknown visionMemory extra "${String(ex)}"`);
+        }
+      }
+    }
+  }
+
+  for (const u of snap.units) {
+    if (typeof u.type !== "string" || !(u.type in UNIT_TYPES)) {
+      throw new Error(`Invalid save snapshot: unknown unit type "${String(u.type)}" on unit ${u.id}`);
+    }
+  }
+
+  for (const c of snap.cities) {
+    assertProductionTargetValid(c.production, `city ${c.id} production`);
+    for (const qItem of c.buildQueue) {
+      assertProductionTargetValid(qItem, `city ${c.id} buildQueue item`);
+    }
+    for (const bId of c.buildings) {
+      if (typeof bId !== "string" || !(bId in BUILDINGS)) {
+        throw new Error(`Invalid save snapshot: unknown building "${String(bId)}" in city ${c.id}`);
+      }
+    }
+    if (c.governorFocus !== undefined && !VALID_GOVERNOR_FOCUSES.has(c.governorFocus)) {
+      throw new Error(`Invalid save snapshot: unknown governorFocus "${String(c.governorFocus)}" in city ${c.id}`);
+    }
+  }
+
+  for (const [bId] of snap.builtWonders ?? []) {
+    if (typeof bId !== "string" || !(bId in BUILDINGS)) {
+      throw new Error(`Invalid save snapshot: unknown builtWonder "${String(bId)}"`);
+    }
+  }
+  for (const bId of snap.destroyedWonders ?? []) {
+    if (typeof bId !== "string" || !(bId in BUILDINGS)) {
+      throw new Error(`Invalid save snapshot: unknown destroyedWonder "${String(bId)}"`);
+    }
+  }
+}
+
+/**
+ * Validates, migrates, and reconstructs a `GameState` from a `GameSaveSnapshot`,
+ * strictly enforcing `rulesetHash`, enum IDs, and deterministic `stateHash`.
+ */
+export function deserializeGameState(raw: unknown): GameState {
+  const snap = migrateSave(raw);
+  if (typeof snap.rulesetHash !== "string" || snap.rulesetHash !== RULESET_HASH) {
+    throw new Error(`Save snapshot rulesetHash mismatch: expected ${RULESET_HASH}, got ${String(snap.rulesetHash)}`);
   }
   if (
     !snap.config ||
@@ -354,6 +533,8 @@ export function deserializeGameState(raw: unknown): GameState {
   if (snap.tiles.length !== expectedTileCount) {
     throw new Error(`Malformed save snapshot: expected ${expectedTileCount} tiles, got ${snap.tiles.length}`);
   }
+
+  validateSnapshotEnums(snap);
 
   const tiles: TileState[] = snap.tiles.map((t) => ({
     col: t.col,
@@ -522,7 +703,7 @@ export function stringifySaveSnapshot(state: GameState): string {
 
 export function parseSaveSnapshot(rawJson: string): GameSaveSnapshot {
   const parsed = JSON.parse(rawJson) as unknown;
-  // Validate by deserializing (ensures format, version, schema & hash integrity)
+  // Validate by deserializing (ensures format, migration, rulesetHash, enum IDs & hash integrity)
   deserializeGameState(parsed);
-  return parsed as GameSaveSnapshot;
+  return migrateSave(parsed);
 }

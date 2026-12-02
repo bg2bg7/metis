@@ -689,11 +689,17 @@ export type GameEvent =
       readonly cityId: number;
       readonly oldOwnerId: number;
       readonly newOwnerId: number;
+      readonly coord?: HexCoord;
     }
   | { readonly type: "city_grew"; readonly cityId: number; readonly newSize: number }
   | { readonly type: "city_disorder"; readonly cityId: number; readonly ownerId: number }
   | { readonly type: "city_celebrating"; readonly cityId: number; readonly ownerId: number }
-  | { readonly type: "production_completed"; readonly cityId: number; readonly target: ProductionTarget }
+  | {
+      readonly type: "production_completed";
+      readonly cityId: number;
+      readonly ownerId?: number;
+      readonly target: ProductionTarget;
+    }
   | {
       readonly type: "building_sold";
       readonly cityId: number;
@@ -750,7 +756,13 @@ export type GameEvent =
       readonly tradePerTurn: number;
       readonly oneTimeGold: number;
     }
-  | { readonly type: "trade_route_canceled"; readonly cityAId: number; readonly cityBId: number }
+  | {
+      readonly type: "trade_route_canceled";
+      readonly cityAId: number;
+      readonly cityBId: number;
+      readonly ownerAId?: number;
+      readonly ownerBId?: number;
+    }
   | { readonly type: "tech_researched"; readonly playerId: number; readonly techId: TechId }
   | { readonly type: "tile_improved"; readonly coord: HexCoord; readonly extra: TileExtraId }
   | { readonly type: "terrain_transformed"; readonly coord: HexCoord; readonly newTerrain: TerrainId }
@@ -782,7 +794,7 @@ export type GameEvent =
       readonly ownerId: number;
       readonly newProduction: ProductionTarget;
     }
-  | { readonly type: "unit_loaded"; readonly unitId: number; readonly transportId: number }
+  | { readonly type: "unit_loaded"; readonly unitId: number; readonly transportId: number; readonly ownerId?: number }
   | { readonly type: "unit_unloaded"; readonly unitId: number; readonly transportId: number; readonly to: HexCoord }
   | { readonly type: "unit_paradropped"; readonly unitId: number; readonly from: HexCoord; readonly to: HexCoord }
   | { readonly type: "unit_crashed_fuel"; readonly unitId: number; readonly ownerId: number; readonly coord: HexCoord }

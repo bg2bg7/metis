@@ -65,7 +65,9 @@ import {
 import { recomputeBorders } from "./borders";
 import {
   assignCityWorkers,
+  type CityTurnContext,
   clampRatesForGovernment,
+  createCityTurnContext,
   evaluateCity,
   processCityTurn,
   processEmpireUnitGoldUpkeep,
@@ -95,6 +97,16 @@ export interface TurnResolutionResult {
   readonly rejectedOrders: ReadonlyMap<number, readonly string[]>;
 }
 
+type RejectRecorder = (playerId: number, res: ActionExecResult) => void;
+
+interface ActiveUnitQueue {
+  readonly ownerId: number;
+  path: HexCoord[];
+  action?: UnitOrderAction;
+  autoMode?: UnitAutoMode;
+  interrupted: boolean;
+}
+
 function shuffleDeterministic<T>(items: T[], rng: SeededRng): T[] {
   for (let i = items.length - 1; i > 0; i--) {
     const j = rng.nextInt(0, i);
@@ -105,24 +117,11 @@ function shuffleDeterministic<T>(items: T[], rng: SeededRng): T[] {
   return items;
 }
 
-function _hasAdjacentEnemy(state: GameState, playerId: number, coord: HexCoord): boolean {
-  for (const other of state.units.values()) {
-    if (
-      other.ownerId !== playerId &&
-      canAttackPlayer(state, playerId, other.ownerId) &&
-      hexDistance(coord, other, state.topology) === 1
-    ) {
-      return true;
-    }
-  }
-  return false;
-}
-
 /**
  * Resolves contested simultaneous Great Wonder completions fairly:
  * highest shield surplus wins, with ties broken deterministically via `state.rng`.
  */
-function resolveContestedWonders(state: GameState): Map<BuildingId, number> {
+function resolveContestedWonders(state: GameState, cityCtx: CityTurnContext): Map<BuildingId, number> {
   const contenders = new Map<BuildingId, Array<{ cityId: number; shieldSurplus: number }>>();
 
   for (const pid of state.playerOrder) {
@@ -137,10 +136,10 @@ function resolveContestedWonders(state: GameState): Map<BuildingId, number> {
       if (state.builtWonders.has(bDef.id) || state.destroyedWonders.has(bDef.id)) continue;
       if (city.buildings.has(bDef.id)) continue;
 
-      if (!city.manualWorkers) {
-        assignCityWorkers(state, city);
+      let summary = !city.manualWorkers ? assignCityWorkers(state, city, cityCtx) : null;
+      if (!summary) {
+        summary = evaluateCity(state, city, cityCtx);
       }
-      const summary = evaluateCity(state, city);
       if (summary.inDisorder) continue;
       const projectedShields = city.shieldStock + Math.max(0, summary.shieldSurplus);
       const wonderCost = getEffectiveBuildingBuildCost(bDef.id, player.nationId);
@@ -169,39 +168,17 @@ function resolveContestedWonders(state: GameState): Map<BuildingId, number> {
   return winners;
 }
 
-/**
- * Deterministic 7-phase Dominions-style WeGo simultaneous turn resolution.
- *
- * Phases:
- * 1. Diplomacy & Empire/City Administration
- * 2. Economic Spending (Rush-Buy & Unit Upgrades)
- * 3. Embarkation (`load`)
- * 4. Interleaved Step-by-Step Movement & Combat (seeded shuffle per step)
- * 5. Tactical & Special Actions (attack, bombard, unload, paradrop, nuke, spy, trade, embassy)
- * 6. City Founding, Worker Tasks & Fortify (seeded shuffle)
- * 7. End-of-Turn World Advancement (cities, wonders, upkeep, research, healing, borders, vision, turn++)
- */
-export function resolveTurn(state: GameState, ordersByPlayer: ReadonlyMap<number, TurnOrders>): TurnResolutionResult {
-  const events: GameEvent[] = [];
-  const rejectedByPlayer = new Map<number, string[]>();
-  const recordReject = (playerId: number, res: ActionExecResult) => {
-    if (res.ok) return;
-    const list = rejectedByPlayer.get(playerId) ?? [];
-    list.push(res.reason);
-    rejectedByPlayer.set(playerId, list);
-  };
-
-  if (state.gameOver) {
-    return { events, rejectedOrders: rejectedByPlayer };
-  }
-
-  const alivePlayerIds = state.playerOrder.filter((pid) => state.players.get(pid)?.alive);
-  ensureCityCenterInfra(state);
-
-  // =========================================================================
-  // PHASE 1: Diplomacy & Empire/City Administration
-  // =========================================================================
-  for (const pid of alivePlayerIds) {
+// =========================================================================
+// PHASE 1: Diplomacy & Empire/City Administration
+// =========================================================================
+function resolvePhase1Admin(
+  state: GameState,
+  playerIds: readonly number[],
+  ordersByPlayer: ReadonlyMap<number, TurnOrders>,
+  events: GameEvent[],
+  recordReject: RejectRecorder,
+): void {
+  for (const pid of playerIds) {
     const orders = ordersByPlayer.get(pid);
     if (!orders) continue;
 
@@ -267,11 +244,19 @@ export function resolveTurn(state: GameState, ordersByPlayer: ReadonlyMap<number
       }
     }
   }
+}
 
-  // =========================================================================
-  // PHASE 2: Economic Spending (Rush-Buy & Unit Upgrades)
-  // =========================================================================
-  for (const pid of alivePlayerIds) {
+// =========================================================================
+// PHASE 2: Economic Spending (Rush-Buy & Unit Upgrades)
+// =========================================================================
+function resolvePhase2Economics(
+  state: GameState,
+  playerIds: readonly number[],
+  ordersByPlayer: ReadonlyMap<number, TurnOrders>,
+  events: GameEvent[],
+  recordReject: RejectRecorder,
+): void {
+  for (const pid of playerIds) {
     const orders = ordersByPlayer.get(pid);
     if (!orders) continue;
 
@@ -293,23 +278,17 @@ export function resolveTurn(state: GameState, ordersByPlayer: ReadonlyMap<number
       }
     }
   }
+}
 
-  // Build lookup of submitted UnitOrder per unitId
-  const submittedUnitOrders = new Map<number, { playerId: number; order: UnitOrder }>();
-  for (const pid of alivePlayerIds) {
-    const orders = ordersByPlayer.get(pid);
-    if (!orders) continue;
-    for (const uo of orders.units) {
-      const u = state.units.get(uo.unitId);
-      if (u && u.ownerId === pid) {
-        submittedUnitOrders.set(uo.unitId, { playerId: pid, order: uo });
-      }
-    }
-  }
-
-  // =========================================================================
-  // PHASE 3: Immediate Embarkation (`load` with no preceding path)
-  // =========================================================================
+// =========================================================================
+// PHASE 3: Immediate Embarkation (`load` with no preceding path)
+// =========================================================================
+function resolvePhase3Embarkation(
+  state: GameState,
+  submittedUnitOrders: ReadonlyMap<number, { playerId: number; order: UnitOrder }>,
+  events: GameEvent[],
+  recordReject: RejectRecorder,
+): void {
   const immediateLoads = [...submittedUnitOrders.values()]
     .filter((entry) => entry.order.action?.kind === "load" && (!entry.order.path || entry.order.path.length === 0))
     .sort((a, b) => a.order.unitId - b.order.unitId);
@@ -321,18 +300,17 @@ export function resolveTurn(state: GameState, ordersByPlayer: ReadonlyMap<number
       );
     }
   }
+}
 
-  // =========================================================================
-  // PHASE 4: Interleaved Step-by-Step Movement & Combat
-  // =========================================================================
-  interface ActiveUnitQueue {
-    readonly ownerId: number;
-    path: HexCoord[];
-    action?: UnitOrderAction;
-    autoMode?: UnitAutoMode;
-    interrupted: boolean;
-  }
-
+// =========================================================================
+// PHASE 4: Interleaved Step-by-Step Movement & Combat
+// =========================================================================
+function resolvePhase4MovementAndCombat(
+  state: GameState,
+  submittedUnitOrders: ReadonlyMap<number, { playerId: number; order: UnitOrder }>,
+  events: GameEvent[],
+  recordReject: RejectRecorder,
+): Map<number, ActiveUnitQueue> {
   const activeQueues = new Map<number, ActiveUnitQueue>();
   const reservedExploreByPlayer = new Map<number, Set<number>>();
   const reservedWorkerByPlayer = new Map<number, Set<number>>();
@@ -503,6 +481,16 @@ export function resolveTurn(state: GameState, ordersByPlayer: ReadonlyMap<number
       if (bucket.size === 0) unitsByTile.delete(tileIdx);
     }
   };
+  const pruneDeadAtIdx = (tileIdx: number) => {
+    const bucket = unitsByTile.get(tileIdx);
+    if (!bucket) return;
+    for (const uid of bucket) {
+      if (!state.units.has(uid)) {
+        bucket.delete(uid);
+      }
+    }
+    if (bucket.size === 0) unitsByTile.delete(tileIdx);
+  };
   for (const u of state.units.values()) {
     indexUnit(u.id, hexToIndex(u, state.topology));
   }
@@ -576,8 +564,9 @@ export function resolveTurn(state: GameState, ordersByPlayer: ReadonlyMap<number
       if (hasEnemyAtIdx(nextIdx, unit.ownerId)) {
         const aDef = UNIT_TYPES[unit.type];
         if (aDef.attack > 0) {
+          const attackerCargoSnapshot = unit.cargoIds ? [...unit.cargoIds] : null;
           recordReject(unit.ownerId, execAttackUnit(state, unit.ownerId, unit.id, nextHex, events));
-          // Sync index for attacker (might have died or advanced into nextIdx) and any dead defenders
+          // Sync index for attacker, cargo, and prune any dead defenders/cargo on both tiles
           const attackerAfter = state.units.get(unit.id);
           if (!attackerAfter) {
             unindexUnit(unit.id, prevIdx);
@@ -586,8 +575,16 @@ export function resolveTurn(state: GameState, ordersByPlayer: ReadonlyMap<number
             if (curIdx !== prevIdx) {
               unindexUnit(unit.id, prevIdx);
               indexUnit(unit.id, curIdx);
+              if (attackerCargoSnapshot) {
+                for (const cid of attackerCargoSnapshot) {
+                  unindexUnit(cid, prevIdx);
+                  if (state.units.has(cid)) indexUnit(cid, curIdx);
+                }
+              }
             }
           }
+          pruneDeadAtIdx(prevIdx);
+          pruneDeadAtIdx(nextIdx);
           anyMovedOrFought = true;
         }
         q.path = [];
@@ -662,9 +659,18 @@ export function resolveTurn(state: GameState, ordersByPlayer: ReadonlyMap<number
     }
   }
 
-  // =========================================================================
-  // PHASE 5: Tactical & Special Actions (seeded shuffle)
-  // =========================================================================
+  return activeQueues;
+}
+
+// =========================================================================
+// PHASE 5: Tactical & Special Actions (seeded shuffle)
+// =========================================================================
+function resolvePhase5TacticalActions(
+  state: GameState,
+  activeQueues: ReadonlyMap<number, ActiveUnitQueue>,
+  events: GameEvent[],
+  recordReject: RejectRecorder,
+): void {
   const tacticalUnits = [...activeQueues.entries()]
     .filter(([unitId, q]) => {
       if (q.interrupted || q.path.length > 0 || !q.action) return false;
@@ -739,10 +745,17 @@ export function resolveTurn(state: GameState, ordersByPlayer: ReadonlyMap<number
         break;
     }
   }
+}
 
-  // =========================================================================
-  // PHASE 6: City Founding, Worker Tasks & Fortify (seeded shuffle)
-  // =========================================================================
+// =========================================================================
+// PHASE 6: City Founding, Worker Tasks & Fortify (seeded shuffle)
+// =========================================================================
+function resolvePhase6CivilActions(
+  state: GameState,
+  activeQueues: ReadonlyMap<number, ActiveUnitQueue>,
+  events: GameEvent[],
+  recordReject: RejectRecorder,
+): void {
   const civilUnits = [...activeQueues.entries()]
     .filter(([unitId, q]) => {
       if (q.interrupted || q.path.length > 0 || !q.action) return false;
@@ -775,18 +788,16 @@ export function resolveTurn(state: GameState, ordersByPlayer: ReadonlyMap<number
       unit.movesLeft = 0;
     }
   }
+}
 
-  // =========================================================================
-  // PHASE 6b: Engine-Owned Barbarian AI & Uprisings (playerId = 0)
-  // =========================================================================
-  processBarbarianTurn(state, events);
+// =========================================================================
+// PHASE 7: End-of-Turn World Advancement
+// =========================================================================
+function resolvePhase7WorldAdvancement(state: GameState, playerIds: readonly number[], events: GameEvent[]): void {
+  const cityCtx = createCityTurnContext(state);
+  const contestedWonderWinners = resolveContestedWonders(state, cityCtx);
 
-  // =========================================================================
-  // PHASE 7: End-of-Turn World Advancement
-  // =========================================================================
-  const contestedWonderWinners = resolveContestedWonders(state);
-
-  for (const pid of state.playerOrder) {
+  for (const pid of playerIds) {
     const player = state.players.get(pid)!;
     if (!player.alive) continue;
 
@@ -804,11 +815,13 @@ export function resolveTurn(state: GameState, ordersByPlayer: ReadonlyMap<number
     // Cities
     const playerCities = [...state.cities.values()].filter((c) => c.ownerId === pid).sort((a, b) => a.id - b.id);
     for (const city of playerCities) {
-      events.push(...processCityTurn(state, city, player, contestedWonderWinners));
+      events.push(
+        ...processCityTurn(state, city, player, contestedWonderWinners, cityCtx, { deferBorderRecompute: true }),
+      );
     }
 
     // Mixed gold upkeep step 2: lump-sum unit gold upkeep across empire
-    events.push(...processEmpireUnitGoldUpkeep(state, player));
+    events.push(...processEmpireUnitGoldUpkeep(state, player, cityCtx));
 
     // Research completion
     if (!player.currentResearch && player.researchGoal) {
@@ -930,7 +943,6 @@ export function resolveTurn(state: GameState, ordersByPlayer: ReadonlyMap<number
               tile.extras.add(kind);
               if (kind === "fortress" || kind === "airbase" || kind === "buoy") {
                 tile.fortressOwnerId = unit.ownerId;
-                recomputeBorders(state);
               }
               events.push({
                 type: "tile_improved",
@@ -1001,6 +1013,67 @@ export function resolveTurn(state: GameState, ordersByPlayer: ReadonlyMap<number
   if (!state.gameOver) {
     events.push({ type: "turn_started", turn: state.turn });
   }
+}
+
+/**
+ * Deterministic 7-phase Dominions-style WeGo simultaneous turn resolution.
+ *
+ * Phases:
+ * 1. Diplomacy & Empire/City Administration
+ * 2. Economic Spending (Rush-Buy & Unit Upgrades)
+ * 3. Embarkation (`load`)
+ * 4. Interleaved Step-by-Step Movement & Combat (seeded shuffle per step)
+ * 5. Tactical & Special Actions (attack, bombard, unload, paradrop, nuke, spy, trade, embassy)
+ * 6. City Founding, Worker Tasks & Fortify (seeded shuffle)
+ * 7. End-of-Turn World Advancement (cities, wonders, upkeep, research, healing, borders, vision, turn++)
+ */
+export function resolveTurn(state: GameState, ordersByPlayer: ReadonlyMap<number, TurnOrders>): TurnResolutionResult {
+  const events: GameEvent[] = [];
+  const rejectedByPlayer = new Map<number, string[]>();
+  const recordReject: RejectRecorder = (playerId, res) => {
+    if (res.ok) return;
+    const list = rejectedByPlayer.get(playerId) ?? [];
+    list.push(res.reason);
+    rejectedByPlayer.set(playerId, list);
+  };
+
+  if (state.gameOver) {
+    return { events, rejectedOrders: rejectedByPlayer };
+  }
+
+  const alivePlayerIds = state.playerOrder.filter((pid) => state.players.get(pid)?.alive).sort((a, b) => a - b);
+  ensureCityCenterInfra(state);
+
+  // Shuffle player resolution order in Phases 1, 2, and 7 for WeGo fairness on simultaneous collisions
+  const phase1Order = shuffleDeterministic([...alivePlayerIds], state.rng);
+  resolvePhase1Admin(state, phase1Order, ordersByPlayer, events, recordReject);
+
+  const phase2Order = shuffleDeterministic([...alivePlayerIds], state.rng);
+  resolvePhase2Economics(state, phase2Order, ordersByPlayer, events, recordReject);
+
+  // Build lookup of submitted UnitOrder per unitId
+  const submittedUnitOrders = new Map<number, { playerId: number; order: UnitOrder }>();
+  for (const pid of alivePlayerIds) {
+    const orders = ordersByPlayer.get(pid);
+    if (!orders) continue;
+    for (const uo of orders.units) {
+      const u = state.units.get(uo.unitId);
+      if (u && u.ownerId === pid) {
+        submittedUnitOrders.set(uo.unitId, { playerId: pid, order: uo });
+      }
+    }
+  }
+
+  resolvePhase3Embarkation(state, submittedUnitOrders, events, recordReject);
+  const activeQueues = resolvePhase4MovementAndCombat(state, submittedUnitOrders, events, recordReject);
+  resolvePhase5TacticalActions(state, activeQueues, events, recordReject);
+  resolvePhase6CivilActions(state, activeQueues, events, recordReject);
+
+  // PHASE 6b: Engine-Owned Barbarian AI & Uprisings (playerId = 0)
+  processBarbarianTurn(state, events);
+
+  const phase7Order = shuffleDeterministic([...alivePlayerIds], state.rng);
+  resolvePhase7WorldAdvancement(state, phase7Order, events);
 
   return { events, rejectedOrders: rejectedByPlayer };
 }

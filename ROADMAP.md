@@ -135,7 +135,9 @@ The binaries are **unsigned**. Windows SmartScreen shows *"Windows protected you
 
 ---
 
-## v0.4-alpha — Engine Performance, Migrations & Modularity `[PLANNED]`
+## v0.4-alpha — Engine Performance, Migrations & Modularity `[COMPLETE]`
+
+**Status:** complete (2026-12-02). Not yet packaged as a release; `METIS_VERSION` remains `0.1.0-alpha`.
 
 **Goal:** remove quadratic/cubic simulation bottlenecks, add forward-compatible save/replay migrations, and break up monolithic engine modules.
 

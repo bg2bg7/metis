@@ -35,7 +35,13 @@ export type ServerMessage =
   | { readonly type: "welcome"; readonly version: number; readonly playerId: number }
   | { readonly type: "lobby_state"; readonly players: readonly LobbyPlayerSummary[]; readonly started: boolean }
   | { readonly type: "game_start"; readonly view: PlayerView }
-  | { readonly type: "state_update"; readonly view: PlayerView; readonly events: readonly GameEvent[] }
+  | {
+      readonly type: "state_update";
+      readonly view: PlayerView;
+      readonly events: readonly GameEvent[];
+      /** Per-player rejected order reasons from `resolveTurn()`, strictly scoped to the recipient. */
+      readonly rejectedOrders?: readonly string[];
+    }
   | {
       readonly type: "orders_accepted";
       readonly seq: number;
@@ -166,7 +172,7 @@ export function parseServerMessage(raw: string): ServerMessage | null {
       case "game_start":
         if (!isPlayerViewShape(obj.view)) return null;
         return { type: "game_start", view: obj.view };
-      case "state_update":
+      case "state_update": {
         if (
           !isPlayerViewShape(obj.view) ||
           !Array.isArray(obj.events) ||
@@ -176,7 +182,20 @@ export function parseServerMessage(raw: string): ServerMessage | null {
         ) {
           return null;
         }
-        return { type: "state_update", view: obj.view, events: obj.events as GameEvent[] };
+        let rejectedOrders: readonly string[] | undefined;
+        if (obj.rejectedOrders !== undefined) {
+          if (!Array.isArray(obj.rejectedOrders) || !obj.rejectedOrders.every((r) => typeof r === "string")) {
+            return null;
+          }
+          rejectedOrders = obj.rejectedOrders;
+        }
+        return {
+          type: "state_update",
+          view: obj.view,
+          events: obj.events as GameEvent[],
+          ...(rejectedOrders ? { rejectedOrders } : {}),
+        };
+      }
       case "orders_accepted":
         if (
           typeof obj.seq !== "number" ||

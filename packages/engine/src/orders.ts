@@ -285,6 +285,17 @@ function isProductionTarget(v: unknown): v is ProductionTarget {
   return false;
 }
 
+const validatedTurnOrders = new WeakSet<TurnOrders>();
+
+/**
+ * Returns true if `orders` was already produced by `parseTurnOrders()` so callers
+ * (e.g., `GameRoom` receiving messages already parsed by `parseClientMessage()`)
+ * can avoid redundant validation passes.
+ */
+export function isValidatedTurnOrders(orders: TurnOrders): boolean {
+  return validatedTurnOrders.has(orders);
+}
+
 /**
  * Validates and parses an untrusted JSON payload into a clean `TurnOrders` object.
  * Returns `null` if structurally invalid.
@@ -512,7 +523,7 @@ export function parseTurnOrders(raw: unknown): TurnOrders | null {
     };
   }
 
-  return {
+  const parsed: TurnOrders = {
     version: TURN_ORDERS_VERSION,
     turn: obj.turn,
     units,
@@ -520,6 +531,8 @@ export function parseTurnOrders(raw: unknown): TurnOrders | null {
     ...(empire ? { empire } : {}),
     ...(diplomacy ? { diplomacy } : {}),
   };
+  validatedTurnOrders.add(parsed);
+  return parsed;
 }
 
 /**

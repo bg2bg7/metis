@@ -224,6 +224,10 @@ export function hexNeighbors(c: HexCoord, topology: MapTopology): HexCoord[] {
 export function hexSpiral(center: HexCoord, radius: number, topology: MapTopology): HexCoord[] {
   const start = wrapCoord(center, topology);
   if (!start) return [];
+  if (radius <= 0) return [start];
+  if (radius === 1 && topology.width >= 4 && topology.height >= 4) {
+    return [start, ...hexNeighbors(start, topology)];
+  }
 
   const visited = new Set<number>();
   const startIdx = hexToIndex(start, topology);

@@ -32,6 +32,7 @@ import type {
   GameState,
   PlayerState,
   TileState,
+  UnitState,
 } from "./state";
 import {
   canBuildBuildingInCity,
@@ -47,6 +48,143 @@ import { addSpaceshipPart, computeCityPollution, processCityPollution } from "./
 
 export const CITY_RADIUS = 2; // 19-tile 2-ring hex cluster
 export const MIN_CITY_DISTANCE = 2;
+
+/**
+ * Per-turn / per-view spatial and ownership index eliminating O(C^2*U) scans across
+ * `getWorkableTileIndices`, `assignCityWorkers`, `evaluateCity`, and `processEmpireUnitGoldUpkeep`.
+ */
+export interface CityTurnContext {
+  readonly cityCenterTiles: Set<number>;
+  readonly workedTileOwnerCity: Map<number, number>;
+  readonly unitOwnerCountsByTile: Map<number, Map<number, number>>;
+  readonly garrisonMilitaryByTile: Map<number, Map<number, number>>;
+  readonly unitsByHomeCity: Map<number, UnitState[]>;
+  readonly capitalByOwner: Map<number, CityState>;
+  readonly cityCountByOwner: Map<number, number>;
+  readonly cityTileByOwner: Map<number, Set<number>>;
+}
+
+export function createCityTurnContext(state: GameState): CityTurnContext {
+  const cityCenterTiles = new Set<number>();
+  const workedTileOwnerCity = new Map<number, number>();
+  const capitalByOwner = new Map<number, CityState>();
+  const cityCountByOwner = new Map<number, number>();
+  const cityTileByOwner = new Map<number, Set<number>>();
+
+  for (const city of state.cities.values()) {
+    const centerIdx = hexToIndex(city, state.topology);
+    cityCenterTiles.add(centerIdx);
+    for (const idx of city.workedTileIndices) {
+      workedTileOwnerCity.set(idx, city.id);
+    }
+    cityCountByOwner.set(city.ownerId, (cityCountByOwner.get(city.ownerId) ?? 0) + 1);
+    let ownedTiles = cityTileByOwner.get(city.ownerId);
+    if (!ownedTiles) {
+      ownedTiles = new Set<number>();
+      cityTileByOwner.set(city.ownerId, ownedTiles);
+    }
+    ownedTiles.add(centerIdx);
+    if (city.buildings.has("palace") && !capitalByOwner.has(city.ownerId)) {
+      capitalByOwner.set(city.ownerId, city);
+    }
+  }
+
+  const unitOwnerCountsByTile = new Map<number, Map<number, number>>();
+  const garrisonMilitaryByTile = new Map<number, Map<number, number>>();
+  const unitsByHomeCity = new Map<number, UnitState[]>();
+
+  const ctx: CityTurnContext = {
+    cityCenterTiles,
+    workedTileOwnerCity,
+    unitOwnerCountsByTile,
+    garrisonMilitaryByTile,
+    unitsByHomeCity,
+    capitalByOwner,
+    cityCountByOwner,
+    cityTileByOwner,
+  };
+
+  for (const unit of state.units.values()) {
+    indexUnitInCityContext(ctx, state, unit);
+  }
+
+  return ctx;
+}
+
+export function indexUnitInCityContext(ctx: CityTurnContext, state: GameState, unit: UnitState): void {
+  const tileIdx = hexToIndex(unit, state.topology);
+  let tileOwners = ctx.unitOwnerCountsByTile.get(tileIdx);
+  if (!tileOwners) {
+    tileOwners = new Map<number, number>();
+    ctx.unitOwnerCountsByTile.set(tileIdx, tileOwners);
+  }
+  tileOwners.set(unit.ownerId, (tileOwners.get(unit.ownerId) ?? 0) + 1);
+
+  if (UNIT_TYPES[unit.type].attack > 0) {
+    let garrisons = ctx.garrisonMilitaryByTile.get(tileIdx);
+    if (!garrisons) {
+      garrisons = new Map<number, number>();
+      ctx.garrisonMilitaryByTile.set(tileIdx, garrisons);
+    }
+    garrisons.set(unit.ownerId, (garrisons.get(unit.ownerId) ?? 0) + 1);
+  }
+
+  if (unit.homeCityId !== null) {
+    let list = ctx.unitsByHomeCity.get(unit.homeCityId);
+    if (!list) {
+      list = [];
+      ctx.unitsByHomeCity.set(unit.homeCityId, list);
+    }
+    list.push(unit);
+  }
+}
+
+export function removeUnitFromCityContext(ctx: CityTurnContext, state: GameState, unit: UnitState): void {
+  const tileIdx = hexToIndex(unit, state.topology);
+  const tileOwners = ctx.unitOwnerCountsByTile.get(tileIdx);
+  if (tileOwners) {
+    const next = (tileOwners.get(unit.ownerId) ?? 0) - 1;
+    if (next <= 0) {
+      tileOwners.delete(unit.ownerId);
+      if (tileOwners.size === 0) ctx.unitOwnerCountsByTile.delete(tileIdx);
+    } else {
+      tileOwners.set(unit.ownerId, next);
+    }
+  }
+
+  if (UNIT_TYPES[unit.type].attack > 0) {
+    const garrisons = ctx.garrisonMilitaryByTile.get(tileIdx);
+    if (garrisons) {
+      const next = (garrisons.get(unit.ownerId) ?? 0) - 1;
+      if (next <= 0) {
+        garrisons.delete(unit.ownerId);
+        if (garrisons.size === 0) ctx.garrisonMilitaryByTile.delete(tileIdx);
+      } else {
+        garrisons.set(unit.ownerId, next);
+      }
+    }
+  }
+
+  if (unit.homeCityId !== null) {
+    const list = ctx.unitsByHomeCity.get(unit.homeCityId);
+    if (list) {
+      const idx = list.indexOf(unit);
+      if (idx !== -1) list.splice(idx, 1);
+      if (list.length === 0) ctx.unitsByHomeCity.delete(unit.homeCityId);
+    }
+  }
+}
+
+function syncCityWorkedTilesInContext(ctx: CityTurnContext, city: CityState, prevWorked: readonly number[]): void {
+  for (const idx of prevWorked) {
+    if (ctx.workedTileOwnerCity.get(idx) === city.id) {
+      ctx.workedTileOwnerCity.delete(idx);
+    }
+  }
+  for (const idx of city.workedTileIndices) {
+    ctx.workedTileOwnerCity.set(idx, city.id);
+  }
+}
 
 /** civ2civ3 foodbox (`granary_food_ini`): 20 x5, 30 x2, then 40. Defined in `@metis/shared`. */
 export { getFoodBoxSize } from "@metis/shared";
@@ -181,8 +319,32 @@ export function canFoundCityAt(state: GameState, coord: HexCoord): { ok: true } 
  * Returns tile indices in a city's 19-tile hex radius (excluding the center tile)
  * that are not worked by another city and not occupied by enemy units.
  */
-export function getWorkableTileIndices(state: GameState, city: CityState): number[] {
+export function getWorkableTileIndices(state: GameState, city: CityState, ctx?: CityTurnContext): number[] {
   const centerIdx = hexToIndex(city, state.topology);
+
+  if (ctx) {
+    const result: number[] = [];
+    for (const hex of hexSpiral(city, CITY_RADIUS, state.topology)) {
+      const idx = hexToIndex(hex, state.topology);
+      if (idx === centerIdx) continue;
+      const tile = state.tiles[idx]!;
+      if (tile.ownerId !== city.ownerId) continue;
+      if (TERRAINS[tile.terrain].isImpassable) continue;
+      if (ctx.cityCenterTiles.has(idx)) continue;
+      const workedBy = ctx.workedTileOwnerCity.get(idx);
+      if (workedBy !== undefined && workedBy !== city.id) continue;
+      const tileOwners = ctx.unitOwnerCountsByTile.get(idx);
+      if (
+        tileOwners !== undefined &&
+        (tileOwners.size > 1 || (tileOwners.size === 1 && !tileOwners.has(city.ownerId)))
+      ) {
+        continue;
+      }
+      result.push(idx);
+    }
+    return result;
+  }
+
   const usedByOtherCities = new Set<number>();
 
   for (const other of state.cities.values()) {
@@ -223,8 +385,9 @@ export function getSpecialistCount(city: CityState): number {
  * Ensures `workedTileIndices.length + totalSpecialists <= city.size` and non-negative counts.
  * Excess unassigned citizens (e.g., if no tiles workable) become entertainers.
  */
-export function reconcileCityCitizens(state: GameState, city: CityState): void {
-  const workable = new Set(getWorkableTileIndices(state, city));
+export function reconcileCityCitizens(state: GameState, city: CityState, ctx?: CityTurnContext): void {
+  const prevWorked = ctx ? [...city.workedTileIndices] : null;
+  const workable = new Set(getWorkableTileIndices(state, city, ctx));
   city.workedTileIndices = city.workedTileIndices.filter((idx) => workable.has(idx));
 
   city.specialists.entertainer = Math.max(0, Math.floor(city.specialists.entertainer));
@@ -246,6 +409,9 @@ export function reconcileCityCitizens(state: GameState, city: CityState): void {
       break;
     }
     total--;
+  }
+  if (ctx && prevWorked) {
+    syncCityWorkedTilesInContext(ctx, city, prevWorked);
   }
 }
 
@@ -284,12 +450,13 @@ export function getGovernorWeights(focus: CityGovernorFocus, citySize: number, m
  * enforces a no-starvation guard, converts weak tiles to Science/Tax specialists when
  * beneficial, prevents Civil Disorder, and can optimize for Celebration.
  */
-export function assignCityWorkers(state: GameState, city: CityState): void {
+export function assignCityWorkers(state: GameState, city: CityState, ctx?: CityTurnContext): CitySummary | null {
+  const prevWorked = ctx ? [...city.workedTileIndices] : null;
   const owner = state.players.get(city.ownerId)!;
   const focus: CityGovernorFocus = city.governorFocus ?? "balanced";
   const maxSize = getCityMaxSize(city);
   const weights = getGovernorWeights(focus, city.size, maxSize);
-  const workable = getWorkableTileIndices(state, city);
+  const workable = getWorkableTileIndices(state, city, ctx);
   const yieldOpts: TileYieldOptions = {
     celebrating: city.celebrating,
     hasRailroad: owner.knownTechs.has("railroad"),
@@ -329,7 +496,7 @@ export function assignCityWorkers(state: GameState, city: CityState): void {
   let cachedSummary: CitySummary | null = null;
   const getSummary = (): CitySummary => {
     if (!cachedSummary) {
-      cachedSummary = evaluateCity(state, city);
+      cachedSummary = evaluateCity(state, city, ctx);
     }
     return cachedSummary;
   };
@@ -451,19 +618,26 @@ export function assignCityWorkers(state: GameState, city: CityState): void {
       for (let extra = 1; extra <= Math.min(2, savedWorked.length); extra++) {
         city.workedTileIndices.pop();
         city.specialists.entertainer += 1;
-        const testSummary = evaluateCity(state, city);
+        const testSummary = evaluateCity(state, city, ctx);
         if (testSummary.foodSurplus < 0) break;
         if (testSummary.celebrating) {
           achieved = true;
+          cachedSummary = testSummary;
           break;
         }
       }
       if (!achieved) {
         city.workedTileIndices = savedWorked;
         city.specialists = savedSpec;
+        cachedSummary = baseSummary;
       }
     }
   }
+
+  if (ctx && prevWorked) {
+    syncCityWorkedTilesInContext(ctx, city, prevWorked);
+  }
+  return cachedSummary;
 }
 
 export type CitySummary = CityEconomySummary;
@@ -478,12 +652,16 @@ function shrinkCityFromFamine(city: CityState): void {
   city.foodStock = getSavedFood(city.size, pct);
 }
 
-function findCapitalDistance(state: GameState, city: CityState): number {
+function findCapitalDistance(state: GameState, city: CityState, ctx?: CityTurnContext): number {
   let capital: CityState | null = null;
-  for (const c of state.cities.values()) {
-    if (c.ownerId === city.ownerId && c.buildings.has("palace")) {
-      capital = c;
-      break;
+  if (ctx) {
+    capital = ctx.capitalByOwner.get(city.ownerId) ?? null;
+  } else {
+    for (const c of state.cities.values()) {
+      if (c.ownerId === city.ownerId && c.buildings.has("palace")) {
+        capital = c;
+        break;
+      }
     }
   }
   if (!capital) return 16; // No capital: high distance penalty
@@ -540,7 +718,7 @@ export function clampRatesForGovernment(player: PlayerState): void {
   player.scienceRate = sci;
 }
 
-export function evaluateCity(state: GameState, city: CityState): CitySummary {
+export function evaluateCity(state: GameState, city: CityState, ctx?: CityTurnContext): CitySummary {
   const owner = state.players.get(city.ownerId)!;
   const gov = GOVERNMENTS[owner.government];
   const yieldOpts: TileYieldOptions = {
@@ -554,7 +732,8 @@ export function evaluateCity(state: GameState, city: CityState): CitySummary {
     hasColossus: cityHasActiveBuilding(state, city, "colossus"),
   };
 
-  const centerTile = state.tiles[hexToIndex(city, state.topology)]!;
+  const centerIdx = hexToIndex(city, state.topology);
+  const centerTile = state.tiles[centerIdx]!;
   const centerYield = computeTileYield(centerTile, owner.government, true, yieldOpts);
 
   let food = centerYield.food;
@@ -578,7 +757,7 @@ export function evaluateCity(state: GameState, city: CityState): CitySummary {
   trade += tradeRouteBonus;
 
   // Distance to capital for Corruption & Waste
-  const distToCap = findCapitalDistance(state, city);
+  const distToCap = findCapitalDistance(state, city, ctx);
   const hasCorp = owner.knownTechs.has("the_corporation");
   const hasTrade = owner.knownTechs.has("trade");
 
@@ -639,37 +818,66 @@ export function evaluateCity(state: GameState, city: CityState): CitySummary {
   let garrisonMilitary = 0;
   let aggressiveUnits = 0;
 
-  for (const unit of state.units.values()) {
-    if (unit.ownerId !== city.ownerId) continue;
-    const uDef = UNIT_TYPES[unit.type];
-    if (unit.homeCityId === city.id) {
-      if (gov.unitUpkeepType === "shield") {
-        rawShieldUpkeep += uDef.shieldUpkeep * gov.unitUpkeepFactor;
-      } else {
-        rawGoldUpkeep += uDef.shieldUpkeep * gov.unitUpkeepFactor;
-      }
-      rawFoodUpkeep += uDef.foodUpkeep;
-
-      // Aggressive military unit check for war weariness:
-      // Military unit (attack > 0) outside national borders and not inside a friendly city/fortress
-      if (uDef.attack > 0) {
-        const uTile = state.tiles[hexToIndex(unit, state.topology)]!;
-        const inOwnBorders = uTile.ownerId === city.ownerId;
-        const inOwnFortress = uTile.extras.has("fortress") && uTile.fortressOwnerId === city.ownerId;
-        let inOwnCity = false;
-        for (const c of state.cities.values()) {
-          if (c.ownerId === city.ownerId && c.col === unit.col && c.row === unit.row) {
-            inOwnCity = true;
-            break;
-          }
+  if (ctx) {
+    garrisonMilitary = ctx.garrisonMilitaryByTile.get(centerIdx)?.get(city.ownerId) ?? 0;
+    const ownerCityTiles = ctx.cityTileByOwner.get(city.ownerId);
+    const homed = ctx.unitsByHomeCity.get(city.id);
+    if (homed) {
+      for (const unit of homed) {
+        if (unit.ownerId !== city.ownerId) continue;
+        const uDef = UNIT_TYPES[unit.type];
+        if (gov.unitUpkeepType === "shield") {
+          rawShieldUpkeep += uDef.shieldUpkeep * gov.unitUpkeepFactor;
+        } else {
+          rawGoldUpkeep += uDef.shieldUpkeep * gov.unitUpkeepFactor;
         }
-        if (!inOwnBorders && !inOwnCity && !inOwnFortress) {
-          aggressiveUnits++;
+        rawFoodUpkeep += uDef.foodUpkeep;
+
+        if (uDef.attack > 0) {
+          const uIdx = hexToIndex(unit, state.topology);
+          const uTile = state.tiles[uIdx]!;
+          const inOwnBorders = uTile.ownerId === city.ownerId;
+          const inOwnFortress = uTile.extras.has("fortress") && uTile.fortressOwnerId === city.ownerId;
+          const inOwnCity = ownerCityTiles?.has(uIdx) ?? false;
+          if (!inOwnBorders && !inOwnCity && !inOwnFortress) {
+            aggressiveUnits++;
+          }
         }
       }
     }
-    if (unit.col === city.col && unit.row === city.row && uDef.attack > 0) {
-      garrisonMilitary++;
+  } else {
+    for (const unit of state.units.values()) {
+      if (unit.ownerId !== city.ownerId) continue;
+      const uDef = UNIT_TYPES[unit.type];
+      if (unit.homeCityId === city.id) {
+        if (gov.unitUpkeepType === "shield") {
+          rawShieldUpkeep += uDef.shieldUpkeep * gov.unitUpkeepFactor;
+        } else {
+          rawGoldUpkeep += uDef.shieldUpkeep * gov.unitUpkeepFactor;
+        }
+        rawFoodUpkeep += uDef.foodUpkeep;
+
+        // Aggressive military unit check for war weariness:
+        // Military unit (attack > 0) outside national borders and not inside a friendly city/fortress
+        if (uDef.attack > 0) {
+          const uTile = state.tiles[hexToIndex(unit, state.topology)]!;
+          const inOwnBorders = uTile.ownerId === city.ownerId;
+          const inOwnFortress = uTile.extras.has("fortress") && uTile.fortressOwnerId === city.ownerId;
+          let inOwnCity = false;
+          for (const c of state.cities.values()) {
+            if (c.ownerId === city.ownerId && c.col === unit.col && c.row === unit.row) {
+              inOwnCity = true;
+              break;
+            }
+          }
+          if (!inOwnBorders && !inOwnCity && !inOwnFortress) {
+            aggressiveUnits++;
+          }
+        }
+      }
+      if (unit.col === city.col && unit.row === city.row && uDef.attack > 0) {
+        garrisonMilitary++;
+      }
     }
   }
 
@@ -793,8 +1001,12 @@ export function evaluateCity(state: GameState, city: CityState): CitySummary {
   const workingCitizens = Math.max(0, city.size - specialistCount);
 
   let ownerCityCount = 0;
-  for (const c of state.cities.values()) {
-    if (c.ownerId === city.ownerId) ownerCityCount++;
+  if (ctx) {
+    ownerCityCount = ctx.cityCountByOwner.get(city.ownerId) ?? 0;
+  } else {
+    for (const c of state.cities.values()) {
+      if (c.ownerId === city.ownerId) ownerCityCount++;
+    }
   }
   let empireSizeUnhappy = 0;
   if (gov.empireSizeBase > 0 && ownerCityCount > gov.empireSizeBase) {
@@ -915,16 +1127,21 @@ export function processCityTurn(
   city: CityState,
   owner: PlayerState,
   contestedWonderWinners?: ReadonlyMap<BuildingId, number>,
+  ctx?: CityTurnContext,
+  options?: { readonly deferBorderRecompute?: boolean },
 ): GameEvent[] {
   const events: GameEvent[] = [];
 
+  let summary: CitySummary | null = null;
   if (!city.manualWorkers) {
-    assignCityWorkers(state, city);
+    summary = assignCityWorkers(state, city, ctx);
   } else {
-    reconcileCityCitizens(state, city);
+    reconcileCityCitizens(state, city, ctx);
   }
 
-  const summary = evaluateCity(state, city);
+  if (!summary) {
+    summary = evaluateCity(state, city, ctx);
+  }
   city.celebrating = summary.celebrating;
   city.inDisorder = summary.inDisorder;
 
@@ -957,8 +1174,8 @@ export function processCityTurn(
         city.foodStock = 0;
         if (city.size > 1) {
           shrinkCityFromFamine(city);
-          if (!city.manualWorkers) assignCityWorkers(state, city);
-          else reconcileCityCitizens(state, city);
+          if (!city.manualWorkers) assignCityWorkers(state, city, ctx);
+          else reconcileCityCitizens(state, city, ctx);
         }
       }
     }
@@ -998,9 +1215,9 @@ export function processCityTurn(
       const pct = getGranarySavingsPct(city.size - 1, city.buildings.has("granary"));
       city.foodStock = getSavedFood(city.size, pct) + overflow;
       events.push({ type: "city_grew", cityId: city.id, newSize: city.size });
-      if (!city.manualWorkers) assignCityWorkers(state, city);
-      else reconcileCityCitizens(state, city);
-      recomputeBorders(state);
+      if (!city.manualWorkers) assignCityWorkers(state, city, ctx);
+      else reconcileCityCitizens(state, city, ctx);
+      if (!options?.deferBorderRecompute) recomputeBorders(state);
     } else {
       // Capped until Aqueduct / Sewer System is built
       city.foodStock = foodBox;
@@ -1009,22 +1226,24 @@ export function processCityTurn(
     city.foodStock = 0;
     if (city.size > 1) {
       shrinkCityFromFamine(city);
-      if (!city.manualWorkers) assignCityWorkers(state, city);
-      else reconcileCityCitizens(state, city);
-      recomputeBorders(state);
+      if (!city.manualWorkers) assignCityWorkers(state, city, ctx);
+      else reconcileCityCitizens(state, city, ctx);
+      if (!options?.deferBorderRecompute) recomputeBorders(state);
     }
   }
 
   // Unpaid shield upkeep: disband lowest-id shield-upkeep unit homed here until solvent
   let effectiveShieldSurplus = summary.shieldSurplus;
   if (effectiveShieldSurplus < 0) {
-    const homedUnits = [...state.units.values()]
+    const homedSource = ctx ? (ctx.unitsByHomeCity.get(city.id) ?? []) : [...state.units.values()];
+    const homedUnits = homedSource
       .filter((u) => u.homeCityId === city.id && u.ownerId === owner.id && UNIT_TYPES[u.type].shieldUpkeep > 0)
       .sort((a, b) => a.id - b.id);
     for (const u of homedUnits) {
       if (effectiveShieldSurplus >= 0) break;
       const gov = GOVERNMENTS[owner.government];
       state.units.delete(u.id);
+      if (ctx) removeUnitFromCityContext(ctx, state, u);
       effectiveShieldSurplus += UNIT_TYPES[u.type].shieldUpkeep * gov.unitUpkeepFactor;
       events.push({ type: "unit_disbanded_upkeep", unitId: u.id, ownerId: owner.id, reason: "shield" });
     }
@@ -1049,8 +1268,8 @@ export function processCityTurn(
       city.shieldStock -= effectiveCost;
       if (uDef.popCost > 0) {
         city.size = Math.max(1, city.size - uDef.popCost);
-        if (!city.manualWorkers) assignCityWorkers(state, city);
-        else reconcileCityCitizens(state, city);
+        if (!city.manualWorkers) assignCityWorkers(state, city, ctx);
+        else reconcileCityCitizens(state, city, ctx);
       }
 
       const hasLandVet =
@@ -1085,7 +1304,8 @@ export function processCityTurn(
         paradroppedThisTurn: false,
       };
       state.units.set(newUnit.id, newUnit);
-      events.push({ type: "production_completed", cityId: city.id, target: city.production });
+      if (ctx) indexUnitInCityContext(ctx, state, newUnit);
+      events.push({ type: "production_completed", cityId: city.id, ownerId: owner.id, target: city.production });
       advanceCityQueue(state, city, owner, false);
       completedProduction = true;
     }
@@ -1106,7 +1326,7 @@ export function processCityTurn(
       city.shieldStock -= effectiveCost;
       if (bDef.isSpacePart) {
         const added = addSpaceshipPart(owner, bDef.isSpacePart);
-        events.push({ type: "production_completed", cityId: city.id, target: city.production });
+        events.push({ type: "production_completed", cityId: city.id, ownerId: owner.id, target: city.production });
         if (added) {
           events.push({
             type: "spaceship_part_built",
@@ -1121,7 +1341,10 @@ export function processCityTurn(
         }
       } else {
         city.buildings.add(bDef.id);
-        events.push({ type: "production_completed", cityId: city.id, target: city.production });
+        if (bDef.id === "palace" && ctx && !ctx.capitalByOwner.has(owner.id)) {
+          ctx.capitalByOwner.set(owner.id, city);
+        }
+        events.push({ type: "production_completed", cityId: city.id, ownerId: owner.id, target: city.production });
         if (bDef.isGreatWonder) {
           onWonderCompleted(state, city, owner, bDef.id, events);
         }
@@ -1168,16 +1391,32 @@ function sellBuildingsForBankruptcy(city: CityState, owner: PlayerState, events:
  * `owner`'s cities. If treasury goes negative, disband gold-upkeep units deterministically
  * (lowest unit ID first) until solvent.
  */
-export function processEmpireUnitGoldUpkeep(state: GameState, owner: PlayerState): GameEvent[] {
+export function processEmpireUnitGoldUpkeep(state: GameState, owner: PlayerState, ctx?: CityTurnContext): GameEvent[] {
   const events: GameEvent[] = [];
   const gov = GOVERNMENTS[owner.government];
   if (gov.unitUpkeepType !== "gold") return events;
 
   let totalUnitGoldUpkeep = 0;
   for (const city of state.cities.values()) {
-    if (city.ownerId === owner.id) {
-      totalUnitGoldUpkeep += evaluateCity(state, city).unitGoldUpkeep;
+    if (city.ownerId !== owner.id) continue;
+    let rawGoldUpkeep = 0;
+    if (ctx) {
+      const homed = ctx.unitsByHomeCity.get(city.id);
+      if (homed) {
+        for (const u of homed) {
+          if (u.ownerId === owner.id) {
+            rawGoldUpkeep += UNIT_TYPES[u.type].shieldUpkeep * gov.unitUpkeepFactor;
+          }
+        }
+      }
+    } else {
+      for (const u of state.units.values()) {
+        if (u.ownerId === owner.id && u.homeCityId === city.id) {
+          rawGoldUpkeep += UNIT_TYPES[u.type].shieldUpkeep * gov.unitUpkeepFactor;
+        }
+      }
     }
+    totalUnitGoldUpkeep += Math.max(0, rawGoldUpkeep - gov.freeGoldUpkeep);
   }
 
   if (totalUnitGoldUpkeep <= 0) return events;
@@ -1191,6 +1430,7 @@ export function processEmpireUnitGoldUpkeep(state: GameState, owner: PlayerState
     for (const u of candidates) {
       if (owner.gold >= 0) break;
       state.units.delete(u.id);
+      if (ctx) removeUnitFromCityContext(ctx, state, u);
       owner.gold += UNIT_TYPES[u.type].shieldUpkeep * gov.unitUpkeepFactor;
       events.push({ type: "unit_disbanded_upkeep", unitId: u.id, ownerId: owner.id, reason: "gold" });
     }

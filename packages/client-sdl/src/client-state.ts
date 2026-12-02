@@ -521,6 +521,22 @@ export class ClientController {
             this.statusMessage = `Game Over (${vLabel})! Winner(s): ${ev.winnerIds.length > 0 ? ev.winnerIds.map((id) => `Player ${id}`).join(", ") : "None"}`;
           }
         }
+        if (msg.rejectedOrders && msg.rejectedOrders.length > 0) {
+          for (const reason of msg.rejectedOrders) {
+            this.eventLog.unshift({
+              id: this.nextEventLogId++,
+              turn: msg.view.turn,
+              category: "info",
+              text: `Order rejected: ${reason}`,
+            });
+            if (this.eventLog.length > 100) this.eventLog.pop();
+          }
+          if (msg.rejectedOrders.length === 1) {
+            this.statusMessage = `Order rejected: ${msg.rejectedOrders[0]}`;
+          } else {
+            this.statusMessage = `${msg.rejectedOrders.length} orders rejected (${msg.rejectedOrders[0]})`;
+          }
+        }
         this.recomputeHover();
         break;
       }

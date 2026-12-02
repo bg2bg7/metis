@@ -6,7 +6,6 @@ import {
   CEASE_FIRE_TURNS,
   canResearchTech,
   hexDistance,
-  hexNeighbors,
   hexToIndex,
   LEADERS,
   MAX_KNOWN_TECH_DISCOUNT_PCT,
@@ -14,6 +13,7 @@ import {
   TECHS,
   type TechId,
 } from "@metis/shared";
+import { getSharedBorderTileCount } from "./borders";
 import type {
   CityState,
   DiplomaticRelation,
@@ -206,18 +206,8 @@ export function computeDiplomaticAttitude(state: GameState, observerId: number, 
     push("shared_vision", 1, "You share your intelligence with us");
   }
 
-  // 7. Close border tension (adjacent owned tiles between observer and subject)
-  let sharedBorderTiles = 0;
-  for (const tile of state.tiles) {
-    if (tile.ownerId !== observerId) continue;
-    for (const nb of hexNeighbors(tile, state.topology)) {
-      const nbTile = state.tiles[hexToIndex(nb, state.topology)];
-      if (nbTile?.ownerId === subjectId) {
-        sharedBorderTiles++;
-        break;
-      }
-    }
-  }
+  // 7. Close border tension (adjacent owned tiles between observer and subject, O(1) via border-contact cache)
+  const sharedBorderTiles = getSharedBorderTileCount(state, observerId, subjectId);
   if (sharedBorderTiles >= 10) {
     push("close_borders", -3, "Our close borders spark fierce tensions");
   } else if (sharedBorderTiles >= 5) {
@@ -236,17 +226,17 @@ export function computeDiplomaticAttitude(state: GameState, observerId: number, 
 
 export function areAtWar(state: GameState, a: number, b: number): boolean {
   if (a === b) return false;
-  return getDiplomaticRelation(state, a, b).state === "war";
+  return state.diplomacy.get(diploKey(a, b))?.state === "war";
 }
 
 export function areAllied(state: GameState, a: number, b: number): boolean {
   if (a === b) return true;
-  return getDiplomaticRelation(state, a, b).state === "alliance";
+  return state.diplomacy.get(diploKey(a, b))?.state === "alliance";
 }
 
 export function canAttackPlayer(state: GameState, a: number, b: number): boolean {
   if (a === b) return false;
-  const rel = getDiplomaticRelation(state, a, b).state;
+  const rel = state.diplomacy.get(diploKey(a, b))?.state ?? "no_contact";
   return rel === "war" || rel === "no_contact";
 }
 
@@ -357,7 +347,13 @@ export function cancelTradeRoutesBetween(state: GameState, p1: number, p2: numbe
       const partner = state.cities.get(r.partnerCityId);
       if (!partner || partner.ownerId === otherOwner) {
         if (city.id < r.partnerCityId) {
-          events.push({ type: "trade_route_canceled", cityAId: city.id, cityBId: r.partnerCityId });
+          events.push({
+            type: "trade_route_canceled",
+            cityAId: city.id,
+            cityBId: r.partnerCityId,
+            ownerAId: city.ownerId,
+            ownerBId: partner?.ownerId ?? otherOwner,
+          });
         }
         return false;
       }
@@ -379,7 +375,13 @@ export function pruneInvalidTradeRoutesForCity(state: GameState, city: CityState
       if (partner) {
         partner.tradeRoutes = partner.tradeRoutes.filter((pr) => pr.partnerCityId !== city.id);
       }
-      events.push({ type: "trade_route_canceled", cityAId: city.id, cityBId: r.partnerCityId });
+      events.push({
+        type: "trade_route_canceled",
+        cityAId: city.id,
+        cityBId: r.partnerCityId,
+        ownerAId: city.ownerId,
+        ...(partner ? { ownerBId: partner.ownerId } : {}),
+      });
       return false;
     }
     return true;
@@ -460,7 +462,13 @@ export function installTradeRoute(
       if (oldPartner) {
         oldPartner.tradeRoutes = oldPartner.tradeRoutes.filter((r) => r.partnerCityId !== c.id);
       }
-      events.push({ type: "trade_route_canceled", cityAId: c.id, cityBId: removed.partnerCityId });
+      events.push({
+        type: "trade_route_canceled",
+        cityAId: c.id,
+        cityBId: removed.partnerCityId,
+        ownerAId: c.ownerId,
+        ...(oldPartner ? { ownerBId: oldPartner.ownerId } : {}),
+      });
     }
   };
 

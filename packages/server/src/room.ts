@@ -12,6 +12,7 @@ import {
   type GameSaveSnapshot,
   type GameState,
   hashGameState,
+  isValidatedTurnOrders,
   type PlayerView,
   parseTurnOrders,
   ReplayRecorder,
@@ -200,9 +201,10 @@ export class GameRoom {
    */
   loadSaveSnapshot(rawSnapshot: unknown): { turn: number; stateHash: string } {
     const loaded = deserializeGameState(rawSnapshot);
+    ensureCityCenterInfra(loaded);
     this.pendingOrders.clear();
     this.readyPlayers.clear();
-    this.replayRecorder = null;
+    this.replayRecorder = ReplayRecorder.fromSnapshot(serializeGameState(loaded));
 
     if (this.state !== null || this.slots.size >= loaded.playerOrder.length) {
       this.state = loaded;
@@ -352,7 +354,7 @@ export class GameRoom {
           });
           return;
         }
-        const parsed = parseTurnOrders(msg.orders);
+        const parsed = isValidatedTurnOrders(msg.orders) ? msg.orders : parseTurnOrders(msg.orders);
         if (!parsed) {
           conn.send({ type: "orders_rejected", seq: msg.seq, reason: "Malformed TurnOrders payload" });
           return;
@@ -390,7 +392,7 @@ export class GameRoom {
 
           const res = resolveTurn(this.state, ordersToResolve);
           this.replayRecorder?.recordTurn(turnResolved, ordersToResolve, this.state);
-          this.broadcastStateUpdate(res.events);
+          this.broadcastStateUpdate(res.events, res.rejectedOrders);
           if (this.state.gameOver) {
             this.options.onGameOver?.(this.state);
           }
@@ -419,7 +421,8 @@ export class GameRoom {
     if (this.pendingLoadedState) {
       this.state = this.pendingLoadedState;
       this.pendingLoadedState = null;
-      this.replayRecorder = null;
+      ensureCityCenterInfra(this.state);
+      this.replayRecorder = ReplayRecorder.fromSnapshot(serializeGameState(this.state));
     } else {
       const setups = [...this.slots.values()]
         .sort((a, b) => a.playerId - b.playerId)
@@ -470,13 +473,22 @@ export class GameRoom {
     }
   }
 
-  private broadcastStateUpdate(events: readonly GameEvent[]): void {
+  private broadcastStateUpdate(
+    events: readonly GameEvent[],
+    rejectedOrdersByPlayer?: ReadonlyMap<number, readonly string[]>,
+  ): void {
     if (!this.state) return;
     for (const s of this.slots.values()) {
       if (!this.state.players.has(s.playerId)) continue;
       const view = buildPlayerView(this.state, s.playerId);
       const visibleEvents = events.filter((ev) => this.isEventVisibleTo(ev, s.playerId));
-      s.conn.send({ type: "state_update", view, events: visibleEvents });
+      const rejected = rejectedOrdersByPlayer?.get(s.playerId);
+      s.conn.send({
+        type: "state_update",
+        view,
+        events: visibleEvents,
+        ...(rejected && rejected.length > 0 ? { rejectedOrders: [...rejected] } : {}),
+      });
     }
     this.emitObserverUpdate(events);
   }
@@ -542,6 +554,7 @@ export class GameRoom {
       case "unit_crashed_fuel":
         return ev.ownerId === playerId;
       case "unit_loaded": {
+        if (ev.ownerId !== undefined) return ev.ownerId === playerId;
         const u = this.state.units.get(ev.unitId);
         return u?.ownerId === playerId;
       }
@@ -565,6 +578,9 @@ export class GameRoom {
       case "trade_route_established":
         return ev.ownerAId === playerId || ev.ownerBId === playerId;
       case "trade_route_canceled": {
+        if (ev.ownerAId !== undefined || ev.ownerBId !== undefined) {
+          return ev.ownerAId === playerId || ev.ownerBId === playerId;
+        }
         const cA = this.state.cities.get(ev.cityAId);
         const cB = this.state.cities.get(ev.cityBId);
         return cA?.ownerId === playerId || cB?.ownerId === playerId;
@@ -573,6 +589,7 @@ export class GameRoom {
       case "unit_disbanded_upkeep":
         return ev.ownerId === playerId;
       case "production_completed": {
+        if (ev.ownerId !== undefined) return ev.ownerId === playerId;
         const city = this.state.cities.get(ev.cityId);
         return city !== undefined && city.ownerId === playerId;
       }
@@ -584,10 +601,10 @@ export class GameRoom {
       }
       case "city_captured": {
         if (ev.oldOwnerId === playerId || ev.newOwnerId === playerId) return true;
-        const city = this.state.cities.get(ev.cityId);
-        if (!city) return false;
+        const coord = ev.coord ?? this.state.cities.get(ev.cityId);
+        if (!coord) return false;
         const p = this.state.players.get(playerId);
-        const idx = city.row * this.state.topology.width + city.col;
+        const idx = coord.row * this.state.topology.width + coord.col;
         return (p?.vision.levels[idx] ?? 0) === 2;
       }
       case "city_grew":

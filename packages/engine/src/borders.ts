@@ -2,6 +2,7 @@ import {
   BARBARIAN_PLAYER_ID,
   FORTRESS_BORDER_RADIUS,
   hexDistance,
+  hexNeighbors,
   hexSpiral,
   hexToIndex,
   indexToHex,
@@ -12,6 +13,54 @@ import {
 import type { CityState, GameState } from "./state";
 
 const CULTURE_CLAIM_RADIUS = 2;
+
+/**
+ * Derived per-GameState border-contact matrix: maps `${ownerId}:${neighborOwnerId}` ->
+ * count of tiles owned by `ownerId` that are adjacent to at least one tile owned by `neighborOwnerId`.
+ * Recomputed in O(W*H) once per `recomputeBorders()` call instead of O(P^2*W*H) per attitude query.
+ */
+const borderContactCache = new WeakMap<GameState, Map<string, number>>();
+
+function computeBorderContactMatrix(state: GameState): Map<string, number> {
+  const contacts = new Map<string, number>();
+  const seenNeighbors = new Set<number>();
+  for (let i = 0; i < state.tiles.length; i++) {
+    const tile = state.tiles[i]!;
+    const ownerId = tile.ownerId;
+    if (ownerId === null) continue;
+    seenNeighbors.clear();
+    for (const nb of hexNeighbors(tile, state.topology)) {
+      const nbOwner = state.tiles[hexToIndex(nb, state.topology)]?.ownerId;
+      if (nbOwner !== null && nbOwner !== undefined && nbOwner !== ownerId && !seenNeighbors.has(nbOwner)) {
+        seenNeighbors.add(nbOwner);
+        const key = `${ownerId}:${nbOwner}`;
+        contacts.set(key, (contacts.get(key) ?? 0) + 1);
+      }
+    }
+  }
+  return contacts;
+}
+
+/**
+ * Returns the cached count of tiles owned by `observerId` adjacent to tiles owned by `subjectId`.
+ * Lazily populates the cache if `recomputeBorders()` has not yet run on this `GameState` instance.
+ */
+export function getSharedBorderTileCount(state: GameState, observerId: number, subjectId: number): number {
+  if (observerId === subjectId) return 0;
+  let contacts = borderContactCache.get(state);
+  if (!contacts) {
+    contacts = computeBorderContactMatrix(state);
+    borderContactCache.set(state, contacts);
+  }
+  return contacts.get(`${observerId}:${subjectId}`) ?? 0;
+}
+
+/**
+ * Invalidates the derived border-contact cache for `state` (call if `tile.ownerId` is mutated directly).
+ */
+export function invalidateBorderContactCache(state: GameState): void {
+  borderContactCache.delete(state);
+}
 
 /**
  * Incremental culture required to claim the next outer tile:
@@ -61,7 +110,6 @@ export function processCityCultureExpansion(state: GameState, city: CityState): 
     city.claimedTileIndices = [];
   }
   let lastClaimed: number | null = null;
-  let expanded = false;
 
   while (city.culture >= getCultureTileThreshold(city.claimedTileIndices.length + 1)) {
     const expandable = getCultureExpandableTileIndices(state, city);
@@ -99,7 +147,6 @@ export function processCityCultureExpansion(state: GameState, city: CityState): 
       city.cultureTargetTileIdx = null;
     }
     lastClaimed = chosen;
-    expanded = true;
     recomputeBorders(state);
   }
 
@@ -112,9 +159,6 @@ export function processCityCultureExpansion(state: GameState, city: CityState): 
     city.cultureTargetTileIdx = null;
   }
 
-  if (expanded) {
-    recomputeBorders(state);
-  }
   return lastClaimed;
 }
 
@@ -215,6 +259,7 @@ export function recomputeBorders(state: GameState): void {
   for (let i = 0; i < n; i++) {
     state.tiles[i]!.ownerId = bestOwner[i]!;
   }
+  borderContactCache.set(state, computeBorderContactMatrix(state));
 
   // Eject any wild animals whose tile was just enveloped by expanding cultural borders (Civ 4 invariant)
   const animals = [...state.units.values()]

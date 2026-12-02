@@ -13,7 +13,7 @@ import {
 } from "@metis/shared";
 import { computeDemographics, computeObserverTelemetry, projectTurnHistoryForPlayer } from "./analytics";
 import { getCultureExpandableTileIndices, getCultureTileThreshold, getNextCultureTileCost } from "./borders";
-import { evaluateCity, getWorkableTileIndices } from "./city";
+import { createCityTurnContext, evaluateCity, getWorkableTileIndices } from "./city";
 import { areAllied, computeDiplomaticAttitude, getDiplomaticRelation, hasEmbassy, hasSharedVision } from "./diplomacy";
 import {
   type CityView,
@@ -283,6 +283,7 @@ export function buildPlayerView(state: GameState, playerId: number): PlayerView 
   }
 
   // Add all own cities (full details) and currently visible enemy cities (live summary)
+  const cityCtx = createCityTurnContext(state);
   let sciencePerTurn = 0;
   let grossGoldPerTurn = 0;
   let totalBuildingUpkeep = 0;
@@ -296,7 +297,7 @@ export function buildPlayerView(state: GameState, playerId: number): PlayerView 
 
     let ownSummary: ReturnType<typeof evaluateCity> | undefined;
     if (isOwn) {
-      ownSummary = evaluateCity(state, city);
+      ownSummary = evaluateCity(state, city, cityCtx);
       if (player.government !== "anarchy" && !ownSummary.inDisorder) {
         sciencePerTurn += ownSummary.scienceOutput;
       }
@@ -326,7 +327,7 @@ export function buildPlayerView(state: GameState, playerId: number): PlayerView 
             buildQueue: [...city.buildQueue],
             buildings: [...city.buildings],
             workedTileIndices: [...city.workedTileIndices],
-            workableTileIndices: getWorkableTileIndices(state, city),
+            workableTileIndices: getWorkableTileIndices(state, city, cityCtx),
             cultureTargetTileIdx: city.cultureTargetTileIdx ?? null,
             nextCultureTileProgress: Math.max(
               0,
@@ -602,6 +603,7 @@ export function buildObserverView(state: GameState, focusPlayerId?: number, comb
     };
   });
 
+  const obsCityCtx = createCityTurnContext(state);
   const cities: CityView[] = [...state.cities.values()]
     .filter((city) => {
       if (!combinedLevels) return true;
@@ -625,7 +627,7 @@ export function buildObserverView(state: GameState, focusPlayerId?: number, comb
               buildQueue: [...city.buildQueue],
               buildings: [...city.buildings],
               workedTileIndices: [...city.workedTileIndices],
-              workableTileIndices: getWorkableTileIndices(state, city),
+              workableTileIndices: getWorkableTileIndices(state, city, obsCityCtx),
               cultureTargetTileIdx: city.cultureTargetTileIdx ?? null,
               nextCultureTileProgress: Math.max(
                 0,
@@ -652,7 +654,7 @@ export function buildObserverView(state: GameState, focusPlayerId?: number, comb
               }),
               boughtThisTurn: Boolean(city.boughtThisTurn),
               firstProductionTurn: Boolean(city.firstProductionTurn),
-              summary: evaluateCity(state, city),
+              summary: evaluateCity(state, city, obsCityCtx),
             }
           : undefined,
     }));

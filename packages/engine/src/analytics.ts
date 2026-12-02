@@ -7,7 +7,7 @@ import {
   UNIT_TYPES,
   type UnitTypeId,
 } from "@metis/shared";
-import { evaluateCity } from "./city";
+import { type CityTurnContext, createCityTurnContext, evaluateCity } from "./city";
 import {
   areAllied,
   computeDiplomaticAttitude,
@@ -113,7 +113,7 @@ interface PlayerEconomyTotals {
   readonly landTiles: number;
 }
 
-function computePlayerEconomyTotals(state: GameState, playerId: number): PlayerEconomyTotals {
+function computePlayerEconomyTotals(state: GameState, playerId: number, ctx?: CityTurnContext): PlayerEconomyTotals {
   let population = 0;
   let cities = 0;
   let science = 0;
@@ -125,7 +125,7 @@ function computePlayerEconomyTotals(state: GameState, playerId: number): PlayerE
     if (city.ownerId !== playerId) continue;
     cities += 1;
     population += city.size;
-    const summary = evaluateCity(state, city);
+    const summary = evaluateCity(state, city, ctx);
     science += summary.scienceOutput;
     grossGold += summary.goldOutput;
     food += summary.foodOutput;
@@ -152,6 +152,7 @@ export function recordTurnSnapshot(state: GameState): void {
     })
     .sort((a, b) => a - b);
 
+  const cityCtx = createCityTurnContext(state);
   const players: PlayerTurnSnapshot[] = playerIds.map((pid) => {
     const p = state.players.get(pid)!;
     if (!p.alive) {
@@ -168,7 +169,7 @@ export function recordTurnSnapshot(state: GameState): void {
         landTiles: 0,
       };
     }
-    const econ = computePlayerEconomyTotals(state, pid);
+    const econ = computePlayerEconomyTotals(state, pid, cityCtx);
     return {
       playerId: pid,
       alive: true,
@@ -219,6 +220,7 @@ export function computeDemographics(state: GameState, viewerId: number): readonl
     }
   >();
 
+  const cityCtx = createCityTurnContext(state);
   for (const pid of participantIds) {
     const p = state.players.get(pid);
     if (!p?.alive) {
@@ -233,7 +235,7 @@ export function computeDemographics(state: GameState, viewerId: number): readonl
       });
       continue;
     }
-    const econ = computePlayerEconomyTotals(state, pid);
+    const econ = computePlayerEconomyTotals(state, pid, cityCtx);
     statsByPlayer.set(pid, {
       population: econ.population,
       gnp: econ.grossGold + econ.science,
@@ -437,11 +439,12 @@ export function computeObserverTelemetry(state: GameState): ObserverTelemetry {
     }
   >();
 
+  const obsCityCtx = createCityTurnContext(state);
   const cities: ObserverCitySummary[] = [];
   for (const city of [...state.cities.values()].sort((a, b) => a.id - b.id)) {
     const owner = state.players.get(city.ownerId);
     const nationId = owner?.nationId ?? null;
-    const summary = evaluateCity(state, city);
+    const summary = evaluateCity(state, city, obsCityCtx);
 
     let acc = cityEconByPlayer.get(city.ownerId);
     if (!acc) {

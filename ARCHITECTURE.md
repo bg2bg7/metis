@@ -83,12 +83,12 @@ metis/
     │       ├── city-growth.ts      # Foodbox thresholds, Granary carry-over & waste tables
     │       ├── world-rules.ts      # Space Race, Culture/Victory, Pollution & Barbarian constants
     │       ├── lore/               # Structured historical/flavor lore for all 288 ruleset entities & Civilopedia search
-    │       └── index.ts            # Re-exports + getTechUnlocks()
+    │       └── index.ts            # Re-exports, getTechUnlocks() & deterministic RULESET_HASH fingerprint
     ├── engine/src/
     │   ├── index.ts                # Package re-export of all engine modules
     │   ├── state.ts                # GameState, CityState, UnitState, PlayerView, hashGameState()
     │   ├── analytics.ts            # Deterministic per-turn telemetry snapshots, ruleset militaryPower & fog-safe Demographics/Graphs
-    │   ├── borders.ts              # Culture borders, tile claiming & expansion thresholds
+    │   ├── borders.ts              # Culture borders, tile claiming, expansion thresholds & cached border-contact matrix
     │   ├── diplomacy.ts            # Treaties, Embassies, Trade Routes & Civ 4-style directed diplomatic attitude
     │   ├── wonders.ts              # Great Wonder helpers (ownership, active-wonder checks, Manhattan Project)
     │   ├── espionage.ts            # Diplomat/Spy actions & investigated-city reports
@@ -103,14 +103,15 @@ metis/
     │   ├── visibility.ts           # Per-player unknown/fogged/visible grid, buildPlayerView() & buildObserverView()
     │   ├── pathfinding.ts          # Wrap-aware hex A* (movement fragments, roads, rivers, fog)
     │   ├── combat.ts               # civ2civ3 combat (killstack=false), bombard, predictCombatOdds()
-    │   ├── city.ts                 # Tile yields, focus-aware 19-tile auto-governor (CityGovernorFocus), growth, buildQueue
+    │   ├── city.ts                 # Tile yields, CityTurnContext index, focus-aware 19-tile auto-governor, growth, buildQueue
     │   ├── orders.ts               # Serializable TurnOrders, OrderDraft builder & fog-safe previewTurnOrders()
-    │   ├── actions.ts              # Reusable single-action executors (combat, city, worker, diplo, espionage)
+    │   ├── actions.ts              # Barrel re-exporting domain action executors under actions/
+    │   ├── actions/                # Domain-split single-action executors (shared, unit-actions, city-actions, empire-actions, diplomacy-actions)
     │   ├── automation.ts           # Deterministic fog-safe coordinated Auto-Explore & ruleset-driven Auto-Worker planners
     │   ├── world-systems.ts        # Space Race, All 5 Victory Modes, Pollution/Climate, Wild Animals & Barbarian Camps
-    │   ├── resolution.ts           # Deterministic 7-phase WeGo resolveTurn() with interleaved movement + Phase 6b Barbarians
-    │   ├── serialization.ts        # Versioned .metis-save.json full-state serialization & hash integrity verification
-    │   └── replay.ts               # Versioned .metis-replay.json ReplayRecorder, verifyReplayLog() & keyframed ReplaySession
+    │   ├── resolution.ts           # Deterministic 7-phase WeGo resolveTurn() (per-phase helpers, Phase 1/2/7 shuffle, Phase 6b Barbarians)
+    │   ├── serialization.ts        # Versioned v3 .metis-save.json serialization, RULESET_HASH & enum checks, migrateSave(v2->v3)
+    │   └── replay.ts               # Versioned v3 .metis-replay.json ReplayRecorder (Turn-1 & snapshot-anchored), verifyReplayLog() & bounded-LRU ReplaySession
     ├── protocol/src/
     │   ├── index.ts                # Package re-export of messages, transport & agent
     │   ├── messages.ts             # PROTOCOL_VERSION (v2), submit_orders { seq, turn, orders, ready }/turn_ready_update messages & parsers

@@ -1323,6 +1323,12 @@ export class ClientController {
     if (typeof opts.showMovementTrails === "boolean") {
       this.options.showMovementTrails = opts.showMovementTrails;
     }
+    if (typeof opts.animateTurnResolution === "boolean") {
+      this.options.animateTurnResolution = opts.animateTurnResolution;
+      if (!opts.animateTurnResolution) {
+        this.turnAnimator.skip();
+      }
+    }
     if (typeof opts.soundEnabled === "boolean") {
       this.options.soundEnabled = opts.soundEnabled;
       this.onSoundEnabledChange?.(opts.soundEnabled);

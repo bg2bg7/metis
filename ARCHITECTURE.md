@@ -120,7 +120,7 @@ metis/
     │   └── agent.ts                # Uniform PlayerAgent interface, delta-aware/error-safe AgentClient runner & step-driven ManualAgentClient
     ├── server/src/
     │   ├── index.ts                # Package re-export of room, replay-spectator & ws-server
-    │   ├── room.ts                 # WeGo GameRoom (host-controlled waiting room, reconnect tokens, turn timers, injected takeover agent, state_delta, remote spectators, ReplayRecorder, save/load)
+    │   ├── room.ts                 # WeGo GameRoom (host-controlled waiting room, reconnect tokens, turn timers, injected takeover agent, idempotent dispose & all-humans-disconnected pause, state_delta, remote spectators, ReplayRecorder, save/load)
     │   ├── replay-spectator.ts     # Server-owned ReplaySession wrapper exposing only PlayerView (observer/player POV)
     │   ├── ws-server.ts            # Bun.serve WebSocket server (/ws with perMessageDeflate, maxPayloadLength, idleTimeout, backpressure) + HTTP POST /save, POST /load, GET /replay
     │   ├── cli.ts                  # `bun run server` CLI (--load, --save-dir, --turn-timer, --allow-spectators, --spectator-token, --auto-start)
@@ -188,7 +188,7 @@ metis/
         ├── options-modal.ts        # Scrollable Options modal (Tile/National Borders, Minimap, Turn Animations, UI Scale, Sound, Save [Ctrl+S], Return to Main Menu)
         ├── renderer.ts             # 4-pass camera-culled MapRenderContext renderer, turn animations, responsive Undo/Redo & clickable-pill HUD, LRU white-glyph textCache, batched SDL_RenderGeometry & ModalHost dispatch
         ├── input.ts                # 4-arg SDL3 event router (ModalHost isolation, stuck-key reset on modal/focus loss, HiDPI coords, camera, hotkeys)
-        └── cli.ts                  # `bun run client` dirty-frame adaptive SDL_WaitEventTimeout loop with SIGINT/SIGTERM & crash cleanup
+        └── cli.ts                  # `bun run client` dirty-frame adaptive SDL_WaitEventTimeout loop with unified session/tournament teardown, SIGINT/SIGTERM & crash cleanup
 ```
 
 ---

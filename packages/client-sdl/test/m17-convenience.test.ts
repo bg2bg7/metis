@@ -283,7 +283,7 @@ describe("Milestone 17 — Player Convenience, Audio Controls & Hotkey Architect
     input.processEvents([{ type: "key_up", key: SDLK_LEFT }], c1, camera, emptyUi);
   });
 
-  it("manages AudioManager volume/mute and round-trips ClientOptions config persistence", () => {
+  it("manages AudioManager volume/mute and round-trips ClientOptions config persistence", async () => {
     const audio = AudioManager.createNoop();
     expect(audio.getVolume()).toBe(0.8);
     audio.setVolume(1.5);
@@ -315,6 +315,10 @@ describe("Milestone 17 — Player Convenience, Audio Controls & Hotkey Architect
     };
     expect(saveClientConfig(custom, cfgPath)).toBe(true);
     expect(loadClientConfig(cfgPath)).toEqual(custom);
+
+    const { c1 } = await createHeadlessSession();
+    c1.applyOptions(custom);
+    expect(c1.options).toEqual(custom);
   });
 
   it("gates Regenerate Map to Turn 1 single-player and renders Options + Keybinds modals headlessly", async () => {

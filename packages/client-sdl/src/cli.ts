@@ -480,6 +480,16 @@ async function main(): Promise<void> {
     sdl.startTextInput();
   }
 
+  const teardownSession = (s: ActiveSession): void => {
+    if (s.reconnectTimer) {
+      clearTimeout(s.reconnectTimer);
+      s.reconnectTimer = null;
+    }
+    s.localRoom?.dispose();
+    s.hostedServer?.stop();
+    s.transport.close();
+  };
+
   let running = true;
   let cleanedUp = false;
   const cleanupAndExit = (exitCode = 0) => {
@@ -487,9 +497,8 @@ async function main(): Promise<void> {
     cleanedUp = true;
     running = false;
     try {
-      if (session?.reconnectTimer) clearTimeout(session.reconnectTimer);
-      session?.transport.close();
-      session?.hostedServer?.stop();
+      if (session) teardownSession(session);
+      tournament?.dispose();
     } catch {
       // Best-effort network shutdown
     }
@@ -581,6 +590,7 @@ async function main(): Promise<void> {
           return;
         }
         if (tres.exitTournament) {
+          tournament.dispose();
           tournament = null;
           lobby = new LobbyController(saveDir);
           lobby.playerName = playerName;
@@ -757,9 +767,7 @@ async function main(): Promise<void> {
           );
           if (wrAction === "leave" || returnToMenuRequested) {
             returnToMenuRequested = false;
-            if (session.reconnectTimer) clearTimeout(session.reconnectTimer);
-            session.transport.close();
-            session.hostedServer?.stop();
+            teardownSession(session);
             session = null;
             lobby = new LobbyController(saveDir);
             lobby.playerName = playerName;
@@ -805,9 +813,7 @@ async function main(): Promise<void> {
           const currentOptions: ClientOptions = { ...session.controller.options };
           const nextSeed = rollDifferentSeed(session.action.seed);
           const nextAction = { ...session.action, seed: nextSeed };
-          if (session.reconnectTimer) clearTimeout(session.reconnectTimer);
-          session.transport.close();
-          session.hostedServer?.stop();
+          teardownSession(session);
           session = launchSession(nextAction, camera, audio, currentOptions, saveDir);
           wireSessionCallbacks(session);
           session.controller.statusMessage = `World regenerated (Seed: ${nextSeed})`;
@@ -815,9 +821,7 @@ async function main(): Promise<void> {
           dirty = false;
         } else if (returnToMenuRequested) {
           returnToMenuRequested = false;
-          if (session.reconnectTimer) clearTimeout(session.reconnectTimer);
-          session.transport.close();
-          session.hostedServer?.stop();
+          teardownSession(session);
           session = null;
           lobby = new LobbyController(saveDir);
           lobby.playerName = playerName;

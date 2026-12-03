@@ -161,6 +161,7 @@ export class GameRoom {
   private observerCombinedFog = true;
   private turnTimerHandle: ReturnType<typeof setTimeout> | null = null;
   private turnDeadlineMs: number | null = null;
+  private disposed = false;
 
   constructor(options: RoomOptions) {
     this.options = options;
@@ -205,9 +206,42 @@ export class GameRoom {
     };
   }
 
-  /** Clears any active turn timer. Call when shutting down a server or discarding a room. */
+  /**
+   * Shuts down the room, clears any active turn timer, closes all attached client/bot/spectator
+   * connections, and prevents any queued messages or disconnect callbacks from advancing turns.
+   */
   dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
     this.clearTurnTimer();
+
+    const conns: ServerClientConnection[] = [];
+    for (const s of this.slots.values()) {
+      if (s.conn) {
+        conns.push(s.conn);
+        s.conn = null;
+      }
+      s.connected = false;
+      s.takeoverAgent = null;
+    }
+    for (const sp of this.spectators.values()) {
+      conns.push(sp.conn);
+    }
+
+    this.slots.clear();
+    this.spectators.clear();
+    this.observerCallbacks.clear();
+    this.pendingOrders.clear();
+    this.readyPlayers.clear();
+    this.hostPlayerId = null;
+
+    for (const c of conns) {
+      try {
+        c.close();
+      } catch {
+        // Best-effort teardown
+      }
+    }
   }
 
   private clearTurnTimer(): void {
@@ -233,7 +267,7 @@ export class GameRoom {
   private onTurnTimerExpired(expectedTurn: number): void {
     this.turnTimerHandle = null;
     this.turnDeadlineMs = null;
-    if (!this.state || this.state.gameOver || this.state.turn !== expectedTurn) return;
+    if (this.disposed || !this.state || this.state.gameOver || this.state.turn !== expectedTurn) return;
 
     // Auto-commit every alive player who hasn't committed yet using their latest draft (or empty orders).
     for (const pid of this.state.playerOrder) {
@@ -420,10 +454,19 @@ export class GameRoom {
   }
 
   attachConnection(conn: ServerClientConnection): void {
+    if (this.disposed) {
+      try {
+        conn.close();
+      } catch {
+        // Best-effort close on already-disposed room
+      }
+      return;
+    }
     let slot: ConnectedSlot | null = null;
     let spectator: RemoteSpectatorSlot | null = null;
 
     conn.onMessage((msg: ClientMessage) => {
+      if (this.disposed) return;
       if (msg.type === "hello") {
         if (slot !== null || spectator !== null) {
           conn.send({ type: "error", message: "Already registered" });
@@ -765,6 +808,7 @@ export class GameRoom {
     });
 
     conn.onClose(() => {
+      if (this.disposed) return;
       if (spectator) {
         this.spectators.delete(spectator.connectionId);
         return;
@@ -849,7 +893,7 @@ export class GameRoom {
   }
 
   private runTakeoverForSlot(slot: ConnectedSlot, events: readonly GameEvent[]): void {
-    if (!this.state || this.state.gameOver || slot.connected || !slot.takeoverAgent) return;
+    if (this.disposed || !this.state || this.state.gameOver || slot.connected || !slot.takeoverAgent) return;
     const player = this.state.players.get(slot.playerId);
     if (!player?.alive || this.readyPlayers.has(slot.playerId)) return;
     if (slot.takeoverSubmittedTurn === this.state.turn) return;
@@ -860,7 +904,7 @@ export class GameRoom {
     const visibleEvents = events.filter((ev) => this.isEventVisibleTo(ev, slot.playerId));
 
     const applyOrders = (orders: TurnOrders): void => {
-      if (!this.state || this.state.gameOver || this.state.turn !== turn) return;
+      if (this.disposed || !this.state || this.state.gameOver || this.state.turn !== turn) return;
       if (slot.connected) return; // Human reconnected before async takeover finished
       const p = this.state.players.get(slot.playerId);
       if (!p?.alive) return;
@@ -888,7 +932,25 @@ export class GameRoom {
   }
 
   private checkAndResolveTurn(): void {
-    if (!this.state || this.state.gameOver) return;
+    if (this.disposed || !this.state || this.state.gameOver) return;
+
+    // Pause auto-advancing in human+bot games when zero alive humans are connected
+    // (unless an AI takeover agent is actively playing for a disconnected human).
+    let hasAliveHuman = false;
+    let hasActiveHuman = false;
+    for (const pid of this.state.playerOrder) {
+      const p = this.state.players.get(pid);
+      if (!p?.alive) continue;
+      const slot = this.slots.get(pid);
+      if (slot && !slot.isBot) {
+        hasAliveHuman = true;
+        if (slot.connected || slot.takeoverAgent) {
+          hasActiveHuman = true;
+          break;
+        }
+      }
+    }
+    if (hasAliveHuman && !hasActiveHuman) return;
 
     const hasTimer = (this.options.turnTimerSec ?? 0) > 0;
     const allAliveReady = this.state.playerOrder.every((pid) => {
@@ -921,7 +983,7 @@ export class GameRoom {
   }
 
   private resolveCurrentTurn(): void {
-    if (!this.state || this.state.gameOver) return;
+    if (this.disposed || !this.state || this.state.gameOver) return;
     this.clearTurnTimer();
     const turnResolved = this.state.turn;
     const ordersToResolve = new Map(this.pendingOrders);
@@ -948,7 +1010,7 @@ export class GameRoom {
   }
 
   tryStartGame(): boolean {
-    if (this.state !== null) return false;
+    if (this.disposed || this.state !== null) return false;
     const requiredPlayers = this.pendingLoadedState
       ? this.pendingLoadedState.playerOrder.length
       : this.options.minPlayers;

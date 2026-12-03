@@ -352,6 +352,12 @@ export class TournamentController {
     return controller;
   }
 
+  /** Stops playback and disposes the underlying local GameRoom and bot transports. */
+  dispose(): void {
+    this.playing = false;
+    this.room.dispose();
+  }
+
   private handleObserverUpdate(view: PlayerView, events: readonly GameEvent[]): void {
     this.view = view;
     this.lastTurnEvents = events;

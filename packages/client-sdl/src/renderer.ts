@@ -1206,18 +1206,15 @@ export class ClientRenderer {
 
   renderMap(view: PlayerView, controller: MapRenderContext, camera: Camera): void {
     const { topology } = view;
-    const mapPixelW = topology.width * HEX_COL_STEP;
     const z = camera.zoom;
     const tileW = Math.ceil(HEX_TILE_W * z);
     const tileH = Math.ceil(HEX_TILE_H * z);
     const viewCache = this.getViewCache(view);
     const { cityByIdx, unitsByIdx } = viewCache;
 
-    const wrapShifts = topology.wrapX ? [-mapPixelW, 0, mapPixelW] : [0];
-    const tileWrapOffsets: readonly { readonly x: number; readonly y: number }[] =
-      topology.hexRadius && topology.hexRadius > 0 && topology.hexWrap
-        ? [{ x: 0, y: 0 }, ...getHexWrapPixelShifts(topology.hexRadius)]
-        : wrapShifts.map((x) => ({ x, y: 0 }));
+    const tileWrapOffsets: readonly { readonly x: number; readonly y: number }[] = topology.hexWrap
+      ? [{ x: 0, y: 0 }, ...getHexWrapPixelShifts(topology.hexRadius)]
+      : [{ x: 0, y: 0 }];
 
     // Cull directly to camera bounds per wrap shift in north-to-south painter's order
     const visibleDraws: Array<{
@@ -1306,15 +1303,10 @@ export class ClientRenderer {
       const animPos = controller.turnAnimator?.getAnimatedUnitWorldPos(unit.id);
       if (!animPos) return { dx: 0, dy: 0 };
       const finalW = hexToWorldTopLeft(unit);
-      let dWx = animPos.wx - finalW.x;
-      if (topology.wrapX) {
-        const worldW = topology.width * 63;
-        if (dWx > worldW / 2) dWx -= worldW;
-        else if (dWx < -worldW / 2) dWx += worldW;
-      }
+      const unwrapped = unwrapSegmentEnd(finalW, { x: animPos.wx, y: animPos.wy }, topology);
       return {
-        dx: Math.round(dWx * z),
-        dy: Math.round((animPos.wy - finalW.y) * z),
+        dx: Math.round((unwrapped.x - finalW.x) * z),
+        dy: Math.round((unwrapped.y - finalW.y) * z),
       };
     };
 

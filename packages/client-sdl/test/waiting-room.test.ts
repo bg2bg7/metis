@@ -57,10 +57,7 @@ describe("v0.8-alpha Client Multiplayer & Waiting Room", () => {
     const room = new GameRoom({
       config: {
         seed: 55,
-        width: 20,
-        height: 14,
-        wrapX: true,
-        wrapY: false,
+        hexRadius: 10,
         turnMode: "wego",
         maxTurns: 30,
       },
@@ -146,7 +143,7 @@ describe("v0.8-alpha Client Multiplayer & Waiting Room", () => {
 
     const sdl = Sdl3Context.create("Metis WaitingRoom Test", 1024, 680, fontPath(), { fullscreen: false });
     const room = new GameRoom({
-      config: { seed: 7, width: 16, height: 12, wrapX: true, wrapY: false, turnMode: "wego", maxTurns: 20 },
+      config: { seed: 7, hexRadius: 8, turnMode: "wego", maxTurns: 20 },
       minPlayers: 2,
       autoStartWhenAllReady: false,
     });

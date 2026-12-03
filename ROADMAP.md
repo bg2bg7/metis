@@ -249,3 +249,21 @@ cd Metis-0.8.0-alpha-win64
 | Crash log | `…/metis/logs/crash.log` | `%APPDATA%\Metis\logs\crash.log` |
 
 The binaries are **unsigned**. Windows SmartScreen shows *"Windows protected your PC"*: choose **More info → Run anyway**. macOS remains deferred; see [PORTING.md](PORTING.md).
+
+---
+
+## v0.9-beta — Hex-Only Worlds & Mapgen Overhaul `[IN PROGRESS — v0.9.2-beta]`
+
+**Goal:** simplify Metis to thematic hexagonal worlds only and overhaul map generation so starts and expansion rings feel consistently playable without flooding the map with special resources.
+
+- **Part 1 — Hex-Only Topology & Native Hex Mapgen (`complete`)**:
+  - Purged rectangular topologies (`cylindrical`, `flat`, `wrapX`, `wrapY`) across all 6 packages; `WorldShapeId` is now `"hex_wrap" | "hex_ice_wall"` (default `"hex_wrap"`), and `MapTopology` requires `hexRadius` and `hexWrap`.
+  - Added centered axial (`offsetToCenteredAxial` / `centeredAxialToOffset`), isotropic hex-plane (`hexToPlane`), hex-polar (`hexToPolar`), and exact 6-way periodic Eisenstein lattice UV (`hexToEisensteinUV`) helpers in `@metis/shared`.
+  - Rewrote `noise.ts`, all 5 landmass scripts (`pangaea`, `continents`, `lakes`, `archipelago`, `fractal`), `pipeline.ts` climate/upwind moisture advection, and `visibility.ts` 6-way LoS to be natively hex-periodic (`hex_wrap`) and hex-polar (`hex_ice_wall`).
+  - Bumped save and replay formats to **v5** (`SAVE_FORMAT_VERSION = 5`, `REPLAY_FORMAT_VERSION = 5`) and regenerated demo fixtures.
+- **Part 2 — Anti-ICS City Spacing, Viable Internal Rings & Start Quality (`complete — v0.9.2-beta`)**:
+  - Unified `MIN_CITY_DISTANCE = 4` (3 tiles between city centers) in `@metis/shared` (`world-rules.ts`) and wired it across engine, bot, and client settler preview.
+  - Scaled `MAP_SIZE_PRESETS` (`Small R=20 / 3p`, `Medium R=25 / 4p`, `Large R=31 / 6p`, `Huge R=36 / 8p`) to target ~8–12 cities per player at `d >= 4`.
+  - Improved natural Ring-1 terrain variety (`hillQuantile = 0.855`, `breakLargeOpenSpaces` `maxOpen = 14`, richer downhill rivers) while restraining start-equalizer bonus-resource injection.
+  - Rewrote `scoreStartLocation` with Ring-1 weighting, Despotism-aware top-4 workable tile yields, early shield guarantees, fixed Ring-1 `isCoastal` / `hasFreshWater`, Ring 4–7 expansion-room scoring, and connected tributary rivers (eliminating isolated 1-tile center rivers).
+  - Added warped Voronoi ocean strait carving in `continents.ts` for reliable 2–3 continent separation on `hex_wrap`, and upgraded `bun run mapgen --audit` with city-slot packing (`d >= 4`), Ring-1 natural yields, resource-share %, and freshwater diagnostics.

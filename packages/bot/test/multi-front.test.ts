@@ -15,14 +15,11 @@ import { UnitGroupManager, updateWarPlan, type WarPlan } from "../src/index";
 import { computeKnownLandmasses } from "../src/tactics";
 
 function baseState(seed: number) {
-  const state = createGameState(
-    { seed, width: 28, height: 18, wrapX: true, wrapY: false, turnMode: "wego", maxTurns: 100 },
-    [
-      { id: 1, name: "P1", isBot: true },
-      { id: 2, name: "P2", isBot: true },
-      { id: 3, name: "P3", isBot: true },
-    ],
-  );
+  const state = createGameState({ seed, hexRadius: 14, turnMode: "wego", maxTurns: 100 }, [
+    { id: 1, name: "P1", isBot: true },
+    { id: 2, name: "P2", isBot: true },
+    { id: 3, name: "P3", isBot: true },
+  ]);
   const events: GameEvent[] = [];
   for (const pid of [1, 2, 3]) {
     const s = [...state.units.values()].find((u) => u.ownerId === pid && u.type === "settlers")!;

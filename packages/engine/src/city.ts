@@ -1,6 +1,7 @@
 import {
   BUILDINGS,
   type BuildingId,
+  CITY_RADIUS,
   GOVERNMENTS,
   type GovernmentId,
   getEffectiveBuildingBuildCost,
@@ -16,6 +17,7 @@ import {
   isAirClass,
   isLandClass,
   isSeaClass,
+  MIN_CITY_DISTANCE,
   RESOURCES,
   SINGLE_MOVE,
   SPECIALISTS,
@@ -46,8 +48,7 @@ import {
 } from "./wonders";
 import { addSpaceshipPart, computeCityPollution, processCityPollution } from "./world-systems";
 
-export const CITY_RADIUS = 2; // 19-tile 2-ring hex cluster
-export const MIN_CITY_DISTANCE = 2;
+export { CITY_RADIUS, MIN_CITY_DISTANCE };
 
 /**
  * Per-turn / per-view spatial and ownership index eliminating O(C^2*U) scans across

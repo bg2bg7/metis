@@ -46,45 +46,25 @@ export function hexToWorldCenter(c: HexCoord): WorldPoint {
 }
 
 /**
- * Adjusts `x2` by ±`mapPixelW` when `wrapX` is true so the segment `(x1 -> x2)`
- * takes the shortest path across the cylindrical X-wrap seam instead of shooting
- * backwards across the entire map.
- */
-export function unwrapSegmentEndX(x1: number, x2: number, mapPixelW: number, wrapX: boolean): number {
-  if (!wrapX || mapPixelW <= 0) return x2;
-  let dx = x2 - x1;
-  if (dx > mapPixelW * 0.5) dx -= mapPixelW;
-  else if (dx < -mapPixelW * 0.5) dx += mapPixelW;
-  return x1 + dx;
-}
-
-/**
- * Adjusts `p2` by the shortest periodic wrap shift (cylindrical `wrapX` or 6-way Eisenstein `hexWrap`)
- * so the segment `(p1 -> p2)` takes the shortest path across any wrap boundary instead of
- * stretching across the entire map.
+ * Adjusts `p2` by the shortest 6-way Eisenstein `hexWrap` shift so the segment `(p1 -> p2)`
+ * takes the shortest path across any wrap boundary instead of stretching across the entire map.
  */
 export function unwrapSegmentEnd(p1: WorldPoint, p2: WorldPoint, topology: MapTopology): WorldPoint {
-  if (topology.hexRadius && topology.hexRadius > 0 && topology.hexWrap) {
-    let bestX = p2.x;
-    let bestY = p2.y;
-    let bestD2 = (p2.x - p1.x) ** 2 + (p2.y - p1.y) ** 2;
-    for (const s of getHexWrapPixelShifts(topology.hexRadius)) {
-      const cx = p2.x + s.x;
-      const cy = p2.y + s.y;
-      const d2 = (cx - p1.x) ** 2 + (cy - p1.y) ** 2;
-      if (d2 < bestD2) {
-        bestD2 = d2;
-        bestX = cx;
-        bestY = cy;
-      }
+  if (!topology.hexWrap) return p2;
+  let bestX = p2.x;
+  let bestY = p2.y;
+  let bestD2 = (p2.x - p1.x) ** 2 + (p2.y - p1.y) ** 2;
+  for (const s of getHexWrapPixelShifts(topology.hexRadius)) {
+    const cx = p2.x + s.x;
+    const cy = p2.y + s.y;
+    const d2 = (cx - p1.x) ** 2 + (cy - p1.y) ** 2;
+    if (d2 < bestD2) {
+      bestD2 = d2;
+      bestX = cx;
+      bestY = cy;
     }
-    return { x: bestX, y: bestY };
   }
-  const mapPixelW = topology.width * HEX_COL_STEP;
-  return {
-    x: unwrapSegmentEndX(p1.x, p2.x, mapPixelW, topology.wrapX),
-    y: p2.y,
-  };
+  return { x: bestX, y: bestY };
 }
 
 /** Normalized distance squared to a flat-top hex center (46px half-width, 32px half-height). */
@@ -105,64 +85,30 @@ export function getHexWrapPixelShifts(hexRadius: number): readonly WorldPoint[] 
 
 /**
  * Converts world pixel coordinates to the nearest valid flat-top odd-q HexCoord,
- * handling odd/even column stagger, horizontal cylindrical X-wrap, and 6-way hex-torus wrap.
+ * handling odd/even column stagger and 6-way hex-torus wrap.
  */
 export function worldToHex(wx: number, wy: number, topology: MapTopology): HexCoord | null {
-  if (topology.hexRadius && topology.hexRadius > 0) {
-    const approxCol = Math.round((wx - HEX_TILE_W * 0.5) / HEX_COL_STEP);
-    const colParity = ((approxCol % 2) + 2) % 2;
-    const approxRow = Math.round((wy - HEX_TILE_H * 0.5) / HEX_ROW_STEP - colParity * 0.5);
-    const wrapped = wrapCoord({ col: approxCol, row: approxRow }, topology);
-    if (!wrapped) return null;
-    const candidates: HexCoord[] = [wrapped, ...hexNeighbors(wrapped, topology)];
-    const shifts: readonly WorldPoint[] = topology.hexWrap
-      ? [{ x: 0, y: 0 }, ...getHexWrapPixelShifts(topology.hexRadius)]
-      : [{ x: 0, y: 0 }];
-    let best: HexCoord | null = null;
-    let bestDist = Number.POSITIVE_INFINITY;
-    for (const cand of candidates) {
-      for (const sh of shifts) {
-        const d = distSqToHexCenter(wx - sh.x, wy - sh.y, cand);
-        if (d < bestDist) {
-          bestDist = d;
-          best = cand;
-        }
-      }
-    }
-    return bestDist <= 1.35 && best && isInsideHexWorld(best, topology) ? best : null;
-  }
-
-  const mapPixelW = topology.width * HEX_COL_STEP;
-  let normX = wx;
-  if (topology.wrapX) {
-    normX = ((wx % mapPixelW) + mapPixelW) % mapPixelW;
-  }
-
-  const approxCol = Math.round((normX - HEX_TILE_W * 0.5) / HEX_COL_STEP);
+  const approxCol = Math.round((wx - HEX_TILE_W * 0.5) / HEX_COL_STEP);
   const colParity = ((approxCol % 2) + 2) % 2;
   const approxRow = Math.round((wy - HEX_TILE_H * 0.5) / HEX_ROW_STEP - colParity * 0.5);
-
-  const clampedRow = Math.max(0, Math.min(topology.height - 1, approxRow));
-  const base = wrapCoord({ col: approxCol, row: clampedRow }, topology);
-  if (!base) return null;
-
-  const candidates: HexCoord[] = [base, ...hexNeighbors(base, topology)];
+  const wrapped = wrapCoord({ col: approxCol, row: approxRow }, topology);
+  if (!wrapped) return null;
+  const candidates: HexCoord[] = [wrapped, ...hexNeighbors(wrapped, topology)];
+  const shifts: readonly WorldPoint[] = topology.hexWrap
+    ? [{ x: 0, y: 0 }, ...getHexWrapPixelShifts(topology.hexRadius)]
+    : [{ x: 0, y: 0 }];
   let best: HexCoord | null = null;
   let bestDist = Number.POSITIVE_INFINITY;
-
   for (const cand of candidates) {
-    const xOffsets = topology.wrapX ? [-mapPixelW, 0, mapPixelW] : [0];
-    for (const shift of xOffsets) {
-      const d = distSqToHexCenter(normX + shift, wy, cand);
+    for (const sh of shifts) {
+      const d = distSqToHexCenter(wx - sh.x, wy - sh.y, cand);
       if (d < bestDist) {
         bestDist = d;
         best = cand;
       }
     }
   }
-
-  if (bestDist > 1.35) return null;
-  return best;
+  return bestDist <= 1.35 && best && isInsideHexWorld(best, topology) ? best : null;
 }
 
 export class Camera {
@@ -220,7 +166,7 @@ export class Camera {
   }
 
   clamp(topology: MapTopology): void {
-    if (topology.hexRadius && topology.hexRadius > 0 && topology.hexWrap) {
+    if (topology.hexWrap) {
       // Wrap camera center back into the fundamental radius-R hexagon across all 6 edges
       const R = topology.hexRadius;
       const centerAx = hexWorldCenterAxial(R);
@@ -253,13 +199,13 @@ export class Camera {
       return;
     }
 
-    const mapPixelW = topology.width * HEX_COL_STEP;
+    const mapPixelW = topology.width * HEX_COL_STEP + HEX_TILE_W;
     const mapPixelH = topology.height * HEX_ROW_STEP + HEX_TILE_H;
-    if (topology.wrapX) {
-      this.x = ((this.x % mapPixelW) + mapPixelW) % mapPixelW;
-    }
+    const minX = -HEX_TILE_W * 2;
+    const maxX = Math.max(minX, mapPixelW - this.viewportW / this.zoom + HEX_TILE_W * 2);
     const minY = -HEX_TILE_H * 2;
     const maxY = Math.max(minY, mapPixelH - this.viewportH / this.zoom + HEX_TILE_H * 2);
+    this.x = Math.max(minX, Math.min(maxX, this.x));
     this.y = Math.max(minY, Math.min(maxY, this.y));
   }
 }

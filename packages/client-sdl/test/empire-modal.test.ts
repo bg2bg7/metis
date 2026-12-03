@@ -65,10 +65,7 @@ describe("Milestone 15 — Empire Advisors, Demographics & Graphs SDL3 Modal", (
       minPlayers: 2,
       config: {
         seed: 155,
-        width: 20,
-        height: 14,
-        wrapX: true,
-        wrapY: false,
+        hexRadius: 10,
         turnMode: "wego",
         maxTurns: 30,
       },

@@ -31,10 +31,7 @@ describe("Milestone 5 SDL3 UI — Space & Victory Modal, Hut Sprite & Game Over 
       minPlayers: 2,
       config: {
         seed: 55,
-        width: 18,
-        height: 12,
-        wrapX: true,
-        wrapY: false,
+        hexRadius: 9,
         turnMode: "wego",
         maxTurns: 50,
       },

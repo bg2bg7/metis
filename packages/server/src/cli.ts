@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { deserializeGameState, type GameState, hashGameState } from "@metis/engine";
-import { resolveMapScriptId } from "@metis/shared";
+import { isWorldShapeId, resolveMapScriptId, type WorldShapeId } from "@metis/shared";
 import { startWebSocketServer } from "./ws-server";
 
 function getArg(name: string, fallback: string): string {
@@ -14,8 +14,9 @@ function hasFlag(name: string): boolean {
 
 const port = Number(getArg("port", "7777"));
 const seed = Number(getArg("seed", "42"));
-const width = Number(getArg("width", "32"));
-const height = Number(getArg("height", "24"));
+const hexRadius = Math.max(4, Number(getArg("radius", "14")));
+const shapeArg = getArg("shape", "hex_wrap");
+const worldShape: WorldShapeId = isWorldShapeId(shapeArg) ? shapeArg : "hex_wrap";
 const minPlayers = Number(getArg("players", "2"));
 const maxPlayersRaw = getArg("max-players", "");
 const maxPlayers = maxPlayersRaw ? Number(maxPlayersRaw) : undefined;
@@ -51,13 +52,10 @@ const srv = startWebSocketServer(
       ? initialState.config
       : {
           seed,
-          width,
-          height,
-          wrapX: true,
-          wrapY: false,
+          hexRadius,
           turnMode: "wego",
           maxTurns,
-          mapGen: { script: scriptArg },
+          mapGen: { script: scriptArg, worldShape },
         },
     initialState,
     saveDir,

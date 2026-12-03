@@ -110,9 +110,7 @@ export async function runSelfTest(): Promise<SelfTestResult> {
 
     const controller = await TournamentController.create({
       seed: 4242,
-      width: 20,
-      height: 14,
-      wrapX: true,
+      hexRadius: 10,
       mapGen: { ...DEFAULT_MAPGEN_PARAMS, script: "pangaea" },
       maxTurns: 5,
       barbarians: false,

@@ -14,9 +14,7 @@ describe("TournamentMode & SpectatorInspector AI Brain tab", () => {
   test("captures StrategicAgent DecisionTraces and renders the AI Brain tab with turn scrubbing", async () => {
     const tournament = await TournamentController.create({
       seed: 104,
-      width: 24,
-      height: 16,
-      wrapX: true,
+      hexRadius: 12,
       mapGen: DEFAULT_MAPGEN_PARAMS,
       maxTurns: 20,
       barbarians: false,

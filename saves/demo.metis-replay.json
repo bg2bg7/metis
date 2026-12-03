@@ -1,19 +1,13 @@
 {
   "format": "metis-replay",
-  "version": 4,
+  "version": 5,
   "rulesetHash": "e2ea95ce2d9734a2",
-  "createdAt": "2026-12-03T01:35:16.382Z",
+  "createdAt": "2026-12-03T16:13:19.678Z",
   "config": {
     "seed": 42,
-    "width": 28,
-    "height": 20,
-    "wrapX": true,
-    "wrapY": false,
+    "hexRadius": 12,
     "turnMode": "wego",
-    "maxTurns": 5,
-    "mapGen": {
-      "script": "pangaea"
-    }
+    "maxTurns": 15
   },
   "players": [
     {
@@ -27,7 +21,7 @@
       "isBot": true
     }
   ],
-  "initialStateHash": "a4a5e0bd",
+  "initialStateHash": "6c0901e9",
   "turns": [
     {
       "turn": 1,
@@ -117,7 +111,7 @@
           }
         ]
       ],
-      "stateHashAfter": "31587d97"
+      "stateHashAfter": "39fdbd5d"
     },
     {
       "turn": 2,
@@ -129,27 +123,6 @@
             "turn": 2,
             "units": [
               {
-                "unitId": 2,
-                "path": [
-                  {
-                    "col": 5,
-                    "row": 4
-                  },
-                  {
-                    "col": 5,
-                    "row": 3
-                  },
-                  {
-                    "col": 4,
-                    "row": 3
-                  },
-                  {
-                    "col": 3,
-                    "row": 2
-                  }
-                ]
-              },
-              {
                 "unitId": 3,
                 "action": {
                   "kind": "auto_worker"
@@ -159,12 +132,12 @@
                 "unitId": 4,
                 "path": [
                   {
-                    "col": 3,
-                    "row": 3
+                    "col": 5,
+                    "row": 8
                   },
                   {
-                    "col": 2,
-                    "row": 4
+                    "col": 4,
+                    "row": 8
                   }
                 ]
               },
@@ -185,7 +158,14 @@
                 "workedTileIndices": null,
                 "governorFocus": "growth"
               }
-            ]
+            ],
+            "empire": {
+              "taxRates": {
+                "tax": 60,
+                "luxury": 0,
+                "science": 40
+              }
+            }
           }
         ],
         [
@@ -194,19 +174,6 @@
             "version": 1,
             "turn": 2,
             "units": [
-              {
-                "unitId": 7,
-                "path": [
-                  {
-                    "col": 23,
-                    "row": 13
-                  },
-                  {
-                    "col": 24,
-                    "row": 14
-                  }
-                ]
-              },
               {
                 "unitId": 8,
                 "action": {
@@ -217,12 +184,12 @@
                 "unitId": 9,
                 "path": [
                   {
-                    "col": 25,
-                    "row": 14
+                    "col": 19,
+                    "row": 5
                   },
                   {
-                    "col": 24,
-                    "row": 14
+                    "col": 20,
+                    "row": 5
                   }
                 ]
               },
@@ -247,7 +214,7 @@
           }
         ]
       ],
-      "stateHashAfter": "99aa2285"
+      "stateHashAfter": "fe701a47"
     },
     {
       "turn": 3,
@@ -260,20 +227,23 @@
             "units": [
               {
                 "unitId": 2,
-                "action": {
-                  "kind": "found_city"
-                }
+                "path": [
+                  {
+                    "col": 4,
+                    "row": 5
+                  }
+                ]
               },
               {
                 "unitId": 4,
                 "path": [
                   {
-                    "col": 2,
-                    "row": 3
+                    "col": 4,
+                    "row": 7
                   },
                   {
-                    "col": 3,
-                    "row": 2
+                    "col": 4,
+                    "row": 6
                   }
                 ]
               }
@@ -291,12 +261,8 @@
                 "unitId": 7,
                 "path": [
                   {
-                    "col": 25,
-                    "row": 14
-                  },
-                  {
-                    "col": 26,
-                    "row": 14
+                    "col": 24,
+                    "row": 6
                   }
                 ]
               },
@@ -305,26 +271,20 @@
                 "action": {
                   "kind": "fortify"
                 }
-              },
-              {
-                "unitId": 10,
-                "path": [
-                  {
-                    "col": 25,
-                    "row": 14
-                  },
-                  {
-                    "col": 26,
-                    "row": 14
-                  }
-                ]
               }
             ],
-            "cities": []
+            "cities": [],
+            "empire": {
+              "taxRates": {
+                "tax": 60,
+                "luxury": 0,
+                "science": 40
+              }
+            }
           }
         ]
       ],
-      "stateHashAfter": "c493de6d"
+      "stateHashAfter": "d7f2f0a8"
     },
     {
       "turn": 4,
@@ -336,23 +296,26 @@
             "turn": 4,
             "units": [
               {
-                "unitId": 4,
+                "unitId": 2,
                 "action": {
-                  "kind": "fortify"
+                  "kind": "found_city"
                 }
+              },
+              {
+                "unitId": 4,
+                "path": [
+                  {
+                    "col": 4,
+                    "row": 7
+                  },
+                  {
+                    "col": 4,
+                    "row": 8
+                  }
+                ]
               }
             ],
-            "cities": [
-              {
-                "cityId": 3,
-                "production": {
-                  "kind": "building",
-                  "id": "barracks"
-                },
-                "workedTileIndices": null,
-                "governorFocus": "growth"
-              }
-            ]
+            "cities": []
           }
         ],
         [
@@ -363,23 +326,16 @@
             "units": [
               {
                 "unitId": 7,
-                "path": [
-                  {
-                    "col": 27,
-                    "row": 14
-                  }
-                ]
+                "action": {
+                  "kind": "found_city"
+                }
               },
               {
-                "unitId": 10,
+                "unitId": 8,
                 "path": [
                   {
-                    "col": 26,
-                    "row": 15
-                  },
-                  {
-                    "col": 26,
-                    "row": 16
+                    "col": 20,
+                    "row": 5
                   }
                 ]
               }
@@ -388,7 +344,7 @@
           }
         ]
       ],
-      "stateHashAfter": "89c80a01"
+      "stateHashAfter": "6e56f870"
     },
     {
       "turn": 5,
@@ -398,8 +354,35 @@
           {
             "version": 1,
             "turn": 5,
-            "units": [],
-            "cities": []
+            "units": [
+              {
+                "unitId": 4,
+                "path": [
+                  {
+                    "col": 4,
+                    "row": 7
+                  },
+                  {
+                    "col": 4,
+                    "row": 6
+                  }
+                ]
+              }
+            ],
+            "cities": [
+              {
+                "cityId": 2,
+                "production": {
+                  "kind": "unit",
+                  "id": "warriors"
+                }
+              },
+              {
+                "cityId": 4,
+                "workedTileIndices": null,
+                "governorFocus": "growth"
+              }
+            ]
           }
         ],
         [
@@ -409,21 +392,243 @@
             "turn": 5,
             "units": [
               {
-                "unitId": 7,
+                "unitId": 8,
                 "action": {
-                  "kind": "found_city"
+                  "kind": "auto_connect"
+                }
+              }
+            ],
+            "cities": [
+              {
+                "cityId": 3,
+                "workedTileIndices": null,
+                "governorFocus": "growth",
+                "buyProduction": true
+              }
+            ]
+          }
+        ]
+      ],
+      "stateHashAfter": "9ee747ea"
+    },
+    {
+      "turn": 6,
+      "orders": [
+        [
+          1,
+          {
+            "version": 1,
+            "turn": 6,
+            "units": [
+              {
+                "unitId": 4,
+                "path": [
+                  {
+                    "col": 4,
+                    "row": 5
+                  }
+                ]
+              }
+            ],
+            "cities": [
+              {
+                "cityId": 4,
+                "buyProduction": true
+              }
+            ]
+          }
+        ],
+        [
+          2,
+          {
+            "version": 1,
+            "turn": 6,
+            "units": [
+              {
+                "unitId": 8,
+                "action": {
+                  "kind": "auto_connect"
                 }
               },
+              {
+                "unitId": 15,
+                "action": {
+                  "kind": "fortify"
+                }
+              }
+            ],
+            "cities": []
+          }
+        ]
+      ],
+      "stateHashAfter": "a4e9099a"
+    },
+    {
+      "turn": 7,
+      "orders": [
+        [
+          1,
+          {
+            "version": 1,
+            "turn": 7,
+            "units": [
+              {
+                "unitId": 4,
+                "action": {
+                  "kind": "fortify"
+                }
+              },
+              {
+                "unitId": 16,
+                "action": {
+                  "kind": "fortify"
+                }
+              },
+              {
+                "unitId": 17,
+                "action": {
+                  "kind": "fortify"
+                }
+              }
+            ],
+            "cities": [
+              {
+                "cityId": 2,
+                "production": {
+                  "kind": "building",
+                  "id": "barracks"
+                }
+              },
+              {
+                "cityId": 4,
+                "production": {
+                  "kind": "building",
+                  "id": "capitalization"
+                }
+              }
+            ]
+          }
+        ],
+        [
+          2,
+          {
+            "version": 1,
+            "turn": 7,
+            "units": [
               {
                 "unitId": 10,
                 "path": [
                   {
-                    "col": 26,
-                    "row": 15
+                    "col": 20,
+                    "row": 6
                   },
                   {
-                    "col": 27,
-                    "row": 14
+                    "col": 19,
+                    "row": 6
+                  },
+                  {
+                    "col": 18,
+                    "row": 7
+                  }
+                ]
+              }
+            ],
+            "cities": [
+              {
+                "cityId": 3,
+                "production": {
+                  "kind": "building",
+                  "id": "barracks"
+                }
+              }
+            ]
+          }
+        ]
+      ],
+      "stateHashAfter": "c3769155"
+    },
+    {
+      "turn": 8,
+      "orders": [
+        [
+          1,
+          {
+            "version": 1,
+            "turn": 8,
+            "units": [],
+            "cities": []
+          }
+        ],
+        [
+          2,
+          {
+            "version": 1,
+            "turn": 8,
+            "units": [
+              {
+                "unitId": 10,
+                "path": [
+                  {
+                    "col": 19,
+                    "row": 6
+                  },
+                  {
+                    "col": 20,
+                    "row": 6
+                  },
+                  {
+                    "col": 20,
+                    "row": 5
+                  },
+                  {
+                    "col": 21,
+                    "row": 5
+                  },
+                  {
+                    "col": 22,
+                    "row": 6
+                  }
+                ]
+              }
+            ],
+            "cities": [
+              {
+                "cityId": 3,
+                "production": {
+                  "kind": "unit",
+                  "id": "warriors"
+                }
+              }
+            ]
+          }
+        ]
+      ],
+      "stateHashAfter": "06dd4612"
+    },
+    {
+      "turn": 9,
+      "orders": [
+        [
+          1,
+          {
+            "version": 1,
+            "turn": 9,
+            "units": [],
+            "cities": []
+          }
+        ],
+        [
+          2,
+          {
+            "version": 1,
+            "turn": 9,
+            "units": [
+              {
+                "unitId": 10,
+                "path": [
+                  {
+                    "col": 23,
+                    "row": 6
                   }
                 ]
               }
@@ -432,7 +637,445 @@
           }
         ]
       ],
-      "stateHashAfter": "1aba3c7d"
+      "stateHashAfter": "8dc2ac58"
+    },
+    {
+      "turn": 10,
+      "orders": [
+        [
+          1,
+          {
+            "version": 1,
+            "turn": 10,
+            "units": [],
+            "cities": []
+          }
+        ],
+        [
+          2,
+          {
+            "version": 1,
+            "turn": 10,
+            "units": [
+              {
+                "unitId": 10,
+                "path": [
+                  {
+                    "col": 24,
+                    "row": 6
+                  },
+                  {
+                    "col": 24,
+                    "row": 7
+                  },
+                  {
+                    "col": 24,
+                    "row": 8
+                  }
+                ]
+              }
+            ],
+            "cities": []
+          }
+        ]
+      ],
+      "stateHashAfter": "d0749f2f"
+    },
+    {
+      "turn": 11,
+      "orders": [
+        [
+          1,
+          {
+            "version": 1,
+            "turn": 11,
+            "units": [
+              {
+                "unitId": 4,
+                "action": {
+                  "kind": "auto_explore"
+                }
+              },
+              {
+                "unitId": 16,
+                "path": [
+                  {
+                    "col": 5,
+                    "row": 8
+                  },
+                  {
+                    "col": 4,
+                    "row": 9
+                  },
+                  {
+                    "col": 3,
+                    "row": 8
+                  }
+                ]
+              }
+            ],
+            "cities": [
+              {
+                "cityId": 4,
+                "production": {
+                  "kind": "unit",
+                  "id": "warriors"
+                }
+              }
+            ]
+          }
+        ],
+        [
+          2,
+          {
+            "version": 1,
+            "turn": 11,
+            "units": [
+              {
+                "unitId": 8,
+                "path": [
+                  {
+                    "col": 24,
+                    "row": 6
+                  }
+                ]
+              }
+            ],
+            "cities": [
+              {
+                "cityId": 1,
+                "production": {
+                  "kind": "unit",
+                  "id": "warriors"
+                }
+              }
+            ]
+          }
+        ]
+      ],
+      "stateHashAfter": "2445076c"
+    },
+    {
+      "turn": 12,
+      "orders": [
+        [
+          1,
+          {
+            "version": 1,
+            "turn": 12,
+            "units": [
+              {
+                "unitId": 4,
+                "path": [
+                  {
+                    "col": 4,
+                    "row": 5
+                  },
+                  {
+                    "col": 4,
+                    "row": 6
+                  }
+                ]
+              }
+            ],
+            "cities": [
+              {
+                "cityId": 4,
+                "production": {
+                  "kind": "building",
+                  "id": "capitalization"
+                }
+              }
+            ]
+          }
+        ],
+        [
+          2,
+          {
+            "version": 1,
+            "turn": 12,
+            "units": [
+              {
+                "unitId": 8,
+                "action": {
+                  "kind": "auto_connect"
+                }
+              },
+              {
+                "unitId": 18,
+                "action": {
+                  "kind": "fortify"
+                }
+              },
+              {
+                "unitId": 19,
+                "action": {
+                  "kind": "fortify"
+                }
+              }
+            ],
+            "cities": [
+              {
+                "cityId": 1,
+                "production": {
+                  "kind": "building",
+                  "id": "barracks"
+                }
+              },
+              {
+                "cityId": 3,
+                "production": {
+                  "kind": "building",
+                  "id": "barracks"
+                }
+              }
+            ],
+            "empire": {
+              "research": "masonry"
+            }
+          }
+        ]
+      ],
+      "stateHashAfter": "033142c0"
+    },
+    {
+      "turn": 13,
+      "orders": [
+        [
+          1,
+          {
+            "version": 1,
+            "turn": 13,
+            "units": [
+              {
+                "unitId": 4,
+                "path": [
+                  {
+                    "col": 5,
+                    "row": 6
+                  }
+                ]
+              }
+            ],
+            "cities": [
+              {
+                "cityId": 2,
+                "production": {
+                  "kind": "unit",
+                  "id": "warriors"
+                },
+                "buyProduction": true
+              },
+              {
+                "cityId": 4,
+                "production": {
+                  "kind": "unit",
+                  "id": "warriors"
+                }
+              }
+            ],
+            "empire": {
+              "research": "ceremonial_burial"
+            }
+          }
+        ],
+        [
+          2,
+          {
+            "version": 1,
+            "turn": 13,
+            "units": [
+              {
+                "unitId": 8,
+                "action": {
+                  "kind": "auto_connect"
+                }
+              },
+              {
+                "unitId": 9,
+                "action": {
+                  "kind": "auto_explore"
+                }
+              },
+              {
+                "unitId": 19,
+                "path": [
+                  {
+                    "col": 24,
+                    "row": 7
+                  },
+                  {
+                    "col": 24,
+                    "row": 8
+                  }
+                ]
+              }
+            ],
+            "cities": [
+              {
+                "cityId": 1,
+                "production": {
+                  "kind": "unit",
+                  "id": "warriors"
+                }
+              },
+              {
+                "cityId": 3,
+                "production": {
+                  "kind": "unit",
+                  "id": "warriors"
+                }
+              }
+            ]
+          }
+        ]
+      ],
+      "stateHashAfter": "b7a0906d"
+    },
+    {
+      "turn": 14,
+      "orders": [
+        [
+          1,
+          {
+            "version": 1,
+            "turn": 14,
+            "units": [
+              {
+                "unitId": 4,
+                "action": {
+                  "kind": "auto_explore"
+                }
+              },
+              {
+                "unitId": 20,
+                "path": [
+                  {
+                    "col": 5,
+                    "row": 8
+                  },
+                  {
+                    "col": 4,
+                    "row": 9
+                  },
+                  {
+                    "col": 3,
+                    "row": 8
+                  }
+                ]
+              }
+            ],
+            "cities": []
+          }
+        ],
+        [
+          2,
+          {
+            "version": 1,
+            "turn": 14,
+            "units": [
+              {
+                "unitId": 8,
+                "path": [
+                  {
+                    "col": 24,
+                    "row": 6
+                  }
+                ]
+              },
+              {
+                "unitId": 19,
+                "path": [
+                  {
+                    "col": 0,
+                    "row": 7
+                  },
+                  {
+                    "col": 0,
+                    "row": 6
+                  }
+                ]
+              }
+            ],
+            "cities": []
+          }
+        ]
+      ],
+      "stateHashAfter": "5388de30"
+    },
+    {
+      "turn": 15,
+      "orders": [
+        [
+          1,
+          {
+            "version": 1,
+            "turn": 15,
+            "units": [
+              {
+                "unitId": 20,
+                "path": [
+                  {
+                    "col": 4,
+                    "row": 8
+                  },
+                  {
+                    "col": 5,
+                    "row": 8
+                  }
+                ]
+              }
+            ],
+            "cities": [
+              {
+                "cityId": 4,
+                "production": {
+                  "kind": "unit",
+                  "id": "workers"
+                }
+              }
+            ]
+          }
+        ],
+        [
+          2,
+          {
+            "version": 1,
+            "turn": 15,
+            "units": [
+              {
+                "unitId": 8,
+                "action": {
+                  "kind": "auto_connect"
+                }
+              },
+              {
+                "unitId": 19,
+                "path": [
+                  {
+                    "col": 24,
+                    "row": 6
+                  },
+                  {
+                    "col": 23,
+                    "row": 5
+                  }
+                ]
+              }
+            ],
+            "cities": [
+              {
+                "cityId": 1,
+                "production": {
+                  "kind": "unit",
+                  "id": "workers"
+                }
+              }
+            ]
+          }
+        ]
+      ],
+      "stateHashAfter": "ea19ef54"
     }
   ]
 }

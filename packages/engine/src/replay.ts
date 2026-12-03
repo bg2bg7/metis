@@ -5,8 +5,8 @@ import { resolveTurn } from "./resolution";
 import { deserializeGameState, type GameSaveSnapshot, migrateSave, serializeGameState } from "./serialization";
 import { type GameConfig, type GameEvent, type GameState, hashGameState } from "./state";
 
-export const REPLAY_FORMAT_VERSION = 4;
-export const MIN_SUPPORTED_REPLAY_VERSION = 2;
+export const REPLAY_FORMAT_VERSION = 5;
+export const MIN_SUPPORTED_REPLAY_VERSION = 5;
 export const DEFAULT_MAX_REPLAY_KEYFRAMES = 32;
 
 export interface ReplayTurnEntry {

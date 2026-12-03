@@ -23,10 +23,7 @@ describe("Phase 3B SDL3 UI (Diplomacy Modal & Caravan/Freight Sprites)", () => {
       minPlayers: 2,
       config: {
         seed: 42,
-        width: 16,
-        height: 12,
-        wrapX: true,
-        wrapY: false,
+        hexRadius: 8,
         turnMode: "wego",
         maxTurns: 50,
       },

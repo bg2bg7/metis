@@ -4,7 +4,7 @@ Metis is a playable, modernized take on **Freeciv 3.2's `civ2civ3` ruleset**, wr
 
 It is not a clone of any one game. It takes Civ 2/3's rules, Civ 4's diplomacy and leader personalities, and Civ 5's hexes and barbarian camps, and combines them with simultaneous turns (WeGo).
 
-> **Status:** active development. The ruleset content is complete (see the table below). **v0.8.0-alpha** is released for Linux x64 (X11) and Windows x64 — see [Installing the v0.8 alpha build](#installing-the-v08-alpha-build). Milestones **v0.2-alpha** through **v0.8-alpha** (AI & balance, hardening/CI, engine performance, client architecture, diplomacy UX, bot observability, and multiplayer readiness) are all included; see [ROADMAP.md](ROADMAP.md).
+> **Status:** active development (**v0.9.2-beta** on `main`; latest packaged release is **v0.8.0-alpha** for Linux x64 and Windows x64 — see [Installing the v0.8 alpha build](#installing-the-v08-alpha-build)). The ruleset content is complete (see the table below), and milestones **v0.2-alpha** through **v0.8-alpha** plus **v0.9-beta Parts 1–2** (hex-only worlds & mapgen overhaul) are included; see [ROADMAP.md](ROADMAP.md).
 
 ---
 
@@ -103,7 +103,7 @@ Other design points:
 
 ### Hexes
 
-The map uses flat-top `odd-q` hexes with six neighbors (N, NE, SE, S, SW, NW), matching Hexemplio's 126×64 sprites. It supports cylindrical east–west wrap, flat maps, and hexagonal all-wrap / ice-wall shapes (`WORLD_SHAPE_IDS`). Cities work a 19-tile area. The map generator is seeded, so it also produces continents, rivers, biomes, resources, and balanced starts.
+The map uses flat-top `odd-q` hexes with six neighbors (N, NE, SE, S, SW, NW), matching Hexemplio's 126×64 sprites. Worlds are strictly hexagonal with two shapes (`WORLD_SHAPE_IDS`): **Hex Wrap** (6-way seamless Eisenstein hex-torus) and **Hex Ice Wall** (bounded radial polar climate ringed by impassable ice). Cities work a 19-tile area with a minimum spacing of 4 hexes (`MIN_CITY_DISTANCE = 4`, reducing ICS), and size presets (`R = 20 / 25 / 31 / 36`) target ~8–12 cities per player. The seeded map generator produces continents, downhill rivers, biomes, resources, and Despotism/Ring-1-balanced starts.
 
 ---
 

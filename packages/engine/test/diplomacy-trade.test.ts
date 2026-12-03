@@ -24,10 +24,7 @@ function makeDiploState(seed = 55): GameState {
   const state = createGameState(
     {
       seed,
-      width: 22,
-      height: 14,
-      wrapX: true,
-      wrapY: false,
+      hexRadius: 11,
       turnMode: "wego",
       maxTurns: 100,
     },
@@ -170,10 +167,7 @@ describe("Phase 3B Diplomacy, Treaties, Embassies & Trade Routes", () => {
     const state = createGameState(
       {
         seed: 25,
-        width: 24,
-        height: 16,
-        wrapX: true,
-        wrapY: false,
+        hexRadius: 12,
         turnMode: "wego",
         maxTurns: 50,
         barbarians: false,

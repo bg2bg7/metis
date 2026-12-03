@@ -69,7 +69,7 @@ metis/
     ├── shared/src/
     │   ├── index.ts                # Package re-export (rng, hex, mapgen-types, ruleset)
     │   ├── rng.ts                  # SeededRng (Mulberry32, serializable)
-    │   ├── hex.ts                  # Flat-top odd-q hex math, X-wrap, 19-tile spiral
+    │   ├── hex.ts                  # Flat-top odd-q hex-only topology (hex_wrap / hex_ice_wall), centered axial, hex-polar, Eisenstein UV & 19-tile spiral
     │   ├── mapgen-types.ts         # MapScriptId, MapGenParams, MAP_SIZE_PRESETS & preset metadata
     │   └── ruleset/
     │       ├── terrains.ts         # 14 terrains, 20 resources, tile extras
@@ -95,7 +95,7 @@ metis/
     │   ├── espionage.ts            # Diplomat/Spy actions & investigated-city reports
     │   ├── mapgen.ts               # createGameState() entrypoint delegating to 4-stage mapgen pipeline
     │   ├── mapgen/
-    │   │   ├── noise.ts            # Deterministic cylindrical 3D gradient noise, fBm, domain-warp & ridged spines
+    │   │   ├── noise.ts            # Deterministic 6-way Eisenstein hex-periodic & hex-plane gradient noise, fBm, domain-warp & ridged spines
     │   │   ├── pipeline.ts         # 4-stage pipeline (elevation, wind/rain-shadow biomes, downhill rivers, balanced starts)
     │   │   ├── inspect.ts          # analyzeMap(), ANSI ASCII renderer & P3 PPM image exporter
     │   │   ├── preview.ts          # Shared map preview helpers for the worldgen screen & tests
@@ -111,8 +111,8 @@ metis/
     │   ├── automation.ts           # Deterministic fog-safe coordinated Auto-Explore & ruleset-driven Auto-Worker planners
     │   ├── world-systems.ts        # Space Race, All 5 Victory Modes, Pollution/Climate, Wild Animals & Barbarian Camps
     │   ├── resolution.ts           # Deterministic 7-phase WeGo resolveTurn() (per-phase helpers, Phase 1/2/7 shuffle, Phase 6b Barbarians)
-    │   ├── serialization.ts        # Versioned v4 .metis-save.json serialization, RULESET_HASH & enum checks, migrateSave(v2->v3->v4)
-    │   └── replay.ts               # Versioned v4 .metis-replay.json ReplayRecorder (Turn-1 & snapshot-anchored), verifyReplayLog() & bounded-LRU ReplaySession
+    │   ├── serialization.ts        # Versioned v5 .metis-save.json serialization, hex-topology, RULESET_HASH & enum checks
+    │   └── replay.ts               # Versioned v5 .metis-replay.json ReplayRecorder (Turn-1 & snapshot-anchored), verifyReplayLog() & bounded-LRU ReplaySession
     ├── protocol/src/
     │   ├── index.ts                # Package re-export of messages, transport & agent
     │   ├── messages.ts             # PROTOCOL_VERSION (v3), waiting-room/reconnect/timer/delta/spectator messages, submit_orders & strict parsers
@@ -218,7 +218,7 @@ metis/
   - National border segments are resolved by `getTileBorderEdges()` in `packages/client-sdl/src/hex-ownership.ts`, which compares each polygon edge's `wrapCoord`-adjusted neighbour owner; both the world map and the city map draw from it so their borders can never disagree.
   - Zero-gap tiling steps: `HEX_COL_STEP = 63`, `HEX_ROW_STEP = 64`.
   - World top-left: `x = col * 63`, `y = (row + (col & 1) * 0.5) * 64`.
-  - Cylindrical X-wrap (`wrapX = true`) requires **even** `topology.width`; wrap width is `topology.width * 63`.
+  - Playable worlds are strictly regular radius-`R` hexagons (`width = height = 2R + 1`, `3R² + 3R + 1` playable hexes): **Hex Wrap** (`hexWrap = true`, 6-way Eisenstein torus) or **Hex Ice Wall** (`hexWrap = false`, bounded radial polar ice rim).
 
 ### 3.4 Artifact-Free 4-Pass SDL3 Rendering
 - **Scale Mode**: `Sdl3Context.loadTexture()` MUST call `SDL_SetTextureScaleMode(tex, SDL_SCALEMODE_NEAREST)` so GPU bilinear filtering never bleeds the opaque bright green `[0, 255, 0, 255]` 1px cell dividers in Freeciv sprite sheets.

@@ -35,13 +35,10 @@ describe("WeGo TurnOrders, OrderDraft & Fog-Safe PlanningPreview", () => {
   });
 
   it("supports undo, reset, and computes live fog-safe gold/city/unit previews without mutating GameState", () => {
-    const state = createGameState(
-      { seed: 42, width: 16, height: 12, wrapX: true, wrapY: false, turnMode: "wego", maxTurns: 50 },
-      [
-        { id: 1, name: "Rome", isBot: false },
-        { id: 2, name: "Carthage", isBot: false },
-      ],
-    );
+    const state = createGameState({ seed: 42, hexRadius: 8, turnMode: "wego", maxTurns: 50 }, [
+      { id: 1, name: "Rome", isBot: false },
+      { id: 2, name: "Carthage", isBot: false },
+    ]);
     const settler = [...state.units.values()].find((u) => u.ownerId === 1 && u.type === "settlers")!;
     execFoundCity(state, 1, settler.id, "Roma", []);
     const city = [...state.cities.values()][0]!;

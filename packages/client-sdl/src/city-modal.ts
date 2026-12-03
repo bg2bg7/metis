@@ -33,7 +33,14 @@ import {
 import type { ClientController } from "./client-state";
 import { getTileBorderEdges } from "./hex-ownership";
 import { drawHexOutline, fillHexPolygon, strokeHexEdge } from "./hex-polygon";
-import { HEX_COL_STEP, HEX_ROW_STEP, HEX_TILE_H, HEX_TILE_W, hexToWorldTopLeft } from "./hex-projection";
+import {
+  HEX_COL_STEP,
+  HEX_ROW_STEP,
+  HEX_TILE_H,
+  HEX_TILE_W,
+  hexToWorldTopLeft,
+  unwrapSegmentEnd,
+} from "./hex-projection";
 import { playerColor } from "./player-color";
 import {
   buildingEffectStrings,
@@ -401,18 +408,12 @@ export class CityModalRenderer {
     const tileW = HEX_TILE_W * scale;
     const tileH = HEX_TILE_H * scale;
     const cityWorld = hexToWorldTopLeft(centerCoord);
-    const mapPixelW = view.topology.width * HEX_COL_STEP;
-
     const ringTiles = hexSpiral(centerCoord, CITY_RADIUS, view.topology);
 
-    // Compute relative world coords (handling X-wrap cleanly) & sort north-to-south
+    // Compute relative world coords (handling 6-way hexWrap cleanly) & sort north-to-south
     const positioned = ringTiles.map((h) => {
-      const wtl = hexToWorldTopLeft(h);
-      let dx = wtl.x - cityWorld.x;
-      if (view.topology.wrapX) {
-        if (dx > mapPixelW * 0.5) dx -= mapPixelW;
-        if (dx < -mapPixelW * 0.5) dx += mapPixelW;
-      }
+      const wtl = unwrapSegmentEnd(cityWorld, hexToWorldTopLeft(h), view.topology);
+      const dx = wtl.x - cityWorld.x;
       const dy = wtl.y - cityWorld.y;
       return {
         hex: h,

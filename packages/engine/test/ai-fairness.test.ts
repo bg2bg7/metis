@@ -15,10 +15,7 @@ function createHumanVsBot(seed = 55): GameState {
   return createGameState(
     {
       seed,
-      width: 24,
-      height: 16,
-      wrapX: true,
-      wrapY: false,
+      hexRadius: 12,
       turnMode: "wego",
       maxTurns: 100,
     },

@@ -46,10 +46,7 @@ describe("Milestone 7 — Client Lobby Load/Replay, Options Save & SDL3 Replay V
 
     const cfg: GameConfig = {
       seed: 12,
-      width: 20,
-      height: 14,
-      wrapX: true,
-      wrapY: false,
+      hexRadius: 10,
       turnMode: "wego",
       maxTurns: 20,
     };
@@ -105,10 +102,7 @@ describe("Milestone 7 — Client Lobby Load/Replay, Options Save & SDL3 Replay V
   test("ReplayViewerController steps turns, toggles Omniscient vs Player POV, and renders headlessly", () => {
     const cfg: GameConfig = {
       seed: 99,
-      width: 20,
-      height: 14,
-      wrapX: true,
-      wrapY: false,
+      hexRadius: 10,
       turnMode: "wego",
       maxTurns: 15,
     };

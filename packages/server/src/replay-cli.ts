@@ -20,7 +20,7 @@ function main(): void {
 
   console.log(`=== Metis Deterministic Replay Verifier ===`);
   console.log(
-    `File: ${filePath} | Seed: ${log.config.seed} | Map: ${log.config.width}x${log.config.height} | Players: ${log.players.length} | Turns: ${log.turns.length}`,
+    `File: ${filePath} | Seed: ${log.config.seed} | Map: R=${log.config.hexRadius} | Players: ${log.players.length} | Turns: ${log.turns.length}`,
   );
 
   const t0 = performance.now();

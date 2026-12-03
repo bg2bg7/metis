@@ -64,9 +64,7 @@ describe("AI Tournament Mode", () => {
     try {
       const t = await TournamentController.create({
         seed: 7777,
-        width: 24,
-        height: 16,
-        wrapX: true,
+        hexRadius: 12,
         mapGen: { ...DEFAULT_MAPGEN_PARAMS, script: "pangaea" },
         maxTurns: 40,
         barbarians: false,
@@ -134,9 +132,7 @@ describe("AI Tournament Mode", () => {
       // 2. Launch and render live Tournament Viewer in Fog POV, Omniscient POV, and F9 Graphs
       const t = await TournamentController.create({
         seed: 5150,
-        width: 24,
-        height: 16,
-        wrapX: true,
+        hexRadius: 12,
         mapGen: DEFAULT_MAPGEN_PARAMS,
         maxTurns: 30,
         barbarians: false,
@@ -180,9 +176,7 @@ describe("AI Tournament Mode", () => {
     try {
       const t = await TournamentController.create({
         seed: 2026,
-        width: 24,
-        height: 16,
-        wrapX: true,
+        hexRadius: 12,
         mapGen: DEFAULT_MAPGEN_PARAMS,
         maxTurns: 40,
         barbarians: true,
@@ -265,9 +259,7 @@ describe("AI Tournament Mode", () => {
     try {
       const t = await TournamentController.create({
         seed: 4242,
-        width: 24,
-        height: 16,
-        wrapX: true,
+        hexRadius: 12,
         mapGen: DEFAULT_MAPGEN_PARAMS,
         maxTurns: 40,
         barbarians: false,

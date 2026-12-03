@@ -104,10 +104,7 @@ describe("Milestone 14 — Civilopedia State, Headless SDL3 Rendering & Modal St
       minPlayers: 2,
       config: {
         seed: 140,
-        width: 20,
-        height: 14,
-        wrapX: true,
-        wrapY: false,
+        hexRadius: 10,
         turnMode: "wego",
         maxTurns: 30,
       },

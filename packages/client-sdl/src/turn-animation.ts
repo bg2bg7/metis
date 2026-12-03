@@ -1,6 +1,6 @@
 import type { GameEvent, PlayerView } from "@metis/engine";
 import type { HexCoord, MapTopology } from "@metis/shared";
-import { hexToWorldTopLeft } from "./hex-projection";
+import { hexToWorldTopLeft, unwrapSegmentEnd } from "./hex-projection";
 import { buildMovementTrails, type UnitMovementTrail } from "./movement-trails";
 
 export const TURN_ANIM_MOVE_MS = 450;
@@ -131,19 +131,11 @@ export class TurnResolutionAnimator {
     const fromStep = trail.steps[segIdx]!;
     const toStep = trail.steps[segIdx + 1]!;
     const fromW = hexToWorldTopLeft(fromStep);
-    const toW = hexToWorldTopLeft(toStep);
-
-    let dx = toW.x - fromW.x;
-    const dy = toW.y - fromW.y;
-    if (this.topology.wrapX) {
-      const worldW = this.topology.width * 63;
-      if (dx > worldW / 2) dx -= worldW;
-      else if (dx < -worldW / 2) dx += worldW;
-    }
+    const toW = unwrapSegmentEnd(fromW, hexToWorldTopLeft(toStep), this.topology);
 
     return {
-      wx: fromW.x + dx * localT,
-      wy: fromW.y + dy * localT,
+      wx: fromW.x + (toW.x - fromW.x) * localT,
+      wy: fromW.y + (toW.y - fromW.y) * localT,
     };
   }
 

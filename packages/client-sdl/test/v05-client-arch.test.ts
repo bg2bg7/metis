@@ -19,7 +19,7 @@ const CLIENT_SRC_ROOT = resolve(import.meta.dir, "../src");
 async function createHeadlessSession() {
   const room = new GameRoom({
     minPlayers: 2,
-    config: { seed: 505, width: 24, height: 16, wrapX: true, wrapY: false, turnMode: "wego", maxTurns: 100 },
+    config: { seed: 505, hexRadius: 12, turnMode: "wego", maxTurns: 100 },
   });
   const p1 = createMemoryTransportPair("p1");
   const p2 = createMemoryTransportPair("p2");

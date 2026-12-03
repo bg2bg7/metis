@@ -56,10 +56,7 @@ async function setupCity(): Promise<{ controller: ClientController; cityId: numb
     minPlayers: 1,
     config: {
       seed: 42,
-      width: 16,
-      height: 12,
-      wrapX: true,
-      wrapY: false,
+      hexRadius: 8,
       turnMode: "wego",
       maxTurns: 50,
     },

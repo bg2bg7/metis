@@ -1,5 +1,6 @@
 import {
   axialToOffset,
+  getHexWrapShifts,
   type HexCoord,
   hexDistance,
   hexSpiral,
@@ -84,25 +85,24 @@ export function hasLineOfSight(
   const dist = hexDistance(origin, target, topology);
   if (dist <= 1) return true;
 
-  // Unwrap target column across cylindrical wrapX seam to get shortest axial vector
-  let bestTargetCol = target.col;
-  if (topology.wrapX) {
-    const aOrig = offsetToAxial(origin);
-    let bestD = Infinity;
-    for (const shift of [0, topology.width, -topology.width]) {
-      const aCand = offsetToAxial({ col: target.col + shift, row: target.row });
-      const dq = aCand.q - aOrig.q;
-      const dr = aCand.r - aOrig.r;
+  // Unwrap target across 6-way Eisenstein hex-wrap seam to get shortest axial vector
+  const a1 = offsetToAxial(origin);
+  let a2 = offsetToAxial(target);
+  if (topology.hexWrap) {
+    let bestD = (Math.abs(a2.q - a1.q) + Math.abs(a2.q - a1.q + a2.r - a1.r) + Math.abs(a2.r - a1.r)) / 2;
+    const rawA2 = a2;
+    for (const s of getHexWrapShifts(topology.hexRadius)) {
+      const cq = rawA2.q + s.q;
+      const cr = rawA2.r + s.r;
+      const dq = cq - a1.q;
+      const dr = cr - a1.r;
       const d = (Math.abs(dq) + Math.abs(dq + dr) + Math.abs(dr)) / 2;
       if (d < bestD) {
         bestD = d;
-        bestTargetCol = target.col + shift;
+        a2 = { q: cq, r: cr };
       }
     }
   }
-
-  const a1 = offsetToAxial(origin);
-  const a2 = offsetToAxial({ col: bestTargetCol, row: target.row });
   const q1 = a1.q;
   const r1 = a1.r;
   const s1 = -q1 - r1;

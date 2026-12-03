@@ -1,6 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import {
+  isWorldShapeId,
   MAP_SIZE_PRESETS,
   type MapGenParams,
   type MapSizeId,
@@ -12,6 +13,7 @@ import {
   type StartBalanceId,
   type TemperatureId,
   type WorldAgeId,
+  type WorldShapeId,
 } from "@metis/shared";
 import { createGameState } from "./mapgen";
 import { analyzeMap, exportMapPpm, type MapAuditReport, renderMapAscii } from "./mapgen/inspect";
@@ -27,10 +29,11 @@ function hasFlag(name: string): boolean {
 }
 
 const scriptArg = getArg("script", "pangaea");
+const shapeArg = getArg("shape", "hex_wrap");
+const worldShape: WorldShapeId = isWorldShapeId(shapeArg) ? shapeArg : "hex_wrap";
 const sizeArg = getArg("size", "medium") as MapSizeId;
 const sizePreset = MAP_SIZE_PRESETS[sizeArg] ?? MAP_SIZE_PRESETS.medium;
-const width = Number(getArg("width", String(sizePreset.width)));
-const height = Number(getArg("height", String(sizePreset.height)));
+const hexRadius = Math.max(4, Number(getArg("radius", String(sizePreset.hexRadius))));
 const seed = Number(getArg("seed", "42"));
 const playersCount = Number(getArg("players", String(sizePreset.recommendedPlayers)));
 const auditCount = Number(getArg("audit", "0"));
@@ -39,6 +42,7 @@ const noColor = hasFlag("no-color");
 
 const mapGen: MapGenParams = resolveMapGenParams({
   script: resolveMapScriptId(scriptArg),
+  worldShape,
   worldAge: getArg("age", "normal") as WorldAgeId,
   temperature: getArg("temp", "temperate") as TemperatureId,
   rainfall: getArg("rain", "normal") as RainfallId,
@@ -56,10 +60,7 @@ const playerSetups = Array.from({ length: Math.max(1, playersCount) }, (_, i) =>
 function buildConfig(s: number): GameConfig {
   return {
     seed: s,
-    width: width % 2 === 0 ? width : width + 1,
-    height,
-    wrapX: true,
-    wrapY: false,
+    hexRadius,
     turnMode: "wego",
     maxTurns: 250,
     mapGen,
@@ -82,7 +83,7 @@ if (auditCount > 0) {
 
   console.log(`\n=== Metis Mapgen Multi-Seed Audit (${auditCount} seeds: ${seed}..${seed + auditCount - 1}) ===`);
   console.log(
-    `Script: ${mapGen.script} | Size: ${width}x${height} | Players: ${playersCount} | Age: ${mapGen.worldAge} | Temp: ${mapGen.temperature} | Rain: ${mapGen.rainfall} | Sea: ${mapGen.seaLevel} | Res: ${mapGen.resources} | Starts: ${mapGen.startBalance}`,
+    `Script: ${mapGen.script} | Shape: ${mapGen.worldShape} | Radius: R=${hexRadius} | Players: ${playersCount} | Age: ${mapGen.worldAge} | Temp: ${mapGen.temperature} | Rain: ${mapGen.rainfall} | Sea: ${mapGen.seaLevel} | Res: ${mapGen.resources} | Starts: ${mapGen.startBalance}`,
   );
   console.log(`Elapsed: ${elapsedMs}ms (${(Number(elapsedMs) / auditCount).toFixed(1)}ms/map)\n`);
   console.log(
@@ -107,7 +108,13 @@ if (auditCount > 0) {
     `  Start Yield Mean:      min=${min((r) => r.startScoreMean)}   mean=${avg((r) => r.startScoreMean)}   max=${max((r) => r.startScoreMean)}`,
   );
   console.log(
-    `  Start Yield Spread:    min=${min((r) => r.startScoreSpread)}    mean=${avg((r) => r.startScoreSpread)}    max=${max((r) => r.startScoreSpread)}\n`,
+    `  Start Yield Spread:    min=${min((r) => r.startScoreSpread)}    mean=${avg((r) => r.startScoreSpread)}    max=${max((r) => r.startScoreSpread)}`,
+  );
+  console.log(
+    `  City Slots (d>=4):     min=${min((r) => r.viableCitySlots)}    mean=${avg((r) => r.viableCitySlots)}    max=${max((r) => r.viableCitySlots)}  (${avg((r) => r.viableCitiesPerPlayer)} cities/player)`,
+  );
+  console.log(
+    `  Start Ring-1 Natural:  food=${avg((r) => r.startNaturalRing1FoodMean)}   shields=${avg((r) => r.startNaturalRing1ShieldsMean)}   resShare=${avg((r) => r.startResourceSharePct)}%   freshwater=${avg((r) => r.startFreshwaterPct)}%\n`,
   );
 } else {
   const t0 = performance.now();
@@ -116,7 +123,7 @@ if (auditCount > 0) {
   const report = analyzeMap(state);
 
   console.log(
-    `\n=== Metis Mapgen Inspector | script=${mapGen.script} seed=${seed} size=${report.width}x${report.height} (${elapsedMs}ms) ===`,
+    `\n=== Metis Mapgen Inspector | script=${mapGen.script} shape=${mapGen.worldShape} seed=${seed} R=${hexRadius} (${report.totalTiles} hexes, ${elapsedMs}ms) ===`,
   );
   console.log(
     `Presets: age=${mapGen.worldAge} temp=${mapGen.temperature} rain=${mapGen.rainfall} sea=${mapGen.seaLevel} res=${mapGen.resources} starts=${mapGen.startBalance}\n`,
@@ -129,7 +136,10 @@ if (auditCount > 0) {
     `Stats:  Land ${report.landPct}% | Ocean ${report.oceanPct}% | Deep ${report.deepOceanPct}% | Lake ${report.lakePct}% | Rivers ${report.riverTiles} | Resources ${report.resourceCount}`,
   );
   console.log(
-    `Continents: ${report.continentCount} (primary=${report.largestContinentSharePct}% of land) | Start Scores: [${report.startScores.join(", ")}] (mean=${report.startScoreMean}, spread=${report.startScoreSpread})\n`,
+    `Continents: ${report.continentCount} (primary=${report.largestContinentSharePct}% of land) | Start Scores: [${report.startScores.join(", ")}] (mean=${report.startScoreMean}, spread=${report.startScoreSpread})`,
+  );
+  console.log(
+    `City Slots (d>=4): ${report.viableCitySlots} (${report.viableCitiesPerPlayer}/player) | Ring-1 Natural: F=${report.startNaturalRing1FoodMean}, S=${report.startNaturalRing1ShieldsMean} | Res Share: ${report.startResourceSharePct}% | Freshwater: ${report.startFreshwaterPct}%\n`,
   );
 
   if (outPpm) {

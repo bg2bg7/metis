@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import {
   assignCityWorkers,
+  canFoundCityAt,
   computeTileYield,
   createGameState,
   evaluateCity,
@@ -8,12 +9,37 @@ import {
   execSetCityProduction,
   execWorkTile,
   getFoodBoxSize,
+  MIN_CITY_DISTANCE,
   processCityTurn,
   type TileState,
 } from "@metis/engine";
-import { hexToIndex } from "@metis/shared";
+import { hexDistance, hexToIndex, isInsideHexWorld } from "@metis/shared";
 
 describe("civ2civ3 city & yield rules", () => {
+  it("enforces unified MIN_CITY_DISTANCE = 4 (rejects distances 1..3, accepts distance 4)", () => {
+    expect(MIN_CITY_DISTANCE).toBe(4);
+    const state = createGameState({ seed: 12, hexRadius: 8, turnMode: "wego", maxTurns: 50, barbarians: false }, [
+      { id: 1, name: "Rome", isBot: false },
+    ]);
+    for (const t of state.tiles) {
+      if (isInsideHexWorld(t, state.topology)) t.terrain = "grassland";
+    }
+    const settler = [...state.units.values()].find((u) => u.type === "settlers")!;
+    const center = { col: 8, row: 8 };
+    settler.col = center.col;
+    settler.row = center.row;
+    expect(execFoundCity(state, 1, settler.id, "Roma", []).ok).toBe(true);
+
+    for (const d of [1, 2, 3]) {
+      const target = { col: center.col, row: center.row + d };
+      expect(hexDistance(center, target, state.topology)).toBe(d);
+      expect(canFoundCityAt(state, target).ok).toBe(false);
+    }
+    const validTarget = { col: center.col, row: center.row + 4 };
+    expect(hexDistance(center, validTarget, state.topology)).toBe(4);
+    expect(canFoundCityAt(state, validTarget).ok).toBe(true);
+  });
+
   it("applies Despotism -1 penalty on outputs >= 3 and removes it under Monarchy/Republic", () => {
     const irrigatedGrassland: TileState = {
       col: 2,
@@ -48,10 +74,7 @@ describe("civ2civ3 city & yield rules", () => {
     const state = createGameState(
       {
         seed: 5,
-        width: 14,
-        height: 12,
-        wrapX: true,
-        wrapY: false,
+        hexRadius: 7,
         turnMode: "wego",
         maxTurns: 50,
       },
@@ -95,10 +118,9 @@ describe("civ2civ3 city & yield rules", () => {
   });
 
   it("applies civ2civ3 Growth_Food / Shrink_Food by size and Granary, keeping surplus", () => {
-    const state = createGameState(
-      { seed: 5, width: 14, height: 12, wrapX: true, wrapY: false, turnMode: "wego", maxTurns: 50 },
-      [{ id: 1, name: "Rome", isBot: false }],
-    );
+    const state = createGameState({ seed: 5, hexRadius: 7, turnMode: "wego", maxTurns: 50 }, [
+      { id: 1, name: "Rome", isBot: false },
+    ]);
     for (const t of state.tiles) {
       t.terrain = "grassland";
       t.resource = null;
@@ -154,10 +176,9 @@ describe("civ2civ3 city & yield rules", () => {
   });
 
   it("computes civ2civ3 food waste by capital distance, reduced by Granary/Courthouse, none in Anarchy", () => {
-    const state = createGameState(
-      { seed: 5, width: 14, height: 12, wrapX: true, wrapY: false, turnMode: "wego", maxTurns: 50 },
-      [{ id: 1, name: "Rome", isBot: false }],
-    );
+    const state = createGameState({ seed: 5, hexRadius: 7, turnMode: "wego", maxTurns: 50 }, [
+      { id: 1, name: "Rome", isBot: false },
+    ]);
     for (const t of state.tiles) {
       t.terrain = "grassland";
       t.resource = null;
@@ -198,10 +219,9 @@ describe("civ2civ3 city & yield rules", () => {
   });
 
   it("advances through city buildQueue on completion and rejects duplicate buildings", () => {
-    const state = createGameState(
-      { seed: 8, width: 14, height: 12, wrapX: true, wrapY: false, turnMode: "wego", maxTurns: 50 },
-      [{ id: 1, name: "Athens", isBot: false }],
-    );
+    const state = createGameState({ seed: 8, hexRadius: 7, turnMode: "wego", maxTurns: 50 }, [
+      { id: 1, name: "Athens", isBot: false },
+    ]);
     for (const t of state.tiles) {
       t.terrain = "grassland";
       t.resource = null;
@@ -273,10 +293,7 @@ describe("civ2civ3 city & yield rules", () => {
     const state = createGameState(
       {
         seed: 19,
-        width: 14,
-        height: 12,
-        wrapX: true,
-        wrapY: false,
+        hexRadius: 7,
         turnMode: "wego",
         maxTurns: 50,
         barbarians: false,

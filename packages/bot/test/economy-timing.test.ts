@@ -13,10 +13,9 @@ import { getEffectiveBuildingBuildCost, type TechId, UNIT_TYPES } from "@metis/s
 import { planEconomySpending } from "../src/index";
 
 function gameWithCity(seed: number) {
-  const state = createGameState(
-    { seed, width: 20, height: 14, wrapX: true, wrapY: false, turnMode: "wego", maxTurns: 100 },
-    [{ id: 1, name: "P1", isBot: true }],
-  );
+  const state = createGameState({ seed, hexRadius: 10, turnMode: "wego", maxTurns: 100 }, [
+    { id: 1, name: "P1", isBot: true },
+  ]);
   const events: GameEvent[] = [];
   const settler = [...state.units.values()].find((u) => u.ownerId === 1 && u.type === "settlers")!;
   execFoundCity(state, 1, settler.id, undefined, events);

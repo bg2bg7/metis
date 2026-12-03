@@ -7,8 +7,7 @@ describe("AI & CPU Performance Profile Harness", () => {
       seed: 42,
       turns: 40,
       botCount: 3,
-      width: 28,
-      height: 20,
+      hexRadius: 12,
       script: "pangaea",
       milestoneTurns: [20, 40],
     });
@@ -16,8 +15,7 @@ describe("AI & CPU Performance Profile Harness", () => {
       seed: 42,
       turns: 40,
       botCount: 3,
-      width: 28,
-      height: 20,
+      hexRadius: 12,
       script: "pangaea",
       milestoneTurns: [20, 40],
     });

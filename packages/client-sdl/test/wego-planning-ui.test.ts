@@ -21,7 +21,7 @@ describe("WeGo SDL3 Planning Overlay & Turn Controls", () => {
 
     const room = new GameRoom({
       minPlayers: 2,
-      config: { seed: 42, width: 16, height: 12, wrapX: true, wrapY: false, turnMode: "wego", maxTurns: 20 },
+      config: { seed: 42, hexRadius: 8, turnMode: "wego", maxTurns: 20 },
     });
     const p1 = createMemoryTransportPair("p1");
     const p2 = createMemoryTransportPair("p2");

@@ -66,7 +66,7 @@ describe("Milestone 4 SDL3 Client Assets, Extras, Rush-Buy & Spy Modal", () => {
     try {
       const room = new GameRoom({
         minPlayers: 2,
-        config: { seed: 42, width: 16, height: 12, wrapX: true, wrapY: false, turnMode: "wego", maxTurns: 50 },
+        config: { seed: 42, hexRadius: 8, turnMode: "wego", maxTurns: 50 },
       });
       const p1Pair = createMemoryTransportPair("p1");
       const p2Pair = createMemoryTransportPair("p2");

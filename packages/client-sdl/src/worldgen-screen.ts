@@ -6,9 +6,10 @@ import {
   type WorldPreview,
 } from "@metis/engine";
 import {
+  createHexTopology,
   DEFAULT_MAPGEN_PARAMS,
+  getHexTopologyForPreset,
   getHexWrapShifts,
-  getMapDimensionsForShape,
   hexSpiral,
   isInsideHexWorld,
   MAP_SCRIPT_IDS,
@@ -156,34 +157,18 @@ export function computeWorldGenLayout(
 
 export function pickWorldGenTile(
   layout: WorldGenLayout,
-  mapW: number,
-  mapH: number,
+  hexRadius: number,
+  hexWrap: boolean,
   x: number,
   y: number,
-  wrapX = false,
-  hexRadius?: number,
-  hexWrap?: boolean,
 ): { col: number; row: number } | null {
   const rawCol = Math.floor((x - layout.ox) / layout.cw);
-  if (hexRadius && hexRadius > 0) {
-    const colParity = ((rawCol % 2) + 2) % 2;
-    const localY = y - layout.oy - (colParity === 1 ? layout.ch / 2 : 0);
-    const rawRow = Math.floor(localY / layout.ch);
-    const topology: MapTopology = { width: mapW, height: mapH, wrapX: false, wrapY: false, hexRadius, hexWrap };
-    const wrapped = wrapCoord({ col: rawCol, row: rawRow }, topology);
-    return wrapped && isInsideHexWorld(wrapped, topology) ? wrapped : null;
-  }
-
-  let col = rawCol;
-  if (wrapX) {
-    col = ((rawCol % mapW) + mapW) % mapW;
-  } else if (col < 0 || col >= mapW) {
-    return null;
-  }
-  const localY = y - layout.oy - (col % 2 === 1 ? layout.ch / 2 : 0);
-  const row = Math.floor(localY / layout.ch);
-  if (row < 0 || row >= mapH) return null;
-  return { col, row };
+  const colParity = ((rawCol % 2) + 2) % 2;
+  const localY = y - layout.oy - (colParity === 1 ? layout.ch / 2 : 0);
+  const rawRow = Math.floor(localY / layout.ch);
+  const topology: MapTopology = createHexTopology(hexRadius, hexWrap);
+  const wrapped = wrapCoord({ col: rawCol, row: rawRow }, topology);
+  return wrapped && isInsideHexWorld(wrapped, topology) ? wrapped : null;
 }
 
 // ---------------------------------------------------------------------------
@@ -336,18 +321,15 @@ export class WorldGenController {
 
   /** Mirrors the config the local "New Game" launch builds, so Play This World reproduces this map. */
   buildConfig(): GameConfig {
-    const dims = getMapDimensionsForShape(this.mapSize, this.worldShape);
+    const topo = getHexTopologyForPreset(this.mapSize, this.worldShape);
     return {
       seed: this.seed,
-      width: dims.width,
-      height: dims.height,
-      wrapX: dims.wrapX,
-      wrapY: false,
+      hexRadius: topo.hexRadius,
       turnMode: "wego",
       maxTurns: 250,
       barbarians: true,
       mapGen: this.getMapGenParams(),
-    } as GameConfig;
+    };
   }
 
   generate(): void {
@@ -411,18 +393,16 @@ export class WorldGenController {
   }
 
   buildLaunchAction(): LobbyLaunchAction {
-    const dims = getMapDimensionsForShape(this.mapSize, this.worldShape);
+    const topo = getHexTopologyForPreset(this.mapSize, this.worldShape);
     return {
       kind: "start_local",
       playerName: this.playerName.trim() || "Player",
       seed: this.seed,
-      width: dims.width,
-      height: dims.height,
+      hexRadius: topo.hexRadius,
       bots: Math.max(1, this.players - 1),
       mapGen: this.getMapGenParams(),
       maxTurns: 250,
       barbarians: true,
-      wrapX: dims.wrapX,
     };
   }
 
@@ -556,7 +536,7 @@ export class WorldGenController {
         if (this.dragging && (ev.buttons & 1) !== 0) {
           this.view.panX += ev.dx;
           this.view.panY += ev.dy;
-          if (this.preview.hexRadius && this.preview.hexWrap) {
+          if (this.preview.hexWrap) {
             const layout = computeWorldGenLayout(this.preview.width, this.preview.height, this.mapRect, this.view);
             const shifts = getHexWrapShifts(this.preview.hexRadius).map((s) => ({
               dx: s.q * layout.cw,
@@ -577,13 +557,6 @@ export class WorldGenController {
               if (!bestShift) break;
               this.view.panX -= bestShift.dx;
               this.view.panY -= bestShift.dy;
-            }
-          } else if (this.preview.wrapX) {
-            const layout = computeWorldGenLayout(this.preview.width, this.preview.height, this.mapRect, this.view);
-            const wrapW = this.preview.width * layout.cw;
-            if (wrapW > 0) {
-              while (this.view.panX > wrapW / 2) this.view.panX -= wrapW;
-              while (this.view.panX < -wrapW / 2) this.view.panX += wrapW;
             }
           }
         } else if (this.dragging) {
@@ -651,16 +624,7 @@ export class WorldGenController {
       return;
     }
     const layout = computeWorldGenLayout(this.preview.width, this.preview.height, this.mapRect, this.view);
-    this.hover = pickWorldGenTile(
-      layout,
-      this.preview.width,
-      this.preview.height,
-      x,
-      y,
-      this.preview.wrapX,
-      this.preview.hexRadius,
-      this.preview.hexWrap,
-    );
+    this.hover = pickWorldGenTile(layout, this.preview.hexRadius, this.preview.hexWrap, x, y);
   }
 }
 
@@ -839,36 +803,19 @@ export class WorldGenRenderer {
     if (!stage) return;
 
     const { width, height } = preview;
-    const topology: MapTopology = {
-      width,
-      height,
-      wrapX: preview.wrapX,
-      wrapY: false,
-      ...(preview.hexRadius ? { hexRadius: preview.hexRadius } : {}),
-      ...(preview.hexWrap !== undefined ? { hexWrap: preview.hexWrap } : {}),
-    };
+    const topology: MapTopology = createHexTopology(preview.hexRadius, preview.hexWrap);
     const layout = computeWorldGenLayout(width, height, rect, ctrl.view);
     const { cw, ch, ox, oy } = layout;
-    const wrapW = width * cw;
     const clipL = rect.x + 1;
     const clipT = rect.y + 1;
     const clipR = rect.x + rect.w - 1;
     const clipB = rect.y + rect.h - 1;
 
-    const copyOffsets: Array<{ dx: number; dy: number }> = [];
-    if (preview.hexRadius && preview.hexWrap) {
-      copyOffsets.push({ dx: 0, dy: 0 });
+    const copyOffsets: Array<{ dx: number; dy: number }> = [{ dx: 0, dy: 0 }];
+    if (preview.hexWrap) {
       for (const s of getHexWrapShifts(preview.hexRadius)) {
         copyOffsets.push({ dx: s.q * cw, dy: (s.r + s.q * 0.5) * ch });
       }
-    } else if (preview.wrapX && wrapW > 0) {
-      const minCopy = Math.floor((clipL - ox - cw) / wrapW);
-      const maxCopy = Math.ceil((clipR - ox + cw) / wrapW);
-      for (let copy = minCopy; copy <= maxCopy; copy++) {
-        copyOffsets.push({ dx: copy * wrapW, dy: 0 });
-      }
-    } else {
-      copyOffsets.push({ dx: 0, dy: 0 });
     }
 
     const cellRect = (
@@ -1141,7 +1088,7 @@ export class WorldGenRenderer {
     drawText("World Stats", x, y, 240, 232, 170, "heading");
     y += 34;
     const lines: string[] = [
-      `Size: ${r.width} x ${r.height}  (${WORLD_SHAPE_META[ctrl.worldShape].shortLabel})`,
+      `Radius: R=${ctrl.preview.hexRadius} (${r.totalTiles} hexes, ${WORLD_SHAPE_META[ctrl.worldShape].shortLabel})`,
       `Attempts: ${ctrl.preview.attempts}   Gen: ${ctrl.generationMs} ms`,
       `Land ${r.landPct}%  Ocean ${r.oceanPct}%`,
       `Deep ${r.deepOceanPct}%  Lakes ${r.lakePct}%`,

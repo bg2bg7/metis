@@ -30,10 +30,7 @@ function makeTwoPlayerState(seed = 101) {
   const state = createGameState(
     {
       seed,
-      width: 24,
-      height: 16,
-      wrapX: true,
-      wrapY: false,
+      hexRadius: 12,
       turnMode: "wego",
       maxTurns: 200,
       barbarians: false,
@@ -364,21 +361,17 @@ describe("v0.6-alpha Engine Diplomacy Depth & OrderDraft Redo", () => {
     expect(parsed!.diplomacy?.proposeTreaties?.[0]?.clauses.length).toBe(2);
   });
 
-  test("v3 -> v4 save migration and hashGameState sensitivity for new diplomacy fields", () => {
+  test("v5 save format and hashGameState sensitivity for diplomacy fields", () => {
     const state = makeTwoPlayerState(107);
-    const snapV4 = serializeGameState(state);
-    expect(snapV4.version).toBe(SAVE_FORMAT_VERSION);
-    expect(SAVE_FORMAT_VERSION).toBe(4);
+    const snapV5 = serializeGameState(state);
+    expect(snapV5.version).toBe(SAVE_FORMAT_VERSION);
+    expect(SAVE_FORMAT_VERSION).toBe(5);
 
-    // Simulate a v3 save (without goldPerTurnDeals / nextGptDealId)
-    const rawV3: Record<string, unknown> = { ...snapV4, version: 3 };
-    delete rawV3.goldPerTurnDeals;
-    delete rawV3.nextGptDealId;
+    // Reject legacy v3/v4 saves after v5 hex-only topology break
+    expect(() => migrateSave({ ...snapV5, version: 3 })).toThrow(/Unsupported save version/);
+    expect(() => migrateSave({ ...snapV5, version: 4 })).toThrow(/Unsupported save version/);
 
-    const migrated = migrateSave(rawV3);
-    expect(migrated.version).toBe(4);
-    expect(migrated.goldPerTurnDeals).toEqual([]);
-    const restored = deserializeGameState(rawV3);
+    const restored = deserializeGameState(snapV5);
     expect(hashGameState(restored)).toBe(hashGameState(state));
 
     // Verify hash sensitivity to openBorders, goldPerTurnDeals, nextGptDealId, and nonWarTurns

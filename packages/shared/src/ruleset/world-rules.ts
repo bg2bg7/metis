@@ -4,6 +4,9 @@
  * Verified against `/usr/share/freeciv/civ2civ3/game.ruleset`, `buildings.ruleset`, and `effects.ruleset`.
  */
 
+export const CITY_RADIUS = 2; // 19-tile 2-ring hex cluster
+export const MIN_CITY_DISTANCE = 4; // 3 tiles between city centers (anti-ICS)
+
 export const BARBARIAN_PLAYER_ID = 0;
 export const BARBARIAN_RANSOM_GOLD = 150;
 

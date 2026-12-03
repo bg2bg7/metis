@@ -29,10 +29,7 @@ import {
 
 const BASE_CONFIG: GameConfig = {
   seed: 101,
-  width: 24,
-  height: 16,
-  wrapX: true,
-  wrapY: false,
+  hexRadius: 12,
   turnMode: "wego",
   maxTurns: 40,
 };
@@ -201,44 +198,40 @@ describe("v0.4-alpha — Engine Performance, Fairness, Migrations & Replays", ()
     expect(prodEv?.type === "production_completed" && prodEv.ownerId).toBe(1);
   });
 
-  it("migrates v2 saves to v3, strictly rejects mismatched rulesetHash, and validates enum IDs", () => {
+  it("enforces v5 save format, rejects legacy v2-v4 saves and mismatched rulesetHash, and validates enum IDs", () => {
     const state = createGameState(BASE_CONFIG, [
       { id: 1, name: "P1", isBot: false },
       { id: 2, name: "P2", isBot: false },
     ]);
-    const v3Snap = serializeGameState(state);
-    expect(v3Snap.version).toBe(SAVE_FORMAT_VERSION);
-    expect(v3Snap.rulesetHash).toBe(RULESET_HASH);
+    const v5Snap = serializeGameState(state);
+    expect(v5Snap.version).toBe(SAVE_FORMAT_VERSION);
+    expect(v5Snap.rulesetHash).toBe(RULESET_HASH);
 
-    // Simulate legacy v2 save (version: 2, no rulesetHash)
-    const { rulesetHash: _omit, ...rest } = v3Snap;
-    const legacyV2 = { ...rest, version: 2 };
-    const migrated = migrateSave(legacyV2);
-    expect(migrated.version).toBe(SAVE_FORMAT_VERSION);
-    expect(migrated.rulesetHash).toBe(RULESET_HASH);
-    const restoredFromV2 = deserializeGameState(legacyV2);
-    expect(hashGameState(restoredFromV2)).toBe(hashGameState(state));
+    // Reject legacy v2..v4 saves after v5 hex-only topology break
+    for (const oldVer of [2, 3, 4]) {
+      expect(() => migrateSave({ ...v5Snap, version: oldVer })).toThrow(/Unsupported save version/);
+    }
 
-    // Strict rulesetHash rejection on v3 save
-    const badHashSnap = { ...v3Snap, rulesetHash: "0000000000000000" };
+    // Strict rulesetHash rejection on v5 save
+    const badHashSnap = { ...v5Snap, rulesetHash: "0000000000000000" };
     expect(() => deserializeGameState(badHashSnap)).toThrow(/rulesetHash mismatch/);
 
     // Invalid enum IDs rejected before reconstruction
     const badTerrainSnap = {
-      ...v3Snap,
-      tiles: v3Snap.tiles.map((t, i) => (i === 0 ? { ...t, terrain: "lava_world" } : t)),
+      ...v5Snap,
+      tiles: v5Snap.tiles.map((t, i) => (i === 0 ? { ...t, terrain: "lava_world" } : t)),
     };
     expect(() => deserializeGameState(badTerrainSnap)).toThrow(/unknown terrain/);
 
     const badUnitSnap = {
-      ...v3Snap,
-      units: v3Snap.units.map((u, i) => (i === 0 ? { ...u, type: "space_marine" } : u)),
+      ...v5Snap,
+      units: v5Snap.units.map((u, i) => (i === 0 ? { ...u, type: "space_marine" } : u)),
     };
     expect(() => deserializeGameState(badUnitSnap)).toThrow(/unknown unit type/);
 
     const badGovSnap = {
-      ...v3Snap,
-      players: v3Snap.players.map((p, i) => (i === 0 ? { ...p, government: "technocracy" } : p)),
+      ...v5Snap,
+      players: v5Snap.players.map((p, i) => (i === 0 ? { ...p, government: "technocracy" } : p)),
     };
     expect(() => deserializeGameState(badGovSnap)).toThrow(/unknown government/);
   });
@@ -267,7 +260,7 @@ describe("v0.4-alpha — Engine Performance, Fairness, Migrations & Replays", ()
 
     const rawLog = stringifyReplayLog(recorder.toReplayLog());
     const parsedLog = parseReplayLog(rawLog);
-    expect(parsedLog.version).toBe(4);
+    expect(parsedLog.version).toBe(5);
     expect(parsedLog.rulesetHash).toBe(RULESET_HASH);
     expect(parsedLog.initialSnapshot).toBeDefined();
 

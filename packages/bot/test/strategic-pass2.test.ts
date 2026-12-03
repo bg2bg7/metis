@@ -38,14 +38,11 @@ import {
 
 describe("Milestone 13 — Strategic AI Pass 2 (Multi-Front, Naval Deficit & Leader Benchmark)", () => {
   test("multi-front WarPlanner prioritizes the war opponent threatening our cities closest", () => {
-    const state = createGameState(
-      { seed: 131, width: 28, height: 18, wrapX: true, wrapY: false, turnMode: "wego", maxTurns: 100 },
-      [
-        { id: 1, name: "P1", isBot: true },
-        { id: 2, name: "FarEnemy", isBot: true },
-        { id: 3, name: "NearEnemy", isBot: true },
-      ],
-    );
+    const state = createGameState({ seed: 131, hexRadius: 14, turnMode: "wego", maxTurns: 100 }, [
+      { id: 1, name: "P1", isBot: true },
+      { id: 2, name: "FarEnemy", isBot: true },
+      { id: 3, name: "NearEnemy", isBot: true },
+    ]);
     const events: GameEvent[] = [];
     for (const pid of [1, 2, 3]) {
       const s = [...state.units.values()].find((u) => u.ownerId === pid && u.type === "settlers")!;
@@ -178,13 +175,10 @@ describe("Milestone 13 — Strategic AI Pass 2 (Multi-Front, Naval Deficit & Lea
   });
 
   test("happiness valuation & luxury rate respond to Auto-Governor forced Entertainers without oscillating", () => {
-    const state = createGameState(
-      { seed: 77, width: 28, height: 18, wrapX: true, wrapY: false, turnMode: "wego", maxTurns: 100 },
-      [
-        { id: 1, name: "P1", isBot: true },
-        { id: 2, name: "P2", isBot: true },
-      ],
-    );
+    const state = createGameState({ seed: 77, hexRadius: 14, turnMode: "wego", maxTurns: 100 }, [
+      { id: 1, name: "P1", isBot: true },
+      { id: 2, name: "P2", isBot: true },
+    ]);
     const events: GameEvent[] = [];
     const s = [...state.units.values()].find((u) => u.ownerId === 1 && u.type === "settlers")!;
     execFoundCity(state, 1, s.id, undefined, events);
@@ -238,13 +232,10 @@ describe("Milestone 13 — Strategic AI Pass 2 (Multi-Front, Naval Deficit & Lea
   });
 
   test("StrategicAgent keeps warriors for Homeland Defense rather than sending all combat units on auto_explore", () => {
-    const state = createGameState(
-      { seed: 88, width: 32, height: 22, wrapX: true, wrapY: false, turnMode: "wego", maxTurns: 100 },
-      [
-        { id: 1, name: "P1", isBot: true },
-        { id: 2, name: "P2", isBot: true },
-      ],
-    );
+    const state = createGameState({ seed: 88, hexRadius: 16, turnMode: "wego", maxTurns: 100 }, [
+      { id: 1, name: "P1", isBot: true },
+      { id: 2, name: "P2", isBot: true },
+    ]);
     const events: GameEvent[] = [];
     const settlers = [...state.units.values()].filter((u) => u.ownerId === 1 && u.type === "settlers");
     execFoundCity(state, 1, settlers[0]!.id, undefined, events);
@@ -261,13 +252,10 @@ describe("Milestone 13 — Strategic AI Pass 2 (Multi-Front, Naval Deficit & Lea
   });
 
   test("UnitGroupManager routes retreating wounded units around enemy Zone of Control (ZoC)", () => {
-    const state = createGameState(
-      { seed: 91, width: 20, height: 14, wrapX: true, wrapY: false, turnMode: "wego", maxTurns: 100 },
-      [
-        { id: 1, name: "P1", isBot: true },
-        { id: 2, name: "P2", isBot: true },
-      ],
-    );
+    const state = createGameState({ seed: 91, hexRadius: 10, turnMode: "wego", maxTurns: 100 }, [
+      { id: 1, name: "P1", isBot: true },
+      { id: 2, name: "P2", isBot: true },
+    ]);
     // Flatten tiles to grassland for clean deterministic ZoC pathing
     for (const t of state.tiles) {
       t.terrain = "grassland";
@@ -365,10 +353,7 @@ describe("Milestone 13 — Strategic AI Pass 2 (Multi-Front, Naval Deficit & Lea
     const state = createGameState(
       {
         seed: 139,
-        width: 20,
-        height: 16,
-        wrapX: true,
-        wrapY: false,
+        hexRadius: 10,
         turnMode: "wego",
         maxTurns: 100,
         barbarians: false,
@@ -464,10 +449,7 @@ describe("Milestone 13 — Strategic AI Pass 2 (Multi-Front, Naval Deficit & Lea
     const state = createGameState(
       {
         seed: 140,
-        width: 20,
-        height: 16,
-        wrapX: true,
-        wrapY: false,
+        hexRadius: 10,
         turnMode: "wego",
         maxTurns: 100,
         barbarians: false,
@@ -577,10 +559,7 @@ describe("Milestone 13 — Strategic AI Pass 2 (Multi-Front, Naval Deficit & Lea
     const state = createGameState(
       {
         seed: 141,
-        width: 36,
-        height: 24,
-        wrapX: true,
-        wrapY: false,
+        hexRadius: 18,
         turnMode: "wego",
         maxTurns: 100,
         barbarians: false,
@@ -683,10 +662,7 @@ describe("Milestone 13 — Strategic AI Pass 2 (Multi-Front, Naval Deficit & Lea
     const state = createGameState(
       {
         seed: 142,
-        width: 20,
-        height: 16,
-        wrapX: true,
-        wrapY: false,
+        hexRadius: 10,
         turnMode: "wego",
         maxTurns: 100,
         barbarians: false,
@@ -749,10 +725,7 @@ describe("Milestone 13 — Strategic AI Pass 2 (Multi-Front, Naval Deficit & Lea
     const state = createGameState(
       {
         seed: 707,
-        width: 24,
-        height: 16,
-        wrapX: true,
-        wrapY: false,
+        hexRadius: 12,
         turnMode: "wego",
         maxTurns: 100,
         barbarians: false,
@@ -883,10 +856,7 @@ describe("Milestone 13 — Strategic AI Pass 2 (Multi-Front, Naval Deficit & Lea
     const bbState = createGameState(
       {
         seed: 708,
-        width: 20,
-        height: 14,
-        wrapX: true,
-        wrapY: false,
+        hexRadius: 10,
         turnMode: "wego",
         maxTurns: 100,
         barbarians: false,
@@ -935,10 +905,7 @@ describe("Milestone 13 — Strategic AI Pass 2 (Multi-Front, Naval Deficit & Lea
     const state = createGameState(
       {
         seed: 709,
-        width: 32,
-        height: 18,
-        wrapX: true,
-        wrapY: false,
+        hexRadius: 16,
         turnMode: "wego",
         maxTurns: 100,
         barbarians: false,
@@ -1135,10 +1102,7 @@ describe("Milestone 13 — Strategic AI Pass 2 (Multi-Front, Naval Deficit & Lea
     const state = createGameState(
       {
         seed: 710,
-        width: 20,
-        height: 14,
-        wrapX: true,
-        wrapY: false,
+        hexRadius: 10,
         turnMode: "wego",
         maxTurns: 100,
         barbarians: false,
@@ -1197,10 +1161,7 @@ describe("Milestone 13 — Strategic AI Pass 2 (Multi-Front, Naval Deficit & Lea
     const state = createGameState(
       {
         seed: 711,
-        width: 20,
-        height: 14,
-        wrapX: true,
-        wrapY: false,
+        hexRadius: 10,
         turnMode: "wego",
         maxTurns: 100,
         barbarians: false,
@@ -1219,8 +1180,8 @@ describe("Milestone 13 — Strategic AI Pass 2 (Multi-Front, Naval Deficit & Lea
       t.ownerId = null;
     }
     // Single grassland founding tile surrounded by swamp
-    const site = { col: 10, row: 7 };
-    state.tiles[site.row * 20 + site.col]!.terrain = "grassland";
+    const site = { col: state.topology.hexRadius, row: state.topology.hexRadius };
+    state.tiles[site.row * state.topology.width + site.col]!.terrain = "grassland";
     const p1 = state.players.get(1)!;
     p1.vision.levels.fill(2);
 

@@ -7,7 +7,7 @@ import {
   resolveTurn,
   setDiplomaticRelation,
 } from "@metis/engine";
-import { type TechId, UNIT_TYPES } from "@metis/shared";
+import { isInsideHexWorld, type TechId, UNIT_TYPES } from "@metis/shared";
 import { canReturnSafelyAfterStrike, findAirBase, selectAirMission } from "../src/air-ops";
 import { DecisionTraceBuffer, formatDecisionTraceSummary } from "../src/decision-trace";
 import {
@@ -34,10 +34,7 @@ function makeBaseState(seed = 101, playerCount = 3) {
   return createGameState(
     {
       seed,
-      width: 24,
-      height: 16,
-      wrapX: true,
-      wrapY: false,
+      hexRadius: 12,
       turnMode: "wego",
       maxTurns: 120,
       barbarians: false,
@@ -262,17 +259,18 @@ describe("v0.7-alpha — Ruleset purity, tactical bugfixes & caching", () => {
     for (const t of state.tiles) {
       t.terrain = "grassland";
     }
+    const R = state.topology.hexRadius;
     const baseView = buildPlayerView(state, 1);
     const allVisibleTiles = baseView.tiles.map((t) => ({
       ...t,
       visibility: "visible" as const,
-      terrain: "grassland" as const,
+      terrain: isInsideHexWorld(t, state.topology) ? ("grassland" as const) : ("inaccessible" as const),
     }));
     const inlandView: PlayerView = { ...baseView, turn: 35, tiles: allVisibleTiles };
     const lm = computeKnownLandmasses(inlandView);
     const fakeOwnCities = [
-      { id: 1, name: "A", ownerId: 1, col: 4, row: 4, size: 3 },
-      { id: 2, name: "B", ownerId: 1, col: 10, row: 4, size: 3 },
+      { id: 1, name: "A", ownerId: 1, col: R, row: R, size: 3 },
+      { id: 2, name: "B", ownerId: 1, col: R + 3, row: R, size: 3 },
     ];
     expect(hasRemoteOverseasTargets(inlandView, lm, fakeOwnCities, [])).toBe(false);
   });

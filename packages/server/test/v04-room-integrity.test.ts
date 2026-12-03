@@ -18,10 +18,7 @@ import { GameRoom } from "../src/room";
 
 const CONFIG: GameConfig = {
   seed: 202,
-  width: 24,
-  height: 16,
-  wrapX: true,
-  wrapY: false,
+  hexRadius: 12,
   turnMode: "wego",
   maxTurns: 20,
 };

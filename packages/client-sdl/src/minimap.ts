@@ -118,37 +118,23 @@ export function getMinimapRect(viewportW: number, viewportH: number, bottomBarH:
 
 /**
  * Maps a canonical minimap display cell `(col, row)` to the underlying world `HexCoord`
- * when the minimap is recentered on `centerHex` (bijective for both cylindrical `wrapX` and 6-way `hexWrap`).
+ * when the minimap is recentered on `centerHex` (bijective for 6-way `hexWrap`).
  */
 export function minimapDisplayToWorldHex(
   displayHex: HexCoord,
   topology: MapTopology,
   centerHex: HexCoord | null = null,
 ): HexCoord | null {
-  if (!centerHex) {
-    if (topology.hexRadius && topology.hexRadius > 0 && !isInsideHexWorld(displayHex, topology)) {
-      return null;
-    }
-    return displayHex;
-  }
-  if (topology.hexRadius && topology.hexRadius > 0 && topology.hexWrap) {
-    if (!isInsideHexWorld(displayHex, topology)) return null;
-    const centerAx = hexWorldCenterAxial(topology.hexRadius);
-    const dispAx = offsetToAxial(displayHex);
-    const targetAx = offsetToAxial(centerHex);
-    const shifted = axialToOffset({
-      q: targetAx.q + (dispAx.q - centerAx.q),
-      r: targetAx.r + (dispAx.r - centerAx.r),
-    });
-    return wrapCoord(shifted, topology);
-  }
-  if (topology.wrapX) {
-    const midCol = Math.floor(topology.width / 2);
-    const offsetCol = centerHex.col - midCol;
-    const worldCol = (((displayHex.col + offsetCol) % topology.width) + topology.width) % topology.width;
-    return { col: worldCol, row: displayHex.row };
-  }
-  return displayHex;
+  if (!isInsideHexWorld(displayHex, topology)) return null;
+  if (!centerHex || !topology.hexWrap) return displayHex;
+  const centerAx = hexWorldCenterAxial(topology.hexRadius);
+  const dispAx = offsetToAxial(displayHex);
+  const targetAx = offsetToAxial(centerHex);
+  const shifted = axialToOffset({
+    q: targetAx.q + (dispAx.q - centerAx.q),
+    r: targetAx.r + (dispAx.r - centerAx.r),
+  });
+  return wrapCoord(shifted, topology);
 }
 
 /**
@@ -159,24 +145,15 @@ export function minimapWorldToDisplayHex(
   topology: MapTopology,
   centerHex: HexCoord | null = null,
 ): HexCoord {
-  if (!centerHex) return worldHex;
-  if (topology.hexRadius && topology.hexRadius > 0 && topology.hexWrap) {
-    const centerAx = hexWorldCenterAxial(topology.hexRadius);
-    const worldAx = offsetToAxial(worldHex);
-    const targetAx = offsetToAxial(centerHex);
-    const shifted = axialToOffset({
-      q: centerAx.q + (worldAx.q - targetAx.q),
-      r: centerAx.r + (worldAx.r - targetAx.r),
-    });
-    return wrapCoord(shifted, topology) ?? worldHex;
-  }
-  if (topology.wrapX) {
-    const midCol = Math.floor(topology.width / 2);
-    const offsetCol = centerHex.col - midCol;
-    const dispCol = (((worldHex.col - offsetCol) % topology.width) + topology.width) % topology.width;
-    return { col: dispCol, row: worldHex.row };
-  }
-  return worldHex;
+  if (!centerHex || !topology.hexWrap) return worldHex;
+  const centerAx = hexWorldCenterAxial(topology.hexRadius);
+  const worldAx = offsetToAxial(worldHex);
+  const targetAx = offsetToAxial(centerHex);
+  const shifted = axialToOffset({
+    q: centerAx.q + (worldAx.q - targetAx.q),
+    r: centerAx.r + (worldAx.r - targetAx.r),
+  });
+  return wrapCoord(shifted, topology) ?? worldHex;
 }
 
 export function minimapPixelToHex(
@@ -197,9 +174,8 @@ export function minimapPixelToHex(
 }
 
 /**
- * Computes 1 or 2 camera viewport rectangles in minimap screen coordinates,
- * splitting cleanly across the cylindrical X-wrap seam when `topology.wrapX` is true
- * and respecting any custom minimap recentering (`centerHex`).
+ * Computes the camera viewport rectangle in minimap screen coordinates,
+ * respecting any custom minimap recentering (`centerHex`) on 6-way `hexWrap` worlds.
  */
 export function computeMinimapViewportBoxes(
   camera: Camera,
@@ -218,7 +194,7 @@ export function computeMinimapViewportBoxes(
   const fracH = Math.min(1, viewWorldH / worldH);
 
   // For 6-way Eisenstein hex-wrap with custom recentering, anchor box center on the mapped camera center hex
-  if (topology.hexRadius && topology.hexRadius > 0 && topology.hexWrap && centerHex) {
+  if (topology.hexWrap && centerHex) {
     const camCenterWorld = { x: camera.x + viewWorldW * 0.5, y: camera.y + viewWorldH * 0.5 };
     const camHex = worldToHex(camCenterWorld.x, camCenterWorld.y, topology);
     if (camHex) {
@@ -238,56 +214,25 @@ export function computeMinimapViewportBoxes(
     }
   }
 
-  const y0Frac = Math.max(0, Math.min(1, camera.x !== undefined ? camera.y / worldH : 0));
+  const y0Frac = Math.max(0, Math.min(1, camera.y / worldH));
   const y1Frac = Math.max(0, Math.min(1, (camera.y + viewWorldH) / worldH));
   const boxY = rect.mapY + y0Frac * rect.mapH;
   const boxH = Math.max(6, (y1Frac - y0Frac) * rect.mapH);
-
-  if (!topology.wrapX) {
-    const x0Frac = Math.max(0, Math.min(1 - fracW, camera.x / worldW));
-    return [
-      {
-        x: rect.mapX + x0Frac * rect.mapW,
-        y: boxY,
-        w: Math.max(6, fracW * rect.mapW),
-        h: boxH,
-      },
-    ];
-  }
-
-  const shiftCols = centerHex ? centerHex.col - Math.floor(topology.width / 2) : 0;
-  let startFrac = ((camera.x - shiftCols * HEX_COL_STEP) % worldW) / worldW;
-  if (startFrac < 0) startFrac += 1;
-  const endFrac = startFrac + fracW;
-
-  if (endFrac <= 1) {
-    return [
-      {
-        x: rect.mapX + startFrac * rect.mapW,
-        y: boxY,
-        w: Math.max(6, fracW * rect.mapW),
-        h: boxH,
-      },
-    ];
-  }
-
-  // Split across the right/left seam
-  const firstW = (1 - startFrac) * rect.mapW;
-  const secondW = (endFrac - 1) * rect.mapW;
-  const boxes: MinimapViewportBox[] = [];
-  if (firstW >= 1) {
-    boxes.push({ x: rect.mapX + startFrac * rect.mapW, y: boxY, w: firstW, h: boxH });
-  }
-  if (secondW >= 1) {
-    boxes.push({ x: rect.mapX, y: boxY, w: secondW, h: boxH });
-  }
-  return boxes;
+  const x0Frac = Math.max(0, Math.min(1 - fracW, camera.x / worldW));
+  return [
+    {
+      x: rect.mapX + x0Frac * rect.mapW,
+      y: boxY,
+      w: Math.max(6, fracW * rect.mapW),
+      h: boxH,
+    },
+  ];
 }
 
 export class MinimapRenderer {
   private readonly sdl: Sdl3Context;
   lastRect: MinimapRect | null = null;
-  /** Optional custom minimap center hex (for wrapping maps: cylindrical `wrapX` or 6-way `hexWrap`). */
+  /** Optional custom minimap center hex (for 6-way `hexWrap` worlds). */
   centerHex: HexCoord | null = null;
 
   constructor(sdl: Sdl3Context) {
@@ -295,8 +240,7 @@ export class MinimapRenderer {
   }
 
   recenterOn(hex: HexCoord, topology: MapTopology): void {
-    const canWrap = topology.wrapX || Boolean(topology.hexRadius && topology.hexRadius > 0 && topology.hexWrap);
-    if (!canWrap) {
+    if (!topology.hexWrap) {
       this.centerHex = null;
       return;
     }

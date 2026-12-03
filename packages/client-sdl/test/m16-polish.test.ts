@@ -25,10 +25,7 @@ describe("Milestone 16 — Final UI Rework, Settler 19-Tile Preview, Map Markers
       minPlayers: 2,
       config: {
         seed: 160,
-        width: 24,
-        height: 16,
-        wrapX: true,
-        wrapY: false,
+        hexRadius: 12,
         turnMode: "wego",
         maxTurns: 30,
       },
@@ -133,10 +130,7 @@ describe("Milestone 16 — Final UI Rework, Settler 19-Tile Preview, Map Markers
       minPlayers: 2,
       config: {
         seed: 161,
-        width: 20,
-        height: 14,
-        wrapX: true,
-        wrapY: false,
+        hexRadius: 10,
         turnMode: "wego",
         maxTurns: 30,
       },

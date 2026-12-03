@@ -12,13 +12,10 @@ import {
 
 describe("Milestone 4 Terrain Extras & Worker/Engineer Transformations", () => {
   test("Railroad/Maglev movement & shields, Farmland + Supermarket, Pollution/Fallout penalty & cleanup, and Engineer 2x transforms", () => {
-    const state = createGameState(
-      { seed: 404, width: 10, height: 8, wrapX: true, wrapY: false, turnMode: "wego", maxTurns: 100 },
-      [
-        { id: 1, name: "P1", isBot: false },
-        { id: 2, name: "P2", isBot: false },
-      ],
-    );
+    const state = createGameState({ seed: 404, hexRadius: 6, turnMode: "wego", maxTurns: 100, barbarians: false }, [
+      { id: 1, name: "P1", isBot: false },
+      { id: 2, name: "P2", isBot: false },
+    ]);
     state.units.clear();
     const p1 = state.players.get(1)!;
     p1.knownTechs.add("railroad");

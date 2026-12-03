@@ -22,6 +22,7 @@ import {
   hexToIndex,
   isAirClass,
   isSeaClass,
+  MIN_CITY_DISTANCE,
   RESOURCES,
   TERRAINS,
   type TechId,
@@ -483,7 +484,7 @@ export class HeuristicAgent implements PlayerAgent {
   private canFoundHere(view: PlayerView, coord: HexCoord, existingCities: readonly HexCoord[]): boolean {
     const tile = view.tiles[hexToIndex(coord, view.topology)];
     if (!tile?.terrain || !TERRAINS[tile.terrain].canFoundCity) return false;
-    return existingCities.every((c) => hexDistance(coord, c, view.topology) >= 3);
+    return existingCities.every((c) => hexDistance(coord, c, view.topology) >= MIN_CITY_DISTANCE);
   }
 
   private scoreCitySite(view: PlayerView, coord: HexCoord): number {

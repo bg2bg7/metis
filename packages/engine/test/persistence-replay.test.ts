@@ -23,10 +23,7 @@ import {
 
 const TEST_CONFIG: GameConfig = {
   seed: 777,
-  width: 24,
-  height: 16,
-  wrapX: true,
-  wrapY: false,
+  hexRadius: 12,
   turnMode: "wego",
   maxTurns: 50,
 };

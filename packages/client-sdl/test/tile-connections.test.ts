@@ -3,7 +3,7 @@ import { describe, expect, it } from "bun:test";
 import { resolve } from "node:path";
 import { buildPlayerView, createGameState } from "@metis/engine";
 import { createMemoryTransportPair } from "@metis/protocol";
-import { hexToIndex } from "@metis/shared";
+import { hexNeighbors, hexToIndex } from "@metis/shared";
 import { HexemplioAtlas } from "../src/atlas";
 import { ClientController } from "../src/client-state";
 import { Camera } from "../src/hex-projection";
@@ -20,13 +20,10 @@ function cstr(s: string): Uint8Array {
 
 describe("Hexemplio 6-Direction River, Road, Railroad & Maglev Connections", () => {
   it("maps odd-q flat-top neighbors (N, NE, SE, S, SW, NW) to exact Hexemplio iso-hex directions (nw, n, e, se, s, w)", () => {
-    const state = createGameState(
-      { seed: 7, width: 12, height: 10, wrapX: true, wrapY: false, turnMode: "wego", maxTurns: 20 },
-      [
-        { id: 1, name: "P1", isBot: false },
-        { id: 2, name: "P2", isBot: true },
-      ],
-    );
+    const state = createGameState({ seed: 7, hexRadius: 6, turnMode: "wego", maxTurns: 20 }, [
+      { id: 1, name: "P1", isBot: false },
+      { id: 2, name: "P2", isBot: true },
+    ]);
     // Reveal entire map for player 1
     state.players.get(1)!.vision.levels.fill(2);
 
@@ -50,9 +47,13 @@ describe("Hexemplio 6-Direction River, Road, Railroad & Maglev Connections", () 
     state.tiles[hexToIndex({ col: 6, row: 5 }, state.topology)]!.extras.add("railroad"); // SW -> s
     state.tiles[hexToIndex({ col: 6, row: 4 }, state.topology)]!.extras.add("maglev"); // NW -> w
 
-    // X-wrap seam test: col=0, row=4 (even) -> NW=(11,3), SW=(11,4)
-    state.tiles[hexToIndex({ col: 0, row: 4 }, state.topology)]!.extras.add("river");
-    state.tiles[hexToIndex({ col: 11, row: 3 }, state.topology)]!.terrain = "lake"; // NW -> w
+    // 6-way Eisenstein hex-wrap seam test: northern rim tile wraps NW across the hex boundary
+    const R = state.topology.hexRadius;
+    const northRim = { col: R, row: 0 };
+    const rimNeighbors = hexNeighbors(northRim, state.topology);
+    const nwNeighbor = rimNeighbors[5]!; // index 5 = NW (clockwise from N)
+    state.tiles[hexToIndex(northRim, state.topology)]!.extras.add("river");
+    state.tiles[hexToIndex(nwNeighbor, state.topology)]!.terrain = "lake"; // NW -> w
 
     const view = buildPlayerView(state, 1);
 
@@ -68,7 +69,7 @@ describe("Hexemplio 6-Direction River, Road, Railroad & Maglev Connections", () 
 
     const wrapMask = computeHexConnectionMask(
       view,
-      view.tiles[hexToIndex({ col: 0, row: 4 }, state.topology)]!,
+      view.tiles[hexToIndex(northRim, state.topology)]!,
       (nt) => nt.terrain === "lake",
     );
     expect(wrapMask).toEqual({ nw: 0, n: 0, e: 0, se: 0, s: 0, w: 1 });
@@ -113,10 +114,7 @@ describe("Hexemplio 6-Direction River, Road, Railroad & Maglev Connections", () 
       const state = createGameState(
         {
           seed: 42,
-          width: 24,
-          height: 16,
-          wrapX: true,
-          wrapY: false,
+          hexRadius: 12,
           turnMode: "wego",
           maxTurns: 20,
           mapGen: { script: "lakes" },

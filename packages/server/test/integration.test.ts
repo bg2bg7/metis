@@ -18,15 +18,13 @@ describe("server & bot WeGo integration", () => {
       seed: 2026,
       turns: 30,
       botCount: 2,
-      width: 22,
-      height: 16,
+      hexRadius: 10,
     });
     const stateB = await runHeadlessSimulation({
       seed: 2026,
       turns: 30,
       botCount: 2,
-      width: 22,
-      height: 16,
+      hexRadius: 10,
     });
 
     expect(stateA.gameOver).toBe(true);
@@ -40,10 +38,7 @@ describe("server & bot WeGo integration", () => {
       minPlayers: 2,
       config: {
         seed: 99,
-        width: 18,
-        height: 12,
-        wrapX: true,
-        wrapY: false,
+        hexRadius: 9,
         turnMode: "wego",
         maxTurns: 20,
       },
@@ -108,10 +103,7 @@ describe("server & bot WeGo integration", () => {
       minPlayers: 2,
       config: {
         seed: 55,
-        width: 18,
-        height: 12,
-        wrapX: true,
-        wrapY: false,
+        hexRadius: 9,
         turnMode: "wego",
         maxTurns: 6,
       },
@@ -159,10 +151,7 @@ describe("server & bot WeGo integration", () => {
       minPlayers: 2,
       config: {
         seed: 77,
-        width: 20,
-        height: 14,
-        wrapX: true,
-        wrapY: false,
+        hexRadius: 10,
         turnMode: "wego",
         maxTurns: 10,
       },

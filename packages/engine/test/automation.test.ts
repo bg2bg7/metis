@@ -14,10 +14,7 @@ import {
 
 const BASE_CONFIG: GameConfig = {
   seed: 101,
-  width: 20,
-  height: 14,
-  wrapX: true,
-  wrapY: false,
+  hexRadius: 10,
   turnMode: "wego",
   maxTurns: 100,
   barbarians: false,

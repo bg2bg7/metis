@@ -133,13 +133,10 @@ describe("Protocol v3 message parsing", () => {
 
 describe("AgentClient resilience & delta support", () => {
   test("recovers from sync/async decideTurn errors by submitting empty orders and applies state_delta", async () => {
-    const state = createGameState(
-      { seed: 11, width: 16, height: 12, wrapX: true, wrapY: false, turnMode: "wego", maxTurns: 20 },
-      [
-        { id: 1, name: "Bot", isBot: true },
-        { id: 2, name: "Other", isBot: true },
-      ],
-    );
+    const state = createGameState({ seed: 11, hexRadius: 8, turnMode: "wego", maxTurns: 20 }, [
+      { id: 1, name: "Bot", isBot: true },
+      { id: 2, name: "Other", isBot: true },
+    ]);
     const v1 = buildPlayerView(state, 1);
     resolveTurn(state, new Map());
     const v2 = buildPlayerView(state, 1);

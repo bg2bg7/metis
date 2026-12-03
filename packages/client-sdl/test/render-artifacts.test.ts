@@ -103,7 +103,7 @@ describe("SDL3 Hexemplio rendering artifact regression", () => {
 
     const room = new GameRoom({
       minPlayers: 1,
-      config: { seed: 42, width: 16, height: 12, wrapX: true, wrapY: false, turnMode: "wego", maxTurns: 20 },
+      config: { seed: 42, hexRadius: 8, turnMode: "wego", maxTurns: 20 },
     });
     const pair = createMemoryTransportPair("p1");
     room.attachConnection(pair.server);
@@ -162,7 +162,7 @@ describe("SDL3 Hexemplio rendering artifact regression", () => {
 
     const room = new GameRoom({
       minPlayers: 1,
-      config: { seed: 42, width: 16, height: 12, wrapX: true, wrapY: false, turnMode: "wego", maxTurns: 20 },
+      config: { seed: 42, hexRadius: 8, turnMode: "wego", maxTurns: 20 },
     });
     const pair = createMemoryTransportPair("p1");
     room.attachConnection(pair.server);
@@ -199,7 +199,7 @@ describe("SDL3 Hexemplio rendering artifact regression", () => {
 
     const room = new GameRoom({
       minPlayers: 1,
-      config: { seed: 42, width: 16, height: 12, wrapX: true, wrapY: false, turnMode: "wego", maxTurns: 20 },
+      config: { seed: 42, hexRadius: 8, turnMode: "wego", maxTurns: 20 },
     });
     const pair = createMemoryTransportPair("p1");
     room.attachConnection(pair.server);

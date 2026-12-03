@@ -15,10 +15,7 @@ describe("PlayerViewDelta", () => {
     const state = createGameState(
       {
         seed: 101,
-        width: 24,
-        height: 16,
-        wrapX: true,
-        wrapY: false,
+        hexRadius: 12,
         turnMode: "wego",
         maxTurns: 50,
       },
@@ -75,10 +72,7 @@ describe("PlayerViewDelta", () => {
     const state = createGameState(
       {
         seed: 7,
-        width: 16,
-        height: 12,
-        wrapX: true,
-        wrapY: false,
+        hexRadius: 8,
         turnMode: "wego",
         maxTurns: 50,
       },

@@ -40,7 +40,7 @@ function makeMinimalView(
   }
   return {
     turn: 2,
-    topology: { width, height, wrapX: false, wrapY: false },
+    topology: { width, height, hexRadius: Math.max(1, Math.floor((Math.min(width, height) - 1) / 2)), hexWrap: false },
     tiles,
     cities: [],
     units,
@@ -181,10 +181,7 @@ describe("Trailing movement icons", () => {
       minPlayers: 2,
       config: {
         seed: 42,
-        width: 24,
-        height: 16,
-        wrapX: true,
-        wrapY: false,
+        hexRadius: 12,
         turnMode: "wego",
         maxTurns: 30,
       },
@@ -244,9 +241,7 @@ describe("Trailing movement icons", () => {
   test("TournamentController exposes previous-turn movement trails in AI spectator mode", async () => {
     const tournament = await TournamentController.create({
       seed: 77,
-      width: 24,
-      height: 16,
-      wrapX: true,
+      hexRadius: 12,
       mapGen: DEFAULT_MAPGEN_PARAMS,
       maxTurns: 20,
       barbarians: false,

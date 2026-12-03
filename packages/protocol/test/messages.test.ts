@@ -76,10 +76,7 @@ describe("Protocol message & TurnOrders validation + fuzzing", () => {
   it("validates all ServerMessage variants and rejects malformed payloads", () => {
     const config: GameConfig = {
       seed: 19,
-      width: 20,
-      height: 14,
-      wrapX: true,
-      wrapY: false,
+      hexRadius: 10,
       turnMode: "wego",
       maxTurns: 30,
     };
@@ -218,14 +215,11 @@ describe("Protocol message & TurnOrders validation + fuzzing", () => {
   });
 
   it("blocks cross-player treaty drain and NaN gold exploits in actions.ts and diplomacy.ts", () => {
-    const state = createGameState(
-      { seed: 7, width: 24, height: 16, wrapX: true, wrapY: false, turnMode: "wego", maxTurns: 30 },
-      [
-        { id: 1, name: "P1", isBot: false },
-        { id: 2, name: "P2", isBot: false },
-        { id: 3, name: "Victim", isBot: false },
-      ],
-    );
+    const state = createGameState({ seed: 7, hexRadius: 12, turnMode: "wego", maxTurns: 30 }, [
+      { id: 1, name: "P1", isBot: false },
+      { id: 2, name: "P2", isBot: false },
+      { id: 3, name: "Victim", isBot: false },
+    ]);
     state.players.get(1)!.gold = 100;
     state.players.get(2)!.gold = 100;
     state.players.get(3)!.gold = 500;
@@ -284,13 +278,10 @@ describe("Protocol message & TurnOrders validation + fuzzing", () => {
     }
 
     // Mutate a real save snapshot with corrupted fields and ensure controlled rejection
-    const state = createGameState(
-      { seed: 11, width: 20, height: 14, wrapX: true, wrapY: false, turnMode: "wego", maxTurns: 20 },
-      [
-        { id: 1, name: "A", isBot: false },
-        { id: 2, name: "B", isBot: true },
-      ],
-    );
+    const state = createGameState({ seed: 11, hexRadius: 10, turnMode: "wego", maxTurns: 20 }, [
+      { id: 1, name: "A", isBot: false },
+      { id: 2, name: "B", isBot: true },
+    ]);
     const snap = serializeGameState(state);
     expect(() => deserializeGameState({ ...snap, stateHash: "00000000" })).toThrow();
     expect(() => deserializeGameState({ ...snap, version: 999 })).toThrow();
@@ -300,10 +291,7 @@ describe("Protocol message & TurnOrders validation + fuzzing", () => {
   it("maintains WeGo player-order permutation invariance across all 6 orderings of 3 players", () => {
     const config: GameConfig = {
       seed: 123,
-      width: 24,
-      height: 16,
-      wrapX: true,
-      wrapY: false,
+      hexRadius: 12,
       turnMode: "wego",
       maxTurns: 30,
     };

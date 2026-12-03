@@ -43,8 +43,8 @@ import {
   type UnitState,
 } from "./state";
 
-export const SAVE_FORMAT_VERSION = 4;
-export const MIN_SUPPORTED_SAVE_VERSION = 2;
+export const SAVE_FORMAT_VERSION = 5;
+export const MIN_SUPPORTED_SAVE_VERSION = 5;
 
 const VALID_VICTORY_TYPES = new Set<string>(["conquest", "allied", "space_race", "culture", "score"]);
 const VALID_GOVERNOR_FOCUSES = new Set<string>(CITY_GOVERNOR_FOCUSES);
@@ -344,25 +344,9 @@ export function serializeGameState(state: GameState, savedAt = new Date().toISOS
   };
 }
 
-function migrateSaveV2ToV3(snap: Record<string, unknown>): Record<string, unknown> {
-  return {
-    ...snap,
-    version: 3,
-    rulesetHash: typeof snap.rulesetHash === "string" ? snap.rulesetHash : RULESET_HASH,
-  };
-}
-
-function migrateSaveV3ToV4(snap: Record<string, unknown>): Record<string, unknown> {
-  return {
-    ...snap,
-    version: 4,
-    nextGptDealId: typeof snap.nextGptDealId === "number" ? snap.nextGptDealId : 1,
-    goldPerTurnDeals: Array.isArray(snap.goldPerTurnDeals) ? snap.goldPerTurnDeals : [],
-  };
-}
-
 /**
- * Runs sequential version migrations (`vN -> vN+1`) up to `SAVE_FORMAT_VERSION`.
+ * Validates save version (`MIN_SUPPORTED_SAVE_VERSION..SAVE_FORMAT_VERSION`) and runs
+ * sequential version migrations (`vN -> vN+1`) up to `SAVE_FORMAT_VERSION`.
  * Throws on unsupported or future save versions.
  */
 export function migrateSave(raw: unknown): GameSaveSnapshot {
@@ -385,20 +369,7 @@ export function migrateSave(raw: unknown): GameSaveSnapshot {
     );
   }
 
-  let current: Record<string, unknown> = obj;
-  let version = initialVersion;
-  while (version < SAVE_FORMAT_VERSION) {
-    if (version === 2) {
-      current = migrateSaveV2ToV3(current);
-      version = 3;
-    } else if (version === 3) {
-      current = migrateSaveV3ToV4(current);
-      version = 4;
-    } else {
-      throw new Error(`No save migrator registered for version ${version}`);
-    }
-  }
-  return current as unknown as GameSaveSnapshot;
+  return obj as unknown as GameSaveSnapshot;
 }
 
 function assertProductionTargetValid(target: unknown, label: string): void {
@@ -547,6 +518,17 @@ export function deserializeGameState(raw: unknown): GameState {
     throw new Error("Malformed save snapshot: missing required state fields");
   }
 
+  const expectedSide = 2 * snap.topology.hexRadius + 1;
+  if (
+    typeof snap.topology.hexRadius !== "number" ||
+    !Number.isInteger(snap.topology.hexRadius) ||
+    snap.topology.hexRadius < 1 ||
+    typeof snap.topology.hexWrap !== "boolean" ||
+    snap.topology.width !== expectedSide ||
+    snap.topology.height !== expectedSide
+  ) {
+    throw new Error("Malformed save snapshot: invalid hex topology");
+  }
   const expectedTileCount = snap.topology.width * snap.topology.height;
   if (snap.tiles.length !== expectedTileCount) {
     throw new Error(`Malformed save snapshot: expected ${expectedTileCount} tiles, got ${snap.tiles.length}`);

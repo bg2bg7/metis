@@ -15,10 +15,7 @@ describe("Milestone 13 — Expanded Map Scripts (Continents, Archipelago, Fracta
     for (const script of ["continents", "archipelago", "fractal"] as const) {
       const cfg = {
         seed: 707,
-        width: 48,
-        height: 32,
-        wrapX: true,
-        wrapY: false,
+        hexRadius: 21,
         turnMode: "wego" as const,
         maxTurns: 200,
         mapGen: { script },
@@ -33,10 +30,7 @@ describe("Milestone 13 — Expanded Map Scripts (Continents, Archipelago, Fracta
     const state = createGameState(
       {
         seed: 100,
-        width: 48,
-        height: 32,
-        wrapX: true,
-        wrapY: false,
+        hexRadius: 21,
         turnMode: "wego",
         maxTurns: 200,
         mapGen: { script: "continents", seaLevel: "normal", startBalance: "balanced" },
@@ -64,10 +58,7 @@ describe("Milestone 13 — Expanded Map Scripts (Continents, Archipelago, Fracta
     const state = createGameState(
       {
         seed: 101,
-        width: 48,
-        height: 32,
-        wrapX: true,
-        wrapY: false,
+        hexRadius: 21,
         turnMode: "wego",
         maxTurns: 200,
         mapGen: { script: "archipelago", seaLevel: "normal", startBalance: "balanced" },
@@ -86,10 +77,7 @@ describe("Milestone 13 — Expanded Map Scripts (Continents, Archipelago, Fracta
     const state = createGameState(
       {
         seed: 102,
-        width: 48,
-        height: 32,
-        wrapX: true,
-        wrapY: false,
+        hexRadius: 21,
         turnMode: "wego",
         maxTurns: 200,
         mapGen: { script: "fractal", seaLevel: "normal", startBalance: "balanced" },

@@ -8,10 +8,7 @@ describe("WeGo turn state machine", () => {
   ];
 
   it("advances turns simultaneously when resolveTurn is called with orders from all players", () => {
-    const state = createGameState(
-      { seed: 1, width: 14, height: 10, wrapX: true, wrapY: false, turnMode: "wego", maxTurns: 20 },
-      players,
-    );
+    const state = createGameState({ seed: 1, hexRadius: 7, turnMode: "wego", maxTurns: 20 }, players);
     expect(state.turn).toBe(1);
     expect(state.config.turnMode).toBe("wego");
 

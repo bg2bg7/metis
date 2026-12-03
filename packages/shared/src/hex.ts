@@ -1,6 +1,7 @@
 /**
- * Flat-top hex grid topology using odd-q offset storage (col, row) with axial/cube math
- * and horizontal cylindrical X-wrap.
+ * Flat-top hex grid topology using odd-q offset storage (col, row) inside a regular
+ * radius-R hexagonal world (`(2R + 1) x (2R + 1)` backing grid), with centered axial,
+ * hex-polar, and 6-way Eisenstein hex-torus math.
  *
  * Odd-q flat-top hexes give direct North/South movement (N, NE, SE, S, SW, NW)
  * and map 1-to-1 onto Freeciv's Hexemplio flat-top iso-hex sprites (126x64,
@@ -17,15 +18,56 @@ export interface AxialCoord {
   readonly r: number;
 }
 
+export interface HexPlaneCoord {
+  /** Isotropic Euclidean X normalized by hexRadius (roughly [-1, 1]). */
+  readonly x: number;
+  /** Isotropic Euclidean Y normalized by hexRadius (roughly [-1, 1]). */
+  readonly y: number;
+}
+
+export interface HexPolarCoord {
+  /** Continuous Euclidean distance from world center in hex-step units (neighbor distance = 1). */
+  readonly radius: number;
+  /** Normalized hex-ring radial distance in [0, 1] (0 at center, 1 at outer hex ring R). */
+  readonly normRadius: number;
+  /** Continuous angle in [-PI, PI] radians (0 = East, PI/2 = South). */
+  readonly angle: number;
+  /** Discrete hex-ring distance from world center in [0..hexRadius]. */
+  readonly hexDist: number;
+}
+
+export interface EisensteinUV {
+  /** Lattice coordinate along V0 = (2R+1, -R), periodic mod 1 across all 6 wrap edges. */
+  readonly u: number;
+  /** Lattice coordinate along V1 = (R, R+1), periodic mod 1 across all 6 wrap edges. */
+  readonly v: number;
+  /** Third symmetric lattice coordinate w = -(u + v), periodic mod 1. */
+  readonly w: number;
+}
+
 export interface MapTopology {
+  /** Backing grid side length, always `2 * hexRadius + 1`. */
   readonly width: number;
+  /** Backing grid side length, always `2 * hexRadius + 1`. */
   readonly height: number;
-  readonly wrapX: boolean;
-  readonly wrapY: boolean;
-  /** If > 0, playable world is a regular hexagon of radius R centered at (R, R) inside a (2R+1)x(2R+1) grid. */
-  readonly hexRadius?: number;
-  /** If true (with hexRadius > 0), all 6 edges wrap seamlessly into a 6-way Eisenstein hex-torus. */
-  readonly hexWrap?: boolean;
+  /** Playable world is a regular hexagon of radius R centered at odd-q (R, R). */
+  readonly hexRadius: number;
+  /** True = 6-way Eisenstein hex-torus (`hex_wrap`); false = bounded polar ice wall (`hex_ice_wall`). */
+  readonly hexWrap: boolean;
+}
+
+const SQRT3_HALF = Math.sqrt(3) / 2;
+
+/** Creates a canonical hex-world MapTopology of radius R (`(2R + 1) x (2R + 1)` backing grid). */
+export function createHexTopology(hexRadius: number, hexWrap = true): MapTopology {
+  const r = Math.max(1, Math.floor(hexRadius));
+  const side = 2 * r + 1;
+  return { width: side, height: side, hexRadius: r, hexWrap };
+}
+
+/** Exact number of playable hexes in a radius-R regular hexagonal world (`3R^2 + 3R + 1`). */
+export function hexWorldTileCount(hexRadius: number): number {
+  return 3 * hexRadius * hexRadius + 3 * hexRadius + 1;
 }
 
 /** Axial center of a radius-R hexagonal world stored at offset (R, R). */
@@ -48,11 +90,76 @@ export function getHexWrapShifts(R: number): readonly AxialCoord[] {
   ];
 }
 
-/** Returns true if `c` lies inside the playable world (always true inside [0..width)x[0..height) for rectangular maps). */
+/** Convert odd-q flat-top offset (col, row) to axial (q, r). */
+export function offsetToAxial(c: HexCoord): AxialCoord {
+  const q = c.col;
+  const r = c.row - ((c.col - (c.col & 1)) >> 1);
+  return { q, r };
+}
+
+/** Convert axial (q, r) to odd-q flat-top offset (col, row). */
+export function axialToOffset(a: AxialCoord): HexCoord {
+  const col = a.q;
+  const row = a.r + ((a.q - (a.q & 1)) >> 1);
+  return { col, row };
+}
+
+/** Convert odd-q offset (col, row) to centered axial (q, r) where (0, 0) is the world center (R, R). */
+export function offsetToCenteredAxial(c: HexCoord, hexRadius: number): AxialCoord {
+  const ax = offsetToAxial(c);
+  const center = hexWorldCenterAxial(hexRadius);
+  return { q: ax.q - center.q, r: ax.r - center.r };
+}
+
+/** Convert centered axial (q, r) back to odd-q offset (col, row). */
+export function centeredAxialToOffset(a: AxialCoord, hexRadius: number): HexCoord {
+  const center = hexWorldCenterAxial(hexRadius);
+  return axialToOffset({ q: a.q + center.q, r: a.r + center.r });
+}
+
+/** Convert odd-q offset (col, row) to isotropic Euclidean plane (x, y) normalized by hexRadius. */
+export function hexToPlane(c: HexCoord, topology: MapTopology): HexPlaneCoord {
+  const R = Math.max(1, topology.hexRadius);
+  const ca = offsetToCenteredAxial(c, topology.hexRadius);
+  const hx = SQRT3_HALF * ca.q;
+  const hy = ca.r + 0.5 * ca.q;
+  return { x: hx / R, y: hy / R };
+}
+
+/** Convert odd-q offset (col, row) to continuous + discrete hex-polar coordinates relative to world center. */
+export function hexToPolar(c: HexCoord, topology: MapTopology): HexPolarCoord {
+  const R = Math.max(1, topology.hexRadius);
+  const ca = offsetToCenteredAxial(c, topology.hexRadius);
+  const hx = SQRT3_HALF * ca.q;
+  const hy = ca.r + 0.5 * ca.q;
+  const hexDist = (Math.abs(ca.q) + Math.abs(ca.r) + Math.abs(-ca.q - ca.r)) / 2;
+  return {
+    radius: Math.hypot(hx, hy),
+    normRadius: Math.min(1, hexDist / R),
+    angle: Math.atan2(hy, hx),
+    hexDist,
+  };
+}
+
+/**
+ * Convert odd-q offset (col, row) to exact Eisenstein lattice coordinates `(u, v, w)`
+ * in the basis `{V0 = (2R+1, -R), V1 = (R, R+1)}`.
+ * Any Eisenstein wrap shift adds an exact integer vector to `(u, v, w)`, so any
+ * mod-1 periodic function of `(u, v, w)` is C-infinity seamless across all 6 wrap edges.
+ */
+export function hexToEisensteinUV(c: HexCoord, hexRadius: number): EisensteinUV {
+  const R = Math.max(1, hexRadius);
+  const ca = offsetToCenteredAxial(c, R);
+  const N = hexWorldTileCount(R);
+  const u = ((R + 1) * ca.q - R * ca.r) / N;
+  const v = (R * ca.q + (2 * R + 1) * ca.r) / N;
+  return { u, v, w: -(u + v) };
+}
+
+/** Returns true if `c` lies inside the playable radius-R hexagonal world. */
 export function isInsideHexWorld(c: HexCoord, topology: MapTopology): boolean {
   if (c.col < 0 || c.col >= topology.width || c.row < 0 || c.row >= topology.height) return false;
   const R = topology.hexRadius;
-  if (!R || R <= 0) return true;
   const center = hexWorldCenterAxial(R);
   return axialDistanceRaw(offsetToAxial(c), center) <= R;
 }
@@ -77,69 +184,38 @@ export function indexToHex(idx: number, topology: MapTopology): HexCoord {
 
 export function wrapCoord(c: HexCoord, topology: MapTopology): HexCoord | null {
   const R = topology.hexRadius;
-  if (R && R > 0) {
-    const center = hexWorldCenterAxial(R);
-    let ax = offsetToAxial(c);
-    let dist = axialDistanceRaw(ax, center);
-    if (dist <= R) {
-      const off = axialToOffset(ax);
-      if (off.col >= 0 && off.col < topology.width && off.row >= 0 && off.row < topology.height) {
-        return off;
-      }
-      return null;
-    }
-    if (!topology.hexWrap) return null;
-
-    // Iteratively reduce into the fundamental radius-R hexagon via the 6 Eisenstein mirror shifts
-    const shifts = getHexWrapShifts(R);
-    for (let iter = 0; iter < 8 && dist > R; iter++) {
-      let bestAx = ax;
-      let bestDist = dist;
-      for (const s of shifts) {
-        const cand: AxialCoord = { q: ax.q - s.q, r: ax.r - s.r };
-        const d = axialDistanceRaw(cand, center);
-        if (d < bestDist) {
-          bestDist = d;
-          bestAx = cand;
-        }
-      }
-      if (bestDist >= dist) break;
-      ax = bestAx;
-      dist = bestDist;
-    }
-    if (dist > R) return null;
+  const center = hexWorldCenterAxial(R);
+  let ax = offsetToAxial(c);
+  let dist = axialDistanceRaw(ax, center);
+  if (dist <= R) {
     const off = axialToOffset(ax);
-    return off.col >= 0 && off.col < topology.width && off.row >= 0 && off.row < topology.height ? off : null;
-  }
-
-  let { col, row } = c;
-  if (topology.wrapY) {
-    row = ((row % topology.height) + topology.height) % topology.height;
-  } else if (row < 0 || row >= topology.height) {
+    if (off.col >= 0 && off.col < topology.width && off.row >= 0 && off.row < topology.height) {
+      return off;
+    }
     return null;
   }
+  if (!topology.hexWrap) return null;
 
-  if (topology.wrapX) {
-    col = ((col % topology.width) + topology.width) % topology.width;
-  } else if (col < 0 || col >= topology.width) {
-    return null;
+  // Iteratively reduce into the fundamental radius-R hexagon via the 6 Eisenstein mirror shifts
+  const shifts = getHexWrapShifts(R);
+  for (let iter = 0; iter < 8 && dist > R; iter++) {
+    let bestAx = ax;
+    let bestDist = dist;
+    for (const s of shifts) {
+      const cand: AxialCoord = { q: ax.q - s.q, r: ax.r - s.r };
+      const d = axialDistanceRaw(cand, center);
+      if (d < bestDist) {
+        bestDist = d;
+        bestAx = cand;
+      }
+    }
+    if (bestDist >= dist) break;
+    ax = bestAx;
+    dist = bestDist;
   }
-
-  return { col, row };
-}
-
-/** Convert odd-q flat-top offset (col, row) to axial (q, r). */
-export function offsetToAxial(c: HexCoord): AxialCoord {
-  const q = c.col;
-  const r = c.row - ((c.col - (c.col & 1)) >> 1);
-  return { q, r };
-}
-
-/** Convert axial (q, r) to odd-q flat-top offset (col, row). */
-export function axialToOffset(a: AxialCoord): HexCoord {
-  const col = a.q;
-  const row = a.r + ((a.q - (a.q & 1)) >> 1);
-  return { col, row };
+  if (dist > R) return null;
+  const off = axialToOffset(ax);
+  return off.col >= 0 && off.col < topology.width && off.row >= 0 && off.row < topology.height ? off : null;
 }
 
 function axialDistanceRaw(a: AxialCoord, b: AxialCoord): number {
@@ -153,32 +229,11 @@ function axialDistanceRaw(a: AxialCoord, b: AxialCoord): number {
 export function hexDistance(a: HexCoord, b: HexCoord, topology: MapTopology): number {
   const aAx = offsetToAxial(a);
   const bAx = offsetToAxial(b);
-
-  const R = topology.hexRadius;
-  if (R && R > 0) {
-    let best = axialDistanceRaw(aAx, bAx);
-    if (!topology.hexWrap) return best;
-    for (const s of getHexWrapShifts(R)) {
-      const d = axialDistanceRaw(aAx, { q: bAx.q + s.q, r: bAx.r + s.r });
-      if (d < best) best = d;
-    }
-    return best;
-  }
-
-  if (!topology.wrapX && !topology.wrapY) {
-    return axialDistanceRaw(aAx, bAx);
-  }
-
-  let best = Number.POSITIVE_INFINITY;
-  const xShifts = topology.wrapX ? [-topology.width, 0, topology.width] : [0];
-  const yShifts = topology.wrapY ? [-topology.height, 0, topology.height] : [0];
-
-  for (const dx of xShifts) {
-    for (const dy of yShifts) {
-      const shifted: HexCoord = { col: b.col + dx, row: b.row + dy };
-      const d = axialDistanceRaw(aAx, offsetToAxial(shifted));
-      if (d < best) best = d;
-    }
+  let best = axialDistanceRaw(aAx, bAx);
+  if (!topology.hexWrap) return best;
+  for (const s of getHexWrapShifts(topology.hexRadius)) {
+    const d = axialDistanceRaw(aAx, { q: bAx.q + s.q, r: bAx.r + s.r });
+    if (d < best) best = d;
   }
   return best;
 }
@@ -225,7 +280,7 @@ export function hexSpiral(center: HexCoord, radius: number, topology: MapTopolog
   const start = wrapCoord(center, topology);
   if (!start) return [];
   if (radius <= 0) return [start];
-  if (radius === 1 && topology.width >= 4 && topology.height >= 4) {
+  if (radius === 1 && topology.hexRadius >= 2) {
     return [start, ...hexNeighbors(start, topology)];
   }
 

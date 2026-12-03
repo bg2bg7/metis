@@ -6,10 +6,7 @@ function setup() {
   const state = createGameState(
     {
       seed: 1,
-      width: 16,
-      height: 12,
-      wrapX: true,
-      wrapY: false,
+      hexRadius: 8,
       turnMode: "wego",
       maxTurns: 50,
       barbarians: false,

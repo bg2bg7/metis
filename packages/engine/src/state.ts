@@ -14,7 +14,7 @@ import type {
   UnitTypeId,
   VictoryType,
 } from "@metis/shared";
-import { resolveMapGenParams, type SeededRng } from "@metis/shared";
+import { createHexTopology, resolveMapGenParams, type SeededRng } from "@metis/shared";
 import type { DemographicsRow, TurnHistoryRecord, TurnHistoryView } from "./analytics";
 
 export interface SpaceshipState {
@@ -359,10 +359,8 @@ export interface PlayerState {
 
 export interface GameConfig {
   readonly seed: number;
-  readonly width: number;
-  readonly height: number;
-  readonly wrapX: boolean;
-  readonly wrapY: boolean;
+  /** Playable hexagonal world radius R (backing grid is (2R+1)x(2R+1), 3R^2+3R+1 playable hexes). */
+  readonly hexRadius: number;
   readonly turnMode: TurnMode;
   readonly maxTurns: number;
   /** Optional Milestone 5 toggles (all default to true for full civ2civ3 rules). */
@@ -373,7 +371,7 @@ export interface GameConfig {
   readonly victoryScore?: boolean;
   readonly barbarians?: boolean;
   readonly globalWarming?: boolean;
-  /** Optional Milestone 9 map generation parameters (defaults to Pangaea + normal/balanced presets). */
+  /** Optional Milestone 9 map generation parameters (defaults to Pangaea + hex_wrap + normal/balanced presets). */
   readonly mapGen?: Partial<MapGenParams>;
 }
 
@@ -921,23 +919,7 @@ export type GameEvent =
 
 export function resolveTopologyFromConfig(config: GameConfig): MapTopology {
   const mg = resolveMapGenParams(config.mapGen);
-  if (mg.worldShape === "hex_wrap" || mg.worldShape === "hex_ice_wall") {
-    const hexRadius = Math.max(4, Math.floor((Math.min(config.width, config.height) - 1) / 2));
-    return {
-      width: config.width,
-      height: config.height,
-      wrapX: false,
-      wrapY: false,
-      hexRadius,
-      hexWrap: mg.worldShape === "hex_wrap",
-    };
-  }
-  return {
-    width: config.width,
-    height: config.height,
-    wrapX: mg.worldShape === "flat" ? false : config.wrapX,
-    wrapY: config.wrapY,
-  };
+  return createHexTopology(config.hexRadius, mg.worldShape === "hex_wrap");
 }
 
 /**
@@ -972,8 +954,8 @@ export function hashGameState(state: GameState): string {
     state.config.barbarians === false ? 0 : 1,
     state.config.globalWarming === false ? 0 : 1,
   ].join(",");
-  const shapeTag = mg.worldShape !== "cylindrical" ? `/${mg.worldShape}` : "";
-  const hexTag = state.topology.hexRadius ? `|HEX:${state.topology.hexRadius}:${state.topology.hexWrap ? 1 : 0}` : "";
+  const shapeTag = `/${mg.worldShape}`;
+  const hexTag = `|HEX:${state.topology.hexRadius}:${state.topology.hexWrap ? 1 : 0}`;
   const gptIdTag = state.nextGptDealId !== 1 ? `/${state.nextGptDealId}` : "";
   mix(
     `T:${state.turn}|R:${state.rng.getState()}|N:${state.nextUnitId}/${state.nextCityId}/${state.nextTreatyId}${gptIdTag}|PO:${state.playerOrder.join(",")}|CFG:${cfgFlags}|MG:${mg.script}${shapeTag}/${mg.worldAge}/${mg.temperature}/${mg.rainfall}/${mg.seaLevel}/${mg.resources}/${mg.startBalance}${hexTag}|GO:${state.gameOver}|W:${state.winnerId}|WS:${state.winnerIds.join(",")}|VT:${state.victoryType ?? ""}|GW:${state.globalWarmingCounter}/${state.globalWarmingEvents}|NW:${state.nuclearWinterCounter}/${state.nuclearWinterEvents}`,

@@ -72,13 +72,12 @@ describe("Milestone 9 — Main Menu, New Game Setup & Options Return-to-Menu", (
       expect(lobby.seedText).toBe("");
       expect(action.seed).toBeGreaterThanOrEqual(1);
       expect(action.seed).toBeLessThanOrEqual(999999);
-      expect(action.width).toBe(MAP_SIZE_PRESETS.large.width);
-      expect(action.height).toBe(MAP_SIZE_PRESETS.large.height);
+      expect(action.hexRadius).toBe(MAP_SIZE_PRESETS.large.hexRadius);
       expect(action.barbarians).toBe(false);
       expect(action.maxTurns).toBe(400);
       expect(action.mapGen).toEqual({
         script: "lakes",
-        worldShape: "cylindrical",
+        worldShape: "hex_wrap",
         worldAge: "young",
         temperature: "cold",
         rainfall: "wet",

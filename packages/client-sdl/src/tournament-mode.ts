@@ -58,9 +58,7 @@ export interface TournamentSlotConfig {
 
 export interface TournamentConfig {
   readonly seed: number;
-  readonly width: number;
-  readonly height: number;
-  readonly wrapX: boolean;
+  readonly hexRadius: number;
   readonly mapGen: MapGenParams;
   readonly maxTurns: number;
   readonly barbarians: boolean;
@@ -330,10 +328,7 @@ export class TournamentController {
     const slotCount = Math.max(2, Math.min(8, config.slots.length));
     const gameConfig: GameConfig = {
       seed: config.seed,
-      width: config.width,
-      height: config.height,
-      wrapX: config.wrapX,
-      wrapY: false,
+      hexRadius: config.hexRadius,
       turnMode: "wego",
       maxTurns: config.maxTurns,
       barbarians: config.barbarians,

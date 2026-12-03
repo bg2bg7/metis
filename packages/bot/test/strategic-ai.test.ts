@@ -60,10 +60,7 @@ describe("Milestone 10 — Competent Ruleset-Driven StrategicAgent", () => {
     const state = createGameState(
       {
         seed: 55,
-        width: 24,
-        height: 18,
-        wrapX: true,
-        wrapY: false,
+        hexRadius: 12,
         turnMode: "wego",
         maxTurns: 40,
         barbarians: false,
@@ -106,10 +103,7 @@ describe("Milestone 10 — Competent Ruleset-Driven StrategicAgent", () => {
     const state = createGameState(
       {
         seed: 66,
-        width: 24,
-        height: 18,
-        wrapX: true,
-        wrapY: false,
+        hexRadius: 12,
         turnMode: "wego",
         maxTurns: 40,
         barbarians: false,
@@ -193,10 +187,7 @@ describe("Milestone 10 — Competent Ruleset-Driven StrategicAgent", () => {
     const state = createGameState(
       {
         seed: 71,
-        width: 24,
-        height: 18,
-        wrapX: true,
-        wrapY: false,
+        hexRadius: 12,
         turnMode: "wego",
         maxTurns: 40,
         barbarians: false,
@@ -287,10 +278,7 @@ describe("Milestone 10 — Competent Ruleset-Driven StrategicAgent", () => {
     const state = createGameState(
       {
         seed: 72,
-        width: 24,
-        height: 18,
-        wrapX: true,
-        wrapY: false,
+        hexRadius: 12,
         turnMode: "wego",
         maxTurns: 40,
         barbarians: false,
@@ -356,10 +344,7 @@ describe("Milestone 10 — Competent Ruleset-Driven StrategicAgent", () => {
     const state = createGameState(
       {
         seed: 73,
-        width: 24,
-        height: 18,
-        wrapX: true,
-        wrapY: false,
+        hexRadius: 12,
         turnMode: "wego",
         maxTurns: 40,
         barbarians: false,

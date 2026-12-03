@@ -57,10 +57,7 @@ async function createHeadlessSession() {
     minPlayers: 2,
     config: {
       seed: 1701,
-      width: 24,
-      height: 16,
-      wrapX: true,
-      wrapY: false,
+      hexRadius: 12,
       turnMode: "wego",
       maxTurns: 100,
     },

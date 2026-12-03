@@ -22,10 +22,7 @@ function makeEcoState(seed = 42): GameState {
   const state = createGameState(
     {
       seed,
-      width: 24,
-      height: 16,
-      wrapX: true,
-      wrapY: false,
+      hexRadius: 12,
       turnMode: "wego",
       maxTurns: 100,
     },

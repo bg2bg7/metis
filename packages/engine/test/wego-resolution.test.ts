@@ -13,13 +13,10 @@ import {
 import { SINGLE_MOVE, UNIT_TYPES } from "@metis/shared";
 
 function makeFlatWeGoState(seed = 123): GameState {
-  const state = createGameState(
-    { seed, width: 16, height: 10, wrapX: true, wrapY: false, turnMode: "wego", maxTurns: 50 },
-    [
-      { id: 1, name: "P1", isBot: false },
-      { id: 2, name: "P2", isBot: false },
-    ],
-  );
+  const state = createGameState({ seed, hexRadius: 8, turnMode: "wego", maxTurns: 50 }, [
+    { id: 1, name: "P1", isBot: false },
+    { id: 2, name: "P2", isBot: false },
+  ]);
   state.units.clear();
   for (const t of state.tiles) {
     t.terrain = "grassland";

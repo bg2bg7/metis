@@ -33,13 +33,10 @@ function makeBaseContext(known: ReadonlySet<TechId>, leaderId?: keyof typeof LEA
 
 describe("Leader AI Personalities & Attitude-Aware Diplomacy (Milestone 12)", () => {
   test("wonderAffinity scales Wonder valuation (Ramesses II > Mao Zedong)", () => {
-    const state = createGameState(
-      { seed: 42, width: 24, height: 16, wrapX: true, wrapY: false, turnMode: "wego", maxTurns: 100 },
-      [
-        { id: 1, name: "Egypt", isBot: true, nationId: "egypt", leaderId: "ramesses_ii" },
-        { id: 2, name: "China", isBot: true, nationId: "china", leaderId: "mao_zedong" },
-      ],
-    );
+    const state = createGameState({ seed: 42, hexRadius: 12, turnMode: "wego", maxTurns: 100 }, [
+      { id: 1, name: "Egypt", isBot: true, nationId: "egypt", leaderId: "ramesses_ii" },
+      { id: 2, name: "China", isBot: true, nationId: "china", leaderId: "mao_zedong" },
+    ]);
     const events: GameEvent[] = [];
     const p1 = state.players.get(1)!;
     p1.knownTechs.add("masonry");
@@ -89,13 +86,10 @@ describe("Leader AI Personalities & Attitude-Aware Diplomacy (Milestone 12)", ()
   });
 
   test("preferredGovStyle shifts government scores (military favors Monarchy/Communism, economic favors Republic)", () => {
-    const state = createGameState(
-      { seed: 77, width: 24, height: 16, wrapX: true, wrapY: false, turnMode: "wego", maxTurns: 100 },
-      [
-        { id: 1, name: "Greece", isBot: true, nationId: "greece", leaderId: "alexander" },
-        { id: 2, name: "India", isBot: true, nationId: "india", leaderId: "gandhi" },
-      ],
-    );
+    const state = createGameState({ seed: 77, hexRadius: 12, turnMode: "wego", maxTurns: 100 }, [
+      { id: 1, name: "Greece", isBot: true, nationId: "greece", leaderId: "alexander" },
+      { id: 2, name: "India", isBot: true, nationId: "india", leaderId: "gandhi" },
+    ]);
     const events: GameEvent[] = [];
     const settler = [...state.units.values()].find((u) => u.ownerId === 1 && u.type === "settlers")!;
     execFoundCity(state, 1, settler.id, "Athens", events);
@@ -114,13 +108,10 @@ describe("Leader AI Personalities & Attitude-Aware Diplomacy (Milestone 12)", ()
   });
 
   test("WarPlanner aggression lowers mobilization threshold and respects Friendly attitude", () => {
-    const state = createGameState(
-      { seed: 88, width: 24, height: 16, wrapX: true, wrapY: false, turnMode: "wego", maxTurns: 100 },
-      [
-        { id: 1, name: "A", isBot: true, nationId: "greece", leaderId: "alexander" },
-        { id: 2, name: "B", isBot: true, nationId: "india", leaderId: "gandhi" },
-      ],
-    );
+    const state = createGameState({ seed: 88, hexRadius: 12, turnMode: "wego", maxTurns: 100 }, [
+      { id: 1, name: "A", isBot: true, nationId: "greece", leaderId: "alexander" },
+      { id: 2, name: "B", isBot: true, nationId: "india", leaderId: "gandhi" },
+    ]);
     state.turn = 20;
     const events: GameEvent[] = [];
     for (const pid of [1, 2]) {
@@ -209,13 +200,10 @@ describe("Leader AI Personalities & Attitude-Aware Diplomacy (Milestone 12)", ()
   });
 
   test("planSmartDiplomacy gates alliances on Pleased/Friendly attitude and lets peaceful leaders offer peace", () => {
-    const state = createGameState(
-      { seed: 99, width: 24, height: 16, wrapX: true, wrapY: false, turnMode: "wego", maxTurns: 100 },
-      [
-        { id: 1, name: "India", isBot: true, nationId: "india", leaderId: "gandhi" },
-        { id: 2, name: "Vikings", isBot: true, nationId: "vikings", leaderId: "ragnar" },
-      ],
-    );
+    const state = createGameState({ seed: 99, hexRadius: 12, turnMode: "wego", maxTurns: 100 }, [
+      { id: 1, name: "India", isBot: true, nationId: "india", leaderId: "gandhi" },
+      { id: 2, name: "Vikings", isBot: true, nationId: "vikings", leaderId: "ragnar" },
+    ]);
     state.turn = 7; // (1 + 2) % 4 === 3 === 7 % 4
     setDiplomaticRelation(state, 1, 2, "peace", 0);
     // Incoming alliance proposal from player 2 while player 2 is Annoyed/Furious

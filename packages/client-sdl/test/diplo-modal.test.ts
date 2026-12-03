@@ -28,10 +28,7 @@ describe("Milestone 12 SDL3 UI — Master-Detail Diplomacy Modal & Leader Dialog
       minPlayers: 3,
       config: {
         seed: 120,
-        width: 20,
-        height: 14,
-        wrapX: true,
-        wrapY: false,
+        hexRadius: 10,
         turnMode: "wego",
         maxTurns: 50,
       },

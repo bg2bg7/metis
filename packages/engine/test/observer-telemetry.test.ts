@@ -14,10 +14,7 @@ describe("ObserverTelemetry projection", () => {
     const state = createGameState(
       {
         seed: 101,
-        width: 24,
-        height: 16,
-        wrapX: true,
-        wrapY: false,
+        hexRadius: 12,
         turnMode: "wego",
         maxTurns: 80,
         barbarians: true,

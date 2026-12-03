@@ -4,6 +4,7 @@ import {
   hexDistance,
   hexSpiral,
   hexToIndex,
+  MIN_CITY_DISTANCE,
   TERRAIN_TRANSFORMS,
   TERRAINS,
   type TechId,
@@ -57,11 +58,11 @@ export function scoreCitySiteDynamic(
     return -999;
   }
 
-  // Enforce comfortable spacing (>= 3 hexes) and penalize overlap with existing cities
+  // Enforce minimum city spacing (>= MIN_CITY_DISTANCE) and penalize overlap with existing cities
   let minCityDist = 99;
   for (const c of existingCities) {
     const d = hexDistance(coord, c, view.topology);
-    if (d < 3) {
+    if (d < MIN_CITY_DISTANCE) {
       if (useCache) cache.rawScores.set(idx, -999);
       return -999;
     }

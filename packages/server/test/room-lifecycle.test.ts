@@ -12,10 +12,7 @@ import { GameRoom } from "../src";
 
 const TEST_CONFIG = {
   seed: 42,
-  width: 20,
-  height: 14,
-  wrapX: true,
-  wrapY: false,
+  hexRadius: 10,
   turnMode: "wego" as const,
   maxTurns: 25,
 };

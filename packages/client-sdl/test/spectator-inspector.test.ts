@@ -33,10 +33,7 @@ describe("SpectatorDeltaTracker & SpectatorInspector", () => {
     const state = createGameState(
       {
         seed: 77,
-        width: 24,
-        height: 16,
-        wrapX: true,
-        wrapY: false,
+        hexRadius: 12,
         turnMode: "wego",
         maxTurns: 50,
         barbarians: false,
@@ -80,9 +77,7 @@ describe("SpectatorDeltaTracker & SpectatorInspector", () => {
     try {
       const t = await TournamentController.create({
         seed: 515,
-        width: 24,
-        height: 16,
-        wrapX: true,
+        hexRadius: 12,
         mapGen: { ...DEFAULT_MAPGEN_PARAMS },
         maxTurns: 40,
         barbarians: true,

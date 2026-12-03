@@ -10,10 +10,9 @@ import {
 
 describe("engine-backed Tech Goal pathing", () => {
   it("sets a locked goal, auto-selects a root prereq, and auto-advances until goal is reached", () => {
-    const state = createGameState(
-      { seed: 12, width: 14, height: 10, wrapX: true, wrapY: false, turnMode: "wego", maxTurns: 50, barbarians: false },
-      [{ id: 1, name: "Greece", isBot: false }],
-    );
+    const state = createGameState({ seed: 12, hexRadius: 7, turnMode: "wego", maxTurns: 50, barbarians: false }, [
+      { id: 1, name: "Greece", isBot: false },
+    ]);
 
     const player = state.players.get(1)!;
     const draft = new OrderDraft(state.turn);
@@ -40,10 +39,7 @@ describe("engine-backed Tech Goal pathing", () => {
   it("never auto-picks research without a goal and resolves identically for human and bot players", () => {
     const config = {
       seed: 19,
-      width: 14,
-      height: 10,
-      wrapX: true,
-      wrapY: false,
+      hexRadius: 7,
       turnMode: "wego" as const,
       maxTurns: 20,
       barbarians: false,

@@ -77,13 +77,10 @@ describe("SDL3 UI Text Measurement & Bounding-Box Integrity", () => {
     const renderer = new ClientRenderer(sdl, atlas);
 
     try {
-      const state = createGameState(
-        { seed: 42, width: 32, height: 22, wrapX: true, wrapY: false, turnMode: "wego", maxTurns: 100 },
-        [
-          { id: 1, name: "Julius Caesar", isBot: false, nationId: "rome", leaderId: "julius_caesar" },
-          { id: 2, name: "Queen Elizabeth", isBot: true, nationId: "england", leaderId: "elizabeth" },
-        ],
-      );
+      const state = createGameState({ seed: 42, hexRadius: 16, turnMode: "wego", maxTurns: 100 }, [
+        { id: 1, name: "Julius Caesar", isBot: false, nationId: "rome", leaderId: "julius_caesar" },
+        { id: 2, name: "Queen Elizabeth", isBot: true, nationId: "england", leaderId: "elizabeth" },
+      ]);
       // Found a city and set a long research + government name to stress HUD widths
       const p1 = state.players.get(1)!;
       p1.government = "fundamentalism";

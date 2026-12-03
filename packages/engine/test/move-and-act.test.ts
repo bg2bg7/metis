@@ -6,10 +6,7 @@ function makeMoveActState() {
   const state = createGameState(
     {
       seed: 4242,
-      width: 16,
-      height: 12,
-      wrapX: true,
-      wrapY: false,
+      hexRadius: 8,
       turnMode: "wego",
       maxTurns: 50,
       barbarians: false,

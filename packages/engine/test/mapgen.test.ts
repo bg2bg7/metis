@@ -8,16 +8,23 @@ import {
   renderMapAscii,
 } from "@metis/engine";
 import {
+  centeredAxialToOffset,
+  createHexTopology,
+  getHexWrapShifts,
   hexDistance,
   hexNeighbors,
   hexSpiral,
   hexToIndex,
+  hexToPolar,
   MAP_SCRIPT_IDS,
   MAP_SIZE_PRESETS,
+  offsetToCenteredAxial,
   RESOURCES,
   type ResourceId,
+  SeededRng,
   TERRAINS,
 } from "@metis/shared";
+import { GradientNoise3D } from "../src/mapgen/noise";
 
 const PLAYERS_4 = [
   { id: 1, name: "Rome", isBot: true },
@@ -29,10 +36,7 @@ const PLAYERS_4 = [
 function makeConfig(overrides: Partial<GameConfig> = {}): GameConfig {
   return {
     seed: 1337,
-    width: MAP_SIZE_PRESETS.medium.width,
-    height: MAP_SIZE_PRESETS.medium.height,
-    wrapX: true,
-    wrapY: false,
+    hexRadius: MAP_SIZE_PRESETS.medium.hexRadius,
     turnMode: "wego",
     maxTurns: 100,
     ...overrides,
@@ -50,7 +54,7 @@ describe("Milestone 9 — Modern 4-Stage Mapgen (Pangaea & Lakes)", () => {
   });
 
   it("places starting units on valid land hexes separated across the map", () => {
-    const state = createGameState(makeConfig({ width: 28, height: 20 }), PLAYERS_4.slice(0, 2));
+    const state = createGameState(makeConfig({ hexRadius: 12 }), PLAYERS_4.slice(0, 2));
     const p1Units = [...state.units.values()].filter((u) => u.ownerId === 1);
     const p2Units = [...state.units.values()].filter((u) => u.ownerId === 2);
 
@@ -170,14 +174,15 @@ describe("Milestone 9 — Modern 4-Stage Mapgen (Pangaea & Lakes)", () => {
   });
 
   it("Inspector produces valid ASCII rendering and P3 PPM image output", () => {
-    const state = createGameState(makeConfig({ width: 24, height: 16, seed: 7 }), PLAYERS_4.slice(0, 2));
+    const state = createGameState(makeConfig({ hexRadius: 10, seed: 7 }), PLAYERS_4.slice(0, 2));
+    const side = 10 * 2 + 1;
     const ascii = renderMapAscii(state, { color: false });
-    expect(ascii.split("\n").length).toBe(16);
+    expect(ascii.split("\n").length).toBe(side);
     expect(ascii).toContain("1");
     expect(ascii).toContain("2");
 
     const ppm = exportMapPpm(state, 2);
-    expect(ppm.startsWith("P3\n48 32\n255\n")).toBe(true);
+    expect(ppm.startsWith(`P3\n${side * 2} ${side * 2}\n255\n`)).toBe(true);
   });
 
   it("enforces forest blob caps, mountain ranges, non-coastal hills, minimum start food, and cross-seed resource diversity across all 5 scripts", () => {
@@ -264,5 +269,71 @@ describe("Milestone 9 — Modern 4-Stage Mapgen (Pangaea & Lakes)", () => {
       }
     }
     expect(seenStartResources.size).toBeGreaterThanOrEqual(6);
+  });
+
+  it("produces 100% seamless Eisenstein-periodic noise across all 6 hex_wrap boundaries", () => {
+    const R = 10;
+    const topo = createHexTopology(R, true);
+    const noise = new GradientNoise3D(new SeededRng(9001));
+    const shifts = getHexWrapShifts(R);
+    const sample = { col: R + 3, row: R - 2 };
+    const sampleCa = offsetToCenteredAxial(sample, R);
+
+    const baseSample = noise.sampleHex(sample, topo, 4, 1.7);
+    const baseFbm = noise.fbmHex(sample, topo, 4, 4, 2.0, 0.5, 2.3);
+    const baseWarp = noise.domainWarpedFbmHex(sample, topo, 4, 0.08, 4, 0.5);
+    const baseRidge = noise.ridgedHex(sample, topo, 4, 4, 2.0, 0.5, 3.1);
+
+    for (const s of shifts) {
+      const shifted = centeredAxialToOffset({ q: sampleCa.q + s.q, r: sampleCa.r + s.r }, R);
+      expect(noise.sampleHex(shifted, topo, 4, 1.7)).toBeCloseTo(baseSample, 10);
+      expect(noise.fbmHex(shifted, topo, 4, 4, 2.0, 0.5, 2.3)).toBeCloseTo(baseFbm, 10);
+      expect(noise.domainWarpedFbmHex(shifted, topo, 4, 0.08, 4, 0.5)).toBeCloseTo(baseWarp, 10);
+      expect(noise.ridgedHex(shifted, topo, 4, 4, 2.0, 0.5, 3.1)).toBeCloseTo(baseRidge, 10);
+    }
+  });
+
+  it("generates radial polar climate and outer impassable ice wall on hex_ice_wall", () => {
+    const state = createGameState(
+      makeConfig({ seed: 42, hexRadius: 14, mapGen: { script: "lakes", worldShape: "hex_ice_wall" } }),
+      PLAYERS_4,
+    );
+    expect(state.topology.hexWrap).toBe(false);
+    let rimInaccessible = 0;
+    let rimTotal = 0;
+    for (const t of state.tiles) {
+      const p = hexToPolar(t, state.topology);
+      if (p.hexDist === 14) {
+        rimTotal++;
+        if (t.terrain === "inaccessible") rimInaccessible++;
+      }
+    }
+    expect(rimTotal).toBeGreaterThan(0);
+    expect(rimInaccessible).toBe(rimTotal);
+  });
+
+  it("never creates isolated 1-tile rivers on balanced starts and reports healthy city slots & natural Ring-1 yields", () => {
+    const state = createGameState(
+      makeConfig({
+        seed: 42,
+        hexRadius: MAP_SIZE_PRESETS.medium.hexRadius,
+        mapGen: { script: "pangaea", worldShape: "hex_wrap", startBalance: "balanced" },
+      }),
+      PLAYERS_4,
+    );
+    const riverTiles = state.tiles.filter((t) => t.extras.has("river"));
+    expect(riverTiles.length).toBeGreaterThanOrEqual(10);
+    for (const rt of riverTiles) {
+      const hasRiverNeighbor = hexNeighbors(rt, state.topology).some((n) =>
+        state.tiles[hexToIndex(n, state.topology)]!.extras.has("river"),
+      );
+      expect(hasRiverNeighbor).toBe(true);
+    }
+
+    const report = analyzeMap(state);
+    expect(report.viableCitiesPerPlayer).toBeGreaterThanOrEqual(7);
+    expect(report.startNaturalRing1FoodMean).toBeGreaterThanOrEqual(8);
+    expect(report.startNaturalRing1ShieldsMean).toBeGreaterThanOrEqual(3);
+    expect(report.startFreshwaterPct).toBe(100);
   });
 });

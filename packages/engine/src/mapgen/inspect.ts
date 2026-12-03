@@ -1,14 +1,20 @@
 import {
   type HexCoord,
+  hexDistance,
+  hexNeighbors,
+  hexSpiral,
   hexToIndex,
+  isInsideHexWorld,
   type MapGenParams,
   type MapTopology,
+  MIN_CITY_DISTANCE,
+  RESOURCES,
   resolveMapGenParams,
   TERRAINS,
   type TerrainId,
 } from "@metis/shared";
 import type { GameConfig, GameState, TileState } from "../state";
-import { scoreStartLocation } from "./pipeline";
+import { isViableCitySite, scoreStartLocation } from "./pipeline";
 
 export interface MapAuditReport {
   readonly seed: number;
@@ -30,6 +36,18 @@ export interface MapAuditReport {
   readonly startScoreMax: number;
   readonly startScoreMean: number;
   readonly startScoreSpread: number;
+  /** Greedy maximum count of viable city sites packed across the map at >= MIN_CITY_DISTANCE. */
+  readonly viableCitySlots: number;
+  /** Average viable city slots per player (`viableCitySlots / playerCount`). */
+  readonly viableCitiesPerPlayer: number;
+  /** Mean natural Ring-1 food sum (excluding bonus resources) across starts. */
+  readonly startNaturalRing1FoodMean: number;
+  /** Mean natural Ring-1 shield sum (excluding bonus resources) across starts. */
+  readonly startNaturalRing1ShieldsMean: number;
+  /** Mean percentage of start 2-ring total yield contributed by bonus resources vs. natural terrain. */
+  readonly startResourceSharePct: number;
+  /** Percentage of starts with genuine Ring-1 freshwater (river or lake). */
+  readonly startFreshwaterPct: number;
 }
 
 export function analyzeMap(state: GameState): MapAuditReport {
@@ -48,7 +66,6 @@ export function analyzeMapTiles(
   config: Pick<GameConfig, "seed" | "mapGen">,
   startCoords: readonly HexCoord[],
 ): MapAuditReport {
-  const totalTiles = tiles.length;
   const params = resolveMapGenParams(config.mapGen);
 
   const terrainCounts: Record<TerrainId, number> = {
@@ -68,13 +85,17 @@ export function analyzeMapTiles(
     glacier: 0,
   };
 
+  let playableTiles = 0;
   let landTiles = 0;
   let riverTiles = 0;
   let resourceCount = 0;
   const continentSizes = new Map<number, number>();
 
   for (const t of tiles) {
+    if (!isInsideHexWorld(t, topology)) continue;
     terrainCounts[t.terrain]++;
+    if (t.terrain === "inaccessible") continue;
+    playableTiles++;
     if (!TERRAINS[t.terrain].isWater) {
       landTiles++;
       if (t.continentId > 0) {
@@ -96,17 +117,75 @@ export function analyzeMapTiles(
   const startScoreMax = startScores.length > 0 ? Math.max(...startScores) : 0;
   const startScoreMean =
     startScores.length > 0 ? Math.round((startScores.reduce((a, b) => a + b, 0) / startScores.length) * 10) / 10 : 0;
+  const denom = Math.max(1, playableTiles);
+
+  // Greedy city-slot packing at >= MIN_CITY_DISTANCE seeded with actual starts
+  const minCityLand = params.script === "archipelago" ? 6 : 8;
+  const viableCandidates: Array<{ coord: HexCoord; score: number }> = [];
+  for (const t of tiles) {
+    if (!isViableCitySite(t, tiles, topology, minCityLand)) continue;
+    const sc = scoreStartLocation(t, tiles, topology, minCityLand);
+    if (sc > 0) viableCandidates.push({ coord: { col: t.col, row: t.row }, score: sc });
+  }
+  viableCandidates.sort((a, b) => b.score - a.score);
+  const packedSites: HexCoord[] = [...startCoords];
+  for (const cand of viableCandidates) {
+    if (packedSites.every((p) => hexDistance(p, cand.coord, topology) >= MIN_CITY_DISTANCE)) {
+      packedSites.push(cand.coord);
+    }
+  }
+  const viableCitySlots = packedSites.length;
+  const viableCitiesPerPlayer =
+    startCoords.length > 0 ? Math.round((viableCitySlots / startCoords.length) * 10) / 10 : viableCitySlots;
+
+  // Start Ring-1 natural quality, resource reliance, and freshwater coverage
+  let sumNatFood = 0;
+  let sumNatShields = 0;
+  let sumResShare = 0;
+  let freshCount = 0;
+  for (const s of startCoords) {
+    const centerTile = tiles[hexToIndex(s, topology)]!;
+    let hasFresh = centerTile.extras.has("river");
+    let natR1Food = 0;
+    let natR1Shields = 0;
+    for (const n of hexNeighbors(s, topology)) {
+      const nt = tiles[hexToIndex(n, topology)]!;
+      if (nt.extras.has("river") || nt.terrain === "lake") hasFresh = true;
+      const def = TERRAINS[nt.terrain];
+      natR1Food += def.baseYield.food;
+      natR1Shields += def.baseYield.shields;
+    }
+    if (hasFresh) freshCount++;
+    sumNatFood += natR1Food;
+    sumNatShields += natR1Shields;
+
+    let natYieldTotal = 0;
+    let resYieldTotal = 0;
+    for (const h of hexSpiral(s, 2, topology)) {
+      const ht = tiles[hexToIndex(h, topology)]!;
+      const def = TERRAINS[ht.terrain];
+      natYieldTotal +=
+        def.baseYield.food * 3 + def.baseYield.shields * 2.5 + def.baseYield.trade + (ht.extras.has("river") ? 1 : 0);
+      if (ht.resource) {
+        const b = RESOURCES[ht.resource].bonus;
+        resYieldTotal += b.food * 3 + b.shields * 2.5 + b.trade;
+      }
+    }
+    const tot = natYieldTotal + resYieldTotal;
+    sumResShare += tot > 0 ? (resYieldTotal / tot) * 100 : 0;
+  }
+  const nStarts = Math.max(1, startCoords.length);
 
   return {
     seed: config.seed,
     width: topology.width,
     height: topology.height,
     params,
-    totalTiles,
-    landPct: Math.round((landTiles / totalTiles) * 1000) / 10,
-    oceanPct: Math.round((terrainCounts.ocean / totalTiles) * 1000) / 10,
-    deepOceanPct: Math.round((terrainCounts.deep_ocean / totalTiles) * 1000) / 10,
-    lakePct: Math.round((terrainCounts.lake / totalTiles) * 1000) / 10,
+    totalTiles: playableTiles,
+    landPct: Math.round((landTiles / denom) * 1000) / 10,
+    oceanPct: Math.round((terrainCounts.ocean / denom) * 1000) / 10,
+    deepOceanPct: Math.round((terrainCounts.deep_ocean / denom) * 1000) / 10,
+    lakePct: Math.round((terrainCounts.lake / denom) * 1000) / 10,
     riverTiles,
     resourceCount,
     continentCount: continentSizes.size,
@@ -117,6 +196,12 @@ export function analyzeMapTiles(
     startScoreMax,
     startScoreMean,
     startScoreSpread: startScoreMax - startScoreMin,
+    viableCitySlots,
+    viableCitiesPerPlayer,
+    startNaturalRing1FoodMean: Math.round((sumNatFood / nStarts) * 10) / 10,
+    startNaturalRing1ShieldsMean: Math.round((sumNatShields / nStarts) * 10) / 10,
+    startResourceSharePct: Math.round((sumResShare / nStarts) * 10) / 10,
+    startFreshwaterPct: Math.round((freshCount / nStarts) * 1000) / 10,
   };
 }
 

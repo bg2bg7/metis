@@ -136,10 +136,7 @@ describe("Pre-1.0 Codebase Compliance & Performance Guardrails", () => {
   it("hashGameState() detects mutations to all persistent simulation fields", () => {
     const config: GameConfig = {
       seed: 77,
-      width: 24,
-      height: 16,
-      wrapX: true,
-      wrapY: false,
+      hexRadius: 12,
       turnMode: "wego",
       maxTurns: 50,
     };
@@ -454,10 +451,7 @@ describe("Pre-1.0 Codebase Compliance & Performance Guardrails", () => {
   it("prevents fog-of-war event leaks for enemy production_completed and destroyed cities", () => {
     const config: GameConfig = {
       seed: 12,
-      width: 24,
-      height: 16,
-      wrapX: true,
-      wrapY: false,
+      hexRadius: 12,
       turnMode: "wego",
       maxTurns: 40,
     };
@@ -586,10 +580,7 @@ describe("Pre-1.0 Codebase Compliance & Performance Guardrails", () => {
   it("covers every GameEvent discriminant in GameRoom.isEventVisibleTo() without fog leaks", () => {
     const config: GameConfig = {
       seed: 12,
-      width: 24,
-      height: 16,
-      wrapX: true,
-      wrapY: false,
+      hexRadius: 12,
       turnMode: "wego",
       maxTurns: 40,
     };

@@ -107,10 +107,7 @@ function launchSession(
       saveDir,
       config: {
         seed: action.seed,
-        width: action.width,
-        height: action.height,
-        wrapX: action.wrapX ?? true,
-        wrapY: false,
+        hexRadius: action.hexRadius,
         turnMode: "wego",
         maxTurns: action.maxTurns,
         barbarians: action.barbarians,
@@ -131,17 +128,14 @@ function launchSession(
     }
   } else {
     console.log(
-      `[Metis Client] Starting local WeGo quick-play (seed=${action.seed}, bots=${action.bots}, ${action.width}x${action.height})...`,
+      `[Metis Client] Starting local WeGo quick-play (seed=${action.seed}, bots=${action.bots}, R=${action.hexRadius})...`,
     );
     localRoom = new GameRoom({
       minPlayers: 1 + action.bots,
       saveDir,
       config: {
         seed: action.seed,
-        width: action.width,
-        height: action.height,
-        wrapX: action.wrapX ?? true,
-        wrapY: false,
+        hexRadius: action.hexRadius,
         turnMode: "wego",
         maxTurns: action.maxTurns,
         barbarians: action.barbarians,
@@ -309,8 +303,7 @@ async function main(): Promise<void> {
     hasFlag("quick");
   const seed = Number(getArg("seed", "42"));
   const botCount = Number(getArg("bots", "3"));
-  const width = Number(getArg("width", "32"));
-  const height = Number(getArg("height", "22"));
+  const hexRadius = Math.max(4, Number(getArg("radius", "14")));
   const scriptArg = resolveMapScriptId(getArg("script", "pangaea"));
   const directMapGen = {
     ...DEFAULT_MAPGEN_PARAMS,
@@ -425,9 +418,7 @@ async function main(): Promise<void> {
     const aiCount = Math.max(2, Math.min(8, hasFlag("bots") ? botCount : 4));
     tournament = await launchTournament({
       seed,
-      width,
-      height,
-      wrapX: true,
+      hexRadius,
       mapGen: directMapGen,
       maxTurns: 250,
       barbarians: true,
@@ -465,8 +456,7 @@ async function main(): Promise<void> {
             kind: "start_local",
             playerName,
             seed,
-            width,
-            height,
+            hexRadius,
             bots: botCount,
             mapGen: directMapGen,
             maxTurns: 250,
@@ -717,9 +707,7 @@ async function main(): Promise<void> {
             } else if (res.launch.kind === "start_tournament") {
               tournament = await launchTournament({
                 seed: res.launch.seed,
-                width: res.launch.width,
-                height: res.launch.height,
-                wrapX: res.launch.wrapX,
+                hexRadius: res.launch.hexRadius,
                 mapGen: res.launch.mapGen,
                 maxTurns: res.launch.maxTurns,
                 barbarians: res.launch.barbarians,

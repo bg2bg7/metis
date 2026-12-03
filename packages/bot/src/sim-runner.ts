@@ -36,8 +36,7 @@ export interface HeadlessSimOptions {
   readonly seed: number;
   readonly turns: number;
   readonly botCount: number;
-  readonly width?: number;
-  readonly height?: number;
+  readonly hexRadius?: number;
   readonly mapGen?: Partial<MapGenParams>;
   /** Optional explicit per-seat Nation/Leader assignments (used by `--benchmark-leaders`). */
   readonly seatLeaders?: readonly { readonly nationId?: NationId; readonly leaderId?: LeaderId }[];
@@ -61,10 +60,7 @@ export async function runHeadlessSimulationWithReplay(options: HeadlessSimOption
       minPlayers: options.botCount,
       config: {
         seed: options.seed,
-        width: options.width ?? 28,
-        height: options.height ?? 20,
-        wrapX: true,
-        wrapY: false,
+        hexRadius: options.hexRadius ?? 14,
         turnMode: "wego",
         maxTurns: options.turns,
         mapGen: options.mapGen,
@@ -148,8 +144,7 @@ export async function runHeadlessBenchmark(options: {
   readonly turns: number;
   readonly scripts?: readonly MapScriptId[];
   readonly botCount?: number;
-  readonly width?: number;
-  readonly height?: number;
+  readonly hexRadius?: number;
   readonly mapGen?: Partial<MapGenParams>;
 }): Promise<BenchmarkSeedSummary[]> {
   const scripts: readonly MapScriptId[] = options.scripts
@@ -158,8 +153,7 @@ export async function runHeadlessBenchmark(options: {
       ? [options.mapGen.script]
       : DEFAULT_BENCHMARK_SCRIPTS;
   const botCount = options.botCount ?? DEFAULT_BENCHMARK_CIVS;
-  const width = options.width ?? DEFAULT_BENCHMARK_SIZE.width;
-  const height = options.height ?? DEFAULT_BENCHMARK_SIZE.height;
+  const hexRadius = options.hexRadius ?? DEFAULT_BENCHMARK_SIZE.hexRadius;
   const botKinds: BotKind[] = Array.from({ length: botCount }, (_, idx) => (idx % 2 === 0 ? "strategic" : "heuristic"));
 
   const summaries: BenchmarkSeedSummary[] = [];
@@ -170,8 +164,7 @@ export async function runHeadlessBenchmark(options: {
         turns: options.turns,
         botCount,
         botKinds,
-        width,
-        height,
+        hexRadius,
         mapGen: { ...options.mapGen, script },
       });
 
@@ -348,8 +341,7 @@ export async function runLeaderBenchmark(options: {
   readonly turns: number;
   readonly scripts?: readonly MapScriptId[];
   readonly leaders?: readonly LeaderId[];
-  readonly width?: number;
-  readonly height?: number;
+  readonly hexRadius?: number;
   readonly mapGen?: Partial<MapGenParams>;
 }): Promise<LeaderBenchmarkRow[]> {
   const scripts: readonly MapScriptId[] = options.scripts
@@ -357,8 +349,7 @@ export async function runLeaderBenchmark(options: {
     : options.mapGen?.script
       ? [options.mapGen.script]
       : DEFAULT_BENCHMARK_SCRIPTS;
-  const width = options.width ?? DEFAULT_BENCHMARK_SIZE.width;
-  const height = options.height ?? DEFAULT_BENCHMARK_SIZE.height;
+  const hexRadius = options.hexRadius ?? DEFAULT_BENCHMARK_SIZE.hexRadius;
   const roster: readonly LeaderId[] = options.leaders ?? [
     "alexander",
     "gandhi",
@@ -386,8 +377,7 @@ export async function runLeaderBenchmark(options: {
         turns: options.turns,
         botCount: roster.length,
         seatLeaders,
-        width,
-        height,
+        hexRadius,
         mapGen: { ...options.mapGen, script },
       });
 
@@ -447,8 +437,7 @@ export interface PerformanceProfileResult {
   readonly script: MapScriptId;
   readonly seed: number;
   readonly botKind: BotKind;
-  readonly width: number;
-  readonly height: number;
+  readonly hexRadius: number;
   readonly botCount: number;
   readonly turnsCompleted: number;
   readonly winnerName: string;
@@ -470,15 +459,13 @@ export function runPerformanceProfile(options: {
   readonly seed: number;
   readonly turns: number;
   readonly botCount?: number;
-  readonly width?: number;
-  readonly height?: number;
+  readonly hexRadius?: number;
   readonly script?: MapScriptId;
   readonly botKind?: BotKind;
   readonly milestoneTurns?: readonly number[];
 }): PerformanceProfileResult {
   const botCount = options.botCount ?? 4;
-  const width = options.width ?? 40;
-  const height = options.height ?? 28;
+  const hexRadius = options.hexRadius ?? 18;
   const script = options.script ?? "pangaea";
   const botKind = options.botKind ?? "strategic";
   const milestoneSet = new Set(options.milestoneTurns ?? [50, 100, 150, 200]);
@@ -487,10 +474,7 @@ export function runPerformanceProfile(options: {
   const state = createGameState(
     {
       seed: options.seed,
-      width,
-      height,
-      wrapX: true,
-      wrapY: false,
+      hexRadius,
       turnMode: "wego",
       maxTurns: options.turns,
       mapGen: { script },
@@ -605,8 +589,7 @@ export function runPerformanceProfile(options: {
     script,
     seed: options.seed,
     botKind,
-    width,
-    height,
+    hexRadius,
     botCount,
     turnsCompleted,
     winnerName,
@@ -642,8 +625,7 @@ if (import.meta.main) {
       .map((s) => Number(s.trim()))
       .filter((n) => Number.isFinite(n));
     const bots = Number(getArg("bots", "4"));
-    const width = Number(getArg("width", "40"));
-    const height = Number(getArg("height", "28"));
+    const hexRadius = Math.max(4, Number(getArg("radius", "18")));
     const explicitBot = process.argv.includes("--bot");
     const botKind = explicitBot
       ? ((getArg("bot", "strategic") === "heuristic" ? "heuristic" : "strategic") as BotKind)
@@ -657,8 +639,7 @@ if (import.meta.main) {
           seed,
           turns,
           botCount: bots,
-          width,
-          height,
+          hexRadius,
           script,
           botKind,
         }),
@@ -670,7 +651,7 @@ if (import.meta.main) {
     } else {
       console.log(`\n=== Metis AI & CPU Performance Profile ===`);
       console.log(
-        `Map: ${script} (${width}x${height}) | Civs: ${bots} | AI: ${botKind} | Turns: ${turns} | Seeds: ${seeds.join(", ")}\n`,
+        `Map: ${script} (R=${hexRadius}) | Civs: ${bots} | AI: ${botKind} | Turns: ${turns} | Seeds: ${seeds.join(", ")}\n`,
       );
       for (const r of results) {
         console.log(`Seed ${r.seed} | Turns: ${r.turnsCompleted} | Winner: ${r.winnerName} | Hash: ${r.stateHash}`);

@@ -8,10 +8,7 @@ import { GameRoom, type ObserverUpdate } from "../src/room";
 
 const CONFIG: GameConfig = {
   seed: 99,
-  width: 24,
-  height: 16,
-  wrapX: true,
-  wrapY: false,
+  hexRadius: 12,
   turnMode: "wego",
   maxTurns: 20,
   barbarians: false,

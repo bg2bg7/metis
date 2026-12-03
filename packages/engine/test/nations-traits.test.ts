@@ -23,22 +23,16 @@ import {
 
 describe("Milestone 11 — Engine Nation Traits, Effective Costs & City Naming", () => {
   test("assigns distinct deterministic nations when omitted and respects explicit nation/leader selection", () => {
-    const s1 = createGameState(
-      { seed: 303, width: 20, height: 16, wrapX: true, wrapY: false, turnMode: "wego", maxTurns: 30 },
-      [
-        { id: 1, name: "P1", isBot: false },
-        { id: 2, name: "P2", isBot: true },
-        { id: 3, name: "P3", isBot: true },
-      ],
-    );
-    const s2 = createGameState(
-      { seed: 303, width: 20, height: 16, wrapX: true, wrapY: false, turnMode: "wego", maxTurns: 30 },
-      [
-        { id: 1, name: "P1", isBot: false },
-        { id: 2, name: "P2", isBot: true },
-        { id: 3, name: "P3", isBot: true },
-      ],
-    );
+    const s1 = createGameState({ seed: 303, hexRadius: 10, turnMode: "wego", maxTurns: 30 }, [
+      { id: 1, name: "P1", isBot: false },
+      { id: 2, name: "P2", isBot: true },
+      { id: 3, name: "P3", isBot: true },
+    ]);
+    const s2 = createGameState({ seed: 303, hexRadius: 10, turnMode: "wego", maxTurns: 30 }, [
+      { id: 1, name: "P1", isBot: false },
+      { id: 2, name: "P2", isBot: true },
+      { id: 3, name: "P3", isBot: true },
+    ]);
 
     const n1 = s1.players.get(1)!.nationId!;
     const n2 = s1.players.get(2)!.nationId!;
@@ -46,13 +40,10 @@ describe("Milestone 11 — Engine Nation Traits, Effective Costs & City Naming",
     expect(new Set([n1, n2, n3]).size).toBe(3);
     expect(hashGameState(s1)).toBe(hashGameState(s2));
 
-    const explicit = createGameState(
-      { seed: 303, width: 20, height: 16, wrapX: true, wrapY: false, turnMode: "wego", maxTurns: 30 },
-      [
-        { id: 1, name: "Caesar", isBot: false, nationId: "rome", leaderId: "julius_caesar" },
-        { id: 2, name: "Pericles", isBot: true, nationId: "greece", leaderId: "pericles" },
-      ],
-    );
+    const explicit = createGameState({ seed: 303, hexRadius: 10, turnMode: "wego", maxTurns: 30 }, [
+      { id: 1, name: "Caesar", isBot: false, nationId: "rome", leaderId: "julius_caesar" },
+      { id: 2, name: "Pericles", isBot: true, nationId: "greece", leaderId: "pericles" },
+    ]);
     expect(explicit.players.get(1)!.nationId).toBe("rome");
     expect(explicit.players.get(1)!.leaderId).toBe("julius_caesar");
     expect(explicit.players.get(2)!.nationId).toBe("greece");
@@ -69,10 +60,7 @@ describe("Milestone 11 — Engine Nation Traits, Effective Costs & City Naming",
     const state = createGameState(
       {
         seed: 404,
-        width: 20,
-        height: 16,
-        wrapX: true,
-        wrapY: false,
+        hexRadius: 10,
         turnMode: "wego",
         maxTurns: 30,
         barbarians: false,

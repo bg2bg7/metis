@@ -40,10 +40,7 @@ import {
 function makeBaseConfig(overrides: Partial<GameConfig> = {}): GameConfig {
   return {
     seed: 1234,
-    width: 20,
-    height: 14,
-    wrapX: true,
-    wrapY: false,
+    hexRadius: 10,
     turnMode: "wego",
     maxTurns: 100,
     ...overrides,

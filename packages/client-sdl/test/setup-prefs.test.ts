@@ -132,7 +132,7 @@ describe("Persisted Setup Preferences & Reset Defaults (New Game, AI Tournament,
         JSON.stringify({
           newGame: { bots: 7, maxTurns: 1000, worldShape: "hex_ice_wall", barbarians: false },
           tournament: { tournamentPlayers: 8, maxTurns: 150 },
-          worldGen: { worldShape: "flat", players: 8 },
+          worldGen: { worldShape: "hex_ice_wall", players: 8 },
         }),
         "utf8",
       );

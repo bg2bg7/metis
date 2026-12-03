@@ -2,14 +2,11 @@ import { describe, expect, it } from "bun:test";
 import { hexToIndex, type TerrainId } from "@metis/shared";
 import { createGameState, getTileVisibility, hasLineOfSight, recomputePlayerVision } from "../src/index";
 
-function makeFlatTestState(width = 16, height = 12) {
+function makeFlatTestState(hexRadius = 8) {
   const state = createGameState(
     {
       seed: 101,
-      width,
-      height,
-      wrapX: true,
-      wrapY: false,
+      hexRadius,
       turnMode: "wego",
       maxTurns: 50,
       barbarians: false,
@@ -164,7 +161,7 @@ describe("Terrain Line-of-Sight (LOS) Visibility Blocking", () => {
   });
 
   it("handles cylindrical X-wrap seam LOS accurately", () => {
-    const state = makeFlatTestState(16, 12);
+    const state = makeFlatTestState(8);
     // Origin at col=0, row=6; blocker at col=15, row=5 (NW across seam); target at col=14, row=5
     state.tiles[hexToIndex({ col: 15, row: 5 }, state.topology)]!.terrain = "hills";
     expect(hasLineOfSight({ col: 0, row: 6 }, { col: 15, row: 5 }, state.tiles, state.topology, false)).toBe(true);

@@ -32,10 +32,7 @@ async function createTwoPlayerController() {
     minPlayers: 2,
     config: {
       seed: 42,
-      width: 24,
-      height: 16,
-      wrapX: true,
-      wrapY: false,
+      hexRadius: 12,
       turnMode: "wego",
       maxTurns: 100,
       barbarians: false,

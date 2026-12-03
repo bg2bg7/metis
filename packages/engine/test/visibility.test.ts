@@ -7,10 +7,7 @@ describe("fog of war & PlayerView isolation", () => {
     const state = createGameState(
       {
         seed: 42,
-        width: 24,
-        height: 18,
-        wrapX: true,
-        wrapY: false,
+        hexRadius: 12,
         turnMode: "wego",
         maxTurns: 50,
       },
@@ -39,10 +36,7 @@ describe("fog of war & PlayerView isolation", () => {
     const state = createGameState(
       {
         seed: 10,
-        width: 16,
-        height: 12,
-        wrapX: true,
-        wrapY: false,
+        hexRadius: 8,
         turnMode: "wego",
         maxTurns: 50,
       },

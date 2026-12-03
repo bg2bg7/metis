@@ -11,13 +11,10 @@ import {
 } from "../src";
 
 function setupEspionageGame() {
-  const state = createGameState(
-    { seed: 101, width: 12, height: 10, wrapX: true, wrapY: false, turnMode: "wego", maxTurns: 100 },
-    [
-      { id: 1, name: "P1", isBot: false },
-      { id: 2, name: "P2", isBot: false },
-    ],
-  );
+  const state = createGameState({ seed: 101, hexRadius: 8, turnMode: "wego", maxTurns: 100 }, [
+    { id: 1, name: "P1", isBot: false },
+    { id: 2, name: "P2", isBot: false },
+  ]);
   state.units.clear();
   for (const t of state.tiles) {
     t.terrain = "grassland";
@@ -48,9 +45,9 @@ function setupEspionageGame() {
     return u;
   };
 
-  const s1 = spawn(1, "settlers", 2, 4);
+  const s1 = spawn(1, "settlers", 5, 8);
   expect(execFoundCity(state, 1, s1.id, "P1Cap", []).ok).toBe(true);
-  const s2a = spawn(2, "settlers", 8, 4);
+  const s2a = spawn(2, "settlers", 9, 4);
   expect(execFoundCity(state, 2, s2a.id, "P2Cap", []).ok).toBe(true);
   const s2b = spawn(2, "settlers", 5, 4);
   expect(execFoundCity(state, 2, s2b.id, "P2Border", []).ok).toBe(true);

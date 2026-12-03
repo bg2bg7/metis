@@ -22,10 +22,7 @@ function makeState(seed = 11) {
   return createGameState(
     {
       seed,
-      width: 18,
-      height: 14,
-      wrapX: true,
-      wrapY: false,
+      hexRadius: 9,
       turnMode: "wego",
       maxTurns: 50,
       barbarians: false,

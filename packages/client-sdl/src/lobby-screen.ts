@@ -2,8 +2,8 @@ import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import {
   DEFAULT_MAPGEN_PARAMS,
+  getHexTopologyForPreset,
   getLeadersForNation,
-  getMapDimensionsForShape,
   LEADERS,
   type LeaderId,
   MAP_SCRIPT_IDS,
@@ -91,13 +91,11 @@ export type LobbyLaunchAction =
       readonly nationId?: NationId;
       readonly leaderId?: LeaderId;
       readonly seed: number;
-      readonly width: number;
-      readonly height: number;
+      readonly hexRadius: number;
       readonly bots: number;
       readonly mapGen: MapGenParams;
       readonly maxTurns: number;
       readonly barbarians: boolean;
-      readonly wrapX?: boolean;
     }
   | {
       readonly kind: "host_server";
@@ -108,12 +106,10 @@ export type LobbyLaunchAction =
       readonly totalPlayers: number;
       readonly bots: number;
       readonly seed: number;
-      readonly width: number;
-      readonly height: number;
+      readonly hexRadius: number;
       readonly mapGen: MapGenParams;
       readonly maxTurns: number;
       readonly barbarians: boolean;
-      readonly wrapX?: boolean;
       readonly turnTimerSec?: number;
       readonly allowSpectators?: boolean;
       readonly botTakeoverOnDisconnect?: boolean;
@@ -140,9 +136,7 @@ export type LobbyLaunchAction =
   | {
       readonly kind: "start_tournament";
       readonly seed: number;
-      readonly width: number;
-      readonly height: number;
-      readonly wrapX: boolean;
+      readonly hexRadius: number;
       readonly mapGen: MapGenParams;
       readonly maxTurns: number;
       readonly barbarians: boolean;
@@ -581,7 +575,7 @@ export class LobbyController {
     if (this.screen === "main_menu") return null;
 
     const name = this.playerName.trim() || "Player";
-    const dims = getMapDimensionsForShape(this.mapSize, this.worldShape);
+    const topo = getHexTopologyForPreset(this.mapSize, this.worldShape);
     const parsedSeed = Number.parseInt(this.seedText.trim(), 10);
     const seed = Number.isInteger(parsedSeed) && parsedSeed >= 1 ? parsedSeed : Math.floor(Math.random() * 999999) + 1;
     const mapGen = this.getMapGenParams();
@@ -597,13 +591,11 @@ export class LobbyController {
         playerName: name,
         ...nationPatch,
         seed,
-        width: dims.width,
-        height: dims.height,
+        hexRadius: topo.hexRadius,
         bots: this.bots,
         mapGen,
         maxTurns: this.maxTurns,
         barbarians: this.barbarians,
-        wrapX: dims.wrapX,
       };
     }
 
@@ -615,9 +607,7 @@ export class LobbyController {
       return {
         kind: "start_tournament",
         seed,
-        width: dims.width,
-        height: dims.height,
-        wrapX: dims.wrapX,
+        hexRadius: topo.hexRadius,
         mapGen,
         maxTurns: this.maxTurns,
         barbarians: this.barbarians,
@@ -639,12 +629,10 @@ export class LobbyController {
         totalPlayers: this.hostTotalPlayers,
         bots: this.hostBots,
         seed,
-        width: dims.width,
-        height: dims.height,
+        hexRadius: topo.hexRadius,
         mapGen,
         maxTurns: this.maxTurns,
         barbarians: this.barbarians,
-        wrapX: dims.wrapX,
         turnTimerSec: this.hostTurnTimerSec,
         allowSpectators: this.hostAllowSpectators,
         botTakeoverOnDisconnect: this.hostBotTakeover,

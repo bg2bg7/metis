@@ -13,10 +13,7 @@ import { runHeadlessSimulationWithReplay } from "../src/sim-runner";
 
 const BASE_CONFIG: GameConfig = {
   seed: 42,
-  width: 24,
-  height: 16,
-  wrapX: true,
-  wrapY: false,
+  hexRadius: 12,
   turnMode: "wego",
   maxTurns: 30,
   barbarians: false,

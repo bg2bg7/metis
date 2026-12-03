@@ -16,10 +16,7 @@ describe("Milestone 15 — Turn-History Telemetry, Demographics & Fog-Safe Graph
   test("records Turn 1 and per-turn snapshots deterministically and round-trips through save/load", () => {
     const config = {
       seed: 150,
-      width: 20,
-      height: 14,
-      wrapX: true,
-      wrapY: false,
+      hexRadius: 10,
       turnMode: "wego" as const,
       maxTurns: 30,
     };
@@ -56,10 +53,7 @@ describe("Milestone 15 — Turn-History Telemetry, Demographics & Fog-Safe Graph
     const state = createGameState(
       {
         seed: 151,
-        width: 24,
-        height: 16,
-        wrapX: true,
-        wrapY: false,
+        hexRadius: 12,
         turnMode: "wego",
         maxTurns: 30,
       },
@@ -110,10 +104,7 @@ describe("Milestone 15 — Turn-History Telemetry, Demographics & Fog-Safe Graph
     const state = createGameState(
       {
         seed: 152,
-        width: 20,
-        height: 14,
-        wrapX: true,
-        wrapY: false,
+        hexRadius: 10,
         turnMode: "wego",
         maxTurns: 30,
       },

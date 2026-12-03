@@ -27,13 +27,10 @@ function stepTurn(state: GameState) {
 }
 
 function setupCityGame(seed = 202) {
-  const state = createGameState(
-    { seed, width: 12, height: 10, wrapX: true, wrapY: false, turnMode: "wego", maxTurns: 100 },
-    [
-      { id: 1, name: "P1", isBot: false },
-      { id: 2, name: "P2", isBot: false },
-    ],
-  );
+  const state = createGameState({ seed, hexRadius: 6, turnMode: "wego", maxTurns: 100 }, [
+    { id: 1, name: "P1", isBot: false },
+    { id: 2, name: "P2", isBot: false },
+  ]);
   state.units.clear();
   for (const t of state.tiles) {
     t.terrain = "grassland";
@@ -316,10 +313,7 @@ describe("Milestone 4 Buildings, Wonders, Rush-Buying & Unit Upgrades", () => {
     const state = createGameState(
       {
         seed: 404,
-        width: 12,
-        height: 10,
-        wrapX: true,
-        wrapY: false,
+        hexRadius: 6,
         turnMode: "wego",
         maxTurns: 100,
         barbarians: false,

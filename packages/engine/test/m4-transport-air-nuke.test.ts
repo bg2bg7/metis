@@ -18,13 +18,10 @@ import {
 } from "../src";
 
 function makeFlatTestGame() {
-  const state = createGameState(
-    { seed: 77, width: 14, height: 10, wrapX: true, wrapY: false, turnMode: "wego", maxTurns: 100 },
-    [
-      { id: 1, name: "P1", isBot: false },
-      { id: 2, name: "P2", isBot: false },
-    ],
-  );
+  const state = createGameState({ seed: 77, hexRadius: 7, turnMode: "wego", maxTurns: 100 }, [
+    { id: 1, name: "P1", isBot: false },
+    { id: 2, name: "P2", isBot: false },
+  ]);
   state.units.clear();
   for (const tile of state.tiles) {
     tile.extras.clear();

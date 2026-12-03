@@ -18,13 +18,10 @@ import {
 
 describe("Civ 4-style directed diplomatic attitude & modifiers (Milestone 12)", () => {
   test("directed attitude is asymmetric when one player declares war or breaks a cease-fire", () => {
-    const state = createGameState(
-      { seed: 101, width: 24, height: 16, wrapX: true, wrapY: false, turnMode: "wego", maxTurns: 100 },
-      [
-        { id: 1, name: "Rome", isBot: false, nationId: "rome", leaderId: "julius_caesar" },
-        { id: 2, name: "India", isBot: true, nationId: "india", leaderId: "gandhi" },
-      ],
-    );
+    const state = createGameState({ seed: 101, hexRadius: 12, turnMode: "wego", maxTurns: 100 }, [
+      { id: 1, name: "Rome", isBot: false, nationId: "rome", leaderId: "julius_caesar" },
+      { id: 2, name: "India", isBot: true, nationId: "india", leaderId: "gandhi" },
+    ]);
 
     const events: GameEvent[] = [];
     setDiplomaticRelation(state, 1, 2, "cease_fire", 10);
@@ -61,14 +58,11 @@ describe("Civ 4-style directed diplomatic attitude & modifiers (Milestone 12)", 
   });
 
   test("positive modifiers accumulate from years of peace, alliance, embassy, shared war & fair dealings", () => {
-    const state = createGameState(
-      { seed: 202, width: 24, height: 16, wrapX: true, wrapY: false, turnMode: "wego", maxTurns: 100 },
-      [
-        { id: 1, name: "Greece", isBot: false, nationId: "greece", leaderId: "pericles" },
-        { id: 2, name: "Egypt", isBot: true, nationId: "egypt", leaderId: "hatshepsut" },
-        { id: 3, name: "Vikings", isBot: true, nationId: "vikings", leaderId: "ragnar" },
-      ],
-    );
+    const state = createGameState({ seed: 202, hexRadius: 12, turnMode: "wego", maxTurns: 100 }, [
+      { id: 1, name: "Greece", isBot: false, nationId: "greece", leaderId: "pericles" },
+      { id: 2, name: "Egypt", isBot: true, nationId: "egypt", leaderId: "hatshepsut" },
+      { id: 3, name: "Vikings", isBot: true, nationId: "vikings", leaderId: "ragnar" },
+    ]);
 
     const events: GameEvent[] = [];
     setDiplomaticRelation(state, 1, 2, "peace", 0);
@@ -101,13 +95,10 @@ describe("Civ 4-style directed diplomatic attitude & modifiers (Milestone 12)", 
   });
 
   test("hashGameState and save/load serialization preserve directed diplomatic memory", () => {
-    const state = createGameState(
-      { seed: 303, width: 24, height: 16, wrapX: true, wrapY: false, turnMode: "wego", maxTurns: 100 },
-      [
-        { id: 1, name: "A", isBot: false, nationId: "france", leaderId: "napoleon" },
-        { id: 2, name: "B", isBot: true, nationId: "england", leaderId: "elizabeth" },
-      ],
-    );
+    const state = createGameState({ seed: 303, hexRadius: 12, turnMode: "wego", maxTurns: 100 }, [
+      { id: 1, name: "A", isBot: false, nationId: "france", leaderId: "napoleon" },
+      { id: 2, name: "B", isBot: true, nationId: "england", leaderId: "elizabeth" },
+    ]);
 
     setDiplomaticRelation(state, 1, 2, "peace", 0);
     const hashBefore = hashGameState(state);

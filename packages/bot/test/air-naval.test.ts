@@ -23,10 +23,7 @@ function gameWithCities(seed: number, script: "archipelago" | "pangaea" = "archi
   const state = createGameState(
     {
       seed,
-      width: 32,
-      height: 22,
-      wrapX: true,
-      wrapY: false,
+      hexRadius: 16,
       turnMode: "wego",
       maxTurns: 100,
       mapGen: { script },

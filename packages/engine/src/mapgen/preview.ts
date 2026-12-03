@@ -24,9 +24,8 @@ export interface WorldPreview {
   readonly seed: number;
   readonly width: number;
   readonly height: number;
-  readonly wrapX: boolean;
-  readonly hexRadius?: number;
-  readonly hexWrap?: boolean;
+  readonly hexRadius: number;
+  readonly hexWrap: boolean;
   /** Final terrain per tile as an index into `WORLDGEN_TERRAIN_ORDER`. */
   readonly terrain: Uint8Array;
   readonly riverMask: Uint8Array;
@@ -89,9 +88,8 @@ export function generateWorldPreview(config: GameConfig, playerCount: number): W
     seed: config.seed,
     width: topology.width,
     height: topology.height,
-    wrapX: topology.wrapX,
-    ...(topology.hexRadius ? { hexRadius: topology.hexRadius } : {}),
-    ...(topology.hexWrap !== undefined ? { hexWrap: topology.hexWrap } : {}),
+    hexRadius: topology.hexRadius,
+    hexWrap: topology.hexWrap,
     terrain,
     riverMask,
     resourceMask,

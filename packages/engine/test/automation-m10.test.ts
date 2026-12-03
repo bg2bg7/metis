@@ -23,10 +23,7 @@ function makeTestState(seed = 101) {
   const state = createGameState(
     {
       seed,
-      width: 20,
-      height: 16,
-      wrapX: true,
-      wrapY: false,
+      hexRadius: 10,
       turnMode: "wego",
       maxTurns: 40,
       barbarians: false,

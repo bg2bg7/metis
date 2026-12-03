@@ -417,10 +417,11 @@ export class GameRoom {
     const cfg = this.pendingLoadedState?.config ?? this.options.config;
     const minPlayers = this.pendingLoadedState ? this.pendingLoadedState.playerOrder.length : this.options.minPlayers;
     const maxPlayers = this.pendingLoadedState ? this.pendingLoadedState.playerOrder.length : this.options.maxPlayers;
+    const side = cfg.hexRadius * 2 + 1;
     return {
       mapScript: cfg.mapGen?.script ?? "pangaea",
-      width: cfg.width,
-      height: cfg.height,
+      width: side,
+      height: side,
       maxTurns: cfg.maxTurns,
       minPlayers,
       ...(maxPlayers !== undefined ? { maxPlayers } : {}),

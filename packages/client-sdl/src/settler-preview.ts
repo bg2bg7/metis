@@ -1,5 +1,13 @@
 import { CITY_RADIUS, computeTileYield, type PlayerView, type TileView } from "@metis/engine";
-import { type HexCoord, hexDistance, hexNeighbors, hexSpiral, hexToIndex, TERRAINS } from "@metis/shared";
+import {
+  type HexCoord,
+  hexDistance,
+  hexNeighbors,
+  hexSpiral,
+  hexToIndex,
+  MIN_CITY_DISTANCE,
+  TERRAINS,
+} from "@metis/shared";
 
 export interface SettlerPreviewTile {
   readonly coord: HexCoord;
@@ -45,9 +53,9 @@ export function computeSettlerSitePreview(view: PlayerView, center: HexCoord): S
     } else {
       for (const city of view.cities) {
         const dist = hexDistance(center, city, view.topology);
-        if (dist < 3) {
+        if (dist < MIN_CITY_DISTANCE) {
           valid = false;
-          invalidReason = `Too close to ${city.name} (min 3 hexes)`;
+          invalidReason = `Too close to ${city.name} (min ${MIN_CITY_DISTANCE} hexes)`;
           break;
         }
       }

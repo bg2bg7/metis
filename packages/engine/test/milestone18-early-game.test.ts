@@ -31,10 +31,7 @@ function createEarlyGameState(seed = 1818): GameState {
   return createGameState(
     {
       seed,
-      width: 32,
-      height: 22,
-      wrapX: true,
-      wrapY: false,
+      hexRadius: 16,
       turnMode: "wego",
       maxTurns: 100,
       barbarians: true,

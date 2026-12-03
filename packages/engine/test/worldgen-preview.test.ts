@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { type MapTopology, SeededRng } from "@metis/shared";
+import { createHexTopology, SeededRng } from "@metis/shared";
 import {
   createGameState,
   type GameConfig,
@@ -13,16 +13,13 @@ import { generateMap } from "../src/mapgen/pipeline";
 function makeConfig(seed: number, script: "pangaea" | "archipelago" | "continents" = "pangaea"): GameConfig {
   return {
     seed,
-    width: 32,
-    height: 22,
-    wrapX: true,
-    wrapY: false,
+    hexRadius: 14,
     turnMode: "wego",
     maxTurns: 50,
     barbarians: false,
-    goodyHuts: false,
     mapGen: {
       script,
+      worldShape: "hex_wrap",
       worldAge: "normal",
       temperature: "temperate",
       rainfall: "normal",
@@ -30,7 +27,7 @@ function makeConfig(seed: number, script: "pangaea" | "archipelago" | "continent
       resources: "standard",
       startBalance: "standard",
     },
-  } as GameConfig;
+  };
 }
 
 const EXPECTED_STAGES: string[] = [
@@ -88,7 +85,7 @@ describe("world generator preview", () => {
 
   it("passing a trace does not change the generated map", () => {
     const config = makeConfig(99);
-    const topology: MapTopology = { width: config.width, height: config.height, wrapX: true, wrapY: false };
+    const topology = createHexTopology(config.hexRadius, true);
     const plain = generateMap(config, topology, 4, new SeededRng(config.seed));
     const snaps: WorldGenStageSnapshot[] = [];
     const trace: WorldGenTrace = {
@@ -104,7 +101,7 @@ describe("world generator preview", () => {
 
   it("keeps only the selected attempt's 10 stages even when multiple attempts occur", () => {
     const config = makeConfig(13, "archipelago");
-    const topology: MapTopology = { width: config.width, height: config.height, wrapX: true, wrapY: false };
+    const topology = createHexTopology(config.hexRadius, true);
     const attemptsSeen: number[] = [];
     let selectedAttempt = -1;
     const trace: WorldGenTrace = {

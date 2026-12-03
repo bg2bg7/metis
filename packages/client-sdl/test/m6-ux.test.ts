@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import { createMemoryTransportPair, flushMemoryTransports } from "@metis/protocol";
 import { GameRoom } from "@metis/server";
+import { createHexTopology } from "@metis/shared";
 import { HexemplioAtlas } from "../src/atlas";
 import { AudioManager } from "../src/audio";
 import { ClientController } from "../src/client-state";
@@ -15,27 +16,26 @@ import { BOTTOM_BAR_H, ClientRenderer } from "../src/renderer";
 import { SDLK_A, SDLK_Q, Sdl3Context } from "../src/sdl3";
 
 describe("Milestone 6 — Client UX & Modernization", () => {
-  test("Minimap coordinate conversion and cylindrical X-wrap viewport box splitting", () => {
-    const topo = { width: 32, height: 22, wrapX: true, wrapY: false };
+  test("Minimap coordinate conversion and viewport box computation on hex worlds", () => {
+    const topo = createHexTopology(14, true);
     const rect = getMinimapRect(1280, 800, BOTTOM_BAR_H);
 
-    // Center of minimap maps near center of map
+    // Center of minimap maps to center hex (R, R)
     const mid = minimapPixelToHex(rect.mapX + rect.mapW * 0.5, rect.mapY + rect.mapH * 0.5, rect, topo);
     expect(mid).not.toBeNull();
-    expect(mid!.col).toBe(16);
-    expect(mid!.row).toBe(11);
+    expect(mid!.col).toBe(14);
+    expect(mid!.row).toBe(14);
 
     // Outside minimap returns null
     expect(minimapPixelToHex(0, 0, rect, topo)).toBeNull();
 
-    // Camera straddling the X-wrap seam produces 2 split viewport boxes
+    // Camera produces a valid viewport box within minimap bounds
     const camera = new Camera(1280, 800);
-    camera.x = topo.width * 63 - 300; // straddles right edge -> wraps to col 0
-    camera.y = 100;
+    camera.centerOn({ col: 14, row: 14 }, topo);
     const boxes = computeMinimapViewportBoxes(camera, rect, topo);
-    expect(boxes.length).toBe(2);
-    expect(boxes[0]!.x).toBeGreaterThan(rect.mapX);
-    expect(boxes[1]!.x).toBe(rect.mapX);
+    expect(boxes.length).toBe(1);
+    expect(boxes[0]!.x).toBeGreaterThanOrEqual(rect.mapX);
+    expect(boxes[0]!.w).toBeGreaterThan(0);
   });
 
   test("LobbyController form editing, validation, and Local/Host/Join launch actions", () => {
@@ -123,10 +123,7 @@ describe("Milestone 6 — Client UX & Modernization", () => {
       minPlayers: 2,
       config: {
         seed: 77,
-        width: 20,
-        height: 14,
-        wrapX: true,
-        wrapY: false,
+        hexRadius: 10,
         turnMode: "wego",
         maxTurns: 50,
       },
@@ -197,7 +194,11 @@ describe("Milestone 6 — Client UX & Modernization", () => {
     // Click Minimap -> centers camera
     const mmRect = renderer.minimap.lastRect!;
     expect(mmRect).not.toBeNull();
-    const mmHit = renderer.minimap.hitTest(mmRect.mapX + 10, mmRect.mapY + 10, ctrl1.view!.topology);
+    const mmHit = renderer.minimap.hitTest(
+      mmRect.mapX + mmRect.mapW * 0.5,
+      mmRect.mapY + mmRect.mapH * 0.5,
+      ctrl1.view!.topology,
+    );
     expect(mmHit?.kind).toBe("map");
 
     // Open Options modal and verify Minimap + Sound toggles render

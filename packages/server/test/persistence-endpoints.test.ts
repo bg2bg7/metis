@@ -41,10 +41,7 @@ describe("Server Save / Load, Replay Auth & Lobby Hardening", () => {
         saveDir,
         config: {
           seed: 101,
-          width: 24,
-          height: 16,
-          wrapX: true,
-          wrapY: false,
+          hexRadius: 12,
           turnMode: "wego",
           maxTurns: 30,
         },
@@ -157,10 +154,7 @@ describe("Server Save / Load, Replay Auth & Lobby Hardening", () => {
         minPlayers: 2,
         config: {
           seed: 55,
-          width: 20,
-          height: 14,
-          wrapX: true,
-          wrapY: false,
+          hexRadius: 10,
           turnMode: "wego",
           maxTurns: 2,
         },
@@ -206,7 +200,7 @@ describe("Server Save / Load, Replay Auth & Lobby Hardening", () => {
       0,
       {
         minPlayers: 1,
-        config: { seed: 1, width: 16, height: 12, wrapX: true, wrapY: false, turnMode: "wego", maxTurns: 10 },
+        config: { seed: 1, hexRadius: 8, turnMode: "wego", maxTurns: 10 },
       },
       { adminToken: "tok", maxHttpBodyBytes: 64 },
     );
@@ -226,7 +220,7 @@ describe("Server Save / Load, Replay Auth & Lobby Hardening", () => {
     const room = new GameRoom({
       minPlayers: 2,
       maxPlayers: 2,
-      config: { seed: 9, width: 20, height: 14, wrapX: true, wrapY: false, turnMode: "wego", maxTurns: 20 },
+      config: { seed: 9, hexRadius: 10, turnMode: "wego", maxTurns: 20 },
     });
 
     const p1 = createMemoryTransportPair("p1");

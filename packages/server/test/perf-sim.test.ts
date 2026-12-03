@@ -9,7 +9,7 @@ describe("Heavy simulation determinism & performance suite", () => {
     const runSim = (): { hash: string; elapsedMs: number } => {
       const t0 = performance.now();
       const state = createGameState(
-        { seed: 42, width: 32, height: 22, wrapX: true, wrapY: false, turnMode: "wego", maxTurns: 60 },
+        { seed: 42, hexRadius: 16, turnMode: "wego", maxTurns: 60 },
         [1, 2, 3, 4].map((id) => ({ id, name: `Bot ${id}`, isBot: true })),
       );
       const agents = new Map<number, StrategicAgent>();

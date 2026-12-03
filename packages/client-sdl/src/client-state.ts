@@ -2,6 +2,7 @@ import {
   CITY_GOVERNOR_FOCUSES,
   type CityGovernorFocus,
   type CityView,
+  canEnterForeignTerritoryFromView,
   type DiplomatActionKind,
   type EffectiveUnitPlan,
   findHexPath,
@@ -38,6 +39,7 @@ import {
   type NationId,
   SINGLE_MOVE,
   type SpecialistId,
+  TECHS,
   TERRAIN_TRANSFORMS,
   TERRAINS,
   type TechId,
@@ -49,6 +51,7 @@ import { CivilopediaState } from "./civilopedia-modal";
 import { EmpireModalState, type EmpireModalTab } from "./empire-modal";
 import { type EventLogEntry, formatGameEvent } from "./event-feed";
 import { buildMovementTrails, type UnitMovementTrail } from "./movement-trails";
+import { TurnResolutionAnimator } from "./turn-animation";
 
 export interface SpyModalTarget {
   readonly unitId: number;
@@ -94,6 +97,7 @@ export interface ClientOptions {
   showMinimap: boolean;
   transparentPlanningArrows: boolean;
   showMovementTrails: boolean;
+  animateTurnResolution: boolean;
   soundEnabled: boolean;
   soundVolume: number;
   uiScale: number;
@@ -179,6 +183,7 @@ export class ClientController {
     showMinimap: true,
     transparentPlanningArrows: false,
     showMovementTrails: true,
+    animateTurnResolution: true,
     soundEnabled: true,
     soundVolume: 0.8,
     uiScale: 1.0,
@@ -187,6 +192,7 @@ export class ClientController {
   eventLog: EventLogEntry[] = [];
   recentMapMarkers: MapEventMarker[] = [];
   recentMovementTrails: readonly UnitMovementTrail[] = [];
+  readonly turnAnimator = new TurnResolutionAnimator();
   private nextEventLogId = 1;
   eventFeedExpanded = false;
   eventFeedScroll = 0;
@@ -402,6 +408,16 @@ export class ClientController {
         }
         this.recentMapMarkers = [];
         this.recentMovementTrails = buildMovementTrails(msg.events, msg.view);
+        if (this.options.animateTurnResolution && msg.view.turn > 1) {
+          this.turnAnimator.start(msg.events, msg.view, performance.now());
+        } else {
+          this.turnAnimator.skip();
+        }
+        let highPriorityStatus: string | null = null;
+        const setHighPriorityStatus = (text: string): void => {
+          highPriorityStatus = text;
+          this.statusMessage = text;
+        };
         const playedSfx = new Set<SoundEffectId>();
         const cueSfx = (sfx: SoundEffectId) => {
           if (!playedSfx.has(sfx)) {
@@ -456,21 +472,21 @@ export class ClientController {
             this.statusMessage = `Founded ${ev.name}!`;
           } else if (ev.type === "tech_researched") {
             cueSfx("tech");
-            this.statusMessage = `Discovered ${ev.techId}!`;
+            setHighPriorityStatus(`Discovered ${TECHS[ev.techId]?.name ?? ev.techId}!`);
           } else if (ev.type === "production_completed" || ev.type === "city_grew") {
             cueSfx("complete");
           } else if (ev.type === "government_changed") {
             cueSfx("fanfare");
-            this.statusMessage = `Government changed to ${GOVERNMENTS[ev.government].name}!`;
+            setHighPriorityStatus(`Government changed to ${GOVERNMENTS[ev.government].name}!`);
           } else if (ev.type === "city_disorder") {
             cueSfx("error");
-            this.statusMessage = `Civil Disorder in city #${ev.cityId}!`;
+            setHighPriorityStatus(`Civil Disorder in city #${ev.cityId}!`);
           } else if (ev.type === "first_contact") {
             cueSfx("diplomacy");
             const otherId = ev.playerA === msg.view.self.id ? ev.playerB : ev.playerA;
             this.lastDiploEventByPlayer.set(otherId, { trigger: "first_contact", turn: msg.view.turn });
             if (this.selectedDiploPlayerId === null) this.selectedDiploPlayerId = otherId;
-            this.statusMessage = `First contact established with a foreign nation! Press [P] for Diplomacy.`;
+            setHighPriorityStatus(`First contact established with a foreign nation! Press [F4] for Diplomacy.`);
           } else if (ev.type === "diplomacy_changed") {
             if (ev.state === "war") cueSfx("war");
             else cueSfx("diplomacy");
@@ -488,16 +504,26 @@ export class ClientController {
             if (trigger) {
               this.lastDiploEventByPlayer.set(otherId, { trigger, turn: msg.view.turn });
             }
+            if (ev.state === "war") {
+              setHighPriorityStatus(`War declared! Press [F4] for Diplomacy.`);
+            }
           } else if (ev.type === "treaty_proposed") {
             cueSfx("diplomacy");
-            this.statusMessage = `New treaty proposal received! Press [P] to review.`;
+            setHighPriorityStatus(`New treaty proposal received! Press [F4] to review.`);
           } else if (ev.type === "treaty_accepted") {
             cueSfx("diplomacy");
             const otherId = ev.fromPlayerId === msg.view.self.id ? ev.toPlayerId : ev.fromPlayerId;
             this.lastDiploEventByPlayer.set(otherId, { trigger: "treaty_accepted", turn: msg.view.turn });
+            setHighPriorityStatus(`Treaty accepted! Press [F4] for Diplomacy.`);
           } else if (ev.type === "treaty_rejected") {
             const otherId = ev.fromPlayerId === msg.view.self.id ? ev.toPlayerId : ev.fromPlayerId;
             this.lastDiploEventByPlayer.set(otherId, { trigger: "treaty_rejected", turn: msg.view.turn });
+          } else if (ev.type === "open_borders_changed") {
+            cueSfx("diplomacy");
+            setHighPriorityStatus(`Open Borders ${ev.active ? "established" : "closed"}.`);
+          } else if (ev.type === "city_traded") {
+            cueSfx("diplomacy");
+            setHighPriorityStatus(`City transferred via treaty!`);
           } else if (ev.type === "trade_route_established") {
             cueSfx("complete");
             this.statusMessage = `Trade route established! +${ev.oneTimeGold}g bonus (+${ev.tradePerTurn} trade/turn)`;
@@ -521,7 +547,7 @@ export class ClientController {
                 turn: msg.view.turn,
               });
             }
-            this.statusMessage = `${BUILDINGS[ev.buildingId].name} has been completed!`;
+            setHighPriorityStatus(`${BUILDINGS[ev.buildingId].name} has been completed!`);
           } else if (ev.type === "nuke_detonated") {
             cueSfx("explosion");
             this.recentMapMarkers.push({
@@ -530,39 +556,45 @@ export class ClientController {
               label: ev.interceptedBySdi ? "SDI BLOCK" : "NUKE!",
               turn: msg.view.turn,
             });
-            this.statusMessage = ev.interceptedBySdi
-              ? `Nuclear missile intercepted by SDI Defense!`
-              : `Nuclear strike detonated! (${ev.destroyedUnitIds.length} units destroyed)`;
+            setHighPriorityStatus(
+              ev.interceptedBySdi
+                ? `Nuclear missile intercepted by SDI Defense!`
+                : `Nuclear strike detonated! (${ev.destroyedUnitIds.length} units destroyed)`,
+            );
           } else if (ev.type === "spy_action") {
-            this.statusMessage = ev.detail;
+            setHighPriorityStatus(ev.detail);
           } else if (ev.type === "city_investigated" && ev.viewerId === msg.view.self.id) {
             this.setActiveModal({ kind: "investigation", report: ev.report });
           } else if (ev.type === "unit_crashed_fuel") {
             cueSfx("combat");
-            this.statusMessage = `Air unit ran out of fuel and crashed!`;
+            setHighPriorityStatus(`Air unit ran out of fuel and crashed!`);
           } else if (ev.type === "barbarian_camp_cleared" && ev.playerId === this.playerId) {
             cueSfx("complete");
-            this.statusMessage = `Barbarian Camp conquered! Plundered +${ev.gold}g!`;
+            setHighPriorityStatus(`Barbarian Camp conquered! Plundered +${ev.gold}g!`);
           } else if (ev.type === "tile_pillaged") {
             cueSfx("combat");
             this.statusMessage = `Barbarians pillaged ${ev.extra}!`;
           } else if (ev.type === "spaceship_launched") {
             cueSfx("fanfare");
-            this.statusMessage = `Player ${ev.playerId} launched a spaceship (ETA Turn ${ev.arrivalTurn})!`;
+            setHighPriorityStatus(`Player ${ev.playerId} launched a spaceship (ETA Turn ${ev.arrivalTurn})!`);
           } else if (ev.type === "global_warming") {
-            this.statusMessage = `Global Warming! ${ev.changedTiles} tiles degraded.`;
+            setHighPriorityStatus(`Global Warming! ${ev.changedTiles} tiles degraded.`);
           } else if (ev.type === "nuclear_winter") {
-            this.statusMessage = `Nuclear Winter! ${ev.changedTiles} tiles cooled.`;
+            setHighPriorityStatus(`Nuclear Winter! ${ev.changedTiles} tiles cooled.`);
           } else if (ev.type === "barbarian_ransom" && ev.playerId === this.playerId) {
             cueSfx("complete");
-            this.statusMessage = `Captured Barbarian Leader for ${ev.gold}g ransom!`;
+            setHighPriorityStatus(`Captured Barbarian Leader for ${ev.gold}g ransom!`);
           } else if (ev.type === "turn_started") {
             cueSfx("turn");
-            this.statusMessage = `Turn ${ev.turn} — Plan orders & press [Enter] to commit.`;
+            if (highPriorityStatus === null) {
+              this.statusMessage = `Turn ${ev.turn} — Plan orders & press [Enter] to commit.`;
+            }
           } else if (ev.type === "game_over") {
             cueSfx("fanfare");
             const vLabel = ev.victoryType ? ev.victoryType.replace("_", " ").toUpperCase() : "OVER";
-            this.statusMessage = `Game Over (${vLabel})! Winner(s): ${ev.winnerIds.length > 0 ? ev.winnerIds.map((id) => `Player ${id}`).join(", ") : "None"}`;
+            setHighPriorityStatus(
+              `Game Over (${vLabel})! Winner(s): ${ev.winnerIds.length > 0 ? ev.winnerIds.map((id) => `Player ${id}`).join(", ") : "None"}`,
+            );
           }
         }
         if (msg.rejectedOrders && msg.rejectedOrders.length > 0) {
@@ -677,6 +709,14 @@ export class ClientController {
     );
   }
 
+  canUndo(): boolean {
+    return this.canEditOrders() && this.draft.canUndo();
+  }
+
+  canRedo(): boolean {
+    return this.canEditOrders() && this.draft.canRedo();
+  }
+
   undoLastOrder(): void {
     if (!this.canEditOrders()) return;
     if (this.draft.undo()) {
@@ -684,6 +724,22 @@ export class ClientController {
     } else {
       this.statusMessage = "Nothing to undo.";
     }
+  }
+
+  redoLastOrder(): void {
+    if (!this.canEditOrders()) return;
+    if (this.draft.redo()) {
+      this.onDraftMutated("Redid planned order.");
+    } else {
+      this.statusMessage = "Nothing to redo.";
+    }
+  }
+
+  skipTurnAnimation(): boolean {
+    if (!this.turnAnimator.isActive()) return false;
+    this.turnAnimator.skip();
+    this.notifyStateChange();
+    return true;
   }
 
   resetTurn(): void {
@@ -827,6 +883,30 @@ export class ClientController {
     this.onDraftMutated(`Queued war declaration against Player ${targetPlayerId}.`);
   }
 
+  cancelOpenBorders(targetPlayerId: number): void {
+    if (!this.canEditOrders()) return;
+    this.draft.addCancelOpenBorders(targetPlayerId);
+    this.onDraftMutated(`Queued closing Open Borders with Player ${targetPlayerId}.`);
+  }
+
+  removeQueuedTreatyProposal(index: number): void {
+    if (!this.canEditOrders()) return;
+    this.draft.removeProposeTreaty(index);
+    this.onDraftMutated("Removed queued treaty proposal.");
+  }
+
+  removeQueuedDeclareWar(targetPlayerId: number): void {
+    if (!this.canEditOrders()) return;
+    this.draft.removeDeclareWar(targetPlayerId);
+    this.onDraftMutated("Removed queued war declaration.");
+  }
+
+  removeQueuedCancelOpenBorders(targetPlayerId: number): void {
+    if (!this.canEditOrders()) return;
+    this.draft.removeCancelOpenBorders(targetPlayerId);
+    this.onDraftMutated("Removed queued Open Borders cancellation.");
+  }
+
   establishAdjacentAction(): void {
     if (!this.view || !this.canEditOrders()) return;
     const unit = this.getSelectedUnit();
@@ -955,6 +1035,15 @@ export class ClientController {
     this.options.showMovementTrails = !this.options.showMovementTrails;
     this.onOptionsChange?.(this.options);
     this.statusMessage = `Movement trails: ${this.options.showMovementTrails ? "ON" : "OFF"}`;
+  }
+
+  toggleAnimateTurnResolution(): void {
+    this.options.animateTurnResolution = !this.options.animateTurnResolution;
+    if (!this.options.animateTurnResolution) {
+      this.turnAnimator.skip();
+    }
+    this.onOptionsChange?.(this.options);
+    this.statusMessage = `Turn animations: ${this.options.animateTurnResolution ? "ON" : "OFF"}`;
   }
 
   toggleSound(): void {
@@ -1228,10 +1317,11 @@ export class ClientController {
       this.view.topology,
       (idx) => {
         const t: TileView = this.view!.tiles[idx]!;
+        const borderBlocked = !canEnterForeignTerritoryFromView(this.view!, t.ownerId, unit.type);
         return {
           terrain: t.terrain,
           extras: t.extras,
-          blocked: idx !== goalIdx && enemySet.has(idx),
+          blocked: borderBlocked || (idx !== goalIdx && enemySet.has(idx)),
         };
       },
       120,

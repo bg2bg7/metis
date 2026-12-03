@@ -88,6 +88,7 @@ export interface DiplomacyOrder {
   readonly proposeTreaties?: readonly ProposeTreatyOrder[];
   readonly respondTreaties?: readonly RespondTreatyOrder[];
   readonly declareWars?: readonly number[];
+  readonly cancelOpenBorders?: readonly number[];
 }
 
 export interface TurnOrders {
@@ -223,6 +224,7 @@ function parseTreatyClause(v: unknown): TreatyClause | null {
     case "cease_fire":
     case "peace":
     case "alliance":
+    case "open_borders":
       return { kind: o.kind };
     case "embassy":
     case "shared_vision":
@@ -252,6 +254,46 @@ function parseTreatyClause(v: unknown): TreatyClause | null {
         return null;
       }
       return { kind: "gold", fromPlayerId: o.fromPlayerId, toPlayerId: o.toPlayerId, amount: o.amount };
+    }
+    case "gold_per_turn": {
+      if (
+        typeof o.fromPlayerId !== "number" ||
+        !Number.isInteger(o.fromPlayerId) ||
+        typeof o.toPlayerId !== "number" ||
+        !Number.isInteger(o.toPlayerId) ||
+        o.fromPlayerId === o.toPlayerId ||
+        typeof o.amountPerTurn !== "number" ||
+        !Number.isSafeInteger(o.amountPerTurn) ||
+        o.amountPerTurn <= 0
+      ) {
+        return null;
+      }
+      return {
+        kind: "gold_per_turn",
+        fromPlayerId: o.fromPlayerId,
+        toPlayerId: o.toPlayerId,
+        amountPerTurn: o.amountPerTurn,
+      };
+    }
+    case "city": {
+      if (
+        typeof o.fromPlayerId !== "number" ||
+        !Number.isInteger(o.fromPlayerId) ||
+        typeof o.toPlayerId !== "number" ||
+        !Number.isInteger(o.toPlayerId) ||
+        o.fromPlayerId === o.toPlayerId ||
+        typeof o.cityId !== "number" ||
+        !Number.isInteger(o.cityId) ||
+        o.cityId <= 0
+      ) {
+        return null;
+      }
+      return {
+        kind: "city",
+        fromPlayerId: o.fromPlayerId,
+        toPlayerId: o.toPlayerId,
+        cityId: o.cityId,
+      };
     }
     case "tech": {
       if (
@@ -516,8 +558,20 @@ export function parseTurnOrders(raw: unknown): TurnOrders | null {
         proposeTreaties.push({ toPlayerId: po.toPlayerId, clauses });
       }
     }
+    let cancelOpenBorders: number[] | undefined;
+    if (d.cancelOpenBorders !== undefined) {
+      if (
+        !Array.isArray(d.cancelOpenBorders) ||
+        d.cancelOpenBorders.length > ORDER_LIMITS.maxDiplomacyEntries ||
+        !d.cancelOpenBorders.every((n) => typeof n === "number" && Number.isInteger(n))
+      ) {
+        return null;
+      }
+      cancelOpenBorders = [...(d.cancelOpenBorders as number[])];
+    }
     diplomacy = {
       ...(declareWars ? { declareWars } : {}),
+      ...(cancelOpenBorders ? { cancelOpenBorders } : {}),
       ...(respondTreaties ? { respondTreaties } : {}),
       ...(proposeTreaties ? { proposeTreaties } : {}),
     };
@@ -888,12 +942,13 @@ interface DraftSnapshot {
   cities: Map<number, CityOrder>;
   empire: EmpireOrder | undefined;
   declareWars: number[];
+  cancelOpenBorders: number[];
   proposeTreaties: ProposeTreatyOrder[];
   respondTreaties: RespondTreatyOrder[];
 }
 
 /**
- * Headless, undoable builder for `TurnOrders`.
+ * Headless, undoable/redoable builder for `TurnOrders`.
  * Shared by `@metis/client-sdl`, `@metis/bot`, and external scripts.
  */
 export class OrderDraft {
@@ -902,9 +957,11 @@ export class OrderDraft {
   private cities = new Map<number, CityOrder>();
   private empire: EmpireOrder | undefined = undefined;
   private declareWars: number[] = [];
+  private cancelOpenBorders: number[] = [];
   private proposeTreaties: ProposeTreatyOrder[] = [];
   private respondTreaties: RespondTreatyOrder[] = [];
   private undoStack: DraftSnapshot[] = [];
+  private redoStack: DraftSnapshot[] = [];
 
   constructor(turn: number) {
     this.turn = turn;
@@ -918,40 +975,71 @@ export class OrderDraft {
     return this.undoStack.length > 0;
   }
 
+  canRedo(): boolean {
+    return this.redoStack.length > 0;
+  }
+
   hasAnyOrders(): boolean {
     return (
       this.units.size > 0 ||
       this.cities.size > 0 ||
       this.empire !== undefined ||
       this.declareWars.length > 0 ||
+      this.cancelOpenBorders.length > 0 ||
       this.proposeTreaties.length > 0 ||
       this.respondTreaties.length > 0
     );
   }
 
-  private pushUndo(): void {
-    this.undoStack.push({
+  private captureSnapshot(): DraftSnapshot {
+    return {
       units: new Map(this.units),
       cities: new Map(this.cities),
       empire: this.empire ? { ...this.empire } : undefined,
       declareWars: [...this.declareWars],
-      proposeTreaties: [...this.proposeTreaties],
-      respondTreaties: [...this.respondTreaties],
-    });
+      cancelOpenBorders: [...this.cancelOpenBorders],
+      proposeTreaties: this.proposeTreaties.map((p) => ({ toPlayerId: p.toPlayerId, clauses: [...p.clauses] })),
+      respondTreaties: this.respondTreaties.map((r) => ({ ...r })),
+    };
+  }
+
+  private restoreSnapshot(snap: DraftSnapshot): void {
+    this.units = snap.units;
+    this.cities = snap.cities;
+    this.empire = snap.empire;
+    this.declareWars = snap.declareWars;
+    this.cancelOpenBorders = snap.cancelOpenBorders;
+    this.proposeTreaties = snap.proposeTreaties;
+    this.respondTreaties = snap.respondTreaties;
+  }
+
+  private pushUndo(): void {
+    this.undoStack.push(this.captureSnapshot());
     if (this.undoStack.length > 100) {
       this.undoStack.shift();
     }
+    this.redoStack = [];
   }
 
   undo(): boolean {
     const prev = this.undoStack.pop();
     if (!prev) return false;
-    this.units = prev.units;
-    this.cities = prev.cities;
-    this.empire = prev.empire;
-    this.declareWars = prev.declareWars;
-    this.proposeTreaties = prev.proposeTreaties;
-    this.respondTreaties = prev.respondTreaties;
+    this.redoStack.push(this.captureSnapshot());
+    if (this.redoStack.length > 100) {
+      this.redoStack.shift();
+    }
+    this.restoreSnapshot(prev);
+    return true;
+  }
+
+  redo(): boolean {
+    const next = this.redoStack.pop();
+    if (!next) return false;
+    this.undoStack.push(this.captureSnapshot());
+    if (this.undoStack.length > 100) {
+      this.undoStack.shift();
+    }
+    this.restoreSnapshot(next);
     return true;
   }
 
@@ -963,9 +1051,11 @@ export class OrderDraft {
     this.cities.clear();
     this.empire = undefined;
     this.declareWars = [];
+    this.cancelOpenBorders = [];
     this.proposeTreaties = [];
     this.respondTreaties = [];
     this.undoStack = [];
+    this.redoStack = [];
   }
 
   getUnitOrder(unitId: number): UnitOrder | undefined {
@@ -1007,9 +1097,33 @@ export class OrderDraft {
     this.declareWars.push(targetPlayerId);
   }
 
+  removeDeclareWar(targetPlayerId: number): void {
+    if (!this.declareWars.includes(targetPlayerId)) return;
+    this.pushUndo();
+    this.declareWars = this.declareWars.filter((id) => id !== targetPlayerId);
+  }
+
+  addCancelOpenBorders(targetPlayerId: number): void {
+    if (this.cancelOpenBorders.includes(targetPlayerId)) return;
+    this.pushUndo();
+    this.cancelOpenBorders.push(targetPlayerId);
+  }
+
+  removeCancelOpenBorders(targetPlayerId: number): void {
+    if (!this.cancelOpenBorders.includes(targetPlayerId)) return;
+    this.pushUndo();
+    this.cancelOpenBorders = this.cancelOpenBorders.filter((id) => id !== targetPlayerId);
+  }
+
   addProposeTreaty(toPlayerId: number, clauses: readonly TreatyClause[]): void {
     this.pushUndo();
     this.proposeTreaties.push({ toPlayerId, clauses: [...clauses] });
+  }
+
+  removeProposeTreaty(index: number): void {
+    if (index < 0 || index >= this.proposeTreaties.length) return;
+    this.pushUndo();
+    this.proposeTreaties.splice(index, 1);
   }
 
   addRespondTreaty(treatyId: number, accept: boolean): void {
@@ -1018,10 +1132,20 @@ export class OrderDraft {
     this.respondTreaties.push({ treatyId, accept });
   }
 
+  removeRespondTreaty(treatyId: number): void {
+    if (!this.respondTreaties.some((r) => r.treatyId === treatyId)) return;
+    this.pushUndo();
+    this.respondTreaties = this.respondTreaties.filter((r) => r.treatyId !== treatyId);
+  }
+
   toTurnOrders(): TurnOrders {
     const units = [...this.units.values()].sort((a, b) => a.unitId - b.unitId);
     const cities = [...this.cities.values()].sort((a, b) => a.cityId - b.cityId);
-    const hasDiplo = this.declareWars.length > 0 || this.proposeTreaties.length > 0 || this.respondTreaties.length > 0;
+    const hasDiplo =
+      this.declareWars.length > 0 ||
+      this.cancelOpenBorders.length > 0 ||
+      this.proposeTreaties.length > 0 ||
+      this.respondTreaties.length > 0;
     return {
       version: TURN_ORDERS_VERSION,
       turn: this.turn,
@@ -1032,6 +1156,7 @@ export class OrderDraft {
         ? {
             diplomacy: {
               ...(this.declareWars.length > 0 ? { declareWars: [...this.declareWars] } : {}),
+              ...(this.cancelOpenBorders.length > 0 ? { cancelOpenBorders: [...this.cancelOpenBorders] } : {}),
               ...(this.proposeTreaties.length > 0 ? { proposeTreaties: [...this.proposeTreaties] } : {}),
               ...(this.respondTreaties.length > 0 ? { respondTreaties: [...this.respondTreaties] } : {}),
             },

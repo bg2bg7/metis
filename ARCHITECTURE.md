@@ -89,7 +89,7 @@ metis/
     │   ├── state.ts                # GameState, CityState, UnitState, PlayerView, hashGameState()
     │   ├── analytics.ts            # Deterministic per-turn telemetry snapshots, ruleset militaryPower & fog-safe Demographics/Graphs
     │   ├── borders.ts              # Culture borders, tile claiming, expansion thresholds & cached border-contact matrix
-    │   ├── diplomacy.ts            # Treaties, Embassies, Trade Routes & Civ 4-style directed diplomatic attitude
+    │   ├── diplomacy.ts            # Treaties, Embassies, Trade Routes, chained techs, proposal expiry, memory decay, GPT, Open Borders & city trading
     │   ├── wonders.ts              # Great Wonder helpers (ownership, active-wonder checks, Manhattan Project)
     │   ├── espionage.ts            # Diplomat/Spy actions & investigated-city reports
     │   ├── mapgen.ts               # createGameState() entrypoint delegating to 4-stage mapgen pipeline
@@ -104,14 +104,14 @@ metis/
     │   ├── pathfinding.ts          # Wrap-aware hex A* (movement fragments, roads, rivers, fog)
     │   ├── combat.ts               # civ2civ3 combat (killstack=false), bombard, predictCombatOdds()
     │   ├── city.ts                 # Tile yields, CityTurnContext index, focus-aware 19-tile auto-governor, growth, buildQueue
-    │   ├── orders.ts               # Serializable TurnOrders, OrderDraft builder & fog-safe previewTurnOrders()
+    │   ├── orders.ts               # Serializable TurnOrders, undo/redo OrderDraft builder & fog-safe previewTurnOrders()
     │   ├── actions.ts              # Barrel re-exporting domain action executors under actions/
     │   ├── actions/                # Domain-split single-action executors (shared, unit-actions, city-actions, empire-actions, diplomacy-actions)
     │   ├── automation.ts           # Deterministic fog-safe coordinated Auto-Explore & ruleset-driven Auto-Worker planners
     │   ├── world-systems.ts        # Space Race, All 5 Victory Modes, Pollution/Climate, Wild Animals & Barbarian Camps
     │   ├── resolution.ts           # Deterministic 7-phase WeGo resolveTurn() (per-phase helpers, Phase 1/2/7 shuffle, Phase 6b Barbarians)
-    │   ├── serialization.ts        # Versioned v3 .metis-save.json serialization, RULESET_HASH & enum checks, migrateSave(v2->v3)
-    │   └── replay.ts               # Versioned v3 .metis-replay.json ReplayRecorder (Turn-1 & snapshot-anchored), verifyReplayLog() & bounded-LRU ReplaySession
+    │   ├── serialization.ts        # Versioned v4 .metis-save.json serialization, RULESET_HASH & enum checks, migrateSave(v2->v3->v4)
+    │   └── replay.ts               # Versioned v4 .metis-replay.json ReplayRecorder (Turn-1 & snapshot-anchored), verifyReplayLog() & bounded-LRU ReplaySession
     ├── protocol/src/
     │   ├── index.ts                # Package re-export of messages, transport & agent
     │   ├── messages.ts             # PROTOCOL_VERSION (v2), submit_orders { seq, turn, orders, ready }/turn_ready_update messages & parsers
@@ -137,7 +137,7 @@ metis/
     │   └── sim-runner.ts           # `bun run sim` headless multi-bot WeGo sim & `--benchmark` A/B runner CLI
     └── client-sdl/src/
         ├── index.ts                # Package re-export of client modules
-        ├── sdl3.ts                 # Lazy bun:ffi bindings (64-bit safe read.ptr, HiDPI, SDL_WaitEventTimeout, SDL_RenderGeometry, memoized measureText, idempotent destroy)
+        ├── sdl3.ts                 # Lazy bun:ffi bindings (64-bit safe read.ptr, HiDPI, SDL_WaitEventTimeout, SDL_RenderGeometry, clipboard paste, memoized measureText, idempotent destroy)
         ├── ui-theme.ts             # Shared Imperial Slate & Gold palette, modal frames, buttons, badges, tooltips & memoized fitTextToWidth
         ├── client-config.ts        # XDG-backed client options persistence (fullscreen, UI scale, sound, borders)
         ├── settler-preview.ts      # Fog-safe Settler 19-tile city-radius yield preview & site validity calculator
@@ -150,10 +150,12 @@ metis/
         ├── player-color.ts         # Nation colors from NATIONS with player-palette fallback (world map, city map, trails)
         ├── keybinds.ts             # Canonical hotkey table (F1-F9, WASD, action keys) shared by input & help UI
         ├── keybinds-modal.ts       # Keybind reference modal
-        ├── client-state.ts         # Pure WeGo ClientController (OrderDraft, PlanningPreview, ActiveModal union + stackable civilopedia, revision/dirty hooks)
-        ├── modal-host.ts           # Shared ModalHost interface & InputUiContext registry unifying render + input dispatch for all 10 modals
+        ├── client-state.ts         # Pure WeGo ClientController (undo/redo OrderDraft, PlanningPreview, TurnResolutionAnimator, ActiveModal union + stackable civilopedia, revision/dirty hooks)
+        ├── focus-nav.ts            # Shared FocusNavState keyboard focus-ring helper (Tab/Shift+Tab/Up/Down + Enter/Space) for interactive modals
+        ├── modal-host.ts           # Shared ModalHost interface & InputUiContext registry unifying render, focus nav & input dispatch for all 10 modals
         ├── minimap.ts              # Docked fog-of-war minimap with nation colors, X-wrap & hex-wrap viewport box, click/drag pan
         ├── movement-trails.ts      # Fog-safe per-turn unit movement trail extraction for the map overlay
+        ├── turn-animation.ts       # Fog-safe WeGo turn-resolution animator (movement glide + combat flash overlays with instant-skip)
         ├── event-feed.ts           # Collapsible scrollable Turn Event & Notification Feed ([Q])
         ├── stack-panel.ts          # Bottom-left Unit Stack Selector panel for multi-unit hexes
         ├── lobby-screen.ts         # Main Menu (New Game, AI Tournament, Multiplayer, Load Saved Game, Replay Viewer, World Generator, Civilopedia, Quit) + New Game setup
@@ -165,13 +167,13 @@ metis/
         ├── tech-layout.ts          # Pure left-to-right 87-tech layered DAG layout
         ├── tech-modal.ts           # Full-screen scrollable horizontal DAG + right-hand hovered/active tech inspector
         ├── gov-modal.ts            # Government, Revolution preview & Tax/Lux/Sci Rate modal ([F5])
-        ├── diplo-modal.ts          # Master-detail Diplomacy Modal: Nations/Leaders, Dialogue, +/- Attitude & Treaties ([F4])
+        ├── diplo-modal.ts          # Master-detail Diplomacy Modal: Nations/Leaders, Dialogue, +/- Attitude, multi-clause Treaty Composer, Declare War confirm, queued draft display & scrolling ([F4])
         ├── spy-modal.ts            # Diplomat / Spy action picker & City Investigation report
         ├── space-modal.ts          # Victory Status & Space Race assembly/launch modal ([F6])
         ├── empire-modal.ts         # Unified 4-tab Empire Advisors (Cities, Military), Demographics & Turn-History Graphs ([F2]/[F9])
         ├── civilopedia-modal.ts    # Overlay Civilopedia modal: 8 tabs, live search, Back/Forward, sprites & cross-links ([F1]/[?])
-        ├── options-modal.ts        # Options modal (Tile/National Borders, Minimap, Sound, Save [Ctrl+S], Return to Main Menu)
-        ├── renderer.ts             # 4-pass camera-culled MapRenderContext renderer, per-view caches, LRU white-glyph textCache, batched SDL_RenderGeometry arrows/trails & ModalHost dispatch
+        ├── options-modal.ts        # Scrollable Options modal (Tile/National Borders, Minimap, Turn Animations, UI Scale, Sound, Save [Ctrl+S], Return to Main Menu)
+        ├── renderer.ts             # 4-pass camera-culled MapRenderContext renderer, turn animations, responsive Undo/Redo & clickable-pill HUD, LRU white-glyph textCache, batched SDL_RenderGeometry & ModalHost dispatch
         ├── input.ts                # 4-arg SDL3 event router (ModalHost isolation, stuck-key reset on modal/focus loss, HiDPI coords, camera, hotkeys)
         └── cli.ts                  # `bun run client` dirty-frame adaptive SDL_WaitEventTimeout loop with SIGINT/SIGTERM & crash cleanup
 ```

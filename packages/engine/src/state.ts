@@ -169,26 +169,46 @@ export interface DirectedDiploMemory {
   spiesCaught: number;
   treatiesAccepted: number;
   treatiesRejected: number;
+  /** Consecutive non-war turns used to gradually decay negative diplomatic memory. */
+  nonWarTurns?: number;
 }
 
 export interface DiplomaticRelation {
   state: DiplomaticState;
   turnsLeft: number;
+  /** Bilateral Open Borders pact (allows military/civilian passage during peace/cease-fire/armistice). */
+  openBorders?: boolean;
   /** Directed memory of how player A views player B (where a < b in diploKey). */
   aToB?: DirectedDiploMemory;
   /** Directed memory of how player B views player A (where a < b in diploKey). */
   bToA?: DirectedDiploMemory;
 }
 
+export interface GoldPerTurnDeal {
+  readonly id: number;
+  readonly fromPlayerId: number;
+  readonly toPlayerId: number;
+  readonly amountPerTurn: number;
+  turnsLeft: number;
+}
+
 export type TreatyClause =
   | { readonly kind: "cease_fire" }
   | { readonly kind: "peace" }
   | { readonly kind: "alliance" }
+  | { readonly kind: "open_borders" }
   | { readonly kind: "embassy"; readonly fromPlayerId: number; readonly toPlayerId: number }
   | { readonly kind: "shared_vision"; readonly fromPlayerId: number; readonly toPlayerId: number }
   | { readonly kind: "map"; readonly fromPlayerId: number; readonly toPlayerId: number }
   | { readonly kind: "gold"; readonly fromPlayerId: number; readonly toPlayerId: number; readonly amount: number }
-  | { readonly kind: "tech"; readonly fromPlayerId: number; readonly toPlayerId: number; readonly techId: TechId };
+  | {
+      readonly kind: "gold_per_turn";
+      readonly fromPlayerId: number;
+      readonly toPlayerId: number;
+      readonly amountPerTurn: number;
+    }
+  | { readonly kind: "tech"; readonly fromPlayerId: number; readonly toPlayerId: number; readonly techId: TechId }
+  | { readonly kind: "city"; readonly fromPlayerId: number; readonly toPlayerId: number; readonly cityId: number };
 
 export interface TreatyProposal {
   readonly id: number;
@@ -369,6 +389,8 @@ export interface GameState {
   readonly diplomacy: Map<string, DiplomaticRelation>;
   /** Active pending treaty proposals keyed by proposal id. */
   readonly treaties: Map<number, TreatyProposal>;
+  /** Active ongoing Gold-Per-Turn agreements. */
+  readonly goldPerTurnDeals: GoldPerTurnDeal[];
   /** Great Wonders currently standing in the world. */
   readonly builtWonders: Map<BuildingId, { cityId: number; ownerId: number }>;
   /** Great Wonders that were built and later destroyed (cannot be rebuilt). */
@@ -377,6 +399,7 @@ export interface GameState {
   nextUnitId: number;
   nextCityId: number;
   nextTreatyId: number;
+  nextGptDealId: number;
   winnerId: number | null;
   winnerIds: number[];
   victoryType: VictoryType | null;
@@ -472,12 +495,21 @@ export interface DiplomaticPlayerView {
   readonly playerId: number;
   readonly state: DiplomaticState;
   readonly turnsLeft: number;
+  readonly openBorders: boolean;
+  /** Net Gold-Per-Turn from this partner (positive = receiving, negative = paying). */
+  readonly goldPerTurnNet: number;
   readonly hasEmbassy: boolean;
   readonly theyHaveEmbassy: boolean;
   readonly weShareVision: boolean;
   readonly theyShareVision: boolean;
   /** How `playerId` feels about the viewing player (Civ 4-style directed attitude). */
   readonly attitude: AttitudeBreakdown;
+  /** Techs known by self that this contacted partner does not yet know. */
+  readonly tradableTechsFromSelf?: readonly TechId[];
+  /** Techs known by this contacted partner that self does not yet know. */
+  readonly tradableTechsFromOther?: readonly TechId[];
+  /** Explored, non-capital, non-last cities owned by this partner eligible for city trading. */
+  readonly tradableCitiesFromOther?: readonly { readonly id: number; readonly name: string; readonly size: number }[];
   /** Only populated when `hasEmbassy === true`. */
   readonly embassyIntel?: {
     readonly government: GovernmentId;
@@ -557,6 +589,7 @@ export interface PlayerSelfInfo extends PlayerPublicInfo {
   readonly totalBuildingUpkeep: number;
   readonly totalUnitGoldUpkeep: number;
   readonly netGoldPerTurn: number;
+  readonly goldPerTurnDeals?: readonly GoldPerTurnDeal[];
 }
 
 export interface ObserverPlayerSummary {
@@ -748,6 +781,32 @@ export type GameEvent =
       readonly toPlayerId: number;
     }
   | {
+      readonly type: "treaty_expired";
+      readonly treatyId: number;
+      readonly fromPlayerId: number;
+      readonly toPlayerId: number;
+    }
+  | {
+      readonly type: "open_borders_changed";
+      readonly playerA: number;
+      readonly playerB: number;
+      readonly active: boolean;
+    }
+  | {
+      readonly type: "gpt_deal_ended";
+      readonly dealId: number;
+      readonly fromPlayerId: number;
+      readonly toPlayerId: number;
+      readonly reason: "completed" | "war" | "insolvent";
+    }
+  | {
+      readonly type: "city_traded";
+      readonly cityId: number;
+      readonly fromPlayerId: number;
+      readonly toPlayerId: number;
+      readonly coord: HexCoord;
+    }
+  | {
       readonly type: "trade_route_established";
       readonly cityAId: number;
       readonly cityBId: number;
@@ -915,8 +974,9 @@ export function hashGameState(state: GameState): string {
   ].join(",");
   const shapeTag = mg.worldShape !== "cylindrical" ? `/${mg.worldShape}` : "";
   const hexTag = state.topology.hexRadius ? `|HEX:${state.topology.hexRadius}:${state.topology.hexWrap ? 1 : 0}` : "";
+  const gptIdTag = state.nextGptDealId !== 1 ? `/${state.nextGptDealId}` : "";
   mix(
-    `T:${state.turn}|R:${state.rng.getState()}|N:${state.nextUnitId}/${state.nextCityId}/${state.nextTreatyId}|PO:${state.playerOrder.join(",")}|CFG:${cfgFlags}|MG:${mg.script}${shapeTag}/${mg.worldAge}/${mg.temperature}/${mg.rainfall}/${mg.seaLevel}/${mg.resources}/${mg.startBalance}${hexTag}|GO:${state.gameOver}|W:${state.winnerId}|WS:${state.winnerIds.join(",")}|VT:${state.victoryType ?? ""}|GW:${state.globalWarmingCounter}/${state.globalWarmingEvents}|NW:${state.nuclearWinterCounter}/${state.nuclearWinterEvents}`,
+    `T:${state.turn}|R:${state.rng.getState()}|N:${state.nextUnitId}/${state.nextCityId}/${state.nextTreatyId}${gptIdTag}|PO:${state.playerOrder.join(",")}|CFG:${cfgFlags}|MG:${mg.script}${shapeTag}/${mg.worldAge}/${mg.temperature}/${mg.rainfall}/${mg.seaLevel}/${mg.resources}/${mg.startBalance}${hexTag}|GO:${state.gameOver}|W:${state.winnerId}|WS:${state.winnerIds.join(",")}|VT:${state.victoryType ?? ""}|GW:${state.globalWarmingCounter}/${state.globalWarmingEvents}|NW:${state.nuclearWinterCounter}/${state.nuclearWinterEvents}`,
   );
 
   for (const tile of state.tiles) {
@@ -939,25 +999,34 @@ export function hashGameState(state: GameState): string {
 
   const fmtDiploMem = (m?: DirectedDiploMemory): string => {
     if (!m) return "";
+    const nwt = m.nonWarTurns ?? 0;
     if (
       m.peaceTurns === 0 &&
       m.warDeclarations === 0 &&
       m.brokenCeaseFires === 0 &&
       m.spiesCaught === 0 &&
       m.treatiesAccepted === 0 &&
-      m.treatiesRejected === 0
+      m.treatiesRejected === 0 &&
+      nwt === 0
     ) {
       return "";
     }
-    return `${m.peaceTurns}/${m.warDeclarations}/${m.brokenCeaseFires}/${m.spiesCaught}/${m.treatiesAccepted}/${m.treatiesRejected}`;
+    const nwtPart = nwt > 0 ? `/${nwt}` : "";
+    return `${m.peaceTurns}/${m.warDeclarations}/${m.brokenCeaseFires}/${m.spiesCaught}/${m.treatiesAccepted}/${m.treatiesRejected}${nwtPart}`;
   };
   const sortedDiploKeys = [...state.diplomacy.keys()].sort();
   for (const k of sortedDiploKeys) {
     const rel = state.diplomacy.get(k)!;
     const mA = fmtDiploMem(rel.aToB);
     const mB = fmtDiploMem(rel.bToA);
+    const obPart = rel.openBorders ? ":ob=1" : "";
     const memPart = mA || mB ? `:m=${mA}|${mB}` : "";
-    mix(`|d:${k}=${rel.state}:${rel.turnsLeft}${memPart}`);
+    mix(`|d:${k}=${rel.state}:${rel.turnsLeft}${obPart}${memPart}`);
+  }
+
+  const sortedGptDeals = [...state.goldPerTurnDeals].sort((a, b) => a.id - b.id);
+  for (const gd of sortedGptDeals) {
+    mix(`|gpt:${gd.id},${gd.fromPlayerId}->${gd.toPlayerId},${gd.amountPerTurn}x${gd.turnsLeft}`);
   }
 
   const sortedTreaties = [...state.treaties.values()].sort((a, b) => a.id - b.id);

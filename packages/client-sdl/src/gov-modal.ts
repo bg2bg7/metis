@@ -1,6 +1,7 @@
 import type { PlayerView } from "@metis/engine";
 import { type CivilopediaRef, GOVERNMENT_ORDER, GOVERNMENTS, type GovernmentId, TECHS } from "@metis/shared";
 import type { DrawTextFn } from "./city-modal";
+import { FocusNavState } from "./focus-nav";
 import type { Sdl3Context } from "./sdl3";
 import { drawModalFrame } from "./ui-theme";
 
@@ -21,6 +22,7 @@ export interface GovModalHitBox {
 export class GovModalRenderer {
   private readonly sdl: Sdl3Context;
   hitBoxes: GovModalHitBox[] = [];
+  readonly focus = new FocusNavState();
   private rowRects: Array<{ x: number; y: number; w: number; h: number; govId: GovernmentId }> = [];
 
   constructor(sdl: Sdl3Context) {
@@ -284,5 +286,8 @@ export class GovModalRenderer {
 
       rowY += rowH;
     }
+
+    this.focus.clamp(this.hitBoxes.length);
+    this.focus.drawFocusRing(sdl, this.hitBoxes);
   }
 }

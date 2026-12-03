@@ -7,6 +7,7 @@ import {
   isAirClass,
   type MapTopology,
   offsetToAxial,
+  type TechId,
   type TerrainId,
   UNIT_TYPES,
   wrapCoord,
@@ -14,7 +15,16 @@ import {
 import { computeDemographics, computeObserverTelemetry, projectTurnHistoryForPlayer } from "./analytics";
 import { getCultureExpandableTileIndices, getCultureTileThreshold, getNextCultureTileCost } from "./borders";
 import { createCityTurnContext, evaluateCity, getWorkableTileIndices } from "./city";
-import { areAllied, computeDiplomaticAttitude, getDiplomaticRelation, hasEmbassy, hasSharedVision } from "./diplomacy";
+import {
+  areAllied,
+  computeDiplomaticAttitude,
+  getDiplomaticRelation,
+  getNetGoldPerTurnBetween,
+  getPlayerNetGoldPerTurnFromDeals,
+  hasEmbassy,
+  hasOpenBorders,
+  hasSharedVision,
+} from "./diplomacy";
 import {
   type CityView,
   compareAscii,
@@ -426,7 +436,8 @@ export function buildPlayerView(state: GameState, playerId: number): PlayerView 
     };
   });
 
-  const netGoldPerTurn = grossGoldPerTurn - totalBuildingUpkeep - totalUnitGoldUpkeep;
+  const netGoldPerTurn =
+    grossGoldPerTurn - totalBuildingUpkeep - totalUnitGoldUpkeep + getPlayerNetGoldPerTurnFromDeals(state, playerId);
 
   const diplomacy: DiplomaticPlayerView[] = [];
   for (const pid of state.playerOrder) {
@@ -448,15 +459,41 @@ export function buildPlayerView(state: GameState, playerId: number): PlayerView 
         knownTechs: [...other.knownTechs],
       };
     }
+
+    let tradableTechsFromSelf: TechId[] | undefined;
+    let tradableTechsFromOther: TechId[] | undefined;
+    let tradableCitiesFromOther: { readonly id: number; readonly name: string; readonly size: number }[] | undefined;
+    if (rel.state !== "no_contact" && other.alive && !other.isBarbarian) {
+      tradableTechsFromSelf = [...player.knownTechs].filter((t) => !other.knownTechs.has(t)).sort();
+      tradableTechsFromOther = [...other.knownTechs].filter((t) => !player.knownTechs.has(t)).sort();
+      // Only expose explored, non-capital, non-last cities owned by `other` (strictly fog-safe)
+      const otherCities = [...state.cities.values()].filter((c) => c.ownerId === pid);
+      if (otherCities.length > 1) {
+        tradableCitiesFromOther = otherCities
+          .filter(
+            (c) => !c.buildings.has("palace") && (levels[hexToIndex(c, state.topology)] ?? VIS_UNKNOWN) > VIS_UNKNOWN,
+          )
+          .sort((a, b) => a.id - b.id)
+          .map((c) => ({ id: c.id, name: c.name, size: c.size }));
+      } else {
+        tradableCitiesFromOther = [];
+      }
+    }
+
     diplomacy.push({
       playerId: pid,
       state: rel.state,
       turnsLeft: rel.turnsLeft,
+      openBorders: hasOpenBorders(state, playerId, pid),
+      goldPerTurnNet: getNetGoldPerTurnBetween(state, playerId, pid),
       hasEmbassy: emb,
       theyHaveEmbassy: hasEmbassy(state, pid, playerId),
       weShareVision: hasSharedVision(state, playerId, pid),
       theyShareVision: hasSharedVision(state, pid, playerId),
       attitude: computeDiplomaticAttitude(state, pid, playerId),
+      ...(tradableTechsFromSelf ? { tradableTechsFromSelf } : {}),
+      ...(tradableTechsFromOther ? { tradableTechsFromOther } : {}),
+      ...(tradableCitiesFromOther ? { tradableCitiesFromOther } : {}),
       embassyIntel,
     });
   }
@@ -514,6 +551,9 @@ export function buildPlayerView(state: GameState, playerId: number): PlayerView 
       totalBuildingUpkeep,
       totalUnitGoldUpkeep,
       netGoldPerTurn,
+      goldPerTurnDeals: state.goldPerTurnDeals
+        .filter((d) => d.fromPlayerId === playerId || d.toPlayerId === playerId)
+        .map((d) => ({ ...d })),
     },
     players,
     diplomacy,

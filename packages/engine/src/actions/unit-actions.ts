@@ -31,7 +31,13 @@ import {
   resolveNuclearStrike,
   selectBestDefender,
 } from "../combat";
-import { areAllied, canAttackPlayer, installTradeRoute, pruneInvalidTradeRoutesForCity } from "../diplomacy";
+import {
+  areAllied,
+  canAttackPlayer,
+  canEnterForeignTerritory,
+  installTradeRoute,
+  pruneInvalidTradeRoutesForCity,
+} from "../diplomacy";
 import { executeDiplomatAction } from "../espionage";
 import { getStepMoveCost } from "../pathfinding";
 import type { DiplomatActionKind, GameEvent, GameState, WorkerTaskKind } from "../state";
@@ -76,6 +82,10 @@ export function execMoveUnit(
 
   if (hasNonAlliedForeignUnitsAt(state, to, playerId)) {
     return { ok: false, reason: "Tile occupied by foreign unit" };
+  }
+
+  if (!canEnterForeignTerritory(state, playerId, toTile.ownerId, unit.type)) {
+    return { ok: false, reason: "Open Borders required to enter foreign territory" };
   }
 
   if (isMoveBlockedByZoc(state, playerId, unit, { col: unit.col, row: unit.row }, to)) {

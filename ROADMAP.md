@@ -165,7 +165,9 @@ The binaries are **unsigned**. Windows SmartScreen shows *"Windows protected you
 
 ---
 
-## v0.6-alpha — Diplomacy, Gameplay & UX `[PLANNED]`
+## v0.6-alpha — Diplomacy, Gameplay & UX `[COMPLETE]`
+
+**Status:** complete (2026-12-02). Not yet packaged as a release; `METIS_VERSION` remains `0.1.0-alpha`.
 
 **Goal:** unlock full diplomacy gameplay in the engine and UI, add WeGo turn-resolution animations, and polish everyday planning ergonomics.
 

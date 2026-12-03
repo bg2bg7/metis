@@ -48,7 +48,16 @@ import {
   UNIT_TAG,
 } from "./atlas";
 import { buildingEffectStrings, unitCapabilityStrings } from "./production-info";
-import { SDLK_BACKSPACE, SDLK_ESCAPE, SDLK_F1, type Sdl3Context, type SdlEvent } from "./sdl3";
+import {
+  SDLK_BACKSPACE,
+  SDLK_ESCAPE,
+  SDLK_F1,
+  SDLK_LCTRL,
+  SDLK_RCTRL,
+  SDLK_V,
+  type Sdl3Context,
+  type SdlEvent,
+} from "./sdl3";
 import { type DrawTextFn, drawModalFrame, measureText, wrapTextToWidth } from "./ui-theme";
 
 export type CivilopediaHit =
@@ -262,9 +271,19 @@ export class CivilopediaState {
    * Process SDL events exclusively while Civilopedia is open.
    * Returns `{ quit, closed }` so callers can sync text input state or exit cleanly.
    */
-  processEvents(events: readonly SdlEvent[], renderer: CivilopediaModalRenderer): { quit: boolean; closed: boolean } {
+  private ctrlDown = false;
+
+  processEvents(
+    events: readonly SdlEvent[],
+    renderer: CivilopediaModalRenderer,
+    getClipboardText?: () => string,
+  ): { quit: boolean; closed: boolean } {
     for (const ev of events) {
       if (ev.type === "quit") return { quit: true, closed: false };
+      if (ev.type === "key_up") {
+        if (ev.key === SDLK_LCTRL || ev.key === SDLK_RCTRL) this.ctrlDown = false;
+        continue;
+      }
       if (ev.type === "text_input") {
         if (this.searchFocused) {
           this.appendSearchText(ev.text);
@@ -273,6 +292,18 @@ export class CivilopediaState {
           this.appendSearchText(ev.text);
         }
       } else if (ev.type === "key_down") {
+        if (ev.key === SDLK_LCTRL || ev.key === SDLK_RCTRL) {
+          this.ctrlDown = true;
+          continue;
+        }
+        if (this.ctrlDown && ev.key === SDLK_V && !ev.repeat) {
+          const clip = getClipboardText?.() ?? "";
+          if (clip.length > 0) {
+            this.searchFocused = true;
+            this.appendSearchText(clip);
+          }
+          continue;
+        }
         if (ev.key === SDLK_ESCAPE && !ev.repeat) {
           if (this.searchFocused && this.searchQuery.length > 0) {
             this.clearSearch();

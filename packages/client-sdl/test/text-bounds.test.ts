@@ -127,6 +127,8 @@ describe("SDL3 UI Text Measurement & Bounding-Box Integrity", () => {
           "open_space",
           "options",
           "toggle_sound",
+          "undo_order",
+          "redo_order",
           "reset_turn",
           "end_turn",
         ]);

@@ -440,7 +440,8 @@ async function main(): Promise<void> {
         Boolean(tournament?.playing) ||
         Boolean(replayViewer?.playing) ||
         Boolean(worldgen) ||
-        Boolean(session?.controller.committed);
+        Boolean(session?.controller.committed) ||
+        Boolean(session?.controller.turnAnimator.isActive());
 
       const events = dirty ? sdl.pollEvents() : sdl.waitEvents(isActive ? 16 : 50);
       if (events.length > 0) dirty = true;
@@ -551,7 +552,9 @@ async function main(): Promise<void> {
         handleGlobalWindowEvents(events);
         const uiEvents = scaleEvents(events, clientOptions.uiScale);
         if (lobbyCivilopedia.open) {
-          const pRes = lobbyCivilopedia.processEvents(uiEvents, renderer.civilopediaModal);
+          const pRes = lobbyCivilopedia.processEvents(uiEvents, renderer.civilopediaModal, () =>
+            sdl.getClipboardText(),
+          );
           if (pRes.quit) {
             cleanupAndExit(0);
             return;
@@ -563,7 +566,7 @@ async function main(): Promise<void> {
           setTimeout(() => void loop(), 0);
           return;
         }
-        const res = lobby.processEvents(uiEvents, renderer.lobbyRenderer);
+        const res = lobby.processEvents(uiEvents, renderer.lobbyRenderer, () => sdl.getClipboardText());
         if (res.quit) {
           cleanupAndExit(0);
           return;
@@ -625,6 +628,10 @@ async function main(): Promise<void> {
       }
 
       if (session) {
+        if (session.controller.turnAnimator.isActive()) {
+          session.controller.turnAnimator.update(performance.now());
+          dirty = true;
+        }
         for (const ev of events) {
           if (ev.type === "window_display_scale_changed") {
             syncWindowMetrics();

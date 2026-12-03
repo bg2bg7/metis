@@ -212,6 +212,41 @@ export function formatGameEvent(ev: GameEvent, view: PlayerView, id: number): Ev
         category: "diplo",
         text: `Treaty accepted with ${playerName(view, ev.toPlayerId === view.self.id ? ev.fromPlayerId : ev.toPlayerId)}`,
       };
+    case "treaty_expired":
+      return {
+        id,
+        turn,
+        category: "diplo",
+        text: `Treaty proposal with ${playerName(view, ev.toPlayerId === view.self.id ? ev.fromPlayerId : ev.toPlayerId)} expired`,
+      };
+    case "open_borders_changed": {
+      const otherId = ev.playerA === view.self.id ? ev.playerB : ev.playerA;
+      return {
+        id,
+        turn,
+        category: "diplo",
+        text: `Open Borders with ${playerName(view, otherId)} ${ev.active ? "opened" : "closed"}`,
+      };
+    }
+    case "gpt_deal_ended": {
+      const otherId = ev.fromPlayerId === view.self.id ? ev.toPlayerId : ev.fromPlayerId;
+      return {
+        id,
+        turn,
+        category: "diplo",
+        text: `Gold-per-turn deal with ${playerName(view, otherId)} ended (${ev.reason})`,
+      };
+    }
+    case "city_traded": {
+      const city = view.cities.find((c) => c.id === ev.cityId);
+      return {
+        id,
+        turn,
+        category: "diplo",
+        text: `${city?.name ?? `City #${ev.cityId}`} transferred from ${playerName(view, ev.fromPlayerId)} to ${playerName(view, ev.toPlayerId)}`,
+        coord: ev.coord,
+      };
+    }
     case "trade_route_established": {
       const coord = findCityCoord(view, ev.cityAId) ?? findCityCoord(view, ev.cityBId);
       return {

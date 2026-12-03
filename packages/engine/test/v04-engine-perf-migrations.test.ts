@@ -214,7 +214,7 @@ describe("v0.4-alpha — Engine Performance, Fairness, Migrations & Replays", ()
     const { rulesetHash: _omit, ...rest } = v3Snap;
     const legacyV2 = { ...rest, version: 2 };
     const migrated = migrateSave(legacyV2);
-    expect(migrated.version).toBe(3);
+    expect(migrated.version).toBe(SAVE_FORMAT_VERSION);
     expect(migrated.rulesetHash).toBe(RULESET_HASH);
     const restoredFromV2 = deserializeGameState(legacyV2);
     expect(hashGameState(restoredFromV2)).toBe(hashGameState(state));
@@ -267,7 +267,7 @@ describe("v0.4-alpha — Engine Performance, Fairness, Migrations & Replays", ()
 
     const rawLog = stringifyReplayLog(recorder.toReplayLog());
     const parsedLog = parseReplayLog(rawLog);
-    expect(parsedLog.version).toBe(3);
+    expect(parsedLog.version).toBe(4);
     expect(parsedLog.rulesetHash).toBe(RULESET_HASH);
     expect(parsedLog.initialSnapshot).toBeDefined();
 

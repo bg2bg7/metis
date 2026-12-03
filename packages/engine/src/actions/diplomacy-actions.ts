@@ -1,6 +1,9 @@
 import { GOVERNMENTS } from "@metis/shared";
 import {
+  cancelGptDealsBetween,
   cancelTradeRoutesBetween,
+  diploKey,
+  ejectUnitsFromClosedBorders,
   executeTreaty,
   getDiplomaticRelation,
   mutateDirectedDiploMemory,
@@ -112,18 +115,48 @@ export function execDeclareWar(
   const a = Math.min(playerId, target.id);
   const b = Math.max(playerId, target.id);
   const brokeTruce = rel === "cease_fire" || rel === "armistice";
+  const hadOpenBorders = Boolean(state.diplomacy.get(diploKey(a, b))?.openBorders);
   setDiplomaticRelation(state, a, b, "war", 0);
+  if (hadOpenBorders) {
+    events.push({ type: "open_borders_changed", playerA: a, playerB: b, active: false });
+  }
   mutateDirectedDiploMemory(state, target.id, playerId, (m) => {
     m.warDeclarations += 1;
     if (brokeTruce) m.brokenCeaseFires += 1;
     m.peaceTurns = 0;
+    m.nonWarTurns = 0;
   });
   mutateDirectedDiploMemory(state, playerId, target.id, (m) => {
     m.peaceTurns = 0;
+    m.nonWarTurns = 0;
   });
   player.sharedVisionTo.delete(target.id);
   target.sharedVisionTo.delete(playerId);
   cancelTradeRoutesBetween(state, a, b, events);
+  cancelGptDealsBetween(state, a, b, "war", events);
   events.push({ type: "diplomacy_changed", playerA: a, playerB: b, state: "war" });
+  return { ok: true };
+}
+
+export function execCancelOpenBorders(
+  state: GameState,
+  playerId: number,
+  targetPlayerId: number,
+  events: GameEvent[],
+): ActionExecResult {
+  const player = state.players.get(playerId);
+  const target = state.players.get(targetPlayerId);
+  if (!player || !target?.alive || target.id === playerId) {
+    return { ok: false, reason: "Invalid target nation" };
+  }
+  const a = Math.min(playerId, target.id);
+  const b = Math.max(playerId, target.id);
+  const rel = state.diplomacy.get(diploKey(a, b));
+  if (!rel?.openBorders) {
+    return { ok: false, reason: "No active Open Borders agreement with this nation" };
+  }
+  rel.openBorders = false;
+  events.push({ type: "open_borders_changed", playerA: a, playerB: b, active: false });
+  ejectUnitsFromClosedBorders(state, a, b, events);
   return { ok: true };
 }

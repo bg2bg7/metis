@@ -7,6 +7,12 @@
 export const BARBARIAN_PLAYER_ID = 0;
 export const BARBARIAN_RANSOM_GOLD = 150;
 
+/** Diplomacy lifecycle & treaty rules (v0.6-alpha). */
+export const TREATY_PROPOSAL_EXPIRY_TURNS = 5;
+export const GPT_TREATY_TURNS = 20;
+export const DIPLO_MEMORY_DECAY_INTERVAL = 20;
+export const OPEN_BORDERS_ATTITUDE_BONUS = 1;
+
 /** Early-game Wild Animal & Barbarian Camp rules (Milestone 18: Civ 4 / Civ 5 hybrid). */
 export const ANIMAL_SPAWN_START_TURN = 2;
 export const ANIMAL_SPAWN_END_TURN = 17;

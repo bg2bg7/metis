@@ -43,7 +43,20 @@ import {
   type TournamentPrefs,
 } from "./client-config";
 import { defaultSaveDir } from "./platform";
-import { SDLK_BACKSPACE, SDLK_ESCAPE, SDLK_F1, SDLK_RETURN, type Sdl3Context, type SdlEvent } from "./sdl3";
+import {
+  SDLK_BACKSPACE,
+  SDLK_ESCAPE,
+  SDLK_F1,
+  SDLK_LCTRL,
+  SDLK_LSHIFT,
+  SDLK_RCTRL,
+  SDLK_RETURN,
+  SDLK_RSHIFT,
+  SDLK_TAB,
+  SDLK_V,
+  type Sdl3Context,
+  type SdlEvent,
+} from "./sdl3";
 import { UI_THEME, wrapTextToWidth } from "./ui-theme";
 
 export type MenuScreen =
@@ -747,15 +760,53 @@ export class LobbyController {
     }
   }
 
+  private ctrlDown = false;
+  private shiftDown = false;
+
   processEvents(
     events: readonly SdlEvent[],
     renderer: LobbyRenderer,
+    getClipboardText?: () => string,
   ): { quit: boolean; launch: LobbyLaunchAction | null; openCivilopedia?: boolean; openWorldGen?: boolean } {
     for (const ev of events) {
       if (ev.type === "quit") return { quit: true, launch: null };
+      if (ev.type === "key_up") {
+        if (ev.key === SDLK_LCTRL || ev.key === SDLK_RCTRL) this.ctrlDown = false;
+        if (ev.key === SDLK_LSHIFT || ev.key === SDLK_RSHIFT) this.shiftDown = false;
+        continue;
+      }
       if (ev.type === "text_input") {
         this.appendText(ev.text);
       } else if (ev.type === "key_down") {
+        if (ev.key === SDLK_LCTRL || ev.key === SDLK_RCTRL) {
+          this.ctrlDown = true;
+          continue;
+        }
+        if (ev.key === SDLK_LSHIFT || ev.key === SDLK_RSHIFT) {
+          this.shiftDown = true;
+          continue;
+        }
+        if (this.ctrlDown && ev.key === SDLK_V && !ev.repeat) {
+          const clip = getClipboardText?.() ?? "";
+          if (clip.length > 0 && this.focusedField) {
+            this.appendText(clip);
+          }
+          continue;
+        }
+        if (ev.key === SDLK_TAB && !ev.repeat) {
+          const fields = renderer.getFocusableFields();
+          if (fields.length > 0) {
+            const idx = this.focusedField ? fields.indexOf(this.focusedField) : -1;
+            const nextIdx =
+              idx < 0
+                ? this.shiftDown
+                  ? fields.length - 1
+                  : 0
+                : (((idx + (this.shiftDown ? -1 : 1)) % fields.length) + fields.length) % fields.length;
+            this.focusedField = fields[nextIdx] ?? null;
+          }
+          continue;
+        }
         if (ev.key === SDLK_F1 && !ev.repeat) {
           return { quit: false, launch: null, openCivilopedia: true };
         } else if (ev.key === SDLK_BACKSPACE) {
@@ -800,6 +851,16 @@ export class LobbyRenderer {
       }
     }
     return null;
+  }
+
+  getFocusableFields(): LobbyFieldId[] {
+    const fields: LobbyFieldId[] = [];
+    for (const b of this.hitBoxes) {
+      if (b.hit.kind === "focus" && !fields.includes(b.hit.field)) {
+        fields.push(b.hit.field);
+      }
+    }
+    return fields;
   }
 
   private drawBtn(

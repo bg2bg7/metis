@@ -2,6 +2,7 @@ import type { DiplomatActionKind, InvestigatedCityReport, PlayerView } from "@me
 import { BUILDINGS, UNIT_TYPES } from "@metis/shared";
 import type { DrawTextFn } from "./city-modal";
 import type { SpyModalTarget } from "./client-state";
+import { FocusNavState } from "./focus-nav";
 import type { Sdl3Context } from "./sdl3";
 
 export type SpyModalHit = { readonly kind: "close" } | { readonly kind: "action"; readonly action: DiplomatActionKind };
@@ -17,6 +18,7 @@ export interface SpyModalHitBox {
 export class SpyModalRenderer {
   private readonly sdl: Sdl3Context;
   hitBoxes: SpyModalHitBox[] = [];
+  readonly focus = new FocusNavState();
 
   constructor(sdl: Sdl3Context) {
     this.sdl = sdl;
@@ -170,5 +172,11 @@ export class SpyModalRenderer {
     const bldgs = report.buildings.map((b) => BUILDINGS[b].name).join(", ") || "None";
     drawText(`Buildings: ${bldgs}`, x + 18, y + 192, 185, 210, 230, "small", { maxWidth: w - 36 });
     drawText("Press [Esc] or click [X] to close.", x + 18, y + h - 32, 150, 165, 190, "small", { maxWidth: w - 36 });
+
+    this.focus.clamp(this.hitBoxes.length);
+    this.focus.drawFocusRing(
+      sdl,
+      this.hitBoxes.map((b) => ({ x: b.x, y: b.y, w: b.w, h: b.h, action: b.hit })),
+    );
   }
 }

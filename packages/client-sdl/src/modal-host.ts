@@ -13,6 +13,7 @@ import type { MinimapRenderer } from "./minimap";
 import type { OptionsModalRenderer } from "./options-modal";
 import type { HudButtonRect } from "./renderer";
 import {
+  SDLK_DOWN,
   SDLK_ESCAPE,
   SDLK_F1,
   SDLK_F2,
@@ -27,8 +28,12 @@ import {
   SDLK_N,
   SDLK_O,
   SDLK_QUESTION,
+  SDLK_RETURN,
   SDLK_RSHIFT,
   SDLK_SLASH,
+  SDLK_SPACE,
+  SDLK_TAB,
+  SDLK_UP,
   type SdlEvent,
 } from "./sdl3";
 import type { SpaceModalRenderer } from "./space-modal";
@@ -83,6 +88,41 @@ export interface InputUiContext {
   readonly civilopediaModal?: CivilopediaModalRenderer;
   readonly modalHosts: ReadonlyMap<ActiveModal["kind"], ModalHost>;
   readonly pixelDensity?: number;
+  readonly getClipboardText?: () => string;
+}
+
+function handleFocusKey<TAction>(
+  ev: SdlEvent,
+  pressedKeys: ReadonlySet<number>,
+  focus: {
+    move(delta: number, count: number): void;
+    getFocused<A>(items: readonly { readonly action: A }[]): { readonly action: A } | null;
+  },
+  items: readonly { readonly action: TAction }[],
+  onActivate: (action: TAction) => void,
+): boolean {
+  if (ev.type !== "key_down" || ev.repeat) return false;
+  const shift = pressedKeys.has(SDLK_LSHIFT) || pressedKeys.has(SDLK_RSHIFT);
+  if (ev.key === SDLK_TAB) {
+    focus.move(shift ? -1 : 1, items.length);
+    return true;
+  }
+  if (ev.key === SDLK_DOWN) {
+    focus.move(1, items.length);
+    return true;
+  }
+  if (ev.key === SDLK_UP) {
+    focus.move(-1, items.length);
+    return true;
+  }
+  if (ev.key === SDLK_RETURN || ev.key === SDLK_SPACE) {
+    const focused = focus.getFocused(items);
+    if (focused) {
+      onActivate(focused.action);
+      return true;
+    }
+  }
+  return false;
 }
 
 function registerHost<T extends ActiveModal>(map: Map<ActiveModal["kind"], ModalHost>, host: ModalHost<T>): void {
@@ -242,28 +282,39 @@ export function createModalHosts(renderers: ModalRendererBundle): Map<ActiveModa
     render(_modal, view, _controller, uiW, uiH, drawText) {
       renderers.govModal?.render(view, uiW, uiH, drawText);
     },
-    handleEvent(_modal, ev, { controller, view }) {
+    handleEvent(_modal, ev, { controller, view, pressedKeys }) {
       const govModal = renderers.govModal;
+      const dispatchGovHit = (hit: ReturnType<NonNullable<typeof govModal>["hitTest"]>) => {
+        if (!hit) return;
+        if (hit.kind === "close") controller.closeGovModal();
+        else if (hit.kind === "rate_delta") controller.adjustTaxRate(hit.rate, hit.delta);
+        else if (hit.kind === "revolution") controller.startRevolution(hit.government);
+        else if (hit.kind === "pedia") controller.openCivilopedia(hit.ref);
+      };
       if (ev.type === "key_down" && !ev.repeat) {
         if (ev.key === SDLK_ESCAPE || ev.key === SDLK_F5) {
           controller.closeGovModal();
         } else if (ev.key === SDLK_F1) {
           controller.openCivilopedia(view ? { category: "governments", id: view.self.government } : undefined);
+        } else if (govModal) {
+          handleFocusKey(ev, pressedKeys, govModal.focus, govModal.hitBoxes, dispatchGovHit);
         }
       } else if (ev.type === "mouse_down" && ev.button === 3 && govModal) {
         const govId = govModal.hitTestRow(ev.x, ev.y);
         if (govId) controller.openCivilopedia({ category: "governments", id: govId });
       } else if (ev.type === "mouse_down" && ev.button === 1 && govModal) {
-        const hit = govModal.hitTest(ev.x, ev.y);
-        if (hit?.kind === "close") controller.closeGovModal();
-        else if (hit?.kind === "rate_delta") controller.adjustTaxRate(hit.rate, hit.delta);
-        else if (hit?.kind === "revolution") controller.startRevolution(hit.government);
-        else if (hit?.kind === "pedia") controller.openCivilopedia(hit.ref);
+        govModal.focus.reset();
+        dispatchGovHit(govModal.hitTest(ev.x, ev.y));
       }
+    },
+    resetTransientState() {
+      renderers.govModal?.focus.reset();
     },
   });
 
   // 4. Diplomacy Modal
+  let diploMouseX = 0;
+  let diploMouseY = 0;
   registerHost<Extract<ActiveModal, { readonly kind: "diplo" }>>(hosts, {
     kind: "diplo",
     render(_modal, view, controller, uiW, uiH, drawText) {
@@ -274,15 +325,124 @@ export function createModalHosts(renderers: ModalRendererBundle): Map<ActiveModa
         drawText,
         controller.selectedDiploPlayerId,
         controller.lastDiploEventByPlayer,
+        controller.draft.toTurnOrders(),
       );
     },
-    handleEvent(_modal, ev, { controller, view }) {
+    handleEvent(_modal, ev, { controller, view, pressedKeys }) {
       const diploModal = renderers.diploModal;
-      if (ev.type === "key_down" && !ev.repeat) {
-        if (ev.key === SDLK_ESCAPE || ev.key === SDLK_F4) {
+      const dispatchDiploHit = (hit: ReturnType<NonNullable<typeof diploModal>["hitTest"]>) => {
+        if (!hit || !diploModal) return;
+        const selfId = view?.self.id ?? 0;
+        const partnerId =
+          controller.selectedDiploPlayerId ?? view?.diplomacy.find((d) => d.state !== "no_contact")?.playerId ?? null;
+        switch (hit.kind) {
+          case "close":
+            diploModal.resetTransientState();
+            controller.closeDiploModal();
+            break;
+          case "select_player":
+            controller.selectDiploPlayer(hit.playerId);
+            diploModal.syncPartner(hit.playerId);
+            break;
+          case "propose":
+            controller.proposeTreaty(hit.toPlayerId, hit.clauses);
+            break;
+          case "respond":
+            controller.respondTreaty(hit.treatyId, hit.accept);
+            break;
+          case "request_declare_war":
+            diploModal.confirmDeclareWarTargetId = hit.targetPlayerId;
+            diploModal.focus.reset();
+            break;
+          case "confirm_declare_war":
+            diploModal.confirmDeclareWarTargetId = null;
+            controller.declareWar(hit.targetPlayerId);
+            break;
+          case "cancel_declare_war":
+            diploModal.confirmDeclareWarTargetId = null;
+            diploModal.focus.reset();
+            break;
+          case "cancel_open_borders":
+            controller.cancelOpenBorders(hit.targetPlayerId);
+            break;
+          case "remove_queued_proposal":
+            controller.removeQueuedTreatyProposal(hit.index);
+            break;
+          case "remove_queued_war":
+            controller.removeQueuedDeclareWar(hit.targetPlayerId);
+            break;
+          case "remove_queued_cancel_ob":
+            controller.removeQueuedCancelOpenBorders(hit.targetPlayerId);
+            break;
+          case "open_composer":
+            diploModal.mode = "composer";
+            diploModal.focus.reset();
+            break;
+          case "close_composer":
+            diploModal.mode = "detail";
+            diploModal.focus.reset();
+            break;
+          case "composer_clear":
+            diploModal.clearComposer();
+            break;
+          case "composer_toggle_bilateral":
+            if (partnerId !== null) diploModal.toggleBilateralPact(hit.pact, selfId, partnerId);
+            break;
+          case "composer_adjust_gold":
+            if (partnerId !== null && view) {
+              const maxG = hit.side === "offer" ? view.self.gold : 5000;
+              diploModal.adjustSideGold(hit.side, hit.delta, selfId, partnerId, maxG);
+            }
+            break;
+          case "composer_adjust_gpt":
+            if (partnerId !== null) diploModal.adjustSideGpt(hit.side, hit.delta, selfId, partnerId);
+            break;
+          case "composer_toggle_tech":
+            if (partnerId !== null) diploModal.toggleSideTech(hit.side, hit.techId, selfId, partnerId);
+            break;
+          case "composer_toggle_city":
+            if (partnerId !== null) diploModal.toggleSideCity(hit.side, hit.cityId, selfId, partnerId);
+            break;
+          case "composer_submit": {
+            const clauses = diploModal.getComposerClauses();
+            if (clauses.length > 0) {
+              controller.proposeTreaty(hit.toPlayerId, clauses);
+              diploModal.clearComposer();
+              diploModal.mode = "detail";
+              diploModal.focus.reset();
+            }
+            break;
+          }
+          case "pedia":
+            controller.openCivilopedia(hit.ref);
+            break;
+        }
+      };
+
+      if (ev.type === "mouse_motion") {
+        diploMouseX = ev.x;
+        diploMouseY = ev.y;
+      } else if (ev.type === "mouse_wheel" && diploModal) {
+        diploModal.handleWheel(diploMouseX, diploMouseY, ev.y);
+      } else if (ev.type === "key_down" && !ev.repeat) {
+        if (ev.key === SDLK_ESCAPE) {
+          if (diploModal && diploModal.confirmDeclareWarTargetId !== null) {
+            diploModal.confirmDeclareWarTargetId = null;
+            diploModal.focus.reset();
+          } else if (diploModal && diploModal.mode === "composer") {
+            diploModal.mode = "detail";
+            diploModal.focus.reset();
+          } else {
+            diploModal?.resetTransientState();
+            controller.closeDiploModal();
+          }
+        } else if (ev.key === SDLK_F4) {
+          diploModal?.resetTransientState();
           controller.closeDiploModal();
         } else if (ev.key === SDLK_F1) {
           controller.openCivilopedia();
+        } else if (diploModal) {
+          handleFocusKey(ev, pressedKeys, diploModal.focus, diploModal.hitBoxes, dispatchDiploHit);
         }
       } else if (ev.type === "mouse_down" && ev.button === 3 && diploModal && view) {
         const hit = diploModal.hitTest(ev.x, ev.y);
@@ -292,14 +452,12 @@ export function createModalHosts(renderers: ModalRendererBundle): Map<ActiveModa
           else if (pInfo?.nationId) controller.openCivilopedia({ category: "nations", id: pInfo.nationId });
         }
       } else if (ev.type === "mouse_down" && ev.button === 1 && diploModal) {
-        const hit = diploModal.hitTest(ev.x, ev.y);
-        if (hit?.kind === "close") controller.closeDiploModal();
-        else if (hit?.kind === "select_player") controller.selectDiploPlayer(hit.playerId);
-        else if (hit?.kind === "propose") controller.proposeTreaty(hit.toPlayerId, hit.clauses);
-        else if (hit?.kind === "respond") controller.respondTreaty(hit.treatyId, hit.accept);
-        else if (hit?.kind === "declare_war") controller.declareWar(hit.targetPlayerId);
-        else if (hit?.kind === "pedia") controller.openCivilopedia(hit.ref);
+        diploModal.focus.reset();
+        dispatchDiploHit(diploModal.hitTest(ev.x, ev.y));
       }
+    },
+    resetTransientState() {
+      renderers.diploModal?.resetTransientState();
     },
   });
 
@@ -309,17 +467,25 @@ export function createModalHosts(renderers: ModalRendererBundle): Map<ActiveModa
     render(_modal, view, controller, uiW, uiH, drawText) {
       renderers.spaceModal?.render(view, controller, uiW, uiH, drawText);
     },
-    handleEvent(_modal, ev, { controller }) {
+    handleEvent(_modal, ev, { controller, pressedKeys }) {
       const spaceModal = renderers.spaceModal;
+      const dispatchSpaceHit = (hit: ReturnType<NonNullable<typeof spaceModal>["hitTest"]>) => {
+        if (hit?.kind === "close") controller.closeSpaceModal();
+        else if (hit?.kind === "launch_spaceship") controller.toggleLaunchSpaceship();
+      };
       if (ev.type === "key_down" && !ev.repeat) {
         if (ev.key === SDLK_ESCAPE || ev.key === SDLK_F6) {
           controller.closeSpaceModal();
+        } else if (spaceModal) {
+          handleFocusKey(ev, pressedKeys, spaceModal.focus, spaceModal.hitBoxes, dispatchSpaceHit);
         }
       } else if (ev.type === "mouse_down" && ev.button === 1 && spaceModal) {
-        const hit = spaceModal.hitTest(ev.x, ev.y);
-        if (hit?.kind === "close") controller.closeSpaceModal();
-        else if (hit?.kind === "launch_spaceship") controller.toggleLaunchSpaceship();
+        spaceModal.focus.reset();
+        dispatchSpaceHit(spaceModal.hitTest(ev.x, ev.y));
       }
+    },
+    resetTransientState() {
+      renderers.spaceModal?.focus.reset();
     },
   });
 
@@ -390,18 +556,9 @@ export function createModalHosts(renderers: ModalRendererBundle): Map<ActiveModa
     render(_modal, _view, controller, uiW, uiH, drawText) {
       renderers.optionsModal?.render(controller, uiW, uiH, drawText);
     },
-    handleEvent(_modal, ev, { controller }) {
+    handleEvent(_modal, ev, { controller, pressedKeys }) {
       const optionsModal = renderers.optionsModal;
-      if (ev.type === "key_down" && !ev.repeat) {
-        if (ev.key === SDLK_ESCAPE || ev.key === SDLK_O || ev.key === SDLK_F10) {
-          controller.closeOptionsModal();
-        } else if (ev.key === SDLK_G) {
-          controller.toggleTileBorders();
-        } else if (ev.key === SDLK_N) {
-          controller.toggleNationalBorders();
-        }
-      } else if (ev.type === "mouse_down" && ev.button === 1 && optionsModal) {
-        const hit = optionsModal.hitTest(ev.x, ev.y);
+      const dispatchOptionsHit = (hit: ReturnType<NonNullable<typeof optionsModal>["hitTest"]>) => {
         if (!hit) return;
         switch (hit.kind) {
           case "close":
@@ -421,6 +578,9 @@ export function createModalHosts(renderers: ModalRendererBundle): Map<ActiveModa
             break;
           case "toggle_movement_trails":
             controller.toggleMovementTrails();
+            break;
+          case "toggle_animate_turn_resolution":
+            controller.toggleAnimateTurnResolution();
             break;
           case "toggle_fullscreen":
             controller.toggleFullscreen();
@@ -458,7 +618,27 @@ export function createModalHosts(renderers: ModalRendererBundle): Map<ActiveModa
             controller.onReturnToMainMenu?.();
             break;
         }
+      };
+
+      if (ev.type === "mouse_wheel" && optionsModal) {
+        optionsModal.handleWheel(ev.y);
+      } else if (ev.type === "key_down" && !ev.repeat) {
+        if (ev.key === SDLK_ESCAPE || ev.key === SDLK_O || ev.key === SDLK_F10) {
+          controller.closeOptionsModal();
+        } else if (ev.key === SDLK_G) {
+          controller.toggleTileBorders();
+        } else if (ev.key === SDLK_N) {
+          controller.toggleNationalBorders();
+        } else if (optionsModal) {
+          handleFocusKey(ev, pressedKeys, optionsModal.focus, optionsModal.hitBoxes, dispatchOptionsHit);
+        }
+      } else if (ev.type === "mouse_down" && ev.button === 1 && optionsModal) {
+        optionsModal.focus.reset();
+        dispatchOptionsHit(optionsModal.hitTest(ev.x, ev.y));
       }
+    },
+    resetTransientState() {
+      renderers.optionsModal?.resetTransientState();
     },
   });
 
@@ -488,15 +668,31 @@ export function createModalHosts(renderers: ModalRendererBundle): Map<ActiveModa
     render(modal, view, _controller, uiW, uiH, drawText) {
       renderers.spyModal?.renderActionPicker(view, modal.target, uiW, uiH, drawText);
     },
-    handleEvent(_modal, ev, { controller }) {
+    handleEvent(_modal, ev, { controller, pressedKeys }) {
       const spyModal = renderers.spyModal;
-      if (ev.type === "key_down" && !ev.repeat && ev.key === SDLK_ESCAPE) {
-        controller.closeSpyModal();
-      } else if (ev.type === "mouse_down" && ev.button === 1 && spyModal) {
-        const hit = spyModal.hitTest(ev.x, ev.y);
+      const dispatchSpyHit = (hit: ReturnType<NonNullable<typeof spyModal>["hitTest"]>) => {
         if (hit?.kind === "close") controller.closeSpyModal();
         else if (hit?.kind === "action") controller.executeSpyAction(hit.action);
+      };
+      if (ev.type === "key_down" && !ev.repeat) {
+        if (ev.key === SDLK_ESCAPE) {
+          controller.closeSpyModal();
+        } else if (spyModal) {
+          handleFocusKey(
+            ev,
+            pressedKeys,
+            spyModal.focus,
+            spyModal.hitBoxes.map((b) => ({ action: b.hit })),
+            dispatchSpyHit,
+          );
+        }
+      } else if (ev.type === "mouse_down" && ev.button === 1 && spyModal) {
+        spyModal.focus.reset();
+        dispatchSpyHit(spyModal.hitTest(ev.x, ev.y));
       }
+    },
+    resetTransientState() {
+      renderers.spyModal?.focus.reset();
     },
   });
 

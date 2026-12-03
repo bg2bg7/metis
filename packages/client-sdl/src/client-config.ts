@@ -35,6 +35,7 @@ export const DEFAULT_CLIENT_OPTIONS: Readonly<ClientOptions> = {
   showMinimap: true,
   transparentPlanningArrows: false,
   showMovementTrails: true,
+  animateTurnResolution: true,
   soundEnabled: true,
   soundVolume: 0.8,
   uiScale: 1.0,
@@ -78,6 +79,8 @@ export function loadClientConfig(explicitPath?: string): ClientOptions {
           : defaults.transparentPlanningArrows,
       showMovementTrails:
         typeof raw.showMovementTrails === "boolean" ? raw.showMovementTrails : defaults.showMovementTrails,
+      animateTurnResolution:
+        typeof raw.animateTurnResolution === "boolean" ? raw.animateTurnResolution : defaults.animateTurnResolution,
       soundEnabled: typeof raw.soundEnabled === "boolean" ? raw.soundEnabled : defaults.soundEnabled,
       soundVolume: typeof raw.soundVolume === "number" ? clampSoundVolume(raw.soundVolume) : defaults.soundVolume,
       uiScale: typeof raw.uiScale === "number" ? clampUiScale(raw.uiScale) : defaults.uiScale,
@@ -101,6 +104,7 @@ export function saveClientConfig(options: Readonly<ClientOptions>, explicitPath?
       showMinimap: Boolean(options.showMinimap),
       transparentPlanningArrows: Boolean(options.transparentPlanningArrows),
       showMovementTrails: Boolean(options.showMovementTrails),
+      animateTurnResolution: Boolean(options.animateTurnResolution),
       soundEnabled: Boolean(options.soundEnabled),
       soundVolume: clampSoundVolume(options.soundVolume),
       uiScale: clampUiScale(options.uiScale),

@@ -14,6 +14,7 @@ import {
   SDLK_RCTRL,
   SDLK_RIGHT,
   SDLK_RSHIFT,
+  SDLK_SPACE,
   SDLK_UP,
   type SdlEvent,
 } from "./sdl3";
@@ -128,7 +129,7 @@ export class InputHandler {
       // 1. Civilopedia overlay intercepts input first (stacks on top of any open modal)
       if (controller.civilopedia.open) {
         if (ui.civilopediaModal) {
-          const pRes = controller.civilopedia.processEvents([ev], ui.civilopediaModal);
+          const pRes = controller.civilopedia.processEvents([ev], ui.civilopediaModal, ui.getClipboardText);
           if (pRes.quit) return { quit: true, dirty: true };
           if (pRes.closed) controller.onTextInputChange?.(false);
         } else if (ev.type === "key_down" && !ev.repeat && (ev.key === SDLK_ESCAPE || ev.key === SDLK_F1)) {
@@ -159,6 +160,15 @@ export class InputHandler {
       }
 
       // 3. Map & HUD input when no modal is open
+      if (
+        controller.turnAnimator.isActive() &&
+        ((ev.type === "mouse_down" && ev.button === 1) ||
+          (ev.type === "key_down" && !ev.repeat && (ev.key === SDLK_ESCAPE || ev.key === SDLK_SPACE)))
+      ) {
+        controller.skipTurnAnimation();
+        continue;
+      }
+
       const topBarPx = TOP_BAR_H * uiScale * pixelDensity;
       const bottomBarPx = BOTTOM_BAR_H * uiScale * pixelDensity;
 
@@ -199,6 +209,9 @@ export class InputHandler {
                 break;
               case "undo_order":
                 controller.undoLastOrder();
+                break;
+              case "redo_order":
+                controller.redoLastOrder();
                 break;
               case "save_game":
                 controller.requestSaveGame();
@@ -386,7 +399,11 @@ export class InputHandler {
                 if (hit.id === "end_turn") controller.toggleCommitTurn();
                 else if (hit.id === "reset_turn") controller.resetTurn();
                 else if (hit.id === "undo_order") controller.undoLastOrder();
-                else if (hit.id === "open_tech") controller.toggleTechModal();
+                else if (hit.id === "redo_order") controller.redoLastOrder();
+                else if (hit.id === "cycle_idle_unit") {
+                  const u = controller.cycleIdleUnit(1);
+                  if (u && view) camera.centerOn(u, view.topology);
+                } else if (hit.id === "open_tech") controller.toggleTechModal();
                 else if (hit.id === "open_gov") controller.toggleGovModal();
                 else if (hit.id === "open_diplo") controller.toggleDiploModal();
                 else if (hit.id === "open_space") controller.toggleSpaceModal();

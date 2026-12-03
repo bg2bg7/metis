@@ -653,6 +653,10 @@ describe("Pre-1.0 Codebase Compliance & Performance Guardrails", () => {
       treaty_proposed: { type: "treaty_proposed", treatyId: 1, fromPlayerId: 1, toPlayerId: 3 },
       treaty_accepted: { type: "treaty_accepted", treatyId: 1, fromPlayerId: 1, toPlayerId: 3 },
       treaty_rejected: { type: "treaty_rejected", treatyId: 1, fromPlayerId: 1, toPlayerId: 3 },
+      treaty_expired: { type: "treaty_expired", treatyId: 1, fromPlayerId: 1, toPlayerId: 3 },
+      open_borders_changed: { type: "open_borders_changed", playerA: 1, playerB: 3, active: true },
+      gpt_deal_ended: { type: "gpt_deal_ended", dealId: 1, fromPlayerId: 1, toPlayerId: 3, reason: "completed" },
+      city_traded: { type: "city_traded", cityId: p1City.id, fromPlayerId: 1, toPlayerId: 3, coord: unseen },
       trade_route_established: {
         type: "trade_route_established",
         cityAId: p1City.id,

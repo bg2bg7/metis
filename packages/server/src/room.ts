@@ -568,13 +568,22 @@ export class GameRoom {
         return true;
       case "first_contact":
       case "diplomacy_changed":
+      case "open_borders_changed":
         return ev.playerA === playerId || ev.playerB === playerId;
       case "embassy_established":
         return ev.viewerId === playerId || ev.targetId === playerId;
       case "treaty_proposed":
       case "treaty_accepted":
       case "treaty_rejected":
+      case "treaty_expired":
+      case "gpt_deal_ended":
         return ev.fromPlayerId === playerId || ev.toPlayerId === playerId;
+      case "city_traded": {
+        if (ev.fromPlayerId === playerId || ev.toPlayerId === playerId) return true;
+        const p = this.state.players.get(playerId);
+        const idx = ev.coord.row * this.state.topology.width + ev.coord.col;
+        return (p?.vision.levels[idx] ?? 0) === 2;
+      }
       case "trade_route_established":
         return ev.ownerAId === playerId || ev.ownerBId === playerId;
       case "trade_route_canceled": {

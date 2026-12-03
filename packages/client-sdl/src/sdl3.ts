@@ -154,6 +154,8 @@ const SDL_DEFS = {
   SDL_SetWindowFullscreen: { args: [FFIType.ptr, FFIType.bool], returns: FFIType.bool },
   SDL_StartTextInput: { args: [FFIType.ptr], returns: FFIType.bool },
   SDL_StopTextInput: { args: [FFIType.ptr], returns: FFIType.bool },
+  SDL_GetClipboardText: { args: [], returns: FFIType.ptr },
+  SDL_free: { args: [FFIType.ptr], returns: FFIType.void },
 } as const;
 
 const IMG_DEFS = {
@@ -699,6 +701,18 @@ export class Sdl3Context {
 
   stopTextInput(): void {
     getSdlLib().symbols.SDL_StopTextInput(this.window);
+  }
+
+  getClipboardText(): string {
+    if (this.destroyed) return "";
+    const lib = getSdlLib().symbols;
+    const p = lib.SDL_GetClipboardText();
+    if (!p) return "";
+    try {
+      return new CString(p).toString();
+    } finally {
+      lib.SDL_free(p);
+    }
   }
 
   isDestroyed(): boolean {

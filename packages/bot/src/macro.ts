@@ -1739,6 +1739,7 @@ export function planSmartDiplomacy(
     let goldOffered = 0;
     let techDemanded = 0;
     let techOffered = 0;
+    let cityDemanded = false;
     let proposesPeace = false;
     let proposesAlliance = false;
     let hasPositive = false;
@@ -1750,15 +1751,27 @@ export function planSmartDiplomacy(
       } else if (c.kind === "alliance") {
         proposesAlliance = true;
         hasPositive = true;
-      } else if (c.kind === "embassy" || c.kind === "map" || c.kind === "shared_vision") {
+      } else if (c.kind === "open_borders" || c.kind === "embassy" || c.kind === "map" || c.kind === "shared_vision") {
         hasPositive = true;
       } else if (c.kind === "gold") {
         if (c.fromPlayerId === view.self.id) goldDemanded += c.amount;
         else if (c.toPlayerId === view.self.id) goldOffered += c.amount;
+      } else if (c.kind === "gold_per_turn") {
+        if (c.fromPlayerId === view.self.id) goldDemanded += c.amountPerTurn * 15;
+        else if (c.toPlayerId === view.self.id) goldOffered += c.amountPerTurn * 15;
       } else if (c.kind === "tech") {
         if (c.fromPlayerId === view.self.id) techDemanded++;
         else if (c.toPlayerId === view.self.id) techOffered++;
+      } else if (c.kind === "city") {
+        if (c.fromPlayerId === view.self.id) cityDemanded = true;
+        else if (c.toPlayerId === view.self.id) hasPositive = true;
       }
+    }
+
+    // Never give away cities in treaties unless completely outmatched and negotiating peace
+    if (cityDemanded) {
+      draft.addRespondTreaty(treaty.id, false);
+      continue;
     }
 
     // Civ 4 attitude gating + Anti-Gridlock 1-ally cap (unless pursuing Allied Victory)

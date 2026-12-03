@@ -2,6 +2,7 @@ import type { PlayerView } from "@metis/engine";
 import { CULTURE_VICTORY_MIN_POINTS, SPACESHIP_LIMITS } from "@metis/shared";
 import type { DrawTextFn } from "./city-modal";
 import type { ClientController } from "./client-state";
+import { FocusNavState } from "./focus-nav";
 import type { Sdl3Context } from "./sdl3";
 
 export type SpaceModalHit = { readonly kind: "close" } | { readonly kind: "launch_spaceship" };
@@ -20,6 +21,7 @@ export interface SpaceModalHitBox {
 export class SpaceModalRenderer {
   private readonly sdl: Sdl3Context;
   hitBoxes: SpaceModalHitBox[] = [];
+  readonly focus = new FocusNavState();
 
   constructor(sdl: Sdl3Context) {
     this.sdl = sdl;
@@ -222,5 +224,8 @@ export class SpaceModalRenderer {
       "small",
       { maxWidth: modalW - 36 },
     );
+
+    this.focus.clamp(this.hitBoxes.length);
+    this.focus.drawFocusRing(sdl, this.hitBoxes);
   }
 }

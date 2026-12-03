@@ -97,6 +97,7 @@ export type KeybindActionId =
   | "toggle_mute"
   | "toggle_fullscreen"
   | "undo_order"
+  | "redo_order"
   | "reset_turn"
   | "save_game"
   | "regenerate_map"
@@ -401,6 +402,16 @@ export const DEFAULT_KEYBINDS: readonly KeybindEntry[] = [
     label: "Undo Last Order",
     displayKeys: "Ctrl+Z",
     chords: [{ key: SDLK_Z, ctrl: true }],
+  },
+  {
+    id: "redo_order",
+    category: "Map & Turn Controls",
+    label: "Redo Order",
+    displayKeys: "Ctrl+Y / Ctrl+Shift+Z",
+    chords: [
+      { key: SDLK_Y, ctrl: true },
+      { key: SDLK_Z, ctrl: true, shift: true },
+    ],
   },
   {
     id: "reset_turn",

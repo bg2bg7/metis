@@ -32,6 +32,7 @@ import {
   type FoggedTileSnapshot,
   type GameConfig,
   type GameState,
+  type GoldPerTurnDeal,
   hashGameState,
   type PlayerState,
   type ProductionTarget,
@@ -42,7 +43,7 @@ import {
   type UnitState,
 } from "./state";
 
-export const SAVE_FORMAT_VERSION = 3;
+export const SAVE_FORMAT_VERSION = 4;
 export const MIN_SUPPORTED_SAVE_VERSION = 2;
 
 const VALID_VICTORY_TYPES = new Set<string>(["conquest", "allied", "space_race", "culture", "score"]);
@@ -129,6 +130,7 @@ export interface GameSaveSnapshot {
   readonly nextUnitId: number;
   readonly nextCityId: number;
   readonly nextTreatyId: number;
+  readonly nextGptDealId?: number;
   readonly winnerId: number | null;
   readonly winnerIds: readonly number[];
   readonly victoryType: VictoryType | null;
@@ -145,6 +147,7 @@ export interface GameSaveSnapshot {
   readonly cities: readonly SerializedCity[];
   readonly diplomacy: readonly [string, DiplomaticRelation][];
   readonly treaties: readonly TreatyProposal[];
+  readonly goldPerTurnDeals?: readonly GoldPerTurnDeal[];
   readonly builtWonders: readonly [BuildingId, { readonly cityId: number; readonly ownerId: number }][];
   readonly destroyedWonders: readonly BuildingId[];
   readonly turnHistory?: readonly TurnHistoryRecord[];
@@ -282,6 +285,7 @@ export function serializeGameState(state: GameState, savedAt = new Date().toISOS
       {
         state: v.state,
         turnsLeft: v.turnsLeft,
+        ...(v.openBorders ? { openBorders: true } : {}),
         ...(v.aToB ? { aToB: { ...v.aToB } } : {}),
         ...(v.bToA ? { bToA: { ...v.bToA } } : {}),
       },
@@ -313,6 +317,7 @@ export function serializeGameState(state: GameState, savedAt = new Date().toISOS
     nextUnitId: state.nextUnitId,
     nextCityId: state.nextCityId,
     nextTreatyId: state.nextTreatyId,
+    nextGptDealId: state.nextGptDealId,
     winnerId: state.winnerId,
     winnerIds: [...state.winnerIds],
     victoryType: state.victoryType,
@@ -329,6 +334,7 @@ export function serializeGameState(state: GameState, savedAt = new Date().toISOS
     cities,
     diplomacy,
     treaties,
+    goldPerTurnDeals: [...state.goldPerTurnDeals].sort((a, b) => a.id - b.id).map((d) => ({ ...d })),
     builtWonders,
     destroyedWonders: [...state.destroyedWonders].sort(),
     turnHistory: state.turnHistory.map((h) => ({
@@ -343,6 +349,15 @@ function migrateSaveV2ToV3(snap: Record<string, unknown>): Record<string, unknow
     ...snap,
     version: 3,
     rulesetHash: typeof snap.rulesetHash === "string" ? snap.rulesetHash : RULESET_HASH,
+  };
+}
+
+function migrateSaveV3ToV4(snap: Record<string, unknown>): Record<string, unknown> {
+  return {
+    ...snap,
+    version: 4,
+    nextGptDealId: typeof snap.nextGptDealId === "number" ? snap.nextGptDealId : 1,
+    goldPerTurnDeals: Array.isArray(snap.goldPerTurnDeals) ? snap.goldPerTurnDeals : [],
   };
 }
 
@@ -376,6 +391,9 @@ export function migrateSave(raw: unknown): GameSaveSnapshot {
     if (version === 2) {
       current = migrateSaveV2ToV3(current);
       version = 3;
+    } else if (version === 3) {
+      current = migrateSaveV3ToV4(current);
+      version = 4;
     } else {
       throw new Error(`No save migrator registered for version ${version}`);
     }
@@ -634,6 +652,7 @@ export function deserializeGameState(raw: unknown): GameState {
     diplomacy.set(k, {
       state: rel.state,
       turnsLeft: rel.turnsLeft,
+      ...(rel.openBorders ? { openBorders: true } : {}),
       ...(rel.aToB ? { aToB: { ...rel.aToB } } : {}),
       ...(rel.bToA ? { bToA: { ...rel.bToA } } : {}),
     });
@@ -649,6 +668,14 @@ export function deserializeGameState(raw: unknown): GameState {
       createdTurn: tr.createdTurn,
     });
   }
+
+  const goldPerTurnDeals: GoldPerTurnDeal[] = (snap.goldPerTurnDeals ?? []).map((d) => ({
+    id: d.id,
+    fromPlayerId: d.fromPlayerId,
+    toPlayerId: d.toPlayerId,
+    amountPerTurn: d.amountPerTurn,
+    turnsLeft: d.turnsLeft,
+  }));
 
   const builtWonders = new Map<BuildingId, { cityId: number; ownerId: number }>();
   for (const [bId, info] of snap.builtWonders ?? []) {
@@ -668,12 +695,14 @@ export function deserializeGameState(raw: unknown): GameState {
     cities,
     diplomacy,
     treaties,
+    goldPerTurnDeals,
     builtWonders,
     destroyedWonders: new Set<BuildingId>(snap.destroyedWonders ?? []),
     turn: snap.turn,
     nextUnitId: snap.nextUnitId ?? 1,
     nextCityId: snap.nextCityId ?? 1,
     nextTreatyId: snap.nextTreatyId ?? 1,
+    nextGptDealId: snap.nextGptDealId ?? 1,
     winnerId: snap.winnerId ?? null,
     winnerIds: [...(snap.winnerIds ?? [])],
     victoryType: snap.victoryType ?? null,

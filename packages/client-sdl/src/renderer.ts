@@ -79,6 +79,7 @@ import {
   TournamentHudRenderer,
 } from "./tournament-mode";
 import { TournamentStandingsRenderer } from "./tournament-standings";
+import type { TurnResolutionAnimator } from "./turn-animation";
 import {
   clearFitTextCache,
   type DrawTextFn,
@@ -99,6 +100,8 @@ export interface HudButtonRect {
     | "end_turn"
     | "reset_turn"
     | "undo_order"
+    | "redo_order"
+    | "cycle_idle_unit"
     | "open_tech"
     | "open_gov"
     | "open_diplo"
@@ -315,6 +318,7 @@ export interface MapRenderContext {
   readonly hoverPath: readonly HexCoord[];
   readonly hoverOdds: HoverOddsPreview | null;
   readonly draftRevision?: number;
+  readonly turnAnimator?: TurnResolutionAnimator;
   getUnitPlans(): ReadonlyMap<number, EffectiveUnitPlan>;
   getSelectedUnit(): UnitView | null;
 }
@@ -568,6 +572,7 @@ export class ClientRenderer {
       civilopediaModal: this.civilopediaModal,
       modalHosts: this.modalHosts,
       pixelDensity: this.sdl.getPixelDensity(),
+      getClipboardText: () => this.sdl.getClipboardText(),
     };
   }
 
@@ -946,6 +951,7 @@ export class ClientRenderer {
       hoverPath: controller.hoverPath,
       hoverOdds: controller.hoverOdds,
       draftRevision: controller.draftRevision,
+      turnAnimator: controller.turnAnimator,
       getUnitPlans: () => controller.getUnitPlans(),
       getSelectedUnit: () => controller.getSelectedUnit(),
     };
@@ -1264,6 +1270,22 @@ export class ClientRenderer {
       }
     }
 
+    const getAnimScreenDelta = (unit: UnitView): { readonly dx: number; readonly dy: number } => {
+      const animPos = controller.turnAnimator?.getAnimatedUnitWorldPos(unit.id);
+      if (!animPos) return { dx: 0, dy: 0 };
+      const finalW = hexToWorldTopLeft(unit);
+      let dWx = animPos.wx - finalW.x;
+      if (topology.wrapX) {
+        const worldW = topology.width * 63;
+        if (dWx > worldW / 2) dWx -= worldW;
+        else if (dWx < -worldW / 2) dWx += worldW;
+      }
+      return {
+        dx: Math.round(dWx * z),
+        dy: Math.round((animPos.wy - finalW.y) * z),
+      };
+    };
+
     // Pass 2: City & Unit sprites (above all terrain and borders)
     for (const d of visibleDraws) {
       if (d.city) {
@@ -1271,7 +1293,15 @@ export class ClientRenderer {
       }
       if (d.unitsHere && d.unitsHere.length > 0) {
         const topUnit = d.unitsHere.find((u) => u.id === controller.selectedUnitId) ?? d.unitsHere[0]!;
-        this.drawUnitSprite(topUnit, d.sx, d.sy, tileW, tileH, topUnit.id === controller.selectedUnitId);
+        const delta = getAnimScreenDelta(topUnit);
+        this.drawUnitSprite(
+          topUnit,
+          d.sx + delta.dx,
+          d.sy + delta.dy,
+          tileW,
+          tileH,
+          topUnit.id === controller.selectedUnitId,
+        );
       }
     }
 
@@ -1541,10 +1571,57 @@ export class ClientRenderer {
     for (const d of visibleDraws) {
       if (d.unitsHere && d.unitsHere.length > 0) {
         const topUnit = d.unitsHere.find((u) => u.id === controller.selectedUnitId) ?? d.unitsHere[0]!;
-        this.drawUnitBadge(view, topUnit, d.unitsHere.length, d.sx, d.sy, tileW, tileH, unitPlans.get(topUnit.id));
+        const delta = getAnimScreenDelta(topUnit);
+        this.drawUnitBadge(
+          view,
+          topUnit,
+          d.unitsHere.length,
+          d.sx + delta.dx,
+          d.sy + delta.dy,
+          tileW,
+          tileH,
+          unitPlans.get(topUnit.id),
+        );
       }
       if (d.city) {
         this.drawCityLabel(view, d.city, d.sx, d.sy, tileW, tileH, controller.selectedCityId === d.city.id);
+      }
+    }
+
+    // Pass 4a: Active WeGo combat animation flashes & floating impact badges
+    const combatOverlays = controller.turnAnimator?.getActiveCombatOverlays();
+    if (combatOverlays) {
+      const p = combatOverlays.progress;
+      const alpha = Math.max(40, Math.round((1 - p * 0.7) * 255));
+      const riseY = Math.round(p * 26);
+      for (const ce of combatOverlays.events) {
+        const mc = hexToWorldCenter(ce.coord);
+        const [r, g, b]: readonly [number, number, number] =
+          ce.kind === "combat_win"
+            ? [120, 240, 155]
+            : ce.kind === "bombard"
+              ? [250, 195, 85]
+              : ce.kind === "nuke"
+                ? [255, 235, 110]
+                : [255, 105, 105];
+        const radius = Math.round((14 + p * 26) * z);
+        for (const shift of tileWrapOffsets) {
+          const cx = Math.floor((mc.x + shift.x - camera.x) * z);
+          const cy = Math.floor((mc.y + shift.y - camera.y) * z);
+          if (cx < -60 || cx > camera.viewportW + 60 || cy < -60 || cy > camera.viewportH + 60) continue;
+          this.sdl.setDrawColor(r, g, b, alpha);
+          this.sdl.drawRect(cx - radius, cy - Math.round(radius * 0.6), radius * 2, Math.round(radius * 1.2));
+          drawPillBadge(
+            this.sdl,
+            cx - 32,
+            cy - 28 - riseY,
+            ce.label,
+            [24, 18, 22],
+            [r, g, b],
+            [255, 245, 235],
+            this.drawText,
+          );
+        }
       }
     }
 
@@ -1989,11 +2066,6 @@ export class ClientRenderer {
   private renderHud(view: PlayerView, controller: ClientController, W: number, H: number): void {
     this.hudButtons = [];
 
-    this.sdl.setDrawColor(UI_THEME.hudBarBg[0], UI_THEME.hudBarBg[1], UI_THEME.hudBarBg[2], UI_THEME.hudBarBg[3]);
-    this.sdl.fillRect(0, 0, W, TOP_BAR_H);
-    this.sdl.setDrawColor(UI_THEME.borderGold[0], UI_THEME.borderGold[1], UI_THEME.borderGold[2], 185);
-    this.sdl.drawLine(0, TOP_BAR_H - 1, W, TOP_BAR_H - 1);
-
     const aliveCount = view.players.filter((p) => p.alive).length;
     const readyCount = controller.readyPlayerIds.length;
     const turnTag = controller.committed
@@ -2005,103 +2077,225 @@ export class ClientRenderer {
       view.globalWarmingRiskPct > 0 || view.nuclearWinterRiskPct > 0 ? ` | GW:${view.globalWarmingRiskPct}%` : "";
     const topLeftText = `Turn ${view.turn} | ${turnTag} | Gold: ${view.self.gold} (${netSign}${view.self.netGoldPerTurn}/t) | Cul: ${view.self.culture}${climateTag}`;
     const incomingTreaties = view.treaties.filter((t) => t.toPlayerId === view.self.id).length;
+
+    const compact = W < 1260;
     const spaceLabel = view.self.spaceship.launched
-      ? `Space [F6] (T${view.self.spaceship.arrivalTurn})`
-      : "Victory [F6]";
-    const diploLabel = incomingTreaties > 0 ? `Diplo [F4] (${incomingTreaties}!)` : "Diplo [F4]";
-    const govLabel = `Gov [F5]: ${GOVERNMENTS[view.self.government].name}`;
-    const resLabel = `Tech [F3]: ${researchName}`;
+      ? compact
+        ? `Spc(T${view.self.spaceship.arrivalTurn})`
+        : `Space [F6] (T${view.self.spaceship.arrivalTurn})`
+      : compact
+        ? "Vic"
+        : "Victory [F6]";
+    const diploLabel =
+      incomingTreaties > 0
+        ? compact
+          ? `Dip(${incomingTreaties}!)`
+          : `Diplo [F4] (${incomingTreaties}!)`
+        : compact
+          ? "Dip"
+          : "Diplo [F4]";
+    const govLabel = compact ? "Gov" : `Gov [F5]: ${GOVERNMENTS[view.self.government].name}`;
+    const resLabel = compact ? `Tech: ${researchName}` : `Tech [F3]: ${researchName}`;
+    const empLabel = compact ? "Emp" : "Empire [F2]";
+    const optLabel = compact ? "Opt" : "Options [O]";
     const soundLabel = controller.options.soundEnabled ? "SFX" : "MUTE";
-    const endLabel = controller.committed ? "Uncommit [Enter]" : "Commit [Enter]";
+    const undoLabel = "Undo";
+    const redoLabel = "Redo";
+    const resetLabel = compact ? "Rst" : "Reset Turn";
+    const endLabel = controller.committed
+      ? compact
+        ? "Uncommit"
+        : "Uncommit [Enter]"
+      : compact
+        ? "Commit"
+        : "Commit [Enter]";
 
-    const hudBtnWidth = (lbl: string, minW: number, maxW = 220): number =>
-      Math.max(minW, Math.min(maxW, Math.ceil(measureText(this.drawText, lbl, "small").w) + 16));
+    const hudBtnWidth = (lbl: string, minW: number, maxW = 200): number =>
+      Math.max(minW, Math.min(maxW, Math.ceil(measureText(this.drawText, lbl, "small").w) + 14));
 
-    const endW = hudBtnWidth(endLabel, 118, 160);
-    const resetW = hudBtnWidth("Reset Turn", 76, 108);
-    const optW = hudBtnWidth("Options [O]", 76, 108);
-    const soundW = hudBtnWidth(soundLabel, 44, 58);
-    const resW = hudBtnWidth(resLabel, 112, W >= 1280 ? 172 : 124);
-    const govW = hudBtnWidth(govLabel, 102, W >= 1280 ? 148 : 112);
-    const diploW = hudBtnWidth(diploLabel, 72, 128);
-    const spaceW = hudBtnWidth(spaceLabel, 76, 134);
-    const pediaW = 30;
-    const empW = hudBtnWidth("Empire [F2]", 80, 110);
+    interface TopBtnSpec {
+      readonly id: HudButtonRect["id"];
+      readonly w: number;
+      readonly label: string;
+      readonly bg: readonly [number, number, number];
+      readonly border: readonly [number, number, number];
+      readonly txt: readonly [number, number, number];
+    }
 
-    const gap = 5;
-    const endX = W - endW - 8;
-    const resetX = endX - resetW - gap;
-    const soundX = resetX - soundW - gap;
-    const optX = soundX - optW - gap;
-    const spaceX = optX - spaceW - gap;
-    const govX = spaceX - govW - gap;
-    const diploX = govX - diploW - gap;
-    const resX = diploX - resW - gap;
-    const empX = resX - empW - gap;
-    const pediaX = empX - pediaW - gap;
+    const canUndo = controller.canUndo();
+    const canRedo = controller.canRedo();
 
-    const drawTopBtn = (
-      id: (typeof this.hudButtons)[number]["id"],
-      x: number,
-      w: number,
-      label: string,
-      bg: readonly [number, number, number],
-      border: readonly [number, number, number],
-      txt: readonly [number, number, number],
-    ) => {
-      this.sdl.setDrawColor(bg[0], bg[1], bg[2], 255);
-      this.sdl.fillRect(x, 5, w, 28);
-      this.sdl.setDrawColor(border[0], border[1], border[2], 255);
-      this.sdl.drawRect(x, 5, w, 28);
-      this.drawText(label, x + 5, 5, txt[0], txt[1], txt[2], "small", {
-        maxWidth: Math.max(8, w - 10),
+    const navBtns: TopBtnSpec[] = [
+      { id: "open_civilopedia", w: 28, label: "?", bg: [42, 56, 86], border: [125, 175, 235], txt: [235, 245, 255] },
+      {
+        id: "open_empire",
+        w: hudBtnWidth(empLabel, 64, 108),
+        label: empLabel,
+        bg: [46, 54, 78],
+        border: [145, 175, 228],
+        txt: [232, 238, 252],
+      },
+      {
+        id: "open_tech",
+        w: hudBtnWidth(resLabel, 84, compact ? 118 : 168),
+        label: resLabel,
+        bg: [38, 52, 78],
+        border: [100, 140, 210],
+        txt: [180, 220, 255],
+      },
+      {
+        id: "open_diplo",
+        w: hudBtnWidth(diploLabel, 62, 124),
+        label: diploLabel,
+        bg: incomingTreaties > 0 ? [96, 74, 32] : [44, 58, 76],
+        border: incomingTreaties > 0 ? [245, 210, 90] : [130, 175, 215],
+        txt: [240, 240, 250],
+      },
+      {
+        id: "open_gov",
+        w: hudBtnWidth(govLabel, 66, compact ? 96 : 144),
+        label: govLabel,
+        bg: [54, 46, 78],
+        border: [160, 130, 220],
+        txt: [235, 215, 255],
+      },
+      {
+        id: "open_space",
+        w: hudBtnWidth(spaceLabel, 62, 130),
+        label: spaceLabel,
+        bg: [36, 62, 68],
+        border: [115, 200, 215],
+        txt: [220, 245, 255],
+      },
+      {
+        id: "options",
+        w: hudBtnWidth(optLabel, 58, 104),
+        label: optLabel,
+        bg: [46, 52, 68],
+        border: [135, 150, 185],
+        txt: [225, 232, 245],
+      },
+      {
+        id: "toggle_sound",
+        w: hudBtnWidth(soundLabel, 40, 54),
+        label: soundLabel,
+        bg: controller.options.soundEnabled ? [34, 58, 70] : [78, 36, 40],
+        border: controller.options.soundEnabled ? [115, 195, 225] : [205, 110, 118],
+        txt: controller.options.soundEnabled ? [210, 245, 255] : [255, 215, 218],
+      },
+    ];
+
+    const turnBtns: TopBtnSpec[] = [
+      {
+        id: "undo_order",
+        w: hudBtnWidth(undoLabel, 44, 58),
+        label: undoLabel,
+        bg: canUndo ? [48, 56, 74] : [30, 34, 44],
+        border: canUndo ? [145, 170, 210] : [68, 76, 94],
+        txt: canUndo ? [232, 240, 252] : [120, 130, 148],
+      },
+      {
+        id: "redo_order",
+        w: hudBtnWidth(redoLabel, 44, 58),
+        label: redoLabel,
+        bg: canRedo ? [48, 56, 74] : [30, 34, 44],
+        border: canRedo ? [145, 170, 210] : [68, 76, 94],
+        txt: canRedo ? [232, 240, 252] : [120, 130, 148],
+      },
+      {
+        id: "reset_turn",
+        w: hudBtnWidth(resetLabel, 54, 104),
+        label: resetLabel,
+        bg: [78, 42, 42],
+        border: [210, 120, 120],
+        txt: [250, 220, 220],
+      },
+      {
+        id: "end_turn",
+        w: hudBtnWidth(endLabel, 74, 156),
+        label: endLabel,
+        bg: controller.committed ? [130, 98, 35] : [45, 120, 65],
+        border: controller.committed ? [245, 205, 90] : [120, 220, 150],
+        txt: [245, 255, 245],
+      },
+    ];
+
+    const gap = 4;
+    const allBtns = [...navBtns, ...turnBtns];
+    const totalBtnsW = allBtns.reduce((acc, b) => acc + b.w, 0) + Math.max(0, allBtns.length - 1) * gap;
+    const minTopLeftW = 140;
+    const twoRowBar = totalBtnsW + minTopLeftW + 20 > W;
+    const barH = twoRowBar ? TOP_BAR_H * 2 - 4 : TOP_BAR_H;
+
+    this.sdl.setDrawColor(UI_THEME.hudBarBg[0], UI_THEME.hudBarBg[1], UI_THEME.hudBarBg[2], UI_THEME.hudBarBg[3]);
+    this.sdl.fillRect(0, 0, W, barH);
+    this.sdl.setDrawColor(UI_THEME.borderGold[0], UI_THEME.borderGold[1], UI_THEME.borderGold[2], 185);
+    this.sdl.drawLine(0, barH - 1, W, barH - 1);
+
+    const drawTopBtn = (spec: TopBtnSpec, x: number, y: number) => {
+      this.sdl.setDrawColor(spec.bg[0], spec.bg[1], spec.bg[2], 255);
+      this.sdl.fillRect(x, y, spec.w, 26);
+      this.sdl.setDrawColor(spec.border[0], spec.border[1], spec.border[2], 255);
+      this.sdl.drawRect(x, y, spec.w, 26);
+      this.drawText(spec.label, x + 4, y, spec.txt[0], spec.txt[1], spec.txt[2], "small", {
+        maxWidth: Math.max(8, spec.w - 8),
         align: "center",
-        centerHeight: 28,
+        centerHeight: 26,
       });
-      this.hudButtons.push({ id, x, y: 5, w, h: 28 });
+      this.hudButtons.push({ id: spec.id, x, y, w: spec.w, h: 26 });
     };
 
-    const topLeftMaxW = Math.max(80, pediaX - 20);
-    this.drawText(topLeftText, 10, 0, 235, 240, 250, "body", {
-      maxWidth: topLeftMaxW,
-      centerHeight: TOP_BAR_H,
-      shrinkToFit: true,
-    });
+    if (!twoRowBar) {
+      let rx = W - 8;
+      for (let i = allBtns.length - 1; i >= 0; i--) {
+        const b = allBtns[i]!;
+        rx -= b.w;
+        drawTopBtn(b, rx, 6);
+        rx -= gap;
+      }
+      const topLeftMaxW = Math.max(80, rx - 16);
+      this.drawText(topLeftText, 10, 0, 235, 240, 250, "body", {
+        maxWidth: topLeftMaxW,
+        centerHeight: TOP_BAR_H,
+        shrinkToFit: true,
+      });
+    } else {
+      // Row 1: status text on left + turn action buttons on right
+      let rx1 = W - 8;
+      for (let i = turnBtns.length - 1; i >= 0; i--) {
+        const b = turnBtns[i]!;
+        rx1 -= b.w;
+        drawTopBtn(b, rx1, 5);
+        rx1 -= gap;
+      }
+      this.drawText(topLeftText, 10, 0, 235, 240, 250, "body", {
+        maxWidth: Math.max(80, rx1 - 16),
+        centerHeight: TOP_BAR_H - 2,
+        shrinkToFit: true,
+      });
+      // Row 2: navigation buttons left-to-right (clamped cleanly within W)
+      let lx2 = 8;
+      for (const b of navBtns) {
+        if (lx2 + b.w > W - 8) break;
+        drawTopBtn(b, lx2, TOP_BAR_H + 1);
+        lx2 += b.w + gap;
+      }
+    }
 
-    drawTopBtn("open_empire", empX, empW, "Empire [F2]", [46, 54, 78], [145, 175, 228], [232, 238, 252]);
-    drawTopBtn("open_civilopedia", pediaX, pediaW, "?", [42, 56, 86], [125, 175, 235], [235, 245, 255]);
-    drawTopBtn("open_space", spaceX, spaceW, spaceLabel, [36, 62, 68], [115, 200, 215], [220, 245, 255]);
-    drawTopBtn(
-      "open_diplo",
-      diploX,
-      diploW,
-      diploLabel,
-      incomingTreaties > 0 ? [96, 74, 32] : [44, 58, 76],
-      incomingTreaties > 0 ? [245, 210, 90] : [130, 175, 215],
-      [240, 240, 250],
-    );
-    drawTopBtn("open_gov", govX, govW, govLabel, [54, 46, 78], [160, 130, 220], [235, 215, 255]);
-    drawTopBtn("open_tech", resX, resW, resLabel, [38, 52, 78], [100, 140, 210], [180, 220, 255]);
-    drawTopBtn(
-      "toggle_sound",
-      soundX,
-      soundW,
-      soundLabel,
-      controller.options.soundEnabled ? [34, 58, 70] : [78, 36, 40],
-      controller.options.soundEnabled ? [115, 195, 225] : [205, 110, 118],
-      controller.options.soundEnabled ? [210, 245, 255] : [255, 215, 218],
-    );
-    drawTopBtn("options", optX, optW, "Options [O]", [46, 52, 68], [135, 150, 185], [225, 232, 245]);
-    drawTopBtn("reset_turn", resetX, resetW, "Reset Turn", [78, 42, 42], [210, 120, 120], [250, 220, 220]);
-    drawTopBtn(
-      "end_turn",
-      endX,
-      endW,
-      endLabel,
-      controller.committed ? [130, 98, 35] : [45, 120, 65],
-      controller.committed ? [245, 205, 90] : [120, 220, 150],
-      [245, 255, 245],
-    );
+    if (controller.turnAnimator.isActive()) {
+      const animLabel = "Animating turn... (Space / Click to skip)";
+      const pillW = Math.ceil(measureText(this.drawText, animLabel, "small").w) + 20;
+      drawPillBadge(
+        this.sdl,
+        Math.floor((W - pillW) / 2),
+        barH + 8,
+        animLabel,
+        [24, 34, 52],
+        UI_THEME.borderGold,
+        [250, 240, 195],
+        this.drawText,
+      );
+    }
 
     const by = H - BOTTOM_BAR_H;
     this.sdl.setDrawColor(20, 25, 36, 238);
@@ -2271,30 +2465,18 @@ export class ClientRenderer {
 
     const idleCount = controller.getIdleUnitCount();
     if (idleCount > 0) {
-      drawPillBadge(
-        this.sdl,
-        12,
-        pillY,
-        `Idle Units: ${idleCount}`,
-        [30, 46, 66],
-        [110, 150, 210],
-        [220, 235, 255],
-        this.drawText,
-      );
+      const label = `Idle Units: ${idleCount}`;
+      const pillW = Math.ceil(measureText(this.drawText, label, "small").w) + 16;
+      drawPillBadge(this.sdl, 12, pillY, label, [30, 46, 66], [110, 150, 210], [220, 235, 255], this.drawText);
+      this.hudButtons.push({ id: "cycle_idle_unit", x: 12, y: pillY, w: pillW, h: 20 });
       pillY -= 26;
     }
 
     if (controller.needsResearchSelection()) {
-      drawPillBadge(
-        this.sdl,
-        12,
-        pillY,
-        "Research required — select a technology [F3]",
-        [92, 64, 18],
-        UI_THEME.warningAmber,
-        [255, 244, 214],
-        this.drawText,
-      );
+      const label = "Research required — select a technology [F3]";
+      const pillW = Math.ceil(measureText(this.drawText, label, "small").w) + 16;
+      drawPillBadge(this.sdl, 12, pillY, label, [92, 64, 18], UI_THEME.warningAmber, [255, 244, 214], this.drawText);
+      this.hudButtons.push({ id: "open_tech", x: 12, y: pillY, w: pillW, h: 20 });
     }
   }
 

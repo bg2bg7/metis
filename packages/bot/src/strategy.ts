@@ -223,6 +223,7 @@ export function planDiplomacy(
     let goldOffered = 0;
     let techDemanded = 0;
     let techOffered = 0;
+    let cityDemanded = false;
     let proposesPeace = false;
     let proposesAlliance = false;
     let hasPositiveClause = false;
@@ -234,15 +235,26 @@ export function planDiplomacy(
       } else if (c.kind === "alliance") {
         proposesAlliance = true;
         hasPositiveClause = true;
-      } else if (c.kind === "embassy" || c.kind === "map" || c.kind === "shared_vision") {
+      } else if (c.kind === "open_borders" || c.kind === "embassy" || c.kind === "map" || c.kind === "shared_vision") {
         hasPositiveClause = true;
       } else if (c.kind === "gold") {
         if (c.fromPlayerId === view.self.id) goldDemanded += c.amount;
         else if (c.toPlayerId === view.self.id) goldOffered += c.amount;
+      } else if (c.kind === "gold_per_turn") {
+        if (c.fromPlayerId === view.self.id) goldDemanded += c.amountPerTurn * 15;
+        else if (c.toPlayerId === view.self.id) goldOffered += c.amountPerTurn * 15;
       } else if (c.kind === "tech") {
         if (c.fromPlayerId === view.self.id) techDemanded++;
         else if (c.toPlayerId === view.self.id) techOffered++;
+      } else if (c.kind === "city") {
+        if (c.fromPlayerId === view.self.id) cityDemanded = true;
+        else if (c.toPlayerId === view.self.id) hasPositiveClause = true;
       }
+    }
+
+    if (cityDemanded) {
+      draft.addRespondTreaty(treaty.id, false);
+      continue;
     }
 
     // Reject peace if we are actively besieging a much weaker enemy's city

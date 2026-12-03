@@ -1,4 +1,5 @@
 import type { ClientController } from "./client-state";
+import { FocusNavState } from "./focus-nav";
 import type { Sdl3Context } from "./sdl3";
 import { type ButtonStyle, type DrawTextFn, drawStyledButton, UI_THEME } from "./ui-theme";
 
@@ -15,6 +16,7 @@ export type OptionsModalHit =
   | { readonly kind: "toggle_minimap" }
   | { readonly kind: "toggle_transparent_arrows" }
   | { readonly kind: "toggle_movement_trails" }
+  | { readonly kind: "toggle_animate_turn_resolution" }
   | { readonly kind: "toggle_fullscreen" }
   | { readonly kind: "adjust_ui_scale"; readonly delta: number }
   | { readonly kind: "set_ui_scale"; readonly scale: number }
@@ -38,11 +40,26 @@ export interface OptionsModalHitBox {
 export class OptionsModalRenderer {
   private readonly sdl: Sdl3Context;
   hitBoxes: OptionsModalHitBox[] = [];
+  readonly focus = new FocusNavState();
+  scrollY = 0;
+  maxScroll = 0;
+  private bodyTop = 0;
+  private bodyBottom = 0;
   private sliderRect: { x: number; y: number; w: number; h: number } | null = null;
   private uiScaleSliderRect: { x: number; y: number; w: number; h: number } | null = null;
 
   constructor(sdl: Sdl3Context) {
     this.sdl = sdl;
+  }
+
+  resetTransientState(): void {
+    this.scrollY = 0;
+    this.focus.reset();
+  }
+
+  handleWheel(wheelY: number): void {
+    if (this.maxScroll <= 0) return;
+    this.scrollY = Math.max(0, Math.min(this.maxScroll, this.scrollY + (wheelY > 0 ? -36 : 36)));
   }
 
   hitTest(x: number, y: number): OptionsModalHit | null {
@@ -76,6 +93,14 @@ export class OptionsModalRenderer {
     return null;
   }
 
+  private pushBodyHit(x: number, y: number, w: number, h: number, action: OptionsModalHit): void {
+    const top = Math.max(this.bodyTop, y);
+    const bot = Math.min(this.bodyBottom, y + h);
+    if (bot > top) {
+      this.hitBoxes.push({ x, y: top, w, h: bot - top, action });
+    }
+  }
+
   private drawCheckboxRow(
     x: number,
     y: number,
@@ -86,6 +111,7 @@ export class OptionsModalRenderer {
     action: OptionsModalHit,
     drawText: DrawTextFn,
   ): void {
+    if (y + h < this.bodyTop || y > this.bodyBottom) return;
     const sdl = this.sdl;
     sdl.setDrawColor(enabled ? 36 : 28, enabled ? 58 : 36, enabled ? 82 : 50, 255);
     sdl.fillRect(x, y, w, h);
@@ -106,7 +132,7 @@ export class OptionsModalRenderer {
       centerHeight: h,
       shrinkToFit: true,
     });
-    this.hitBoxes.push({ x, y, w, h, action });
+    this.pushBodyHit(x, y, w, h, action);
   }
 
   render(controller: ClientController, viewportW: number, viewportH: number, drawText: DrawTextFn): void {
@@ -121,24 +147,20 @@ export class OptionsModalRenderer {
     const canRegenerate = controller.canRegenerateMap();
     const canSave = Boolean(controller.onSaveGame);
     const canReturnMenu = Boolean(controller.onReturnToMainMenu);
-    const modalW = Math.min(560, Math.max(420, viewportW - 40));
+    const modalW = Math.min(560, Math.max(320, viewportW - 24));
     const compact = viewportH < 640;
-    const rowH = compact ? 32 : 36;
-    const rowGap = compact ? 6 : 8;
-    const sliderRowH = compact ? 36 : 40;
-    const actionH = compact ? 34 : 40;
-    const actionGap = compact ? 6 : 10;
+    const rowH = compact ? 30 : 34;
+    const rowGap = compact ? 5 : 7;
+    const sliderRowH = compact ? 34 : 38;
+    const actionH = compact ? 32 : 38;
+    const actionGap = compact ? 5 : 8;
 
     const actionCount = (canRegenerate ? 1 : 0) + (canSave ? 1 : 0) + (canReturnMenu ? 1 : 0);
-    const modalH = Math.min(
-      viewportH - 20,
-      62 +
-        7 * (rowH + rowGap) +
-        2 * (sliderRowH + rowGap) +
-        (actionH + actionGap) +
-        actionCount * (actionH + actionGap) +
-        38,
-    );
+    const contentH =
+      8 * (rowH + rowGap) + 2 * (sliderRowH + rowGap) + (actionH + actionGap) + actionCount * (actionH + actionGap) + 8;
+    const headerH = 54;
+    const footerH = 30;
+    const modalH = Math.min(Math.max(180, viewportH - 20), headerH + contentH + footerH);
     const mx = Math.floor((viewportW - modalW) / 2);
     const my = Math.floor((viewportH - modalH) / 2);
 
@@ -151,7 +173,6 @@ export class OptionsModalRenderer {
 
     drawText("Options", mx + 18, my + 14, 245, 245, 220, "heading");
 
-    // Close button
     const closeW = 104;
     const closeX = mx + modalW - closeW - 14;
     const closeY = my + 10;
@@ -161,9 +182,18 @@ export class OptionsModalRenderer {
     sdl.setDrawColor(65, 80, 108, 255);
     sdl.drawLine(mx + 14, my + 48, mx + modalW - 14, my + 48);
 
-    const rowX = mx + 18;
-    const rowW = modalW - 36;
-    let y = my + 58;
+    this.bodyTop = my + headerH;
+    const bodyH = Math.max(60, modalH - headerH - footerH);
+    this.bodyBottom = this.bodyTop + bodyH;
+    this.maxScroll = Math.max(0, contentH - bodyH);
+    this.scrollY = Math.max(0, Math.min(this.maxScroll, this.scrollY));
+
+    const scrollbarW = this.maxScroll > 0 ? 10 : 0;
+    const rowX = mx + 16;
+    const rowW = modalW - 32 - scrollbarW;
+    let y = this.bodyTop + 2 - this.scrollY;
+
+    sdl.setClipRect(mx + 4, this.bodyTop, modalW - 8, bodyH);
 
     this.drawCheckboxRow(
       rowX,
@@ -230,6 +260,18 @@ export class OptionsModalRenderer {
       y,
       rowW,
       rowH,
+      controller.options.animateTurnResolution,
+      "Animate Turn Resolution",
+      { kind: "toggle_animate_turn_resolution" },
+      drawText,
+    );
+    y += rowH + rowGap;
+
+    this.drawCheckboxRow(
+      rowX,
+      y,
+      rowW,
+      rowH,
       controller.options.fullscreen,
       "Fullscreen Display  [F11]",
       { kind: "toggle_fullscreen" },
@@ -237,8 +279,8 @@ export class OptionsModalRenderer {
     );
     y += rowH + rowGap;
 
-    // UI Scale slider row: UI Scale  [-] [===bar===] [+]  100%
-    {
+    // UI Scale slider row
+    if (y + sliderRowH >= this.bodyTop && y <= this.bodyBottom) {
       sdl.setDrawColor(26, 34, 48, 255);
       sdl.fillRect(rowX, y, rowW, sliderRowH);
       sdl.setDrawColor(78, 96, 128, 255);
@@ -251,21 +293,25 @@ export class OptionsModalRenderer {
         shrinkToFit: true,
       });
 
-      const minusX = rowX + 78;
-      const btnH = 26;
+      const minusX = rowX + 74;
+      const btnH = 24;
       const btnY = y + Math.floor((sliderRowH - btnH) / 2);
-      const stepW = 26;
+      const stepW = 24;
       drawStyledButton(sdl, minusX, btnY, stepW, btnH, "-", UI_THEME.btnSecondary, drawText, undefined, "small");
-      this.hitBoxes.push({ x: minusX, y: btnY, w: stepW, h: btnH, action: { kind: "adjust_ui_scale", delta: -0.05 } });
+      this.pushBodyHit(minusX, btnY, stepW, btnH, { kind: "adjust_ui_scale", delta: -0.05 });
 
-      const pctW = 52;
-      const pctX = rowX + rowW - pctW - 8;
+      const pctW = 48;
+      const pctX = rowX + rowW - pctW - 6;
       const plusX = pctX - stepW - 6;
-      const sliderX = minusX + stepW + 8;
-      const sliderW = Math.max(60, plusX - sliderX - 8);
-      const sliderH = 14;
+      const sliderX = minusX + stepW + 6;
+      const sliderW = Math.max(40, plusX - sliderX - 6);
+      const sliderH = 12;
       const sliderY = y + Math.floor((sliderRowH - sliderH) / 2);
-      this.uiScaleSliderRect = { x: sliderX, y: y + 4, w: sliderW, h: sliderRowH - 8 };
+      const sTop = Math.max(this.bodyTop, y + 4);
+      const sBot = Math.min(this.bodyBottom, y + sliderRowH - 4);
+      if (sBot > sTop) {
+        this.uiScaleSliderRect = { x: sliderX, y: sTop, w: sliderW, h: sBot - sTop };
+      }
 
       sdl.setDrawColor(16, 22, 32, 255);
       sdl.fillRect(sliderX, sliderY, sliderW, sliderH);
@@ -279,7 +325,7 @@ export class OptionsModalRenderer {
       sdl.drawRect(sliderX, sliderY, sliderW, sliderH);
 
       drawStyledButton(sdl, plusX, btnY, stepW, btnH, "+", UI_THEME.btnSecondary, drawText, undefined, "small");
-      this.hitBoxes.push({ x: plusX, y: btnY, w: stepW, h: btnH, action: { kind: "adjust_ui_scale", delta: 0.05 } });
+      this.pushBodyHit(plusX, btnY, stepW, btnH, { kind: "adjust_ui_scale", delta: 0.05 });
 
       drawText(`${scalePct}%`, pctX, y, 248, 226, 152, "small", {
         maxWidth: pctW,
@@ -302,8 +348,8 @@ export class OptionsModalRenderer {
     );
     y += rowH + rowGap;
 
-    // Master Volume control row: [-] [===bar===] [+]  80%  [Test]
-    {
+    // Master Volume control row
+    if (y + sliderRowH >= this.bodyTop && y <= this.bodyBottom) {
       sdl.setDrawColor(26, 34, 48, 255);
       sdl.fillRect(rowX, y, rowW, sliderRowH);
       sdl.setDrawColor(78, 96, 128, 255);
@@ -316,29 +362,27 @@ export class OptionsModalRenderer {
         shrinkToFit: true,
       });
 
-      const minusX = rowX + 78;
-      const btnH = 26;
+      const minusX = rowX + 74;
+      const btnH = 24;
       const btnY = y + Math.floor((sliderRowH - btnH) / 2);
-      const stepW = 26;
+      const stepW = 24;
       drawStyledButton(sdl, minusX, btnY, stepW, btnH, "-", UI_THEME.btnSecondary, drawText, undefined, "small");
-      this.hitBoxes.push({
-        x: minusX,
-        y: btnY,
-        w: stepW,
-        h: btnH,
-        action: { kind: "adjust_sound_volume", delta: -0.1 },
-      });
+      this.pushBodyHit(minusX, btnY, stepW, btnH, { kind: "adjust_sound_volume", delta: -0.1 });
 
-      const testW = 54;
-      const testX = rowX + rowW - testW - 8;
-      const pctW = 46;
-      const pctX = testX - pctW - 6;
-      const plusX = pctX - stepW - 6;
-      const sliderX = minusX + stepW + 8;
-      const sliderW = Math.max(60, plusX - sliderX - 8);
-      const sliderH = 14;
+      const testW = 48;
+      const testX = rowX + rowW - testW - 6;
+      const pctW = 42;
+      const pctX = testX - pctW - 4;
+      const plusX = pctX - stepW - 4;
+      const sliderX = minusX + stepW + 6;
+      const sliderW = Math.max(40, plusX - sliderX - 6);
+      const sliderH = 12;
       const sliderY = y + Math.floor((sliderRowH - sliderH) / 2);
-      this.sliderRect = { x: sliderX, y: y + 4, w: sliderW, h: sliderRowH - 8 };
+      const sTop = Math.max(this.bodyTop, y + 4);
+      const sBot = Math.min(this.bodyBottom, y + sliderRowH - 4);
+      if (sBot > sTop) {
+        this.sliderRect = { x: sliderX, y: sTop, w: sliderW, h: sBot - sTop };
+      }
 
       sdl.setDrawColor(16, 22, 32, 255);
       sdl.fillRect(sliderX, sliderY, sliderW, sliderH);
@@ -351,7 +395,7 @@ export class OptionsModalRenderer {
       sdl.drawRect(sliderX, sliderY, sliderW, sliderH);
 
       drawStyledButton(sdl, plusX, btnY, stepW, btnH, "+", UI_THEME.btnSecondary, drawText, undefined, "small");
-      this.hitBoxes.push({ x: plusX, y: btnY, w: stepW, h: btnH, action: { kind: "adjust_sound_volume", delta: 0.1 } });
+      this.pushBodyHit(plusX, btnY, stepW, btnH, { kind: "adjust_sound_volume", delta: 0.1 });
 
       drawText(
         controller.options.soundEnabled ? `${volPct}%` : "Mute",
@@ -365,50 +409,75 @@ export class OptionsModalRenderer {
       );
 
       drawStyledButton(sdl, testX, btnY, testW, btnH, "Test", UI_THEME.btnPrimary, drawText, undefined, "small");
-      this.hitBoxes.push({ x: testX, y: btnY, w: testW, h: btnH, action: { kind: "test_sound" } });
+      this.pushBodyHit(testX, btnY, testW, btnH, { kind: "test_sound" });
     }
     y += sliderRowH + rowGap + 2;
 
-    // Keybinds Reference button
-    drawStyledButton(sdl, rowX, y, rowW, actionH, "Keybinds Reference  [?]", UI_THEME.btnSecondary, drawText);
-    this.hitBoxes.push({ x: rowX, y, w: rowW, h: actionH, action: { kind: "open_keybinds" } });
+    if (y + actionH >= this.bodyTop && y <= this.bodyBottom) {
+      drawStyledButton(sdl, rowX, y, rowW, actionH, "Keybinds Reference  [?]", UI_THEME.btnSecondary, drawText);
+      this.pushBodyHit(rowX, y, rowW, actionH, { kind: "open_keybinds" });
+    }
     y += actionH + actionGap;
 
     if (canRegenerate) {
-      drawStyledButton(
-        sdl,
-        rowX,
-        y,
-        rowW,
-        actionH,
-        "Regenerate Map (Turn 1)  [Ctrl+Shift+R]",
-        GOLD_ACTION_STYLE,
-        drawText,
-      );
-      this.hitBoxes.push({ x: rowX, y, w: rowW, h: actionH, action: { kind: "regenerate_map" } });
+      if (y + actionH >= this.bodyTop && y <= this.bodyBottom) {
+        drawStyledButton(
+          sdl,
+          rowX,
+          y,
+          rowW,
+          actionH,
+          "Regenerate Map (Turn 1)  [Ctrl+Shift+R]",
+          GOLD_ACTION_STYLE,
+          drawText,
+        );
+        this.pushBodyHit(rowX, y, rowW, actionH, { kind: "regenerate_map" });
+      }
       y += actionH + actionGap;
     }
 
     if (canSave) {
-      drawStyledButton(sdl, rowX, y, rowW, actionH, "Save Game & Replay  [Ctrl+S]", UI_THEME.btnPrimary, drawText);
-      this.hitBoxes.push({ x: rowX, y, w: rowW, h: actionH, action: { kind: "save_game" } });
+      if (y + actionH >= this.bodyTop && y <= this.bodyBottom) {
+        drawStyledButton(sdl, rowX, y, rowW, actionH, "Save Game & Replay  [Ctrl+S]", UI_THEME.btnPrimary, drawText);
+        this.pushBodyHit(rowX, y, rowW, actionH, { kind: "save_game" });
+      }
       y += actionH + actionGap;
     }
 
     if (canReturnMenu) {
-      drawStyledButton(sdl, rowX, y, rowW, actionH, "Return to Main Menu", UI_THEME.btnDanger, drawText);
-      this.hitBoxes.push({
-        x: rowX,
-        y,
-        w: rowW,
-        h: actionH,
-        action: { kind: "return_to_main_menu" },
-      });
+      if (y + actionH >= this.bodyTop && y <= this.bodyBottom) {
+        drawStyledButton(sdl, rowX, y, rowW, actionH, "Return to Main Menu", UI_THEME.btnDanger, drawText);
+        this.pushBodyHit(rowX, y, rowW, actionH, { kind: "return_to_main_menu" });
+      }
     }
 
-    drawText("Press [O], [F10], or [Esc] to close Options", mx + 18, my + modalH - 24, 155, 175, 200, "small", {
-      maxWidth: modalW - 36,
-      shrinkToFit: true,
-    });
+    sdl.clearClipRect();
+
+    // Scrollbar thumb when content exceeds modal body height (e.g. high uiScale)
+    if (this.maxScroll > 0) {
+      const trackX = mx + modalW - 12;
+      sdl.setDrawColor(26, 34, 48, 220);
+      sdl.fillRect(trackX, this.bodyTop, 5, bodyH);
+      const thumbH = Math.max(24, Math.floor((bodyH / contentH) * bodyH));
+      const thumbY = this.bodyTop + Math.floor((this.scrollY / this.maxScroll) * (bodyH - thumbH));
+      sdl.setDrawColor(115, 145, 190, 240);
+      sdl.fillRect(trackX, thumbY, 5, thumbH);
+    }
+
+    drawText(
+      this.maxScroll > 0
+        ? "Scroll for more • [O], [F10], or [Esc] to close"
+        : "Press [O], [F10], or [Esc] to close Options",
+      mx + 18,
+      my + modalH - 22,
+      155,
+      175,
+      200,
+      "small",
+      { maxWidth: modalW - 36, shrinkToFit: true },
+    );
+
+    this.focus.clamp(this.hitBoxes.length);
+    this.focus.drawFocusRing(sdl, this.hitBoxes);
   }
 }

@@ -23,6 +23,7 @@ import {
   execAttackUnit,
   execBombardTile,
   execBuyProduction,
+  execCancelOpenBorders,
   execDeclareWar,
   execDetonateNuke,
   execDiplomatAction,
@@ -186,6 +187,11 @@ function resolvePhase1Admin(
     if (orders.diplomacy?.declareWars) {
       for (const targetId of orders.diplomacy.declareWars) {
         recordReject(pid, execDeclareWar(state, pid, targetId, events));
+      }
+    }
+    if (orders.diplomacy?.cancelOpenBorders) {
+      for (const targetId of orders.diplomacy.cancelOpenBorders) {
+        recordReject(pid, execCancelOpenBorders(state, pid, targetId, events));
       }
     }
     if (orders.diplomacy?.respondTreaties) {

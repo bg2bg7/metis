@@ -799,4 +799,28 @@ describe("Pre-1.0 Codebase Compliance & Performance Guardrails", () => {
       }
     }
   });
+
+  it("StrategicAgent tactical & orchestration modules contain zero hardcoded tech or unit IDs", () => {
+    const pureFiles = [
+      "packages/bot/src/strategic-agent.ts",
+      "packages/bot/src/unit-groups.ts",
+      "packages/bot/src/military-deficit.ts",
+      "packages/bot/src/land-tactics.ts",
+      "packages/bot/src/assault-ops.ts",
+      "packages/bot/src/air-ops.ts",
+      "packages/bot/src/war-planner.ts",
+    ];
+    // Forbid hardcoded tech checks (knownTechs.has("...") / knownTechs.includes("..."))
+    // and hardcoded unit type comparisons (u.type === "...") in StrategicAgent tactical/orchestration modules.
+    const forbiddenTechCheck = /knownTechs\.(?:has|includes)\(\s*["'][a-z0-9_]+["']\s*\)/g;
+    const forbiddenUnitTypeCheck =
+      /\.type\s*===?\s*["'](?:warriors|phalanx|archers|legion|horsemen|chariot|catapult|trireme|caravel|galleon|transport|carrier|fighter|bomber|settlers|workers|engineers)["']/g;
+    for (const relPath of pureFiles) {
+      const src = readFileSync(resolve(REPO_ROOT, relPath), "utf8");
+      const techMatches = src.match(forbiddenTechCheck);
+      const unitMatches = src.match(forbiddenUnitTypeCheck);
+      expect(techMatches, `${relPath} has hardcoded tech check: ${techMatches?.join(", ")}`).toBeNull();
+      expect(unitMatches, `${relPath} has hardcoded unit type check: ${unitMatches?.join(", ")}`).toBeNull();
+    }
+  });
 });

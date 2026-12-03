@@ -225,8 +225,17 @@ export function computeTileYield(
     trade += rDef.bonus.trade;
   }
 
-  if (tile.extras.has("irrigation") && tDef.canIrrigate) {
+  // civ2civ3 [effect_irrigation_center]: unmined irrigable city centers receive automatic irrigation food
+  // without adding the `irrigation` extra (so spreading irrigation still requires manual worker irrigation).
+  const effectiveIrrigation =
+    tDef.canIrrigate && (tile.extras.has("irrigation") || (isCityCenter && !tile.extras.has("mine")));
+  if (effectiveIrrigation) {
     food += tDef.irrigationFoodBonus;
+    // civ2civ3 [effect_irrigation_2] & [effect_irrigation_3] ("Nile floods"):
+    // Desert with river (and no Oasis) gets +1 extra food from irrigation (total +2).
+    if (tile.terrain === "desert" && tile.extras.has("river") && tile.resource !== "oasis") {
+      food += tDef.irrigationFoodBonus;
+    }
   }
   if (tile.extras.has("mine") && tDef.canMine) {
     shields += tDef.miningShieldBonus;
@@ -246,8 +255,11 @@ export function computeTileYield(
     if (options?.hasOffshorePlatform) shields += 1;
   }
 
-  // Farmland (+50% food if city has Supermarket)
-  if (tile.extras.has("farmland") && options?.hasSupermarket) {
+  // Farmland (+50% food if city has Supermarket; civ2civ3 [effect_supermarket_center] also applies
+  // automatically to unmined irrigable city centers even without a manual farmland extra)
+  const effectiveFarmland =
+    tile.extras.has("farmland") || (isCityCenter && tDef.canIrrigate && !tile.extras.has("mine"));
+  if (effectiveFarmland && options?.hasSupermarket) {
     food = Math.floor((food * 3) / 2);
   }
 

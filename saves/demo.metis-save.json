@@ -1,9 +1,9 @@
 {
   "format": "metis-save",
-  "version": 3,
+  "version": 4,
   "rulesetHash": "e2ea95ce2d9734a2",
-  "savedAt": "2026-12-02T09:45:09.874Z",
-  "stateHash": "caa109fa",
+  "savedAt": "2026-12-03T01:35:16.520Z",
+  "stateHash": "1aba3c7d",
   "config": {
     "seed": 42,
     "width": 28,
@@ -26,6 +26,7 @@
   "nextUnitId": 18,
   "nextCityId": 5,
   "nextTreatyId": 1,
+  "nextGptDealId": 1,
   "winnerId": 1,
   "winnerIds": [
     1,
@@ -10468,7 +10469,7 @@
       "col": 3,
       "row": 2,
       "size": 1,
-      "foodStock": 3,
+      "foodStock": 6,
       "shieldStock": 7,
       "production": {
         "kind": "building",
@@ -10544,6 +10545,7 @@
     ]
   ],
   "treaties": [],
+  "goldPerTurnDeals": [],
   "builtWonders": [],
   "destroyedWonders": [],
   "turnHistory": [

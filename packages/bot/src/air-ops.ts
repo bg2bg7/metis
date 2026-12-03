@@ -122,8 +122,74 @@ function pathToward(
   return slicePathByMoveBudget(view, unit, path, leaveMoves);
 }
 
+function isAirRefuelCoord(
+  view: PlayerView,
+  unit: UnitView,
+  coord: HexCoord,
+  ownCities: readonly CityView[],
+  ownUnits: readonly UnitView[],
+): boolean {
+  const airClass = UNIT_TYPES[unit.type].unitClass;
+  if (ownCities.some((c) => c.col === coord.col && c.row === coord.row)) return true;
+  if (
+    ownUnits.some(
+      (u) =>
+        u.col === coord.col &&
+        u.row === coord.row &&
+        isCarrier(view, u) &&
+        (UNIT_TYPES[u.type].cargoClasses?.includes(airClass) ?? false),
+    )
+  ) {
+    return true;
+  }
+  const tile = view.tiles[hexToIndex(coord, view.topology)];
+  return Boolean(tile?.extras?.includes("airbase"));
+}
+
+/**
+ * Verifies that an aircraft ending its turn on `strikeFrom` (after moving + attacking/bombarding)
+ * will not crash from fuel exhaustion this turn AND can still reach a friendly refuel point
+ * (own city, compatible carrier, or airbase) within its remaining fuel turns.
+ */
+export function canReturnSafelyAfterStrike(
+  view: PlayerView,
+  unit: UnitView,
+  strikeFrom: HexCoord,
+  ownCities: readonly CityView[],
+  ownUnits: readonly UnitView[],
+): boolean {
+  const def = UNIT_TYPES[unit.type];
+  if (def.unitClass === "missile" || def.fuel <= 0) return true;
+  if (isAirRefuelCoord(view, unit, strikeFrom, ownCities, ownUnits)) return true;
+
+  const fuelAfterTurn = fuelOf(unit) - 1;
+  if (fuelAfterTurn <= 0) return false;
+
+  const maxReturnRange = fuelAfterTurn * def.moveRate;
+  const airClass = def.unitClass;
+  for (const c of ownCities) {
+    if (hexDistance(strikeFrom, c, view.topology) <= maxReturnRange) return true;
+  }
+  for (const u of ownUnits) {
+    if (
+      isCarrier(view, u) &&
+      (UNIT_TYPES[u.type].cargoClasses?.includes(airClass) ?? false) &&
+      hexDistance(strikeFrom, u, view.topology) <= maxReturnRange
+    ) {
+      return true;
+    }
+  }
+  for (const t of view.tiles) {
+    if (t.extras?.includes("airbase") && hexDistance(strikeFrom, t, view.topology) <= maxReturnRange) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
  * Chooses an air mission strictly from `PlayerView`: return/refuel, bombard, attack, or hold.
+ * Enforces round-trip fuel/move safety so non-missile aircraft never crash after attacking.
  */
 export function selectAirMission(
   view: PlayerView,
@@ -136,15 +202,20 @@ export function selectAirMission(
   const def = UNIT_TYPES[unit.type];
   const isMissile = def.unitClass === "missile";
   const fuelLeft = fuelOf(unit);
-  const onBase = hexDistance(unit, base.coord, view.topology) === 0;
+  const ownUnits = view.units.filter((u) => u.ownerId === view.self.id);
+  const ownCities = view.cities.filter((c) => c.ownerId === view.self.id);
+  const onBase =
+    hexDistance(unit, base.coord, view.topology) === 0 || isAirRefuelCoord(view, unit, unit, ownCities, ownUnits);
 
-  if (unit.hp <= Math.ceil(def.hitpoints * 0.3) || (!onBase && !isMissile && fuelLeft <= 1)) {
+  const distToBase = hexDistance(unit, base.coord, view.topology);
+  const mustReturnForFuel =
+    !onBase && !isMissile && def.fuel > 0 && (fuelLeft <= 1 || distToBase > Math.max(0, fuelLeft - 1) * def.moveRate);
+
+  if (unit.hp <= Math.ceil(def.hitpoints * 0.3) || mustReturnForFuel) {
     const ret = pathToward(view, unit, base.coord, 0);
     return { kind: "return", target: null, path: ret?.steps ?? [] };
   }
 
-  const ownUnits = view.units.filter((u) => u.ownerId === view.self.id);
-  const ownCities = view.cities.filter((c) => c.ownerId === view.self.id);
   const maxTargetDist = Math.max(0, unit.movesLeft - 1);
   const enemyOnTile = (coord: HexCoord): number =>
     enemyUnits.filter((e) => e.col === coord.col && e.row === coord.row).length;
@@ -181,7 +252,7 @@ export function selectAirMission(
     }
   }
 
-  // 3. Nearest visible enemy unit/city within striking range.
+  // 3. Nearest visible enemy unit/city within striking range that satisfies round-trip fuel safety.
   if (!target) {
     const candidates: Array<{ unit: UnitView | CityView; coord: HexCoord; dist: number }> = [];
     for (const e of enemyUnits) {
@@ -200,23 +271,31 @@ export function selectAirMission(
     }
   }
 
-  if (!target || !targetCoord) {
+  const fallbackSafeAction = (): AirMission => {
     if (onBase) return { kind: "hold", target: null, path: [] };
-    if (fuelLeft <= 2) {
+    if (!isMissile && def.fuel > 0 && fuelLeft <= 2) {
       const ret = pathToward(view, unit, base.coord, 0);
       return { kind: "return", target: null, path: ret?.steps ?? [] };
     }
     return { kind: "hold", target: null, path: [] };
+  };
+
+  if (!target || !targetCoord) {
+    return fallbackSafeAction();
   }
 
   const targetDist = hexDistance(unit, targetCoord, view.topology);
   if (targetDist > maxTargetDist) {
-    return { kind: "hold", target: null, path: [] };
+    return fallbackSafeAction();
   }
 
-  // Path to an adjacent tile so the strike can follow the move.
+  // Path to an adjacent tile so the strike can follow the move, enforcing round-trip fuel safety.
   let path: HexCoord[] = [];
-  if (targetDist > 1) {
+  if (targetDist === 1) {
+    if (!canReturnSafelyAfterStrike(view, unit, { col: unit.col, row: unit.row }, ownCities, ownUnits)) {
+      return fallbackSafeAction();
+    }
+  } else if (targetDist > 1) {
     const approaches = hexNeighbors(targetCoord, view.topology).sort(
       (a, b) =>
         hexDistance(unit, a, view.topology) - hexDistance(unit, b, view.topology) || a.col - b.col || a.row - b.row,
@@ -225,11 +304,12 @@ export function selectAirMission(
     for (const adj of approaches) {
       const t = view.tiles[hexToIndex(adj, view.topology)];
       if (!t?.terrain || TERRAINS[t.terrain].isImpassable) continue;
+      if (!canReturnSafelyAfterStrike(view, unit, adj, ownCities, ownUnits)) continue;
       const sliced = pathToward(view, unit, adj, 0.001);
       if (!sliced || sliced.steps.length === 0 || sliced.movesLeftAfter <= 0) continue;
       if (!best || sliced.steps.length < best.steps.length) best = sliced;
     }
-    if (!best) return { kind: "hold", target: null, path: [] };
+    if (!best) return fallbackSafeAction();
     path = best.steps;
   }
 
@@ -250,7 +330,7 @@ export function selectAirMission(
     enemyUnits.find((e) => e.col === targetCoord!.col && e.row === targetCoord!.row) ??
     null;
   if (defender && estimateViewCombatWinProb(view, unit, defender) < 0.45) {
-    return { kind: "hold", target: null, path: [] };
+    return fallbackSafeAction();
   }
   return { kind: "attack", target: targetCoord, path };
 }

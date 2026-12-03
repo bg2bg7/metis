@@ -126,15 +126,25 @@ metis/
     │   └── replay-cli.ts           # `bun run replay` deterministic action-log hash verifier CLI
     ├── bot/src/
     │   ├── index.ts                # Package re-export of agents, planners & sim runner
-    │   ├── valuation.ts            # Zero-hardcoded ruleset introspection & ROI (units, buildings, wonders, govs, tech DAG)
-    │   ├── war-planner.ts          # Fog-safe neighbor power assessment, mobilization staging & WarPlan objectives
-    │   ├── unit-groups.ts          # Persistent combined-arms UnitGroupManager (assault, defense, garrison, naval, air)
-    │   ├── macro.ts                # Nation-as-Organism macro brain (postures, Core/Fringe/Frontier/Naval roles, automation handoff)
-    │   ├── strategic-agent.ts      # Default deterministic fog-respecting StrategicAgent & StrategicBot (Milestone 10)
+    │   ├── decision-trace.ts       # Opt-in bounded DecisionTraceBuffer & CLI summary formatter for StrategicAgent
+    │   ├── valuation.ts            # Zero-hardcoded ruleset introspection & ROI (units, buildings, wonders, govs, tech DAG + top-N trace hooks)
+    │   ├── war-planner.ts          # Fog-safe neighbor power assessment, anti-runaway priority, mobilization staging & WarPlan objectives
+    │   ├── military-deficit.ts     # Ruleset-pure military role deficit calculation (strict carrier vs transport separation) & role selection
+    │   ├── land-tactics.ts         # Enemy ZoC sets, ZoC-aware land pathing, Move+Attack approach, flanking & terrain outposts
+    │   ├── assault-ops.ts          # Combined-arms assault group execution & air wing mission dispatch
+    │   ├── air-ops.ts              # Fog-safe air base selection & round-trip fuel/move safe air mission planner
+    │   ├── unit-groups.ts          # Persistent combined-arms UnitGroupManager coordinator & re-export barrel
+    │   ├── economy.ts              # Dynamic tax/lux/sci hysteresis, rush-buy/upgrade allocator, home rebalancing & defender recycling
+    │   ├── expansion.ts            # Per-turn CitySiteTurnCache, 19-tile yield site scoring & open-site selection
+    │   ├── production.ts           # City governor focus, per-turn production cache & ROI building/unit selection
+    │   ├── civilians.ts            # Workers, auto_worker/auto_connect/auto_explore delegation, fortresses, settlers, caravans & spies
+    │   ├── diplomacy.ts            # DAG-priced tech/gold/GPT/vision/open-borders trading, per-partner cooldowns & anti-runaway coalitions
+    │   ├── macro.ts                # StrategicMemory (cooldowns, landmassCache), posture, city roles, victory goal & re-export barrel
+    │   ├── strategic-agent.ts      # Default deterministic fog-respecting StrategicAgent & StrategicBot with opt-in DecisionTrace
     │   ├── strategy.ts             # Legacy HeuristicAgent strategic helpers
-    │   ├── tactics.ts              # Fog-safe landmass analysis, naval transport/invasions & combined-arms siege
+    │   ├── tactics.ts              # Cross-turn LandmassCache, ocean-aware hasRemoteOverseasTargets, naval ops & siege bombardment
     │   ├── bot-client.ts           # Legacy HeuristicAgent & HeuristicBot (retained for A/B benchmarks)
-    │   └── sim-runner.ts           # `bun run sim` headless multi-bot WeGo sim & `--benchmark` A/B runner CLI
+    │   └── sim-runner.ts           # `bun run sim` headless multi-bot WeGo sim, `--trace`/`--trace-out`, `--benchmark` & `--benchmark-leaders` CLI
     └── client-sdl/src/
         ├── index.ts                # Package re-export of client modules
         ├── sdl3.ts                 # Lazy bun:ffi bindings (64-bit safe read.ptr, HiDPI, SDL_WaitEventTimeout, SDL_RenderGeometry, clipboard paste, memoized measureText, idempotent destroy)
@@ -160,7 +170,8 @@ metis/
         ├── stack-panel.ts          # Bottom-left Unit Stack Selector panel for multi-unit hexes
         ├── lobby-screen.ts         # Main Menu (New Game, AI Tournament, Multiplayer, Load Saved Game, Replay Viewer, World Generator, Civilopedia, Quit) + New Game setup
         ├── worldgen-screen.ts      # Interactive world generator preview screen
-        ├── tournament-mode.ts      # AI Tournament spectator: local GameRoom + ManualAgentClient bots, observer POV switcher & replay export
+        ├── tournament-mode.ts      # AI Tournament spectator: local GameRoom + traced StrategicAgent bots, observer POV switcher, AI Brain traces & replay export
+        ├── spectator-inspector.ts  # Unified 6-tab Spectator Inspector (Overview, Units, Diplomacy, Graphs, Cities & Wonders, AI Brain trace scrubber)
         ├── replay-viewer.ts        # Interactive SDL3 Replay Viewer over ReplaySpectator (step/play/pause, POV switcher, HASH VERIFIED badge)
         ├── production-info.ts      # Pure unit/building stat strings (class, genus, capabilities, effects) shared by the city detail panel & Civilopedia
         ├── city-modal.ts           # Interactive 19-tile citizen selector with nation borders & worked-tile glow, Governor Focus presets, discounted Build Queue and a hover-driven production-detail panel

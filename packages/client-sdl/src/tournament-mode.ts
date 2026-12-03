@@ -1,4 +1,4 @@
-import { StrategicAgent } from "@metis/bot";
+import { StrategicAgent, type TurnDecisionTrace } from "@metis/bot";
 import type { GameConfig, GameEvent, PlayerView } from "@metis/engine";
 import { createMemoryTransportPair, ManualAgentClient, type PlayerAgent } from "@metis/protocol";
 import { GameRoom } from "@metis/server";
@@ -245,6 +245,7 @@ export class TournamentController {
   readonly config: TournamentConfig;
   readonly room: GameRoom;
   readonly drivers: readonly ManualAgentClient[];
+  readonly agentsByPlayerId = new Map<number, StrategicAgent>();
   readonly inspector = new SpectatorInspectorState();
   readonly deltaTracker = new SpectatorDeltaTracker();
   readonly saveDir: string;
@@ -301,7 +302,9 @@ export class TournamentController {
       const brain = new StrategicAgent(agentName, {
         ...(slot?.nationId ? { nationId: slot.nationId } : {}),
         ...(slot?.leaderId ? { leaderId: slot.leaderId } : {}),
+        traceEnabled: true,
       });
+      this.agentsByPlayerId.set(pid, brain);
       // Slot nation/leader ride on the hello message, so they must reach the server for either brain.
       const agent: PlayerAgent = {
         name: agentName,
@@ -435,6 +438,14 @@ export class TournamentController {
 
   getAvailablePovs(): TournamentPov[] {
     return [...this.room.getObserverPovIds(), "observer"];
+  }
+
+  getAllDecisionTraces(): ReadonlyMap<number, readonly TurnDecisionTrace[]> {
+    const map = new Map<number, readonly TurnDecisionTrace[]>();
+    for (const [pid, agent] of this.agentsByPlayerId) {
+      map.set(pid, agent.getDecisionTraces());
+    }
+    return map;
   }
 
   setPov(pov: TournamentPov): void {
@@ -668,6 +679,18 @@ export class TournamentController {
             else if (hit.kind === "center_coord") {
               this.inspector.close();
               camera.centerOn(hit.coord, view.topology);
+            } else if (hit.kind === "ai_select_civ") {
+              this.inspector.selectAiCiv(hit.playerId);
+            } else if (hit.kind === "ai_step_turn") {
+              const traces = this.getAllDecisionTraces();
+              const pid =
+                this.inspector.aiSelectedPlayerId !== null && traces.has(this.inspector.aiSelectedPlayerId)
+                  ? this.inspector.aiSelectedPlayerId
+                  : ([...traces.keys()].sort((a, b) => a - b)[0] ?? 1);
+              const turns = (traces.get(pid) ?? []).map((t) => t.turn);
+              this.inspector.stepAiTurn(hit.delta, turns);
+            } else if (hit.kind === "ai_latest_turn") {
+              this.inspector.resetAiTurnLatest();
             }
           }
         }

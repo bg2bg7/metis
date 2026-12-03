@@ -809,11 +809,20 @@ export class ClientRenderer {
       "Important Events",
     );
     if (tournament.inspector.open) {
-      this.spectatorInspector.render(view, tournament.inspector, uiW, uiH, this.drawText, tournament.deltaTracker, {
-        playing: tournament.playing,
-        speedLabel: tournament.getSpeedLabel(),
-        povLabel: tournament.pov === "observer" ? "Omniscient" : `Civ ${tournament.pov}`,
-      });
+      this.spectatorInspector.render(
+        view,
+        tournament.inspector,
+        uiW,
+        uiH,
+        this.drawText,
+        tournament.deltaTracker,
+        {
+          playing: tournament.playing,
+          speedLabel: tournament.getSpeedLabel(),
+          povLabel: tournament.pov === "observer" ? "Omniscient" : `Civ ${tournament.pov}`,
+        },
+        tournament.getAllDecisionTraces(),
+      );
     }
     sdl.setRenderScale(1.0);
     sdl.present();

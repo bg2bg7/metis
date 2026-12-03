@@ -27,6 +27,7 @@ import {
   resolveMapScriptId,
 } from "@metis/shared";
 import { HeuristicAgent, HeuristicBot } from "./bot-client";
+import { formatDecisionTraceSummary, type TurnDecisionTrace } from "./decision-trace";
 import { StrategicAgent, StrategicBot } from "./strategic-agent";
 
 export type BotKind = "strategic" | "heuristic";
@@ -42,15 +43,20 @@ export interface HeadlessSimOptions {
   readonly seatLeaders?: readonly { readonly nationId?: NationId; readonly leaderId?: LeaderId }[];
   /** Defaults to `"strategic"` (Milestone 10 AI). Optionally pass per-seat array for A/B benchmarks. */
   readonly botKinds?: BotKind | readonly BotKind[];
+  /** Enable opt-in `DecisionTrace` capture on `StrategicBot` agents. */
+  readonly trace?: boolean;
+  readonly traceCapacity?: number;
 }
 
 export interface HeadlessSimResult {
   readonly state: GameState;
   readonly replayLog: GameReplayLog | null;
+  readonly traces?: ReadonlyMap<number, readonly TurnDecisionTrace[]>;
 }
 
 export async function runHeadlessSimulationWithReplay(options: HeadlessSimOptions): Promise<HeadlessSimResult> {
   return new Promise<HeadlessSimResult>((resolve) => {
+    const strategicBots = new Map<number, StrategicBot>();
     const room = new GameRoom({
       minPlayers: options.botCount,
       config: {
@@ -64,9 +70,17 @@ export async function runHeadlessSimulationWithReplay(options: HeadlessSimOption
         mapGen: options.mapGen,
       },
       onGameOver(finalState) {
+        let traces: Map<number, readonly TurnDecisionTrace[]> | undefined;
+        if (options.trace) {
+          traces = new Map();
+          for (const [pid, bot] of strategicBots) {
+            traces.set(pid, bot.agent.getDecisionTraces());
+          }
+        }
         resolve({
           state: finalState,
           replayLog: room.exportReplayLog(),
+          ...(traces ? { traces } : {}),
         });
       },
     });
@@ -85,9 +99,18 @@ export async function runHeadlessSimulationWithReplay(options: HeadlessSimOption
         : Array.isArray(options.botKinds)
           ? `${kind === "strategic" ? "Strat" : "Heur"}-${i}`
           : `Bot-${i}`;
-      const bot =
-        kind === "heuristic" ? new HeuristicBot(label, pair.client) : new StrategicBot(label, pair.client, seat);
-      bot.start();
+      if (kind === "heuristic") {
+        const bot = new HeuristicBot(label, pair.client);
+        bot.start();
+      } else {
+        const bot = new StrategicBot(label, pair.client, {
+          ...seat,
+          traceEnabled: options.trace,
+          traceCapacity: options.traceCapacity ?? Math.max(64, options.turns),
+        });
+        strategicBots.set(i, bot);
+        bot.start();
+      }
     }
   });
 }
@@ -756,14 +779,21 @@ if (import.meta.main) {
       : "strategic";
     const saveReplayPath = getArg("save-replay", "");
     const saveSnapshotPath = getArg("save-snapshot", "");
+    const traceOutPath = getArg("trace-out", "");
+    const traceEnabled = hasFlag("trace") || traceOutPath.length > 0;
 
     const t0 = performance.now();
-    const { state: finalState, replayLog } = await runHeadlessSimulationWithReplay({
+    const {
+      state: finalState,
+      replayLog,
+      traces,
+    } = await runHeadlessSimulationWithReplay({
       seed,
       turns,
       botCount: bots,
       botKinds: botKind,
       mapGen: { script },
+      trace: traceEnabled,
     });
     const elapsedMs = (performance.now() - t0).toFixed(1);
 
@@ -782,6 +812,27 @@ if (import.meta.main) {
       mkdirSync(dirname(saveSnapshotPath), { recursive: true });
       writeFileSync(saveSnapshotPath, stringifySaveSnapshot(finalState), "utf8");
       console.log(`Saved final snapshot -> ${saveSnapshotPath}`);
+    }
+    if (traceOutPath && traces) {
+      mkdirSync(dirname(traceOutPath), { recursive: true });
+      const payload = {
+        seed,
+        script,
+        turns: finalState.turn - 1,
+        players: Object.fromEntries([...traces.entries()].map(([pid, list]) => [String(pid), list])),
+      };
+      writeFileSync(traceOutPath, JSON.stringify(payload, null, 2), "utf8");
+      console.log(`Saved AI decision traces (${traces.size} players) -> ${traceOutPath}`);
+    }
+    if (hasFlag("trace") && traces) {
+      console.log("\n=== AI Decision Traces ===");
+      for (const [pid, list] of traces) {
+        const pName = finalState.players.get(pid)?.name ?? `P${pid}`;
+        for (const entry of list) {
+          console.log(formatDecisionTraceSummary(entry, pName));
+        }
+      }
+      console.log("");
     }
 
     for (const pid of finalState.playerOrder) {

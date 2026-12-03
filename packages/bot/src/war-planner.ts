@@ -283,6 +283,8 @@ export function updateWarPlan(
   neighbors: readonly NeighborAssessment[],
   personality?: LeaderPersonality | null,
   victoryGoal?: VictoryGoal,
+  runawayPlayerId?: number | null,
+  targetScoresOut?: { id: string; label: string; score: number; reason?: string }[],
 ): WarPlan | null {
   if (ownCities.length === 0) return null;
 
@@ -293,6 +295,29 @@ export function updateWarPlan(
   const defaultAssaultSize = Math.max(3, Math.min(8, 3 + Math.floor(ownCities.length * 0.6)));
   const prevStarted = (targetPlayerId: number, role: WarFrontRole): number =>
     findWarFront(currentPlan, targetPlayerId, role)?.startedTurn ?? view.turn;
+
+  if (targetScoresOut) {
+    const scoredTargets = neighbors
+      .map((n) => {
+        const isRunaway = runawayPlayerId != null && n.playerId === runawayPlayerId;
+        const base =
+          n.powerRatio * 20 -
+          n.attitudeScore * 0.5 -
+          n.nearestDist * 0.8 +
+          (n.relation === "war" ? 30 : 0) +
+          (isRunaway ? 25 : 0);
+        return {
+          id: `P${n.playerId}`,
+          label: `P${n.playerId} (${n.relation}/${n.attitudeTier})`,
+          score: base,
+          reason: isRunaway ? "runaway_target" : `pwr=${n.powerRatio.toFixed(2)}`,
+        };
+      })
+      .sort((a, b) => b.score - a.score || a.id.localeCompare(b.id));
+    for (let i = 0; i < Math.min(4, scoredTargets.length); i++) {
+      targetScoresOut.push(scoredTargets[i]!);
+    }
+  }
 
   // 1. Active wars: build the multi-front plan.
   if (activeWars.length > 0) {
@@ -424,19 +449,20 @@ export function updateWarPlan(
   const minMil = Math.max(2, ownCities.length + (agg >= 60 ? 0 : 1));
   if (landMilitary.length < minMil) return null;
 
+  const hasAlly = neighbors.some((n) => n.relation === "alliance");
   const candidates = neighbors
     .filter((n) => {
+      const isRunaway = runawayPlayerId != null && n.playerId === runawayPlayerId;
       const validRel =
         n.relation === "cease_fire" || n.relation === "peace" || (canTargetFinalAlly && n.relation === "alliance");
       if (!validRel) return false;
       if (n.turnsLeft !== 0) return false;
       if (n.visibleCities.length === 0) return false;
       if (!n.sameLandmass && n.nearestDist > 18) return false;
-      // Respect Friendly attitude unless extremely aggressive or breaking final alliance for Conquest
-      if (n.attitudeTier === "friendly" && !canTargetFinalAlly) {
+      // Respect Friendly attitude unless extremely aggressive, breaking final alliance, or stopping a runaway
+      if (n.attitudeTier === "friendly" && !canTargetFinalAlly && !isRunaway) {
         if (agg < 85 || n.powerRatio < startRatio + 0.25) return false;
       }
-      // Slight reluctance against Pleased neighbors; eagerness against Annoyed/Furious rivals
       const attAdj =
         n.attitudeTier === "furious"
           ? -0.1
@@ -445,9 +471,15 @@ export function updateWarPlan(
             : n.attitudeTier === "pleased"
               ? 0.1
               : 0;
-      return n.powerRatio >= Math.max(0.95, startRatio + attAdj);
+      const runawayAdj = isRunaway ? (hasAlly ? -0.3 : -0.18) : 0;
+      return n.powerRatio >= Math.max(isRunaway ? 0.78 : 0.95, startRatio + attAdj + runawayAdj);
     })
-    .sort((a, b) => a.attitudeScore - b.attitudeScore || a.nearestDist - b.nearestDist || a.playerId - b.playerId);
+    .sort((a, b) => {
+      const aRun = runawayPlayerId != null && a.playerId === runawayPlayerId ? 1 : 0;
+      const bRun = runawayPlayerId != null && b.playerId === runawayPlayerId ? 1 : 0;
+      if (bRun !== aRun) return bRun - aRun;
+      return a.attitudeScore - b.attitudeScore || a.nearestDist - b.nearestDist || a.playerId - b.playerId;
+    });
 
   const candidate = candidates[0];
   if (!candidate) return null;

@@ -1,8 +1,8 @@
 {
   "format": "metis-replay",
-  "version": 3,
+  "version": 4,
   "rulesetHash": "e2ea95ce2d9734a2",
-  "createdAt": "2026-12-02T09:45:09.765Z",
+  "createdAt": "2026-12-03T01:35:16.382Z",
   "config": {
     "seed": 42,
     "width": 28,
@@ -324,7 +324,7 @@
           }
         ]
       ],
-      "stateHashAfter": "448dc3d2"
+      "stateHashAfter": "c493de6d"
     },
     {
       "turn": 4,
@@ -388,7 +388,7 @@
           }
         ]
       ],
-      "stateHashAfter": "486b5a6f"
+      "stateHashAfter": "89c80a01"
     },
     {
       "turn": 5,
@@ -432,7 +432,7 @@
           }
         ]
       ],
-      "stateHashAfter": "caa109fa"
+      "stateHashAfter": "1aba3c7d"
     }
   ]
 }

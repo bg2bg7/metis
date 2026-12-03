@@ -180,16 +180,18 @@ The binaries are **unsigned**. Windows SmartScreen shows *"Windows protected you
 
 ---
 
-## v0.7-alpha — Bot AI Observability, Diplomacy & Modularity `[PLANNED]`
+## v0.7-alpha — Bot AI Observability, Diplomacy & Modularity `[COMPLETE]`
+
+**Status:** complete (2026-12-02). Not yet packaged as a release; `METIS_VERSION` remains `0.1.0-alpha`.
 
 **Goal:** make `StrategicAgent` decisions inspectable, bring AI diplomacy up to parity with its ROI valuation engine, and decompose monolithic bot modules.
 
-- **AI decision observability** — add an opt-in `DecisionTrace` ring buffer to `StrategicAgent` recording top-N candidate scores for posture, tech, production, war plans, and diplomacy; expose it in `sim-runner.ts` and `TournamentMode`'s spectator inspector.
-- **ROI-driven diplomacy AI** — upgrade `macro.ts` diplomacy to proactively propose tech/gold/vision trades, value incoming techs via `valuation.ts`'s `computeDagTechValues()` instead of flat 45–50 gold, replace `view.turn % N` gating with per-partner cooldowns in `StrategicMemory`, and add anti-runaway coalition logic.
-- **Ruleset purity & tactical bugfixes** — remove hardcoded `"flight"`/`"advanced_flight"` tech checks and carrier/transport conflation in `unit-groups.ts`; fix `hasRemoteOverseasTargets` fallback on inland maps (`tactics.ts`); enforce round-trip fuel/move range in `air-ops.ts` so aircraft don't crash after attacking.
-- **Bot caching & decomposition** — cache `computeKnownLandmasses()` across turns when no new tiles are revealed (`tactics.ts`) and cache per-turn city-site scores (`macro.ts`); split `macro.ts` (1,943 LOC) into focused modules (`economy.ts`, `expansion.ts`, `production.ts`, `civilians.ts`, `diplomacy.ts`) and decompose `unit-groups.ts`.
+- **AI decision observability** — add an opt-in `DecisionTrace` ring buffer to `StrategicAgent` recording top-N candidate scores for posture, tech, production, war plans, and diplomacy; expose it in `sim-runner.ts` (`--trace`, `--trace-out`) and `TournamentMode`'s spectator inspector (`AI Brain` tab).
+- **ROI-driven diplomacy AI** — upgrade diplomacy to proactively propose tech/gold/GPT/open-borders/shared-vision trades, value incoming techs via `valuation.ts`'s `computeDagTechValues()` instead of flat 45–50 gold, replace `view.turn % N` gating with per-partner cooldowns in `StrategicMemory`, and add anti-runaway coalition logic (relaxing alliance limits and boosting `WarPlan` priority against runaway leaders).
+- **Ruleset purity & tactical bugfixes** — remove hardcoded `"flight"`/`"advanced_flight"` tech checks and carrier/transport conflation (`military-deficit.ts`); fix `hasRemoteOverseasTargets` fallback on inland maps (`tactics.ts`); enforce round-trip fuel/move range in `air-ops.ts` so aircraft don't crash after attacking; restore `civ2civ3` automatic city-center irrigation/Nile-floods/Supermarket food bonus without spreading irrigation until manually irrigated (`city.ts`).
+- **Bot caching & decomposition** — cache `computeKnownLandmasses()` across turns when no new tiles are revealed (`tactics.ts`) and cache per-turn city-site scores (`expansion.ts`); split `macro.ts` into focused modules (`economy.ts`, `expansion.ts`, `production.ts`, `civilians.ts`, `diplomacy.ts`) and decompose `unit-groups.ts` into `military-deficit.ts`, `land-tactics.ts`, and `assault-ops.ts`.
 
-**Acceptance:** `bun run sim --benchmark --gate` and `--benchmark-leaders --gate` pass with improved per-turn CPU budget, zero hardcoded tech/unit leaks in `StrategicAgent`, and `DecisionTrace` available in tournament/sim output.
+**Acceptance:** `bun run sim --benchmark --gate` (8/8 StrategicBot wins, 1.30 score ratio, 44.6 ms/turn) and `--benchmark-leaders --gate` (21.3% score spread, 48.1 ms/turn) pass with improved per-turn CPU budget, zero hardcoded tech/unit leaks in `StrategicAgent` (enforced by `compliance-audit.test.ts`), and `DecisionTrace` available in tournament/sim output.
 
 ---
 

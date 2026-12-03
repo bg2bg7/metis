@@ -1,3 +1,4 @@
+import type { TurnDecisionTrace } from "@metis/bot";
 import type {
   DiplomaticState,
   ObserverCitySummary,
@@ -24,7 +25,7 @@ import type { Sdl3Context } from "./sdl3";
 import type { SpectatorDeltaTracker } from "./spectator-deltas";
 import { type DrawTextFn, drawModalFrame, type Rgb, UI_THEME } from "./ui-theme";
 
-export type SpectatorTab = "overview" | "units" | "diplomacy" | "graphs" | "cities";
+export type SpectatorTab = "overview" | "units" | "diplomacy" | "graphs" | "cities" | "ai";
 
 export type OverviewSortCol =
   | "score"
@@ -90,7 +91,10 @@ export type SpectatorInspectorHit =
   | { readonly kind: "select_diplo_pair"; readonly fromPlayerId: number; readonly toPlayerId: number }
   | { readonly kind: "graph_metric"; readonly metric: SpectatorGraphMetric }
   | { readonly kind: "sort_city"; readonly col: SpectatorCitySortCol }
-  | { readonly kind: "center_coord"; readonly coord: HexCoord };
+  | { readonly kind: "center_coord"; readonly coord: HexCoord }
+  | { readonly kind: "ai_select_civ"; readonly playerId: number }
+  | { readonly kind: "ai_step_turn"; readonly delta: -1 | 1 }
+  | { readonly kind: "ai_latest_turn" };
 
 interface InspectorHitBox {
   readonly x: number;
@@ -281,6 +285,10 @@ export class SpectatorInspectorState {
   citySortCol: SpectatorCitySortCol = "size";
   citySortAsc = false;
   scrollOffset = 0;
+  /** Selected civ playerId for the AI Brain tab (null = first available traced civ). */
+  aiSelectedPlayerId: number | null = null;
+  /** Selected turn number for the AI Brain tab (null = latest turn in buffer). */
+  aiSelectedTurn: number | null = null;
   /** Tracks last located unit index per `(playerId:unitType)` so repeated clicks cycle units. */
   private readonly unitLocateCursor = new Map<string, number>();
 
@@ -337,6 +345,26 @@ export class SpectatorInspectorState {
 
   scrollBy(deltaPx: number, maxScroll = 100_000): void {
     this.scrollOffset = Math.max(0, Math.min(maxScroll, this.scrollOffset + deltaPx));
+  }
+
+  selectAiCiv(playerId: number): void {
+    this.aiSelectedPlayerId = playerId;
+    this.scrollOffset = 0;
+  }
+
+  stepAiTurn(delta: -1 | 1, availableTurns: readonly number[]): void {
+    if (availableTurns.length === 0) return;
+    const curTurn = this.aiSelectedTurn ?? availableTurns[availableTurns.length - 1]!;
+    const idx = availableTurns.indexOf(curTurn);
+    const curIdx = idx >= 0 ? idx : availableTurns.length - 1;
+    const nextIdx = Math.max(0, Math.min(availableTurns.length - 1, curIdx + delta));
+    this.aiSelectedTurn = availableTurns[nextIdx] ?? null;
+    this.scrollOffset = 0;
+  }
+
+  resetAiTurnLatest(): void {
+    this.aiSelectedTurn = null;
+    this.scrollOffset = 0;
   }
 
   /** Picks the next visible unit on the map matching `(playerId, unitType)` to center the camera on. */
@@ -408,6 +436,7 @@ export class SpectatorInspectorRenderer {
     drawText: DrawTextFn,
     deltas?: SpectatorDeltaTracker,
     playback?: SpectatorPlaybackInfo,
+    decisionTraces?: ReadonlyMap<number, readonly TurnDecisionTrace[]>,
   ): void {
     this.hitBoxes = [];
     this.maxScroll = 0;
@@ -477,6 +506,7 @@ export class SpectatorInspectorRenderer {
       { id: "diplomacy", label: "Diplomacy [F4]" },
       { id: "graphs", label: "Graphs [F9]" },
       { id: "cities", label: "Cities & Wonders" },
+      { id: "ai", label: "AI Brain" },
     ];
     let tx = mx + 16;
     for (const t of tabs) {
@@ -510,6 +540,8 @@ export class SpectatorInspectorRenderer {
       this.renderDiplomacyTab(view, state, contentX, contentY, contentW, contentH, drawText, deltas);
     } else if (state.tab === "graphs") {
       this.renderGraphsTab(view, state, contentX, contentY, contentW, contentH, drawText);
+    } else if (state.tab === "ai") {
+      this.renderAiBrainTab(view, state, contentX, contentY, contentW, contentH, drawText, decisionTraces);
     } else {
       this.renderCitiesTab(view, state, contentX, contentY, contentW, contentH, drawText);
     }
@@ -1660,5 +1692,293 @@ export class SpectatorInspectorRenderer {
         shrinkToFit: true,
       });
     }
+  }
+
+  private renderAiBrainTab(
+    view: PlayerView,
+    state: SpectatorInspectorState,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    drawText: DrawTextFn,
+    decisionTraces?: ReadonlyMap<number, readonly TurnDecisionTrace[]>,
+  ): void {
+    const sdl = this.sdl;
+    if (!decisionTraces || decisionTraces.size === 0) {
+      drawText(
+        "AI Decision Traces are only available during live AI Tournament sessions (not static replays).",
+        x + 12,
+        y + 18,
+        165,
+        182,
+        208,
+        "small",
+      );
+      return;
+    }
+
+    const civIds = [...decisionTraces.keys()].sort((a, b) => a - b);
+    const selectedPid =
+      state.aiSelectedPlayerId !== null && decisionTraces.has(state.aiSelectedPlayerId)
+        ? state.aiSelectedPlayerId
+        : (civIds[0] ?? 1);
+    const traces = decisionTraces.get(selectedPid) ?? [];
+
+    // Top control strip: Civ selector pills + turn scrubber
+    const barH = 34;
+    sdl.setDrawColor(18, 24, 38, 255);
+    sdl.fillRect(x, y, w, barH);
+    sdl.setDrawColor(62, 78, 108, 255);
+    sdl.drawRect(x, y, w, barH);
+
+    let cx = x + 8;
+    for (const pid of civIds) {
+      const active = pid === selectedPid;
+      const rgb = civRgb(view, pid);
+      const pillW = Math.min(116, Math.max(76, Math.floor((w - 280) / Math.max(1, civIds.length)) - 6));
+      this.drawBtn(
+        cx,
+        y + 4,
+        pillW,
+        26,
+        shortCivName(view, pid),
+        active ? [Math.round(rgb[0] * 0.4), Math.round(rgb[1] * 0.4), Math.round(rgb[2] * 0.4)] : [26, 34, 52],
+        active ? UI_THEME.borderGold : rgb,
+        { kind: "ai_select_civ", playerId: pid },
+        drawText,
+        active ? [255, 248, 220] : [205, 218, 238],
+      );
+      cx += pillW + 6;
+    }
+
+    // Turn scrubber on right side of bar
+    const latestTrace = traces.length > 0 ? traces[traces.length - 1]! : null;
+    const activeTrace =
+      state.aiSelectedTurn !== null
+        ? (traces.find((t) => t.turn === state.aiSelectedTurn) ?? latestTrace)
+        : latestTrace;
+
+    let rx = x + w - 8;
+    const latestW = 58;
+    rx -= latestW;
+    this.drawBtn(rx, y + 4, latestW, 26, "Latest", [36, 52, 78], [115, 148, 200], { kind: "ai_latest_turn" }, drawText);
+    rx -= 6;
+    const nextW = 34;
+    rx -= nextW;
+    this.drawBtn(
+      rx,
+      y + 4,
+      nextW,
+      26,
+      ">",
+      [36, 52, 78],
+      [115, 148, 200],
+      { kind: "ai_step_turn", delta: 1 },
+      drawText,
+    );
+    rx -= 6;
+    const turnW = 74;
+    rx -= turnW;
+    const turnLabel = activeTrace ? `Turn ${activeTrace.turn}` : "No data";
+    drawText(turnLabel, rx, y + 4, 250, 226, 135, "small", { maxWidth: turnW, align: "center", centerHeight: 26 });
+    rx -= 6;
+    const prevW = 34;
+    rx -= prevW;
+    this.drawBtn(
+      rx,
+      y + 4,
+      prevW,
+      26,
+      "<",
+      [36, 52, 78],
+      [115, 148, 200],
+      { kind: "ai_step_turn", delta: -1 },
+      drawText,
+    );
+
+    if (!activeTrace) {
+      drawText(
+        "Step at least 1 turn to inspect StrategicAgent decisions.",
+        x + 12,
+        y + barH + 18,
+        165,
+        182,
+        208,
+        "small",
+      );
+      return;
+    }
+
+    // Scrollable 2-column trace body
+    const bodyY = y + barH + 8;
+    const bodyH = Math.max(80, h - barH - 8);
+    const colGap = 12;
+    const leftW = Math.floor((w - colGap) * 0.46);
+    const rightW = w - colGap - leftW;
+    const leftX = x;
+    const rightX = x + leftW + colGap;
+
+    sdl.setClipRect(x, bodyY, w, bodyH);
+
+    let ly = bodyY - state.scrollOffset;
+    const drawSectionHeader = (sx: number, sy: number, sw: number, title: string): number => {
+      sdl.setDrawColor(28, 38, 58, 255);
+      sdl.fillRect(sx, sy, sw, 22);
+      sdl.setDrawColor(UI_THEME.borderGold[0], UI_THEME.borderGold[1], UI_THEME.borderGold[2], 140);
+      sdl.drawRect(sx, sy, sw, 22);
+      drawText(title, sx + 8, sy + 3, 250, 226, 135, "small");
+      return sy + 28;
+    };
+
+    // Left Col 1: Macro Posture & Victory Goal
+    ly = drawSectionHeader(leftX, ly, leftW, `MACRO POSTURE & GOAL   (${activeTrace.computeMs.toFixed(1)} ms)`);
+    drawText(
+      `Posture: ${activeTrace.posture.toUpperCase()}   |   Victory Goal: ${activeTrace.victoryGoal.toUpperCase()}`,
+      leftX + 8,
+      ly,
+      235,
+      242,
+      252,
+      "small",
+    );
+    ly += 20;
+    if (activeTrace.postureReasons.length > 0) {
+      drawText(`Reasons: ${activeTrace.postureReasons.join(", ")}`, leftX + 8, ly, 168, 188, 214, "small", {
+        maxWidth: leftW - 16,
+        shrinkToFit: true,
+      });
+      ly += 20;
+    }
+    ly += 8;
+
+    // Left Col 2: Tech Selection Top-N
+    ly = drawSectionHeader(leftX, ly, leftW, "TECH SELECTION (TOP CANDIDATES)");
+    if (!activeTrace.tech) {
+      drawText("Research unchanged this turn.", leftX + 8, ly, 150, 168, 194, "small");
+      ly += 22;
+    } else {
+      drawText(`Chosen: ${activeTrace.tech.chosen ?? "None"}`, leftX + 8, ly, 128, 232, 165, "small");
+      ly += 20;
+      const maxScore = Math.max(1, ...activeTrace.tech.topCandidates.map((c) => Math.abs(c.score)));
+      for (const cand of activeTrace.tech.topCandidates) {
+        const barW = Math.max(4, Math.round((Math.max(0, cand.score) / maxScore) * (leftW - 190)));
+        sdl.setDrawColor(48, 108, 168, 180);
+        sdl.fillRect(leftX + 178, ly + 3, barW, 11);
+        drawText(cand.label, leftX + 10, ly, 222, 232, 245, "small", { maxWidth: 162, shrinkToFit: true });
+        drawText(cand.score.toFixed(1), leftX + leftW - 44, ly, 200, 220, 242, "small");
+        ly += 18;
+      }
+    }
+    ly += 10;
+
+    // Left Col 3: War Plan & Anti-Runaway
+    ly = drawSectionHeader(leftX, ly, leftW, "WAR PLAN & TARGET SCORES");
+    if (activeTrace.warPlan.runawayPlayerId !== null) {
+      drawText(
+        `Runaway Leader Detected: ${shortCivName(view, activeTrace.warPlan.runawayPlayerId)} (Coalition Active)`,
+        leftX + 8,
+        ly,
+        248,
+        155,
+        105,
+        "small",
+      );
+      ly += 20;
+    }
+    if (activeTrace.warPlan.activeFronts.length === 0) {
+      drawText("Active Fronts: None (Peacetime)", leftX + 8, ly, 155, 175, 200, "small");
+      ly += 20;
+    } else {
+      for (const f of activeTrace.warPlan.activeFronts) {
+        drawText(
+          `Front vs ${shortCivName(view, f.targetPlayerId)}: ${f.role.toUpperCase()} / ${f.phase} @ (${f.objective})`,
+          leftX + 8,
+          ly,
+          240,
+          192,
+          135,
+          "small",
+          { maxWidth: leftW - 16, shrinkToFit: true },
+        );
+        ly += 18;
+      }
+    }
+    for (const tc of activeTrace.warPlan.targetScores) {
+      drawText(
+        `  ${tc.label} — score ${tc.score.toFixed(1)}${tc.reason ? ` (${tc.reason})` : ""}`,
+        leftX + 8,
+        ly,
+        195,
+        212,
+        235,
+        "small",
+        { maxWidth: leftW - 16, shrinkToFit: true },
+      );
+      ly += 18;
+    }
+
+    // Right Col 1: City Production Top-N
+    let ry = bodyY - state.scrollOffset;
+    ry = drawSectionHeader(rightX, ry, rightW, `CITY PRODUCTION DECISIONS (${activeTrace.production.length})`);
+    if (activeTrace.production.length === 0) {
+      drawText("No owned cities this turn.", rightX + 8, ry, 150, 168, 194, "small");
+      ry += 22;
+    } else {
+      for (const cp of activeTrace.production) {
+        drawText(`${cp.cityName} [${cp.role}/${cp.focus}] -> ${cp.chosen}`, rightX + 8, ry, 245, 235, 190, "small", {
+          maxWidth: rightW - 16,
+          shrinkToFit: true,
+        });
+        ry += 17;
+        if (cp.topCandidates.length > 0) {
+          const runnerStr = cp.topCandidates
+            .slice(0, 3)
+            .map((c) => `${c.label}:${c.score.toFixed(1)}${c.reason ? `(${c.reason})` : ""}`)
+            .join(" | ");
+          drawText(`   ${runnerStr}`, rightX + 8, ry, 165, 185, 212, "small", {
+            maxWidth: rightW - 16,
+            shrinkToFit: true,
+          });
+          ry += 17;
+        }
+      }
+    }
+    ry += 10;
+
+    // Right Col 2: Diplomacy Actions & Incoming Evaluations
+    ry = drawSectionHeader(rightX, ry, rightW, `DIPLOMACY DECISIONS (${activeTrace.diplomacy.length})`);
+    if (activeTrace.diplomacy.length === 0) {
+      drawText("No diplomatic proposals or treaty evaluations this turn.", rightX + 8, ry, 150, 168, 194, "small");
+      ry += 20;
+    } else {
+      for (const d of activeTrace.diplomacy) {
+        const badge = d.accepted === undefined ? d.kind.toUpperCase() : d.accepted ? "ACCEPT" : "REJECT";
+        const color: Rgb =
+          d.accepted === true
+            ? [120, 232, 155]
+            : d.accepted === false
+              ? [235, 130, 130]
+              : d.kind === "war"
+                ? [248, 115, 105]
+                : [165, 212, 248];
+        const netStr = d.netValue !== undefined ? ` [net ${d.netValue >= 0 ? "+" : ""}${d.netValue}g]` : "";
+        drawText(
+          `[${badge}] ${shortCivName(view, d.partnerId)}: ${d.summary}${netStr}`,
+          rightX + 8,
+          ry,
+          color[0],
+          color[1],
+          color[2],
+          "small",
+          { maxWidth: rightW - 16, shrinkToFit: true },
+        );
+        ry += 18;
+      }
+    }
+
+    sdl.clearClipRect();
+    const totalContentH = Math.max(ly - (bodyY - state.scrollOffset), ry - (bodyY - state.scrollOffset)) + 16;
+    this.maxScroll = Math.max(0, totalContentH - bodyH);
   }
 }

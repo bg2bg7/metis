@@ -11,6 +11,14 @@ import {
   UNIT_TYPES,
 } from "@metis/shared";
 import {
+  type CityProductionTrace,
+  DecisionTraceBuffer,
+  type DiplomacyTraceEntry,
+  type ScoredCandidate,
+  type TechDecisionTrace,
+  type TurnDecisionTrace,
+} from "./decision-trace";
+import {
   buildCityProductionTurnCache,
   chooseCityGovernorFocus,
   chooseCityProductionDynamic,
@@ -18,7 +26,9 @@ import {
   classifyCityRoles,
   computeEmpirePosture,
   computeUnknownFraction,
+  createCitySiteTurnCache,
   createStrategicMemory,
+  detectRunawayLeader,
   hasOpenCitySiteDynamic,
   planCivilianAndAutomationUnits,
   planDynamicTaxRates,
@@ -29,15 +39,24 @@ import {
   type StrategicMemory,
   updateMemoryFromEvents,
 } from "./macro";
-import { computeKnownLandmasses, hasRemoteOverseasTargets } from "./tactics";
+import { getOrComputeKnownLandmasses, hasRemoteOverseasTargets } from "./tactics";
 import { UnitGroupManager } from "./unit-groups";
 import {
+  computeDagTechValues,
   pickBestAvailableTech,
   pickBestGovernmentSwitch,
   pickBestUnitForRole,
   type ValuationContext,
 } from "./valuation";
 import { assessNeighbors, updateWarPlan } from "./war-planner";
+
+export interface StrategicAgentOptions {
+  readonly nationId?: NationId;
+  readonly leaderId?: LeaderId;
+  /** Opt-in per-turn decision trace ring buffer (default false — zero overhead when disabled). */
+  readonly traceEnabled?: boolean;
+  readonly traceCapacity?: number;
+}
 
 /**
  * Competent, ruleset-driven, strictly fog-of-war-respecting WeGo AI (`PlayerAgent`).
@@ -54,14 +73,23 @@ export class StrategicAgent implements PlayerAgent {
   readonly leaderId?: LeaderId;
   readonly memory: StrategicMemory = createStrategicMemory();
   readonly groupManager = new UnitGroupManager();
+  readonly traceBuffer: DecisionTraceBuffer | null;
 
-  constructor(name: string, opts?: { readonly nationId?: NationId; readonly leaderId?: LeaderId }) {
+  constructor(name: string, opts?: StrategicAgentOptions) {
     this.name = name;
     this.nationId = opts?.nationId;
     this.leaderId = opts?.leaderId;
+    this.traceBuffer = opts?.traceEnabled ? new DecisionTraceBuffer(opts.traceCapacity) : null;
+  }
+
+  getDecisionTraces(): readonly TurnDecisionTrace[] {
+    return this.traceBuffer ? this.traceBuffer.getAll() : [];
   }
 
   decideTurn(view: PlayerView, events: readonly GameEvent[]): TurnOrders {
+    const traceActive = this.traceBuffer !== null;
+    const t0 = traceActive ? performance.now() : 0;
+
     const draft = new OrderDraft(view.turn);
     updateMemoryFromEvents(this.memory, view, events);
 
@@ -81,15 +109,19 @@ export class StrategicAgent implements PlayerAgent {
       .filter((c) => c.ownerId !== view.self.id && warPlayers.has(c.ownerId))
       .sort((a, b) => a.id - b.id);
 
-    // 1. Spatial & neighbor strategic analysis (strictly over PlayerView)
+    // 1. Spatial & neighbor strategic analysis (strictly over PlayerView, with cross-turn landmass cache)
     const personality = view.self.leaderId ? LEADERS[view.self.leaderId].personality : null;
-    const landmasses = computeKnownLandmasses(view);
+    const lmResult = getOrComputeKnownLandmasses(view, this.memory.landmassCache);
+    this.memory.landmassCache = lmResult.cache;
+    const landmasses = lmResult.landmasses;
     const remoteTargets = hasRemoteOverseasTargets(view, landmasses, ownCities, enemyCities);
     const unknownFraction = computeUnknownFraction(view);
     const neighbors = assessNeighbors(view, landmasses, ownCities, ownUnits);
     const victoryGoal = chooseVictoryGoal(view, neighbors, personality);
+    const runawayPlayerId = detectRunawayLeader(view);
 
-    // 2. Update persistent WarPlan
+    // 2. Update persistent WarPlan (with anti-runaway priority boost)
+    const warTargetScores: ScoredCandidate[] | undefined = traceActive ? [] : undefined;
     this.memory.warPlan = updateWarPlan(
       this.memory.warPlan,
       view,
@@ -99,22 +131,27 @@ export class StrategicAgent implements PlayerAgent {
       neighbors,
       personality,
       victoryGoal,
+      runawayPlayerId,
+      warTargetScores,
     );
     const warPlan = this.memory.warPlan;
     const activeWars = view.diplomacy.filter((d) => d.state === "war").length;
     const warIntensity = activeWars > 0 ? activeWars : warPlan?.fronts.some((f) => f.phase === "mobilize") ? 0.5 : 0;
 
-    // 3. Check whether viable expansion sites exist across the known map (own landmasses + overseas if transports unlocked)
+    // 3. Check whether viable expansion sites exist across the known map (shared per-turn city-site cache)
     const allCityCoords: HexCoord[] = view.cities.map((c) => ({ col: c.col, row: c.row }));
+    const siteCache = createCitySiteTurnCache(allCityCoords);
     const canSettleOverseas =
       pickBestUnitForRole("transport", known, view.self.government, {
         isCoastal: true,
         nationId: view.self.nationId,
       }) !== null;
     const openSitesAvailable =
-      ownCities.length > 0 && hasOpenCitySiteDynamic(view, ownCities, allCityCoords, landmasses, canSettleOverseas);
+      ownCities.length > 0 &&
+      hasOpenCitySiteDynamic(view, ownCities, allCityCoords, landmasses, canSettleOverseas, siteCache);
 
     // 4. Empire macro posture & City Roles (Core / Fringe / Frontier / Naval Hub)
+    const postureReasons: string[] | undefined = traceActive ? [] : undefined;
     const posture = computeEmpirePosture(
       view,
       ownCities,
@@ -123,6 +160,7 @@ export class StrategicAgent implements PlayerAgent {
       openSitesAvailable,
       personality,
       victoryGoal,
+      postureReasons,
     );
     const cityRoles = classifyCityRoles(view, ownCities, enemyUnits, enemyCities, remoteTargets, personality);
     this.memory.cityRoles = cityRoles;
@@ -143,12 +181,30 @@ export class StrategicAgent implements PlayerAgent {
       victoryGoal,
     };
 
-    // 5. Dynamic Tech Selection (zero hardcoded tech lists; re-pick whenever idle or right after completing a tech)
+    // 5. Dynamic Tech Selection (zero hardcoded tech lists; compute DAG values once when needed by tech or diplomacy)
     const justResearched = events.some((ev) => ev.type === "tech_researched" && ev.playerId === view.self.id);
-    if (!view.self.currentResearch || justResearched) {
-      const pick = pickBestAvailableTech(view, known, ownCities, ownUnits, valuationCtx);
+    const needsTechPick = !view.self.currentResearch || justResearched;
+    const needsDiploTechPricing =
+      view.treaties.some((t) => t.toPlayerId === view.self.id && t.clauses.some((c) => c.kind === "tech")) ||
+      view.diplomacy.some(
+        (d) =>
+          (d.state === "peace" || d.state === "alliance") &&
+          ((d.tradableTechsFromOther?.length ?? 0) > 0 || (d.tradableTechsFromSelf?.length ?? 0) > 0),
+      );
+    const dagTechValues =
+      needsTechPick || needsDiploTechPricing
+        ? computeDagTechValues(view, known, ownCities, ownUnits, valuationCtx)
+        : undefined;
+
+    let techTrace: TechDecisionTrace | null = null;
+    if (needsTechPick) {
+      const techCandidates: ScoredCandidate[] | undefined = traceActive ? [] : undefined;
+      const pick = pickBestAvailableTech(view, known, ownCities, ownUnits, valuationCtx, dagTechValues, techCandidates);
       if (pick && pick !== view.self.currentResearch) {
         draft.patchEmpireOrder({ research: pick });
+      }
+      if (traceActive && techCandidates) {
+        techTrace = { chosen: pick ?? view.self.currentResearch, topCandidates: techCandidates };
       }
     }
 
@@ -173,6 +229,7 @@ export class StrategicAgent implements PlayerAgent {
         readyFronts.add(front.targetPlayerId);
       }
     }
+    const diploTraces: DiplomacyTraceEntry[] | undefined = traceActive ? [] : undefined;
     planSmartDiplomacy(
       draft,
       view,
@@ -185,6 +242,10 @@ export class StrategicAgent implements PlayerAgent {
       readyFronts,
       personality,
       victoryGoal,
+      this.memory,
+      dagTechValues,
+      runawayPlayerId,
+      diploTraces,
     );
 
     // 10. City Governor Focus & Dynamic Production across Core / Fringe / Frontier / Naval cities
@@ -195,6 +256,8 @@ export class StrategicAgent implements PlayerAgent {
       warPlan,
       remoteTargets,
       known,
+      view.self.government,
+      view.self.nationId,
     );
     const topProdCity = [...ownCities]
       .filter((c) => c.ownDetails && !c.ownDetails.summary.inDisorder && cityRoles.get(c.id) === "core")
@@ -202,6 +265,7 @@ export class StrategicAgent implements PlayerAgent {
 
     const prodTurnCache = buildCityProductionTurnCache(view, ownCities);
     const plannedWonders = new Set<BuildingId>();
+    const productionTraces: CityProductionTrace[] | undefined = traceActive ? [] : undefined;
     let plannedSettlers = 0;
     let plannedWorkers = 0;
     let plannedExplorers = 0;
@@ -211,11 +275,11 @@ export class StrategicAgent implements PlayerAgent {
       const role = cityRoles.get(city.id) ?? "core";
       const desiredFocus = chooseCityGovernorFocus(view, city, role, posture);
 
-      // Drive the shared engine City Governor via CityOrder
       if (city.ownDetails.manualWorkers || city.ownDetails.governorFocus !== desiredFocus) {
         draft.patchCityOrder(city.id, { governorFocus: desiredFocus, workedTileIndices: null });
       }
 
+      const prodCandidates: ScoredCandidate[] | undefined = traceActive ? [] : undefined;
       const desiredProd = chooseCityProductionDynamic(
         view,
         city,
@@ -233,7 +297,19 @@ export class StrategicAgent implements PlayerAgent {
         unknownFraction,
         openSitesAvailable,
         prodTurnCache,
+        prodCandidates,
       );
+
+      if (productionTraces && prodCandidates) {
+        productionTraces.push({
+          cityId: city.id,
+          cityName: city.name,
+          role,
+          focus: desiredFocus,
+          chosen: `${desiredProd.kind}:${desiredProd.id}`,
+          topCandidates: prodCandidates,
+        });
+      }
 
       if (desiredProd.kind === "building") {
         plannedWonders.add(desiredProd.id);
@@ -288,10 +364,32 @@ export class StrategicAgent implements PlayerAgent {
       warPlan !== null,
       landmasses,
       canSettleOverseas,
+      siteCache,
     );
 
-    // 15. Only dedicated explorers use `auto_explore` — idle combat units stay in UnitGroupManager's Homeland Reserve
-    //     rather than wandering into the fog and dying to barbarians.
+    if (this.traceBuffer) {
+      this.traceBuffer.push({
+        turn: view.turn,
+        playerId: view.self.id,
+        posture,
+        victoryGoal,
+        postureReasons: postureReasons ?? [],
+        tech: techTrace,
+        production: productionTraces ?? [],
+        warPlan: {
+          activeFronts: (warPlan?.fronts ?? []).map((f) => ({
+            targetPlayerId: f.targetPlayerId,
+            role: f.role,
+            phase: f.phase,
+            objective: `${f.objective.coord.col},${f.objective.coord.row}`,
+          })),
+          targetScores: warTargetScores ?? [],
+          runawayPlayerId,
+        },
+        diplomacy: diploTraces ?? [],
+        computeMs: performance.now() - t0,
+      });
+    }
 
     return draft.toTurnOrders();
   }
@@ -313,7 +411,6 @@ export class StrategicAgent implements PlayerAgent {
     const result = new Set<number>();
     if (unknownFraction <= 0.08) return result;
 
-    // 1. Always assign dedicated scout/igTer units (Explorer) first
     for (const u of ownUnits) {
       if (u.transportId !== null) continue;
       const def = UNIT_TYPES[u.type];
@@ -322,8 +419,6 @@ export class StrategicAgent implements PlayerAgent {
       }
     }
 
-    // 2. Only recruit at most 1 non-scout combat unit to explore — and NEVER if any city is
-    //    undefended or our empire lacks enough combat units to garrison its cities + keep a reserve.
     const isLandCombat = (u: { type: keyof typeof UNIT_TYPES; transportId: number | null }) => {
       if (u.transportId !== null) return false;
       const def = UNIT_TYPES[u.type];
@@ -344,7 +439,6 @@ export class StrategicAgent implements PlayerAgent {
       const candidates = ownUnits
         .filter((u) => {
           if (result.has(u.id) || !isLandCombat(u)) return false;
-          // Don't send a unit exploring if a visible hostile is nearby
           if (
             enemyUnits.some((e) => {
               const dc = Math.abs(u.col - e.col);
@@ -354,7 +448,6 @@ export class StrategicAgent implements PlayerAgent {
           ) {
             return false;
           }
-          // Don't pull the sole garrison out of an owned city
           const inCity = ownCities.some((c) => c.col === u.col && c.row === u.row);
           if (inCity) {
             const defendersHere = ownUnits.filter((o) => o.col === u.col && o.row === u.row && isLandCombat(o)).length;
@@ -387,11 +480,7 @@ export class StrategicBot {
   readonly agent: StrategicAgent;
   readonly client: AgentClient;
 
-  constructor(
-    name: string,
-    transport: ClientTransport,
-    opts?: { readonly nationId?: NationId; readonly leaderId?: LeaderId },
-  ) {
+  constructor(name: string, transport: ClientTransport, opts?: StrategicAgentOptions) {
     this.name = name;
     this.agent = new StrategicAgent(name, opts);
     this.client = new AgentClient(this.agent, transport);

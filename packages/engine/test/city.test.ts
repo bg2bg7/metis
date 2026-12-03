@@ -6,6 +6,7 @@ import {
   evaluateCity,
   execFoundCity,
   execSetCityProduction,
+  execWorkTile,
   getFoodBoxSize,
   processCityTurn,
   type TileState,
@@ -234,5 +235,89 @@ describe("civ2civ3 city & yield rules", () => {
     expect(city.buildings.has("barracks")).toBe(true);
     expect(city.production).toEqual({ kind: "unit", id: "workers" });
     expect(city.buildQueue).toHaveLength(0);
+  });
+
+  it("auto-irrigates unmined irrigable city centers (civ2civ3) without spreading irrigation until manually irrigated", () => {
+    const mkTile = (terrain: TileState["terrain"], extras: TileState["extras"] = new Set()): TileState => ({
+      col: 4,
+      row: 4,
+      terrain,
+      resource: null,
+      extras,
+      ownerId: null,
+      fortressOwnerId: null,
+      continentId: 1,
+    });
+
+    // Plains (1/1/0): city center gets +1 food auto-irrigation -> 2F (no penalty under Despotism!)
+    expect(computeTileYield(mkTile("plains"), "despotism", true)).toEqual({ food: 2, shields: 1, trade: 1 });
+
+    // Grassland (2/0/0): city center gets +1 food -> 3F, penalized back to 2F under Despotism, full 3F under Monarchy
+    expect(computeTileYield(mkTile("grassland"), "despotism", true)).toEqual({ food: 2, shields: 1, trade: 1 });
+    expect(computeTileYield(mkTile("grassland"), "monarchy", true)).toEqual({ food: 3, shields: 1, trade: 1 });
+
+    // Supermarket auto-farmland on unmined irrigable city center: 3F * 1.5 = 4F
+    expect(computeTileYield(mkTile("grassland"), "monarchy", true, { hasSupermarket: true }).food).toBe(4);
+
+    // Desert + River (Nile floods): city center gets +2 food -> 2F
+    expect(computeTileYield(mkTile("desert", new Set(["river"])), "despotism", true).food).toBe(2);
+
+    // Mined Hills city center does NOT receive automatic irrigation food (keeps base 1F + mine shields)
+    expect(computeTileYield(mkTile("hills"), "monarchy", true).food).toBe(2);
+    expect(computeTileYield(mkTile("hills", new Set(["mine"])), "monarchy", true).food).toBe(1);
+
+    // Non-irrigable terrain (Forest 1/2/0) does NOT get automatic irrigation food
+    expect(computeTileYield(mkTile("forest"), "monarchy", true).food).toBe(1);
+
+    // Spreading irrigation: un-manually-irrigated city center does NOT act as an irrigation source for adjacent dry tiles
+    const state = createGameState(
+      {
+        seed: 19,
+        width: 14,
+        height: 12,
+        wrapX: true,
+        wrapY: false,
+        turnMode: "wego",
+        maxTurns: 50,
+        barbarians: false,
+      },
+      [{ id: 1, name: "Rome", isBot: false }],
+    );
+    for (const t of state.tiles) {
+      t.terrain = "plains";
+      t.resource = null;
+      t.extras.clear();
+    }
+    const settler = [...state.units.values()].find((u) => u.ownerId === 1 && u.type === "settlers")!;
+    settler.col = 5;
+    settler.row = 5;
+    expect(execFoundCity(state, 1, settler.id, undefined, []).ok).toBe(true);
+    const centerTile = state.tiles[hexToIndex({ col: 5, row: 5 }, state.topology)]!;
+    expect(centerTile.extras.has("irrigation")).toBe(false);
+
+    // Place a worker on an adjacent dry plains tile (5, 4) — cannot irrigate because city center lacks manual irrigation
+    const workerId = state.nextUnitId++;
+    state.units.set(workerId, {
+      id: workerId,
+      ownerId: 1,
+      type: "workers",
+      col: 5,
+      row: 4,
+      hp: 10,
+      movesLeft: 3,
+      veteranLevel: 0,
+      fortified: false,
+      homeCityId: null,
+      transportId: null,
+      cargoIds: [],
+      workerTask: null,
+      fuelLeft: 0,
+      actedThisTurn: false,
+    });
+    expect(execWorkTile(state, 1, workerId, "irrigation").ok).toBe(false);
+
+    // Once the city center IS manually irrigated, adjacent dry tile (5, 4) CAN now be irrigated
+    centerTile.extras.add("irrigation");
+    expect(execWorkTile(state, 1, workerId, "irrigation").ok).toBe(true);
   });
 });

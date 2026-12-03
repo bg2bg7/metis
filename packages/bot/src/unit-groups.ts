@@ -1,39 +1,33 @@
+import type { CityView, OrderDraft, PlayerView, UnitView } from "@metis/engine";
 import {
-  type CityView,
-  findHexPath,
-  type OrderDraft,
-  type PlayerView,
-  type TileView,
-  type UnitView,
-} from "@metis/engine";
-import {
+  type GovernmentId,
   type HexCoord,
   hexDistance,
-  hexNeighbors,
   hexToIndex,
   isAirClass,
   isLandClass,
-  isSeaClass,
-  TERRAINS,
+  type NationId,
   type TechId,
   UNIT_TYPES,
 } from "@metis/shared";
-import { findAirBase, selectAirMission } from "./air-ops";
+import { findAirBase } from "./air-ops";
+import { orderAirWing, orderAssaultGroup } from "./assault-ops";
+import { buildEnemyZocSet, findMoveAndAttackApproach, pathLandToward, selectKeyTerrainOutposts } from "./land-tactics";
+import { computeMilitaryDeficit, type MilitaryRoleDeficit } from "./military-deficit";
 import {
   estimateViewCombatWinProb,
   planNavalOperations,
   planSiegeBombardments,
   selectViewBestDefender,
-  shouldHoldForSiegeSupport,
-  slicePathByMoveBudget,
 } from "./tactics";
-import type { CityRole, UnitRole } from "./valuation";
+import type { CityRole } from "./valuation";
 import { findWarFront, type WarFront, type WarPlan } from "./war-planner";
+
+export { computeMilitaryDeficit, type MilitaryRoleDeficit, pickDeficitMilitaryRole } from "./military-deficit";
 
 export type UnitGroupKind = "garrison" | "defense_reserve" | "assault" | "air_wing";
 export type UnitGroupState = "forming" | "advancing" | "besieging" | "regrouping";
 
-const ASSAULT_MIN_ATTACK_ODDS = 0.38;
 const RETREAT_HP_PCT = 0.4;
 const REGROUP_HP_PCT = 0.6;
 
@@ -48,168 +42,6 @@ export interface UnitGroup {
   targetPlayerId: number | null;
   targetAssaultSize: number;
   regroupCoord: HexCoord;
-}
-
-export interface MilitaryRoleDeficit {
-  readonly defender: number;
-  readonly attacker: number;
-  readonly siege: number;
-  readonly raider: number;
-  readonly transport: number;
-  readonly carrier: number;
-  readonly naval_escort: number;
-  readonly air_fighter: number;
-  readonly air_bomber: number;
-  readonly desiredAttacker?: number;
-  readonly desiredRaider?: number;
-  readonly desiredSiege?: number;
-  readonly desiredAirFighter?: number;
-  readonly desiredAirBomber?: number;
-}
-
-function buildEnemyZocSet(view: PlayerView, enemyUnits: readonly UnitView[]): Set<number> {
-  const zoc = new Set<number>();
-  for (const e of enemyUnits) {
-    const eDef = UNIT_TYPES[e.type];
-    if (!isLandClass(eDef.unitClass) || eDef.attack <= 0 || eDef.canFoundCity || eDef.canWorkTiles) continue;
-    zoc.add(hexToIndex(e, view.topology));
-    for (const nb of hexNeighbors(e, view.topology)) {
-      zoc.add(hexToIndex(nb, view.topology));
-    }
-  }
-  return zoc;
-}
-
-function pathLandToward(
-  view: PlayerView,
-  unit: UnitView,
-  goal: HexCoord,
-  enemyUnits: readonly UnitView[],
-  opts?: {
-    readonly avoidEnemyZoc?: boolean;
-    readonly enemyZocSet?: ReadonlySet<number>;
-    readonly ownCitySet?: ReadonlySet<number>;
-    readonly ownUnitSet?: ReadonlySet<number>;
-  },
-): HexCoord[] | null {
-  const enemySet = new Set(enemyUnits.map((e) => hexToIndex(e, view.topology)));
-  const goalIdx = hexToIndex(goal, view.topology);
-  const zoc = opts?.enemyZocSet ?? buildEnemyZocSet(view, enemyUnits);
-  const friendlyCities = opts?.ownCitySet;
-  const friendlyUnits = opts?.ownUnitSet;
-  const uDef = UNIT_TYPES[unit.type];
-  const enforceZocStep = isLandClass(uDef.unitClass) && !uDef.igZoc;
-  const canStepZoc = enforceZocStep
-    ? (fromIdx: number, toIdx: number): boolean => {
-        if (friendlyCities?.has(fromIdx) || friendlyCities?.has(toIdx) || friendlyUnits?.has(toIdx)) {
-          return true;
-        }
-        return !(zoc.has(fromIdx) && zoc.has(toIdx));
-      }
-    : undefined;
-  let path: HexCoord[] | null = null;
-
-  if (opts?.avoidEnemyZoc) {
-    path = findHexPath(
-      { col: unit.col, row: unit.row },
-      goal,
-      unit.type,
-      view.topology,
-      (idx) => {
-        const t: TileView = view.tiles[idx]!;
-        const blocked =
-          idx !== goalIdx && (enemySet.has(idx) || (zoc.has(idx) && !(friendlyCities?.has(idx) ?? false)));
-        return { terrain: t.terrain, extras: t.extras, blocked };
-      },
-      120,
-      canStepZoc ? { canStep: canStepZoc } : undefined,
-    );
-  }
-
-  if (!path) {
-    path = findHexPath(
-      { col: unit.col, row: unit.row },
-      goal,
-      unit.type,
-      view.topology,
-      (idx) => {
-        const t: TileView = view.tiles[idx]!;
-        return {
-          terrain: t.terrain,
-          extras: t.extras,
-          blocked: idx !== goalIdx && enemySet.has(idx),
-        };
-      },
-      120,
-      canStepZoc ? { canStep: canStepZoc } : undefined,
-    );
-  }
-  if (!path || path.length === 0) return null;
-  const sliced = slicePathByMoveBudget(view, unit, path, 0);
-  return sliced.steps.length > 0 ? sliced.steps : path.slice(0, 1);
-}
-
-/**
- * Finds the shortest approach path to an adjacent hex of `target` that leaves `movesLeft > 0`
- * so `unit` can Move + Attack on the same turn. Returns `[]` if already adjacent, or `null` if unreachable this turn.
- */
-function findMoveAndAttackApproach(
-  view: PlayerView,
-  unit: UnitView,
-  target: HexCoord,
-  enemyUnits: readonly UnitView[],
-  zocOpts?: {
-    readonly enemyZocSet?: ReadonlySet<number>;
-    readonly ownCitySet?: ReadonlySet<number>;
-    readonly ownUnitSet?: ReadonlySet<number>;
-  },
-): HexCoord[] | null {
-  if (unit.movesLeft <= 0) return null;
-  const dist = hexDistance(unit, target, view.topology);
-  if (dist === 1) return [];
-  const uDef = UNIT_TYPES[unit.type];
-  const maxReach = Math.min(8, uDef.moveRate * 2 + 2);
-  if (dist > maxReach) return null;
-
-  const enemySet = new Set(enemyUnits.map((e) => hexToIndex(e, view.topology)));
-  const zoc = zocOpts?.enemyZocSet ?? buildEnemyZocSet(view, enemyUnits);
-  const friendlyCities = zocOpts?.ownCitySet;
-  const friendlyUnits = zocOpts?.ownUnitSet;
-  const enforceZocStep = isLandClass(uDef.unitClass) && !uDef.igZoc;
-  const canStepZoc = enforceZocStep
-    ? (fromIdx: number, toIdx: number): boolean => {
-        if (friendlyCities?.has(fromIdx) || friendlyCities?.has(toIdx) || friendlyUnits?.has(toIdx)) return true;
-        return !(zoc.has(fromIdx) && zoc.has(toIdx));
-      }
-    : undefined;
-
-  let bestPath: HexCoord[] | null = null;
-  for (const adj of hexNeighbors(target, view.topology)) {
-    const adjIdx = hexToIndex(adj, view.topology);
-    if (enemySet.has(adjIdx)) continue;
-    const t = view.tiles[adjIdx];
-    if (!t?.terrain || TERRAINS[t.terrain].isWater || TERRAINS[t.terrain].isImpassable) continue;
-    const fullPath = findHexPath(
-      { col: unit.col, row: unit.row },
-      adj,
-      unit.type,
-      view.topology,
-      (idx) => {
-        const tile = view.tiles[idx]!;
-        return { terrain: tile.terrain, extras: tile.extras, blocked: enemySet.has(idx) };
-      },
-      80,
-      canStepZoc ? { canStep: canStepZoc } : undefined,
-    );
-    if (!fullPath || fullPath.length === 0) continue;
-    const sliced = slicePathByMoveBudget(view, unit, fullPath, 0.001);
-    if (sliced.steps.length === fullPath.length && sliced.movesLeftAfter > 0) {
-      if (!bestPath || sliced.steps.length < bestPath.length) {
-        bestPath = sliced.steps;
-      }
-    }
-  }
-  return bestPath;
 }
 
 /**
@@ -239,91 +71,19 @@ export class UnitGroupManager {
     warPlan: WarPlan | null,
     hasRemoteTargets: boolean,
     knownTechs: ReadonlySet<TechId>,
+    government: GovernmentId = "despotism",
+    nationId?: NationId,
   ): MilitaryRoleDeficit {
-    let desiredDefenders = 0;
-    for (const c of ownCities) {
-      const role = cityRoles.get(c.id) ?? "core";
-      desiredDefenders += role === "frontier" ? 2 : 1;
-    }
-
-    const landMil = ownUnits.filter(
-      (u) =>
-        isLandClass(UNIT_TYPES[u.type].unitClass) &&
-        !UNIT_TYPES[u.type].canFoundCity &&
-        !UNIT_TYPES[u.type].canWorkTiles,
+    return computeMilitaryDeficit(
+      ownCities,
+      cityRoles,
+      ownUnits,
+      warPlan,
+      hasRemoteTargets,
+      knownTechs,
+      government,
+      nationId,
     );
-    const curDefenders = landMil.filter((u) => {
-      const d = UNIT_TYPES[u.type];
-      return d.defense >= d.attack && d.defense >= 1 && d.bombardRate === 0;
-    }).length;
-    const curSiege = landMil.filter((u) => UNIT_TYPES[u.type].bombardRate > 0).length;
-    const curRaiders = landMil.filter(
-      (u) => UNIT_TYPES[u.type].attack >= 2 && UNIT_TYPES[u.type].moveRate >= 4 && UNIT_TYPES[u.type].bombardRate === 0,
-    ).length;
-    const curAttackers = landMil.filter(
-      (u) => UNIT_TYPES[u.type].attack >= 2 && UNIT_TYPES[u.type].moveRate <= 2 && UNIT_TYPES[u.type].bombardRate === 0,
-    ).length;
-
-    const assaultSize = warPlan
-      ? Math.max(...warPlan.fronts.map((f) => f.targetAssaultSize), 0)
-      : Math.max(3, Math.floor(ownCities.length * 0.75));
-    const requiresNaval = warPlan?.fronts.some((f) => f.requiresNaval) ?? false;
-    const desiredSiege = Math.max(
-      warPlan ? Math.max(2, Math.round(assaultSize * 0.3)) : 1,
-      Math.floor(ownCities.length * 0.45),
-    );
-    const desiredAttackers = Math.max(2, Math.round(assaultSize * 0.4));
-    const desiredRaiders = Math.max(
-      warPlan ? Math.max(2, Math.round(assaultSize * 0.35)) : 2,
-      Math.floor(ownCities.length * 0.6),
-    );
-
-    const seaUnits = ownUnits.filter((u) => isSeaClass(UNIT_TYPES[u.type].unitClass));
-    const curTransports = seaUnits.filter((u) => UNIT_TYPES[u.type].cargoCapacity > 0).length;
-    const curCarriers = seaUnits.filter((u) => {
-      const def = UNIT_TYPES[u.type];
-      return (
-        def.cargoCapacity > 0 &&
-        (def.cargoClasses?.some(isAirClass) ?? false) &&
-        !(def.cargoClasses?.some(isLandClass) ?? false)
-      );
-    }).length;
-    const curEscorts = seaUnits.filter(
-      (u) => UNIT_TYPES[u.type].cargoCapacity === 0 && UNIT_TYPES[u.type].attack >= 2,
-    ).length;
-    const curFighters = ownUnits.filter((u) => UNIT_TYPES[u.type].isFighter).length;
-    const curBombers = ownUnits.filter((u) => {
-      const def = UNIT_TYPES[u.type];
-      return isAirClass(def.unitClass) && def.attack >= 4 && !def.isMissile && !def.isNuclear;
-    }).length;
-    const desiredTransports = hasRemoteTargets
-      ? requiresNaval
-        ? 3
-        : Math.min(2, Math.max(1, Math.floor(ownCities.length / 2)))
-      : 0;
-    const desiredEscorts = hasRemoteTargets ? Math.max(curTransports, requiresNaval ? 2 : 1) : 0;
-    const desiredCarriers = hasRemoteTargets && warPlan !== null && knownTechs.has("advanced_flight") ? 1 : 0;
-    const desiredAirFighters =
-      warPlan !== null && knownTechs.has("flight") ? Math.max(1, Math.floor(ownCities.length / 4)) : 0;
-    const desiredAirBombers =
-      warPlan !== null && knownTechs.has("advanced_flight") ? Math.max(1, Math.floor(ownCities.length / 5)) : 0;
-
-    return {
-      defender: Math.max(0, desiredDefenders - curDefenders),
-      attacker: Math.max(0, desiredAttackers - curAttackers),
-      siege: Math.max(0, desiredSiege - curSiege),
-      raider: Math.max(0, desiredRaiders - curRaiders),
-      transport: Math.max(0, desiredTransports - curTransports),
-      carrier: Math.max(0, desiredCarriers - curCarriers),
-      naval_escort: Math.max(0, desiredEscorts - curEscorts),
-      air_fighter: Math.max(0, desiredAirFighters - curFighters),
-      air_bomber: Math.max(0, desiredAirBombers - curBombers),
-      desiredAttacker: desiredAttackers,
-      desiredRaider: desiredRaiders,
-      desiredSiege: desiredSiege,
-      desiredAirFighter: desiredAirFighters,
-      desiredAirBomber: desiredAirBombers,
-    };
   }
 
   /**
@@ -385,7 +145,7 @@ export class UnitGroupManager {
     for (const id of navalOrdered) ordered.add(id);
 
     // 3. Air wing operations
-    this.orderAirWing(draft, view, ownCities, ownUnits, enemyUnits, enemyCities, ordered);
+    orderAirWing(draft, view, this.groups, ownCities, ownUnits, enemyUnits, enemyCities, ordered);
 
     // 4. Garrison assignment: lock minimum defenders in each owned city & track deficits
     const garrisonUnitIds = new Set<number>();
@@ -650,7 +410,7 @@ export class UnitGroupManager {
         .map((id) => ownUnitMap.get(id))
         .filter((u): u is UnitView => u !== undefined && !ordered.has(u.id) && u.transportId === null);
       group.state = this.nextGroupState(view, group, members, front);
-      this.orderAssaultGroup(
+      orderAssaultGroup(
         draft,
         view,
         group,
@@ -1060,464 +820,4 @@ export class UnitGroupManager {
     if (members.some((u) => hexDistance(u, group.objective, view.topology) <= 2)) return "besieging";
     return "advancing";
   }
-
-  private orderAssaultGroup(
-    draft: OrderDraft,
-    view: PlayerView,
-    group: UnitGroup,
-    members: readonly UnitView[],
-    ownCities: readonly CityView[],
-    ownUnits: readonly UnitView[],
-    enemyUnits: readonly UnitView[],
-    enemyCities: readonly CityView[],
-    bombardedTiles: ReadonlySet<number>,
-    ordered: Set<number>,
-    zocOpts?: {
-      readonly avoidEnemyZoc?: boolean;
-      readonly enemyZocSet?: ReadonlySet<number>;
-      readonly ownCitySet?: ReadonlySet<number>;
-      readonly ownUnitSet?: ReadonlySet<number>;
-    },
-  ): void {
-    const dest =
-      group.state === "forming"
-        ? group.rallyCoord
-        : group.state === "regrouping"
-          ? group.regroupCoord
-          : group.objective;
-    const claimedFlankIdx = new Set<number>();
-
-    for (const unit of members) {
-      if (ordered.has(unit.id) || unit.movesLeft <= 0) continue;
-      const uDef = UNIT_TYPES[unit.type];
-
-      // Retreat severely wounded units to nearest friendly city to heal
-      if (unit.hp < uDef.hitpoints * RETREAT_HP_PCT && ownCities.length > 0) {
-        const nearestOwn = [...ownCities].sort(
-          (a, b) => hexDistance(unit, a, view.topology) - hexDistance(unit, b, view.topology),
-        )[0]!;
-        if (unit.col !== nearestOwn.col || unit.row !== nearestOwn.row) {
-          const healPath = pathLandToward(
-            view,
-            unit,
-            { col: nearestOwn.col, row: nearestOwn.row },
-            enemyUnits,
-            zocOpts,
-          );
-          if (healPath && healPath.length > 0) {
-            draft.setUnitOrder({ unitId: unit.id, path: healPath });
-            ordered.add(unit.id);
-            continue;
-          }
-        } else {
-          draft.setUnitOrder({ unitId: unit.id, action: { kind: "fortify" } });
-          ordered.add(unit.id);
-          continue;
-        }
-      }
-
-      // Flanking-ZoC Maneuvers for fast mobile units (moveRate >= 4, non-siege):
-      // Snipe wounded/exposed targets, or maneuver onto retreat/reinforcement cutoff hexes behind the objective.
-      const isFlanker =
-        uDef.moveRate >= 4 && uDef.bombardRate === 0 && group.state !== "forming" && group.state !== "regrouping";
-      if (isFlanker) {
-        const adjEnemies = enemyUnits.filter((e) => hexDistance(unit, e, view.topology) === 1);
-        const softTarget = adjEnemies.find((e) => {
-          const eDef = UNIT_TYPES[e.type];
-          const isSoft = e.hp <= eDef.hitpoints * 0.5 || eDef.bombardRate > 0 || eDef.canWorkTiles || eDef.canFoundCity;
-          return isSoft && estimateViewCombatWinProb(view, unit, e) >= 0.55;
-        });
-        if (softTarget) {
-          draft.setUnitOrder({
-            unitId: unit.id,
-            action: { kind: "attack", target: { col: softTarget.col, row: softTarget.row } },
-          });
-          ordered.add(unit.id);
-          continue;
-        }
-        const distToObj = hexDistance(unit, group.objective, view.topology);
-        if (distToObj <= 6 && adjEnemies.length === 0) {
-          const flankHex = pickFlankZocCoord(
-            view,
-            unit,
-            group.objective,
-            enemyUnits,
-            enemyCities,
-            ownUnits,
-            claimedFlankIdx,
-          );
-          if (flankHex) {
-            claimedFlankIdx.add(hexToIndex(flankHex, view.topology));
-            if (unit.col === flankHex.col && unit.row === flankHex.row) {
-              if (!unit.fortified) {
-                draft.setUnitOrder({ unitId: unit.id, action: { kind: "fortify" } });
-                ordered.add(unit.id);
-              }
-              continue;
-            }
-            const flankPath = pathLandToward(view, unit, flankHex, enemyUnits, zocOpts);
-            if (flankPath && flankPath.length > 0) {
-              draft.setUnitOrder({ unitId: unit.id, path: flankPath });
-              ordered.add(unit.id);
-              continue;
-            }
-          }
-        }
-      }
-
-      // Engage adjacent or Move+Attack reachable hostiles during active war (stack-safe: always evaluate against tile's best defender)
-      if (group.state !== "forming") {
-        // 1. Opportunistically walk into any adjacent undefended enemy city immediately
-        if (uDef.attack > 0 && !uDef.noCityCapture && uDef.bombardRate === 0 && group.state !== "regrouping") {
-          const emptyAdjCity = enemyCities.find(
-            (ec) =>
-              hexDistance(unit, ec, view.topology) === 1 &&
-              !enemyUnits.some((e) => e.col === ec.col && e.row === ec.row),
-          );
-          if (emptyAdjCity) {
-            draft.setUnitOrder({
-              unitId: unit.id,
-              path: [{ col: emptyAdjCity.col, row: emptyAdjCity.row }],
-            });
-            ordered.add(unit.id);
-            continue;
-          }
-        }
-
-        // 2. Evaluate unique adjacent enemy tiles against their actual best defender
-        const adjTileKeys = new Set<number>();
-        let bestEnemy: UnitView | null = null;
-        let bestProb = -1;
-        for (const e of enemyUnits) {
-          if (hexDistance(unit, e, view.topology) !== 1) continue;
-          const idx = hexToIndex(e, view.topology);
-          if (adjTileKeys.has(idx)) continue;
-          adjTileKeys.add(idx);
-          const tileBestDef = selectViewBestDefender(view, e, unit, enemyUnits) ?? e;
-          const p = estimateViewCombatWinProb(view, unit, tileBestDef);
-          if (p > bestProb) {
-            bestProb = p;
-            bestEnemy = tileBestDef;
-          }
-        }
-        if (bestEnemy) {
-          if (uDef.bombardRate > 0) {
-            draft.setUnitOrder({
-              unitId: unit.id,
-              action: { kind: "bombard", target: { col: bestEnemy.col, row: bestEnemy.row } },
-            });
-            ordered.add(unit.id);
-            continue;
-          }
-          if (shouldHoldForSiegeSupport(view, unit, bestEnemy, ownUnits, bombardedTiles)) {
-            draft.setUnitOrder({ unitId: unit.id, action: { kind: unit.fortified ? "skip" : "fortify" } });
-            ordered.add(unit.id);
-            continue;
-          }
-          const requiredOdds = group.state === "regrouping" ? 0.55 : ASSAULT_MIN_ATTACK_ODDS;
-          if (bestProb >= requiredOdds || bestEnemy.hp <= 4) {
-            draft.setUnitOrder({
-              unitId: unit.id,
-              action: { kind: "attack", target: { col: bestEnemy.col, row: bestEnemy.row } },
-            });
-            ordered.add(unit.id);
-            continue;
-          }
-        } else if (group.state !== "regrouping" && uDef.bombardRate === 0 && uDef.attack > 0) {
-          // 3. Same-turn Move + Attack against a reachable enemy stack/city with favorable odds
-          const maxRange = Math.min(6, uDef.moveRate * 2 + 1);
-          const candTileKeys = new Set<number>();
-          const candidates: Array<{ def: UnitView; prob: number; dist: number }> = [];
-          for (const e of enemyUnits) {
-            const d = hexDistance(unit, e, view.topology);
-            if (d < 2 || d > maxRange) continue;
-            const idx = hexToIndex(e, view.topology);
-            if (candTileKeys.has(idx)) continue;
-            candTileKeys.add(idx);
-            const tileBestDef = selectViewBestDefender(view, e, unit, enemyUnits) ?? e;
-            const p = estimateViewCombatWinProb(view, unit, tileBestDef);
-            if (p >= 0.45 || tileBestDef.hp <= 4) {
-              candidates.push({ def: tileBestDef, prob: p, dist: d });
-            }
-          }
-          candidates.sort((a, b) => b.prob - a.prob || a.dist - b.dist);
-          let struck = false;
-          for (const cand of candidates.slice(0, 3)) {
-            if (shouldHoldForSiegeSupport(view, unit, cand.def, ownUnits, bombardedTiles)) continue;
-            const approach = findMoveAndAttackApproach(view, unit, cand.def, enemyUnits, zocOpts);
-            if (approach && approach.length > 0) {
-              draft.setUnitOrder({
-                unitId: unit.id,
-                path: approach,
-                action: { kind: "attack", target: { col: cand.def.col, row: cand.def.row } },
-              });
-              ordered.add(unit.id);
-              struck = true;
-              break;
-            }
-          }
-          if (struck) continue;
-        }
-      }
-
-      // Move toward rally point, regroup city, or war objective
-      const destSlack = group.state === "forming" ? 2 : group.state === "regrouping" ? 1 : 0;
-      if (hexDistance(unit, dest, view.topology) > destSlack) {
-        const path = pathLandToward(view, unit, dest, enemyUnits, zocOpts);
-        if (path && path.length > 0) {
-          draft.setUnitOrder({ unitId: unit.id, path });
-          ordered.add(unit.id);
-          continue;
-        }
-      }
-
-      if (!unit.fortified) {
-        draft.setUnitOrder({ unitId: unit.id, action: { kind: "fortify" } });
-        ordered.add(unit.id);
-      }
-    }
-  }
-
-  private orderAirWing(
-    draft: OrderDraft,
-    view: PlayerView,
-    ownCities: readonly CityView[],
-    ownUnits: readonly UnitView[],
-    enemyUnits: readonly UnitView[],
-    enemyCities: readonly CityView[],
-    ordered: Set<number>,
-  ): void {
-    const airUnits = ownUnits.filter((u) => isAirClass(UNIT_TYPES[u.type].unitClass));
-    if (airUnits.length === 0) return;
-    const wing = this.groups.find((g) => g.kind === "air_wing") ?? null;
-    const objective = wing?.objective ?? null;
-    const memberSet = wing ? new Set(wing.memberIds) : null;
-
-    for (const unit of airUnits) {
-      if (ordered.has(unit.id) || unit.movesLeft <= 0) continue;
-      if (memberSet && !memberSet.has(unit.id)) continue;
-      const base = findAirBase(view, unit, ownCities, ownUnits, objective) ?? {
-        coord: { col: unit.col, row: unit.row },
-        cityId: null,
-        carrierId: null,
-      };
-      const mission = selectAirMission(view, unit, base, enemyUnits, enemyCities, objective);
-      if (mission.kind === "attack" || mission.kind === "bombard") {
-        draft.setUnitOrder({
-          unitId: unit.id,
-          path: mission.path,
-          action: { kind: mission.kind, target: mission.target! },
-        });
-      } else if (mission.path.length > 0) {
-        draft.setUnitOrder({ unitId: unit.id, path: mission.path });
-      } else {
-        draft.setUnitOrder({ unitId: unit.id, action: { kind: "skip" } });
-      }
-      ordered.add(unit.id);
-    }
-  }
-}
-
-export function pickDeficitMilitaryRole(deficit: MilitaryRoleDeficit, role: CityRole): UnitRole | null {
-  if (role === "naval_hub") {
-    if (deficit.transport > 0) return "transport";
-    if (deficit.naval_escort > 0) return "naval_escort";
-    if (deficit.carrier > 0) return "carrier";
-  }
-  if (deficit.defender > 0 && (role === "frontier" || role === "fringe")) return "defender";
-
-  // Proportional combined-arms selection across attacker, raider, siege, and air roles
-  const assaultCandidates: Array<{ role: UnitRole; ratio: number }> = [];
-  if (deficit.attacker > 0) {
-    assaultCandidates.push({ role: "attacker", ratio: deficit.attacker / Math.max(1, deficit.desiredAttacker ?? 3) });
-  }
-  if (deficit.raider > 0) {
-    assaultCandidates.push({
-      role: "raider",
-      ratio: (deficit.raider / Math.max(1, deficit.desiredRaider ?? 2)) * (role === "core" ? 1.05 : 1.0),
-    });
-  }
-  if (deficit.siege > 0) {
-    assaultCandidates.push({
-      role: "siege",
-      ratio: (deficit.siege / Math.max(1, deficit.desiredSiege ?? 2)) * (role === "core" ? 1.12 : 0.9),
-    });
-  }
-  if (deficit.air_bomber > 0) {
-    assaultCandidates.push({
-      role: "air_bomber",
-      ratio: deficit.air_bomber / Math.max(1, deficit.desiredAirBomber ?? 1),
-    });
-  }
-  if (deficit.air_fighter > 0) {
-    assaultCandidates.push({
-      role: "air_fighter",
-      ratio: deficit.air_fighter / Math.max(1, deficit.desiredAirFighter ?? 1),
-    });
-  }
-  if (assaultCandidates.length > 0) {
-    assaultCandidates.sort((a, b) => b.ratio - a.ratio);
-    return assaultCandidates[0]!.role;
-  }
-
-  if (deficit.defender > 0) return "defender";
-  return null;
-}
-
-/**
- * Selects a retreat/reinforcement cutoff hex at distance 1..2 from `objective`
- * for fast mobile units (`moveRate >= 2`) to project Zone of Control behind the front.
- */
-function pickFlankZocCoord(
-  view: PlayerView,
-  unit: UnitView,
-  objective: HexCoord,
-  enemyUnits: readonly UnitView[],
-  enemyCities: readonly CityView[],
-  ownUnits: readonly UnitView[],
-  claimedFlankIdx: ReadonlySet<number>,
-): HexCoord | null {
-  const topo = view.topology;
-  const enemySet = new Set(enemyUnits.map((e) => hexToIndex(e, topo)));
-  const objIdx = hexToIndex(objective, topo);
-
-  // Find nearest other enemy city to identify the enemy's retreat/reinforcement corridor
-  const rearCity = enemyCities
-    .filter((c) => hexToIndex(c, topo) !== objIdx)
-    .sort((a, b) => hexDistance(objective, a, topo) - hexDistance(objective, b, topo))[0];
-
-  const objToRear = rearCity ? hexDistance(objective, rearCity, topo) : 0;
-
-  let bestCoord: HexCoord | null = null;
-  let bestScore = -Infinity;
-
-  // Evaluate ring 1..2 around objective
-  const visited = new Set<number>([objIdx]);
-  const ring1 = hexNeighbors(objective, topo);
-  const candidates: HexCoord[] = [];
-  for (const h1 of ring1) {
-    const i1 = hexToIndex(h1, topo);
-    if (!visited.has(i1)) {
-      visited.add(i1);
-      candidates.push(h1);
-    }
-    for (const h2 of hexNeighbors(h1, topo)) {
-      const i2 = hexToIndex(h2, topo);
-      if (!visited.has(i2)) {
-        visited.add(i2);
-        candidates.push(h2);
-      }
-    }
-  }
-
-  for (const coord of candidates) {
-    const idx = hexToIndex(coord, topo);
-    if (claimedFlankIdx.has(idx) || enemySet.has(idx)) continue;
-    const t = view.tiles[idx];
-    if (!t?.terrain) continue;
-    const tDef = TERRAINS[t.terrain];
-    if (tDef.isWater || tDef.isImpassable) continue;
-
-    let score = tDef.defenseBonusPct * 0.15;
-    if (t.extras?.includes("road") || t.extras?.includes("railroad")) score += 6;
-    if (rearCity) {
-      const dRear = hexDistance(coord, rearCity, topo);
-      if (dRear < objToRear) {
-        score += 18; // Lies directly on enemy retreat/reinforcement corridor
-      }
-    }
-    // Prefer unguarded sides of objective (avoid stacking where friendly units already sit)
-    const friendlyNear = ownUnits.some(
-      (o) => o.id !== unit.id && hexDistance(o, coord, topo) <= 1 && UNIT_TYPES[o.type].attack > 0,
-    );
-    if (!friendlyNear) score += 10;
-
-    // Slight preference for closer flank hexes
-    score -= hexDistance(unit, coord, topo) * 1.8;
-
-    if (score > bestScore) {
-      bestScore = score;
-      bestCoord = coord;
-    }
-  }
-
-  return bestCoord;
-}
-
-interface OutpostCandidate {
-  readonly coord: HexCoord;
-  readonly landmass: number;
-  readonly score: number;
-}
-
-function selectKeyTerrainOutposts(
-  view: PlayerView,
-  landmasses: Int32Array,
-  ownCities: readonly CityView[],
-  cityRoles: ReadonlyMap<number, CityRole>,
-  enemyCities: readonly CityView[],
-  warPlan: WarPlan | null,
-): OutpostCandidate[] {
-  if (ownCities.length === 0) return [];
-  const topo = view.topology;
-  const ownCitySet = new Set(ownCities.map((c) => hexToIndex(c, topo)));
-  const frontierCities = ownCities.filter((c) => cityRoles.get(c.id) === "frontier");
-  const anchorCities = frontierCities.length > 0 ? frontierCities : ownCities.slice(0, 2);
-  const candidates = new Map<number, OutpostCandidate>();
-
-  for (const fc of anchorCities) {
-    const fcLm = landmasses[hexToIndex(fc, topo)] ?? 0;
-    const nearestEnemyCity = enemyCities
-      .filter((ec) => (landmasses[hexToIndex(ec, topo)] ?? 0) === fcLm)
-      .sort((a, b) => hexDistance(fc, a, topo) - hexDistance(fc, b, topo))[0];
-    const focusCoord =
-      warPlan?.fronts[0]?.rallyCoord ??
-      (nearestEnemyCity ? { col: nearestEnemyCity.col, row: nearestEnemyCity.row } : null);
-
-    // Inspect ring 2..4 around frontier cities
-    for (let idx = 0; idx < view.tiles.length; idx++) {
-      if (ownCitySet.has(idx)) continue;
-      const t = view.tiles[idx]!;
-      if (!t.terrain) continue;
-      const tDef = TERRAINS[t.terrain];
-      if (tDef.isWater || tDef.isImpassable) continue;
-      const lm = landmasses[idx] ?? 0;
-      if (fcLm > 0 && lm > 0 && lm !== fcLm) continue;
-
-      const dCity = hexDistance(fc, t, topo);
-      if (dCity < 2 || dCity > 4) continue;
-
-      // Count passable land neighbors to detect chokepoints
-      let passableNeighbors = 0;
-      for (const nb of hexNeighbors(t, topo)) {
-        const nbTile = view.tiles[hexToIndex(nb, topo)];
-        if (nbTile?.terrain && !TERRAINS[nbTile.terrain].isWater && !TERRAINS[nbTile.terrain].isImpassable) {
-          passableNeighbors++;
-        }
-      }
-
-      let score = tDef.defenseBonusPct * 0.2;
-      if (t.extras?.includes("river")) score += 8;
-      if (t.extras?.includes("fortress")) score += 22;
-      if (passableNeighbors <= 3) score += (4 - passableNeighbors) * 10; // Chokepoint bonus
-      if (focusCoord) {
-        const fcToFocus = hexDistance(fc, focusCoord, topo);
-        const tToFocus = hexDistance(t, focusCoord, topo);
-        if (tToFocus < fcToFocus) {
-          score += 12; // Lies toward enemy / war rally direction
-        }
-      }
-      if (t.ownerId === view.self.id) score += 4;
-      if (score >= 12) {
-        const prev = candidates.get(idx);
-        if (!prev || score > prev.score) {
-          candidates.set(idx, { coord: { col: t.col, row: t.row }, landmass: lm, score });
-        }
-      }
-    }
-  }
-
-  return [...candidates.values()]
-    .sort((a, b) => b.score - a.score || a.coord.col - b.coord.col || a.coord.row - b.coord.row)
-    .slice(0, 4);
 }

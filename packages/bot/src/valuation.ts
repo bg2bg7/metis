@@ -1144,14 +1144,25 @@ export function pickBestAvailableTech(
   ownCities: readonly CityView[],
   ownUnits: readonly UnitView[],
   ctx: ValuationContext,
+  precomputedDagValues?: ReadonlyMap<TechId, number>,
+  traceOut?: { id: string; label: string; score: number }[],
 ): TechId | null {
   const avail = getAvailableTechs(known);
   if (avail.length === 0) return null;
-  const cache = buildTechScoreCache(view, known, ownCities, ownUnits, ctx);
-  const dagValues = computeDagTechValues(view, known, ownCities, ownUnits, ctx, cache);
+  const dagValues =
+    precomputedDagValues ??
+    computeDagTechValues(
+      view,
+      known,
+      ownCities,
+      ownUnits,
+      ctx,
+      buildTechScoreCache(view, known, ownCities, ownUnits, ctx),
+    );
   const otherAliveCount = view.players.filter((p) => p.id !== view.self.id && p.alive && !p.isBarbarian).length;
   let best: TechId = avail[0]!;
   let bestScore = -Infinity;
+  const scored: { id: TechId; label: string; score: number }[] | null = traceOut ? [] : null;
   for (const t of avail) {
     const rawVal = dagValues.get(t) ?? 0;
     // Fog-safe known discount from embassy intel (matches engine catch-up / embassy leak ROI)
@@ -1163,9 +1174,18 @@ export function pickBestAvailableTech(
     const estLeak = Math.min(50, knownByEmbassy * 15);
     const bulbCost = Math.max(10, getTechBulbCost(t, known.size, Math.max(estCatchup, estLeak)));
     const s = rawVal / (bulbCost / 20) ** 0.25;
+    if (scored) {
+      scored.push({ id: t, label: TECHS[t].name, score: s });
+    }
     if (s > bestScore) {
       bestScore = s;
       best = t;
+    }
+  }
+  if (scored && traceOut) {
+    scored.sort((a, b) => b.score - a.score || a.id.localeCompare(b.id));
+    for (let i = 0; i < Math.min(5, scored.length); i++) {
+      traceOut.push(scored[i]!);
     }
   }
   return best;

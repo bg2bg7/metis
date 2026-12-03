@@ -141,6 +141,46 @@ export function slicePathByMoveBudget(
   return { steps, movesLeftAfter: rem };
 }
 
+export interface LandmassCache {
+  readonly knownLandCount: number;
+  readonly knownLandChecksum: number;
+  readonly tileCount: number;
+  readonly landmasses: Int32Array;
+}
+
+/**
+ * Returns cached connected known-landmass IDs when no new land tiles have been revealed since
+ * the previous turn; otherwise recomputes via `computeKnownLandmasses(view)`.
+ */
+export function getOrComputeKnownLandmasses(
+  view: PlayerView,
+  cache?: LandmassCache | null,
+): { readonly landmasses: Int32Array; readonly cache: LandmassCache } {
+  const n = view.tiles.length;
+  let knownLandCount = 0;
+  let knownLandChecksum = 0;
+  for (let i = 0; i < n; i++) {
+    const t = view.tiles[i]!;
+    if (t.terrain && !TERRAINS[t.terrain].isWater) {
+      knownLandCount++;
+      knownLandChecksum = (knownLandChecksum + (i + 1) * 2654435761) | 0;
+    }
+  }
+  if (
+    cache &&
+    cache.tileCount === n &&
+    cache.knownLandCount === knownLandCount &&
+    cache.knownLandChecksum === knownLandChecksum
+  ) {
+    return { landmasses: cache.landmasses, cache };
+  }
+  const landmasses = computeKnownLandmasses(view);
+  return {
+    landmasses,
+    cache: { knownLandCount, knownLandChecksum, tileCount: n, landmasses },
+  };
+}
+
 /**
  * Computes connected known-landmass IDs strictly from `PlayerView.tiles` (fog-safe).
  * Water or unknown tiles have landmassId = 0.
@@ -204,8 +244,26 @@ export function hasRemoteOverseasTargets(
     }
   }
 
-  // Or if we have explored oceans near our coast and want naval exploration
-  return view.turn >= 20 && ownCities.length >= 2;
+  // Naval exploration fallback ONLY if we actually have a coastal city on open ocean/deep_ocean
+  // AND there are still unexplored tiles bordering known ocean/deep_ocean.
+  if (view.turn < 20 || ownCities.length < 2) return false;
+  const hasOceanCoastalCity = ownCities.some((c) =>
+    hexNeighbors(c, view.topology).some((n) => {
+      const nt = view.tiles[hexToIndex(n, view.topology)];
+      return nt?.terrain === "ocean" || nt?.terrain === "deep_ocean";
+    }),
+  );
+  if (!hasOceanCoastalCity) return false;
+
+  for (let i = 0; i < view.tiles.length; i++) {
+    const t = view.tiles[i]!;
+    if (t.terrain !== "ocean" && t.terrain !== "deep_ocean") continue;
+    for (const nb of hexNeighbors(t, view.topology)) {
+      const nt = view.tiles[hexToIndex(nb, view.topology)];
+      if (nt?.visibility === "unknown") return true;
+    }
+  }
+  return false;
 }
 
 function isSafeSeaTileForUnit(view: PlayerView, unit: UnitView, idx: number): boolean {

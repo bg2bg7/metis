@@ -1237,7 +1237,7 @@ export class LobbyRenderer {
     sdl.drawRect(cx, cy, cardW, cardH);
 
     drawText(
-      "A R E T E",
+      "M E T I S",
       cx + 32,
       cy + 20,
       UI_THEME.titleGold[0],

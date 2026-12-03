@@ -8,6 +8,19 @@ It is not a clone of any one game. It takes Civ 2/3's rules, Civ 4's diplomacy a
 
 ---
 
+## Screenshots
+
+Real frames captured from the native SDL3 client (1600×1000) during a local game and an AI Tournament.
+
+| | |
+|---|---|
+| **Main menu**<br>![Metis main menu](docs/screenshots/main-menu.png) | **New Game setup**<br>![New Game setup](docs/screenshots/new-game-setup.png) |
+| **AI Tournament setup**<br>![AI Tournament setup](docs/screenshots/ai-tournament-setup.png) | **AI Tournament spectator**<br>![AI Tournament spectator](docs/screenshots/ai-tournament.png) |
+| **Game map and HUD**<br>![In-game map and HUD](docs/screenshots/game-map.png) | **Civilopedia**<br>![Civilopedia](docs/screenshots/civilopedia.png) |
+| **Tech tree**<br>![Tech tree](docs/screenshots/tech-tree.png) | **Multiplayer host setup**<br>![Multiplayer host setup](docs/screenshots/multiplayer-host.png) |
+
+---
+
 ## Where the design comes from
 
 | Influence | What Metis takes from it |

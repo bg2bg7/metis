@@ -1215,13 +1215,13 @@ export class ClientController {
   setResearch(techId: TechId): void {
     if (!this.canEditOrders()) return;
     this.draft.patchEmpireOrder({ research: techId });
-    this.onDraftMutated(`Planned research: ${techId}`);
+    this.onDraftMutated(`Planned research: ${TECHS[techId]?.name ?? techId}`);
   }
 
   setResearchGoal(techId: TechId | null): void {
     if (!this.canEditOrders()) return;
     this.draft.patchEmpireOrder({ researchGoal: techId });
-    this.onDraftMutated(techId ? `Planned research goal: ${techId}` : "Cleared research goal.");
+    this.onDraftMutated(techId ? `Planned research goal: ${TECHS[techId]?.name ?? techId}` : "Cleared research goal.");
   }
 
   toggleTileBorders(): void {

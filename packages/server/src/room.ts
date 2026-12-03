@@ -1210,12 +1210,21 @@ export class GameRoom {
       case "turn_started":
       case "game_over":
       case "player_eliminated":
-      case "wonder_built":
       case "spaceship_launched":
       case "spaceship_destroyed":
       case "global_warming":
       case "nuclear_winter":
         return true;
+      case "wonder_built":
+        return ev.ownerId === playerId;
+      case "wonder_destroyed": {
+        if (ev.previousOwnerId === playerId || ev.conquerorId === playerId) return true;
+        const city = this.state.cities.get(ev.cityId);
+        if (!city) return false;
+        const p = this.state.players.get(playerId);
+        const idx = city.row * this.state.topology.width + city.col;
+        return (p?.vision.levels[idx] ?? 0) === 2;
+      }
       case "tech_researched":
       case "government_changed":
       case "spaceship_part_built":
@@ -1241,7 +1250,6 @@ export class GameRoom {
       case "unit_upgraded":
       case "unit_disbanded":
       case "unit_home_changed":
-      case "wonder_race_lost":
       case "production_bought":
       case "unit_crashed_fuel":
         return ev.ownerId === playerId;

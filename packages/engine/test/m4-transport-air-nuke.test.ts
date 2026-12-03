@@ -75,9 +75,6 @@ describe("Milestone 4 Naval Transport, Air/Fuel, Paradrop & Nuclear Strike", () 
     const deepIdx = hexToIndex({ col: 8, row: 4 }, state.topology);
     const oceanIdx = hexToIndex({ col: 7, row: 4 }, state.topology);
     expect(getStepMoveCost("trireme", state.tiles[oceanIdx]!, state.tiles[deepIdx]!)).toBe(Number.POSITIVE_INFINITY);
-    expect(getStepMoveCost("trireme", state.tiles[oceanIdx]!, state.tiles[deepIdx]!, { hasLighthouse: true })).toBe(
-      SINGLE_MOVE,
-    );
 
     expect(execLoadUnit(state, 1, warriors.id, trireme.id, []).ok).toBe(true);
     expect(warriors.transportId).toBe(trireme.id);

@@ -1,4 +1,4 @@
-import type { BuildingId, TileExtraId, VictoryType } from "@metis/shared";
+import type { TileExtraId, VictoryType } from "@metis/shared";
 import type { DemographicsRow, TurnHistoryView } from "./analytics";
 import type {
   CityView,
@@ -46,8 +46,6 @@ export interface PlayerViewDelta {
   readonly cityUpserts: readonly CityView[];
   /** City IDs present in `baseTurn` that are no longer visible/existent. */
   readonly cityRemovals: readonly number[];
-  readonly builtWonders: readonly { readonly id: BuildingId; readonly ownerId: number; readonly cityId: number }[];
-  readonly manhattanProjectBuilt: boolean;
   readonly demographics: readonly DemographicsRow[];
   /** Newly appended `TurnHistoryView` records (or full list when `turnHistoryReset === true`). */
   readonly turnHistoryAppends: readonly TurnHistoryView[];
@@ -215,8 +213,6 @@ export function diffPlayerViews(prev: PlayerView, next: PlayerView): PlayerViewD
     unitRemovals,
     cityUpserts,
     cityRemovals,
-    builtWonders: next.builtWonders,
-    manhattanProjectBuilt: next.manhattanProjectBuilt,
     demographics: next.demographics,
     turnHistoryAppends,
     ...(turnHistoryReset ? { turnHistoryReset: true } : {}),
@@ -276,8 +272,6 @@ export function applyPlayerViewDelta(prev: PlayerView, delta: PlayerViewDelta): 
     tiles,
     units,
     cities,
-    builtWonders: delta.builtWonders,
-    manhattanProjectBuilt: delta.manhattanProjectBuilt,
     demographics: delta.demographics,
     turnHistory,
     ...(delta.observerTelemetry !== undefined ? { observerTelemetry: delta.observerTelemetry } : {}),

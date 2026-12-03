@@ -300,6 +300,8 @@ export interface CityState {
   claimedTileIndices?: number[];
   /** Player-selected next unowned tile within city radius to acquire on the next cultural expansion (null = auto). */
   cultureTargetTileIdx?: number | null;
+  /** Flat u16 bitmask of Small Wonders currently standing in this city (see SMALL_WONDER_BIT). */
+  smallWonderMask: number;
 }
 
 export interface FoggedTileSnapshot {
@@ -353,6 +355,8 @@ export interface PlayerState {
   sharedVisionTo: Set<number>;
   /** Spaceship assembly & flight status. */
   spaceship: SpaceshipState;
+  /** Flat u16 bitmask of Small Wonders currently owned by this player (see SMALL_WONDER_BIT). */
+  smallWonderMask: number;
   vision: PlayerVisionState;
 }
 
@@ -388,10 +392,6 @@ export interface GameState {
   readonly treaties: Map<number, TreatyProposal>;
   /** Active ongoing Gold-Per-Turn agreements. */
   readonly goldPerTurnDeals: GoldPerTurnDeal[];
-  /** Great Wonders currently standing in the world. */
-  readonly builtWonders: Map<BuildingId, { cityId: number; ownerId: number }>;
-  /** Great Wonders that were built and later destroyed (cannot be rebuilt). */
-  readonly destroyedWonders: Set<BuildingId>;
   turn: number;
   nextUnitId: number;
   nextCityId: number;
@@ -446,6 +446,8 @@ export interface UnitView {
   readonly cargoIds: readonly number[];
   /** Only populated for the viewing player's own units. */
   readonly standingOrder?: UnitStandingOrder | null;
+  /** Populated on visible enemy units when the viewer owns Intelligence Agency. */
+  readonly intelStance?: "fortified" | "moving" | "working" | "idle";
 }
 
 export interface CityEconomySummary {
@@ -522,6 +524,8 @@ export interface CityView {
   readonly size: number;
   /** Publicly visible fortification indicator when the city tile is currently visible. */
   readonly hasWalls?: boolean;
+  /** Publicly visible Citadel of Aleppo indicator when the city tile is currently visible. */
+  readonly hasCitadel?: boolean;
   /** Full internal details only included for the viewing player's own cities. */
   readonly ownDetails?: {
     readonly foodStock: number;
@@ -529,6 +533,7 @@ export interface CityView {
     readonly production: ProductionTarget;
     readonly buildQueue: readonly ProductionTarget[];
     readonly buildings: readonly BuildingId[];
+    readonly smallWonderMask: number;
     readonly workedTileIndices: readonly number[];
     readonly workableTileIndices: readonly number[];
     readonly cultureTargetTileIdx: number | null;
@@ -582,6 +587,7 @@ export interface PlayerSelfInfo extends PlayerPublicInfo {
   readonly totalBuildingUpkeep: number;
   readonly totalUnitGoldUpkeep: number;
   readonly netGoldPerTurn: number;
+  readonly smallWonderMask: number;
   readonly goldPerTurnDeals?: readonly GoldPerTurnDeal[];
 }
 
@@ -678,8 +684,6 @@ export interface PlayerView {
   readonly tiles: readonly TileView[];
   readonly units: readonly UnitView[];
   readonly cities: readonly CityView[];
-  readonly builtWonders: readonly { readonly id: BuildingId; readonly ownerId: number; readonly cityId: number }[];
-  readonly manhattanProjectBuilt: boolean;
   readonly demographics: readonly DemographicsRow[];
   readonly turnHistory: readonly TurnHistoryView[];
   /** Strictly populated ONLY by `buildObserverView()` (never by `buildPlayerView()`). */
@@ -840,11 +844,11 @@ export type GameEvent =
       readonly ownerId: number;
     }
   | {
-      readonly type: "wonder_race_lost";
+      readonly type: "wonder_destroyed";
       readonly buildingId: BuildingId;
       readonly cityId: number;
-      readonly ownerId: number;
-      readonly newProduction: ProductionTarget;
+      readonly previousOwnerId: number;
+      readonly conquerorId: number;
     }
   | { readonly type: "unit_loaded"; readonly unitId: number; readonly transportId: number; readonly ownerId?: number }
   | { readonly type: "unit_unloaded"; readonly unitId: number; readonly transportId: number; readonly to: HexCoord }
@@ -970,7 +974,7 @@ export function hashGameState(state: GameState): string {
     const sv = [...p.sharedVisionTo].sort((a, b) => a - b).join(",");
     const ss = p.spaceship;
     mix(
-      `|p:${p.id},${p.alive},${p.isBarbarian ? 1 : 0},${p.nationId ?? ""},${p.leaderId ?? ""},${p.gold},${p.culture},${p.government},${p.targetGovernment ?? ""},${p.anarchyTurnsLeft},${p.taxRate}/${p.luxuryRate}/${p.scienceRate},${p.currentResearch ?? ""},${p.researchGoal ?? ""},${p.researchBulbs},cn=${p.cityNameCounter},${techs},e=[${embs}],sv=[${sv}],ss=${ss.structurals}/${ss.propulsion}/${ss.fuel}/${ss.habitation}/${ss.lifeSupport}/${ss.solarPanel}/${ss.launched ? 1 : 0}/${ss.launchTurn ?? ""}/${ss.arrivalTurn ?? ""}`,
+      `|p:${p.id},${p.alive},${p.isBarbarian ? 1 : 0},${p.nationId ?? ""},${p.leaderId ?? ""},${p.gold},${p.culture},${p.government},${p.targetGovernment ?? ""},${p.anarchyTurnsLeft},${p.taxRate}/${p.luxuryRate}/${p.scienceRate},${p.currentResearch ?? ""},${p.researchGoal ?? ""},${p.researchBulbs},cn=${p.cityNameCounter},swm=${p.smallWonderMask},${techs},e=[${embs}],sv=[${sv}],ss=${ss.structurals}/${ss.propulsion}/${ss.fuel}/${ss.habitation}/${ss.lifeSupport}/${ss.solarPanel}/${ss.launched ? 1 : 0}/${ss.launchTurn ?? ""}/${ss.arrivalTurn ?? ""}`,
     );
   }
 
@@ -1012,13 +1016,6 @@ export function hashGameState(state: GameState): string {
     mix(`|tr:${tr.id},${tr.fromPlayerId}->${tr.toPlayerId}@${tr.createdTurn}[${cl}]`);
   }
 
-  const sortedWonders = [...state.builtWonders.entries()].sort((a, b) => compareAscii(a[0], b[0]));
-  for (const [bId, info] of sortedWonders) {
-    mix(`|w:${bId}=${info.ownerId}@${info.cityId}`);
-  }
-  const destroyedW = [...state.destroyedWonders].sort().join(",");
-  if (destroyedW) mix(`|dw:${destroyedW}`);
-
   const sortedCities = [...state.cities.values()].sort((a, b) => a.id - b.id);
   for (const c of sortedCities) {
     const bldgs = [...c.buildings].sort().join(",");
@@ -1030,7 +1027,7 @@ export function hashGameState(state: GameState): string {
     const claimed = (c.claimedTileIndices ?? []).join(",");
     const worked = c.workedTileIndices.join(",");
     mix(
-      `|c:${c.id},${c.ownerId},${c.col},${c.row},${c.size},${c.foodStock},${c.shieldStock},${c.culture},${c.celebrating ? 1 : 0},${c.inDisorder ? 1 : 0},${c.disorderTurns},${c.boughtThisTurn ? 1 : 0},${c.firstProductionTurn ? 1 : 0},${c.stealCount ?? 0},${sp},mw=${c.manualWorkers ? 1 : 0},wk=[${worked}],gf=${c.governorFocus ?? "balanced"},tr=[${routes}],cl=[${claimed}],ct=${c.cultureTargetTileIdx ?? ""},${c.production.kind}:${c.production.id},q=[${q}],${bldgs}`,
+      `|c:${c.id},${c.ownerId},${c.col},${c.row},${c.size},${c.foodStock},${c.shieldStock},${c.culture},${c.celebrating ? 1 : 0},${c.inDisorder ? 1 : 0},${c.disorderTurns},${c.boughtThisTurn ? 1 : 0},${c.firstProductionTurn ? 1 : 0},${c.stealCount ?? 0},swm=${c.smallWonderMask},${sp},mw=${c.manualWorkers ? 1 : 0},wk=[${worked}],gf=${c.governorFocus ?? "balanced"},tr=[${routes}],cl=[${claimed}],ct=${c.cultureTargetTileIdx ?? ""},${c.production.kind}:${c.production.id},q=[${q}],${bldgs}`,
     );
   }
 

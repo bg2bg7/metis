@@ -262,6 +262,7 @@ describe("v0.6-alpha Engine Diplomacy Depth & OrderDraft Redo", () => {
       production: { kind: "unit", id: "warriors" },
       buildQueue: [],
       buildings: new Set(),
+      smallWonderMask: 0,
       workedTileIndices: [],
       specialists: { entertainer: 0, taxman: 0, scientist: 0 },
       manualWorkers: false,
@@ -336,7 +337,7 @@ describe("v0.6-alpha Engine Diplomacy Depth & OrderDraft Redo", () => {
     const state = makeTwoPlayerState(107);
     const snapV5 = serializeGameState(state);
     expect(snapV5.version).toBe(SAVE_FORMAT_VERSION);
-    expect(SAVE_FORMAT_VERSION).toBe(5);
+    expect(SAVE_FORMAT_VERSION).toBe(6);
 
     // Reject legacy v3/v4 saves after v5 hex-only topology break
     expect(() => migrateSave({ ...snapV5, version: 3 })).toThrow(/Unsupported save version/);

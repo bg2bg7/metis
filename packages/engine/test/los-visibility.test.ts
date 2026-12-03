@@ -143,6 +143,7 @@ describe("Terrain Line-of-Sight (LOS) Visibility Blocking", () => {
       shieldStock: 0,
       culture: 0,
       buildings: new Set(),
+      smallWonderMask: 0,
       production: { kind: "unit", id: "warriors" },
       buildQueue: [],
       workedTileIndices: [],

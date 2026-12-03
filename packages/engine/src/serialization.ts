@@ -43,8 +43,10 @@ import {
   type UnitState,
 } from "./state";
 
-export const SAVE_FORMAT_VERSION = 5;
-export const MIN_SUPPORTED_SAVE_VERSION = 5;
+import { computeCitySmallWonderMask } from "./wonders";
+
+export const SAVE_FORMAT_VERSION = 6;
+export const MIN_SUPPORTED_SAVE_VERSION = 6;
 
 const VALID_VICTORY_TYPES = new Set<string>(["conquest", "allied", "space_race", "culture", "score"]);
 const VALID_GOVERNOR_FOCUSES = new Set<string>(CITY_GOVERNOR_FOCUSES);
@@ -86,6 +88,7 @@ export interface SerializedPlayer {
   readonly embassies: readonly number[];
   readonly sharedVisionTo: readonly number[];
   readonly spaceship: SpaceshipState;
+  readonly smallWonderMask: number;
   readonly visionLevels: readonly number[];
   readonly visionMemory: readonly [number, FoggedTileSnapshot][];
 }
@@ -102,6 +105,7 @@ export interface SerializedCity {
   readonly production: ProductionTarget;
   readonly buildQueue: readonly ProductionTarget[];
   readonly buildings: readonly BuildingId[];
+  readonly smallWonderMask: number;
   readonly workedTileIndices: readonly number[];
   readonly specialists: CitySpecialists;
   readonly manualWorkers: boolean;
@@ -148,8 +152,6 @@ export interface GameSaveSnapshot {
   readonly diplomacy: readonly [string, DiplomaticRelation][];
   readonly treaties: readonly TreatyProposal[];
   readonly goldPerTurnDeals?: readonly GoldPerTurnDeal[];
-  readonly builtWonders: readonly [BuildingId, { readonly cityId: number; readonly ownerId: number }][];
-  readonly destroyedWonders: readonly BuildingId[];
   readonly turnHistory?: readonly TurnHistoryRecord[];
 }
 
@@ -229,6 +231,7 @@ export function serializeGameState(state: GameState, savedAt = new Date().toISOS
       embassies: [...p.embassies].sort((a, b) => a - b),
       sharedVisionTo: [...p.sharedVisionTo].sort((a, b) => a - b),
       spaceship: { ...p.spaceship },
+      smallWonderMask: p.smallWonderMask,
       visionLevels: Array.from(p.vision.levels),
       visionMemory: [...p.vision.memory.entries()]
         .sort((a, b) => a[0] - b[0])
@@ -260,6 +263,7 @@ export function serializeGameState(state: GameState, savedAt = new Date().toISOS
       production: { ...c.production },
       buildQueue: c.buildQueue.map((item) => ({ ...item })),
       buildings: [...c.buildings].sort(),
+      smallWonderMask: c.smallWonderMask,
       workedTileIndices: [...c.workedTileIndices],
       specialists: { ...c.specialists },
       manualWorkers: c.manualWorkers,
@@ -301,10 +305,6 @@ export function serializeGameState(state: GameState, savedAt = new Date().toISOS
       createdTurn: t.createdTurn,
     }));
 
-  const builtWonders: [BuildingId, { cityId: number; ownerId: number }][] = [...state.builtWonders.entries()]
-    .sort((a, b) => compareAscii(a[0], b[0]))
-    .map(([id, info]) => [id, { cityId: info.cityId, ownerId: info.ownerId }]);
-
   return {
     format: "metis-save",
     version: SAVE_FORMAT_VERSION,
@@ -335,8 +335,6 @@ export function serializeGameState(state: GameState, savedAt = new Date().toISOS
     diplomacy,
     treaties,
     goldPerTurnDeals: [...state.goldPerTurnDeals].sort((a, b) => a.id - b.id).map((d) => ({ ...d })),
-    builtWonders,
-    destroyedWonders: [...state.destroyedWonders].sort(),
     turnHistory: state.turnHistory.map((h) => ({
       turn: h.turn,
       players: h.players.map((p) => ({ ...p })),
@@ -481,17 +479,6 @@ function validateSnapshotEnums(snap: GameSaveSnapshot): void {
       throw new Error(`Invalid save snapshot: unknown governorFocus "${String(c.governorFocus)}" in city ${c.id}`);
     }
   }
-
-  for (const [bId] of snap.builtWonders ?? []) {
-    if (typeof bId !== "string" || !(bId in BUILDINGS)) {
-      throw new Error(`Invalid save snapshot: unknown builtWonder "${String(bId)}"`);
-    }
-  }
-  for (const bId of snap.destroyedWonders ?? []) {
-    if (typeof bId !== "string" || !(bId in BUILDINGS)) {
-      throw new Error(`Invalid save snapshot: unknown destroyedWonder "${String(bId)}"`);
-    }
-  }
 }
 
 /**
@@ -589,6 +576,7 @@ export function deserializeGameState(raw: unknown): GameState {
       embassies: new Set<number>(p.embassies),
       sharedVisionTo: new Set<number>(p.sharedVisionTo),
       spaceship: { ...p.spaceship },
+      smallWonderMask: typeof p.smallWonderMask === "number" ? p.smallWonderMask : 0,
       vision: { levels, memory },
     });
   }
@@ -612,6 +600,8 @@ export function deserializeGameState(raw: unknown): GameState {
       production: { ...c.production },
       buildQueue: c.buildQueue.map((item: ProductionTarget) => ({ ...item })),
       buildings: new Set<BuildingId>(c.buildings),
+      smallWonderMask:
+        typeof c.smallWonderMask === "number" ? c.smallWonderMask : computeCitySmallWonderMask(c.buildings),
       workedTileIndices: [...c.workedTileIndices],
       specialists: { ...c.specialists },
       manualWorkers: c.manualWorkers,
@@ -659,11 +649,6 @@ export function deserializeGameState(raw: unknown): GameState {
     turnsLeft: d.turnsLeft,
   }));
 
-  const builtWonders = new Map<BuildingId, { cityId: number; ownerId: number }>();
-  for (const [bId, info] of snap.builtWonders ?? []) {
-    builtWonders.set(bId, { cityId: info.cityId, ownerId: info.ownerId });
-  }
-
   const rng = new SeededRng(0);
   rng.setState(snap.rngState);
 
@@ -678,8 +663,6 @@ export function deserializeGameState(raw: unknown): GameState {
     diplomacy,
     treaties,
     goldPerTurnDeals,
-    builtWonders,
-    destroyedWonders: new Set<BuildingId>(snap.destroyedWonders ?? []),
     turn: snap.turn,
     nextUnitId: snap.nextUnitId ?? 1,
     nextCityId: snap.nextCityId ?? 1,

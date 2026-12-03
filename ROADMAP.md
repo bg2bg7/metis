@@ -252,7 +252,7 @@ The binaries are **unsigned**. Windows SmartScreen shows *"Windows protected you
 
 ---
 
-## v0.9-beta — Hex-Only Worlds & Mapgen Overhaul `[IN PROGRESS — v0.9.2-beta]`
+## v0.9-beta — Hex-Only Worlds, Mapgen Overhaul & Small Wonders `[IN PROGRESS — v0.9.3-beta]`
 
 **Goal:** simplify Metis to thematic hexagonal worlds only and overhaul map generation so starts and expansion rings feel consistently playable without flooding the map with special resources.
 
@@ -267,3 +267,8 @@ The binaries are **unsigned**. Windows SmartScreen shows *"Windows protected you
   - Improved natural Ring-1 terrain variety (`hillQuantile = 0.855`, `breakLargeOpenSpaces` `maxOpen = 14`, richer downhill rivers) while restraining start-equalizer bonus-resource injection.
   - Rewrote `scoreStartLocation` with Ring-1 weighting, Despotism-aware top-4 workable tile yields, early shield guarantees, fixed Ring-1 `isCoastal` / `hasFreshWater`, Ring 4–7 expansion-room scoring, and connected tributary rivers (eliminating isolated 1-tile center rivers).
   - Added warped Voronoi ocean strait carving in `continents.ts` for reliable 2–3 continent separation on `hex_wrap`, and upgraded `bun run mapgen --audit` with city-slot packing (`d >= 4`), Ring-1 natural yields, resource-share %, and freshwater diagnostics.
+- **Part 3 — 12-Wonder Small Wonder System & AI Benchmarks (`complete — v0.9.3-beta`)**:
+  - Replaced all 30 globally exclusive Great Wonders and `ecclesiastical_palace` with a 12-Wonder per-player Small Wonder roster (`pyramids`, `colossus`, `appian_way`, `heroic_epic`, `forbidden_palace`, `copernicus`, `citadel_aleppo`, `marco_polo`, `adam_smith`, `military_academy`, `intelligence_agency`, `ironworks`) plus `palace` (54 total buildings/wonders; 269 Civilopedia lore entries), eliminating WeGo simultaneous-completion Great Wonder tie-breakers and gating Space Parts / Nuclear units directly by `space_flight` / `nuclear_fission`.
+  - Tracked Small Wonder ownership in flat `u16` `smallWonderMask` bitmasks on `PlayerState` and `CityState` (mixed into `hashGameState()`), enforced `maxPerPlayer = 1` + duplicate-queue prevention across cities, destroyed non-Palace Small Wonders on city capture/revolt/trade (emitting `wonder_destroyed` and allowing rebuild), and wired all 12 mechanical effects across city yields, growth retention, corruption/waste distance, worker road/fort speed, combat/bombardment, espionage/counter-espionage, border/fort vision, and fog-safe `intelStance`.
+  - Replaced hardcoded wonder switches in `StrategicAgent` (`valuation.ts`) with ruleset-driven Small Wonder ROI scoring and per-turn duplicate-queue prevention across cities (`strategic-agent.ts`).
+  - Bumped `METIS_VERSION` to `0.9.3-beta` and save/replay formats to **v6** (`SAVE_FORMAT_VERSION = 6`, `REPLAY_FORMAT_VERSION = 6`), regenerated demo fixtures, and verified all gates (`--benchmark --gate`: **8/8 StrategicBot wins**, **1.36** score ratio, **45.0 ms/turn**; `--benchmark-leaders --gate`: **12.6%** score spread, **54.3 ms/turn**; 6-player 180-turn headless sim: **32 Small Wonders** built organically via ROI, 0 crashes).

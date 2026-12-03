@@ -17,6 +17,7 @@ import {
 import { createMemoryTransportPair } from "@metis/protocol";
 import { GameRoom } from "@metis/server";
 import {
+  countSmallWonders,
   getTechDepth,
   LEADERS,
   type LeaderId,
@@ -386,7 +387,7 @@ export async function runLeaderBenchmark(options: {
         if (!p.leaderId || !stats.has(p.leaderId)) continue;
         const s = stats.get(p.leaderId)!;
         const cities = [...state.cities.values()].filter((c) => c.ownerId === pid);
-        const wonders = [...state.builtWonders.values()].filter((w) => w.ownerId === pid).length;
+        const wonders = countSmallWonders(p.smallWonderMask, false);
         s.games++;
         if (state.winnerId === pid) s.wins++;
         s.score += computePlayerScore(state, pid);
@@ -548,7 +549,10 @@ export function runPerformanceProfile(options: {
       totalUnits: state.units.size,
       totalLibraries,
       totalUniversities,
-      totalWonders: state.builtWonders.size,
+      totalWonders: state.playerOrder.reduce(
+        (acc, pid) => acc + countSmallWonders(state.players.get(pid)?.smallWonderMask ?? 0, false),
+        0,
+      ),
       governments: [...govs].sort(),
     });
   };

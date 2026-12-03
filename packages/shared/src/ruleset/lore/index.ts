@@ -97,14 +97,7 @@ export function listCivilopediaItems(category: CivilopediaCategory): readonly Ci
       return (Object.keys(BUILDINGS) as BuildingId[])
         .map((id) => {
           const b = BUILDINGS[id];
-          const tag =
-            b.genus === "great_wonder"
-              ? "Great Wonder"
-              : b.genus === "small_wonder"
-                ? "Small Wonder"
-                : b.isSpacePart
-                  ? "Space Part"
-                  : "Improvement";
+          const tag = b.genus === "small_wonder" ? "Small Wonder" : b.isSpacePart ? "Space Part" : "Improvement";
           return {
             category,
             id,

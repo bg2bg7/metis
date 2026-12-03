@@ -26,8 +26,6 @@ export interface PathTileInfo {
 }
 
 export interface PathOptions {
-  /** True if the moving player owns the Lighthouse (allows Triremes on deep ocean). */
-  readonly hasLighthouse?: boolean;
   /** Optional edge-transition predicate (e.g., to disallow ZoC-to-ZoC steps). */
   readonly canStep?: (fromIdx: number, toIdx: number) => boolean;
 }
@@ -45,7 +43,7 @@ export function getStepMoveCost(
   unitType: UnitTypeId,
   fromTile: PathTileInfo,
   toTile: PathTileInfo,
-  options?: PathOptions,
+  _options?: PathOptions,
 ): number {
   if (toTile.blocked) return Number.POSITIVE_INFINITY;
   if (!toTile.terrain) {
@@ -94,7 +92,7 @@ export function getStepMoveCost(
   // Sea & Trireme classes
   if (isSeaClass(uDef.unitClass)) {
     if (!tDef.isWater && !toTile.hasFriendlyCity) return Number.POSITIVE_INFINITY;
-    if (uDef.unitClass === "trireme" && tDef.isDeepWater && !options?.hasLighthouse) {
+    if (uDef.unitClass === "trireme" && tDef.isDeepWater) {
       return Number.POSITIVE_INFINITY;
     }
     return SINGLE_MOVE;

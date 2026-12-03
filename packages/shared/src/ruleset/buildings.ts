@@ -31,7 +31,6 @@ export type BuildingId =
   | "nuclear_plant"
   | "offshore_platform"
   | "palace"
-  | "ecclesiastical_palace"
   | "police_station"
   | "port_facility"
   | "power_plant"
@@ -49,39 +48,23 @@ export type BuildingId =
   | "supermarket"
   | "temple"
   | "university"
-  | "apollo_program"
-  | "asmiths_trading_co"
-  | "colossus"
-  | "copernicus_observatory"
-  | "cure_for_cancer"
-  | "darwins_voyage"
-  | "eiffel_tower"
-  | "great_library"
-  | "great_wall"
-  | "hanging_gardens"
-  | "hoover_dam"
-  | "isaac_newtons_college"
-  | "js_bachs_cathedral"
-  | "king_richards_crusade"
-  | "leonardos_workshop"
-  | "lighthouse"
-  | "magellans_expedition"
-  | "manhattan_project"
-  | "marco_polos_embassy"
-  | "michelangelos_chapel"
-  | "mausoleum_of_mausolos"
-  | "statue_of_zeus"
-  | "temple_of_artemis"
   | "pyramids"
-  | "internet"
-  | "shakespeares_theatre"
-  | "statue_of_liberty"
-  | "sun_tzus_war_academy"
-  | "united_nations"
-  | "womens_suffrage"
+  | "colossus"
+  | "appian_way"
+  | "heroic_epic"
+  | "forbidden_palace"
+  | "copernicus"
+  | "citadel_aleppo"
+  | "marco_polo"
+  | "adam_smith"
+  | "military_academy"
+  | "intelligence_agency"
+  | "ironworks"
   | "capitalization";
 
-export type BuildingGenus = "improvement" | "small_wonder" | "great_wonder" | "special" | "convert";
+export type BuildingGenus = "improvement" | "small_wonder" | "special" | "convert";
+
+export type SmallWonderScope = "city" | "empire";
 
 export interface BuildingDef {
   readonly id: BuildingId;
@@ -97,7 +80,8 @@ export interface BuildingDef {
   /** Sabotage vulnerability (0 = immune, 50 = half, 100 = normal). */
   readonly sabotage: number;
   readonly isSmallWonder: boolean;
-  readonly isGreatWonder: boolean;
+  /** Scope for Small Wonders ("city" or "empire"). */
+  readonly wonderScope?: SmallWonderScope;
   /** Placement constraints. */
   readonly requiresAdjacentOcean?: boolean;
   readonly requiresAdjacentRiver?: boolean;
@@ -106,29 +90,65 @@ export interface BuildingDef {
   readonly minCitySize?: number;
   /** Marks a building that provides civ2civ3 Growth_Food/Shrink_Food savings (Granary); see `getGranarySavingsPct`. */
   readonly growthFoodPct: number;
+  /** Additive food-retention bonus percentage on city growth (Pyramids = 25, capped at 75% total). */
+  readonly growthRetentionBonusPct?: number;
   /** civ2civ3 Output_Waste_Pct for food (Granary = 25, Courthouse = 25; base 50 always applies). */
   readonly foodWasteReductionPct: number;
   /** City size cap unlocked (8 -> 12 for Aqueducts, 12 -> unlimited for Sewer System). */
   readonly sizeCapUnlock?: 8 | 12;
-  /** Land defense bonus percentage (City Walls = 100 in civ2civ3, i.e. 2x). */
+  /** Land defense bonus percentage (City Walls = 100 for 2x, Citadel of Aleppo = 200 for 3x). */
   readonly landDefenseBonusPct: number;
+  /** Garrisoned units in this city are immune to siege bombardment. */
+  readonly bombardImmune?: boolean;
+  /** City Walls in this city cannot be sabotaged by enemy spies. */
+  readonly wallsSabotageImmune?: boolean;
   readonly seaDefenseBonusPct?: number;
   readonly airDefenseBonusPct?: number;
   readonly sdiDefensePct?: number;
   readonly shieldBonusPct?: number;
+  /** Shield bonus percentage applied when producing military units (attack > 0) in this city (Heroic Epic = 50). */
+  readonly militaryShieldBonusPct?: number;
   /** Mutually exclusive power plant tier (+25% shields with Factory). */
   readonly powerPlantTier?: "coal" | "hydro" | "nuclear" | "solar";
   readonly scienceBonusPct: number;
   readonly goldBonusPct: number;
   readonly luxuryBonusPct: number;
+  /** Empire-wide trade bonus percentage (Marco Polo's Embassy = 25). */
+  readonly empireTradeBonusPct?: number;
+  /** +1 Trade on worked tiles already producing >= 1 Trade in this city (Colossus = 1). */
+  readonly tradeTileBonus?: number;
+  /** +1 Trade on roaded worked tiles in this city (Appian Way = 1). */
+  readonly homeRoadTradeBonus?: number;
+  /** Speed multiplier for worker road/fortress tasks empire-wide (Appian Way = 2). */
+  readonly roadFortBuildSpeedMult?: number;
+  /** Acts as a second capital for distance-based corruption & waste (Forbidden Palace). */
+  readonly isSecondCapital?: boolean;
+  /** Vision bonus on border cities (Marco Polo's Embassy = 1). */
+  readonly borderCityVisionBonus?: number;
+  /** Vision bonus on garrisoned fortresses (Marco Polo's Embassy = 1). */
+  readonly garrisonFortVisionBonus?: number;
+  /** Gold/turn upkeep discount applied to every building empire-wide (Adam Smith = 1). */
+  readonly buildingUpkeepDiscount?: number;
   readonly contentCitizens: number;
   readonly warWearinessReduction?: number;
   readonly producesVeteranLand: boolean;
   readonly producesVeteranSea?: boolean;
   readonly producesVeteranAir?: boolean;
-  /** Shield waste reduction percentage (Palace = 50, Courthouse = 50). */
+  /** Additive veteran promotion level for military units trained in this city (Heroic Epic = 1). */
+  readonly militaryVeteranBonus?: number;
+  /** Additive veteran promotion level for military units trained empire-wide (Military Academy = 1). */
+  readonly empireMilitaryVeteranBonus?: number;
+  /** Percentage discount on unit upgrade gold cost empire-wide (Military Academy = 50). */
+  readonly unitUpgradeDiscountPct?: number;
+  /** Additive veteran promotion level for newly trained spies empire-wide (Intelligence Agency = 1). */
+  readonly spyVeteranBonus?: number;
+  /** Percentage counter-espionage defense bonus empire-wide (Intelligence Agency = 50). */
+  readonly counterEspionageBonusPct?: number;
+  /** Grants automatic embassies with contacted civs and exposes visible enemy unit posture (Intelligence Agency). */
+  readonly revealsEnemyIntel?: boolean;
+  /** Shield waste reduction percentage (Palace = 50, Forbidden Palace = 50, Courthouse = 50). */
   readonly wasteReductionPct: number;
-  /** Trade corruption reduction percentage (Palace = 50, Courthouse = 50). */
+  /** Trade corruption reduction percentage (Palace = 50, Forbidden Palace = 50, Courthouse = 50). */
   readonly corruptionReductionPct: number;
   /** Culture (History) accumulated per turn. */
   readonly culturePerTurn: number;
@@ -141,11 +161,11 @@ export interface BuildingDef {
   readonly isCapitalization?: boolean;
   /** Space Race part type. */
   readonly isSpacePart?: "structural" | "component" | "module";
-  /** Population pollution percentage modifier (civ2civ3: Factory/Mfg/Offshore/Highways +25, Mass Transit -50, Eiffel -25). */
+  /** Population pollution percentage modifier. */
   readonly pollutionPopPct?: number;
   /** Production pollution percentage modifier. */
   readonly pollutionProdPct?: number;
-  /** City plague resistance percentage (civ2civ3 Health_Pct: Aqueducts +30, Sewer +30, Cure for Cancer +10). */
+  /** City plague resistance percentage. */
   readonly healthPct?: number;
 }
 
@@ -156,7 +176,6 @@ function makeBuilding(
   return {
     sabotage: base.genus === "improvement" || base.genus === "special" ? 100 : 0,
     isSmallWonder: base.genus === "small_wonder",
-    isGreatWonder: base.genus === "great_wonder",
     growthFoodPct: 0,
     foodWasteReductionPct: 0,
     landDefenseBonusPct: 0,
@@ -416,23 +435,13 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
     id: "palace",
     name: "Palace",
     genus: "small_wonder",
+    wonderScope: "empire",
     techReq: "masonry",
     buildCost: 70,
     upkeep: 0,
     wasteReductionPct: 50,
     corruptionReductionPct: 50,
     culturePerTurn: 2,
-  }),
-  ecclesiastical_palace: makeBuilding({
-    id: "ecclesiastical_palace",
-    name: "Ecclesiastical Palace",
-    genus: "small_wonder",
-    techReq: "theology",
-    buildCost: 140,
-    upkeep: 0,
-    wasteReductionPct: 50,
-    corruptionReductionPct: 50,
-    culturePerTurn: 1,
   }),
   police_station: makeBuilding({
     id: "police_station",
@@ -608,305 +617,149 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
     culturePerTurn: 2,
   }),
 
-  // --- Great Wonders (30) ---
-  apollo_program: makeBuilding({
-    id: "apollo_program",
-    name: "Apollo Program",
-    genus: "great_wonder",
-    techReq: "space_flight",
-    buildCost: 600,
+  // --- Small Wonders (12 + Palace; max 1 per player, destroyed on capture) ---
+  pyramids: makeBuilding({
+    id: "pyramids",
+    name: "Pyramids",
+    genus: "small_wonder",
+    wonderScope: "empire",
+    techReq: "masonry",
+    buildCost: 140,
     upkeep: 0,
-    culturePerTurn: 6,
-  }),
-  asmiths_trading_co: makeBuilding({
-    id: "asmiths_trading_co",
-    name: "A.Smith's Trading Co.",
-    genus: "great_wonder",
-    techReq: "economics",
-    buildingReq: "stock_exchange",
-    buildCost: 400,
-    upkeep: 0,
-    culturePerTurn: 4,
+    growthRetentionBonusPct: 25,
+    culturePerTurn: 2,
   }),
   colossus: makeBuilding({
     id: "colossus",
     name: "Colossus",
-    genus: "great_wonder",
+    genus: "small_wonder",
+    wonderScope: "city",
     techReq: "bronze_working",
-    obsoleteBy: "automobile",
-    buildCost: 160,
+    buildCost: 100,
     upkeep: 0,
+    tradeTileBonus: 1,
     culturePerTurn: 2,
   }),
-  copernicus_observatory: makeBuilding({
-    id: "copernicus_observatory",
+  appian_way: makeBuilding({
+    id: "appian_way",
+    name: "Appian Way",
+    genus: "small_wonder",
+    wonderScope: "empire",
+    techReq: "the_wheel",
+    buildCost: 100,
+    upkeep: 0,
+    roadFortBuildSpeedMult: 2,
+    homeRoadTradeBonus: 1,
+    culturePerTurn: 2,
+  }),
+  heroic_epic: makeBuilding({
+    id: "heroic_epic",
+    name: "Heroic Epic",
+    genus: "small_wonder",
+    wonderScope: "city",
+    techReq: "warrior_code",
+    buildCost: 120,
+    upkeep: 0,
+    militaryShieldBonusPct: 50,
+    militaryVeteranBonus: 1,
+    culturePerTurn: 2,
+  }),
+  forbidden_palace: makeBuilding({
+    id: "forbidden_palace",
+    name: "Forbidden Palace",
+    genus: "small_wonder",
+    wonderScope: "empire",
+    techReq: "code_of_laws",
+    buildCost: 160,
+    upkeep: 0,
+    isSecondCapital: true,
+    wasteReductionPct: 50,
+    corruptionReductionPct: 50,
+    culturePerTurn: 2,
+  }),
+  copernicus: makeBuilding({
+    id: "copernicus",
     name: "Copernicus' Observatory",
-    genus: "great_wonder",
+    genus: "small_wonder",
+    wonderScope: "city",
     techReq: "astronomy",
-    obsoleteBy: "computers",
-    buildCost: 300,
+    buildCost: 160,
     upkeep: 0,
     scienceBonusPct: 100,
     culturePerTurn: 3,
   }),
-  cure_for_cancer: makeBuilding({
-    id: "cure_for_cancer",
-    name: "Cure For Cancer",
-    genus: "great_wonder",
-    techReq: "genetic_engineering",
-    buildCost: 450,
+  citadel_aleppo: makeBuilding({
+    id: "citadel_aleppo",
+    name: "Citadel of Aleppo",
+    genus: "small_wonder",
+    wonderScope: "city",
+    techReq: "construction",
+    buildCost: 140,
     upkeep: 0,
-    culturePerTurn: 6,
-    healthPct: 10,
+    landDefenseBonusPct: 200,
+    bombardImmune: true,
+    wallsSabotageImmune: true,
+    culturePerTurn: 2,
   }),
-  darwins_voyage: makeBuilding({
-    id: "darwins_voyage",
-    name: "Darwin's Voyage",
-    genus: "great_wonder",
-    techReq: "steam_engine",
-    buildCost: 300,
-    upkeep: 0,
-    culturePerTurn: 3,
-  }),
-  eiffel_tower: makeBuilding({
-    id: "eiffel_tower",
-    name: "Eiffel Tower",
-    genus: "great_wonder",
-    techReq: "railroad",
+  marco_polo: makeBuilding({
+    id: "marco_polo",
+    name: "Marco Polo's Embassy",
+    genus: "small_wonder",
+    wonderScope: "empire",
+    techReq: "trade",
     buildCost: 220,
     upkeep: 0,
-    culturePerTurn: 5,
-    pollutionPopPct: -25,
-  }),
-  great_library: makeBuilding({
-    id: "great_library",
-    name: "Great Library",
-    genus: "great_wonder",
-    techReq: "literacy",
-    buildingReq: "library",
-    buildCost: 350,
-    upkeep: 0,
-    scienceBonusPct: 50,
+    empireTradeBonusPct: 25,
+    borderCityVisionBonus: 1,
+    garrisonFortVisionBonus: 1,
     culturePerTurn: 3,
   }),
-  great_wall: makeBuilding({
-    id: "great_wall",
-    name: "Great Wall",
-    genus: "great_wonder",
-    techReq: "construction",
-    obsoleteBy: "machine_tools",
-    buildCost: 300,
+  adam_smith: makeBuilding({
+    id: "adam_smith",
+    name: "Adam Smith's Trading Co.",
+    genus: "small_wonder",
+    wonderScope: "empire",
+    techReq: "economics",
+    buildCost: 240,
     upkeep: 0,
+    buildingUpkeepDiscount: 1,
+    culturePerTurn: 4,
+  }),
+  military_academy: makeBuilding({
+    id: "military_academy",
+    name: "Military Academy",
+    genus: "small_wonder",
+    wonderScope: "empire",
+    techReq: "tactics",
+    buildCost: 220,
+    upkeep: 0,
+    empireMilitaryVeteranBonus: 1,
+    unitUpgradeDiscountPct: 50,
     culturePerTurn: 3,
   }),
-  hanging_gardens: makeBuilding({
-    id: "hanging_gardens",
-    name: "Hanging Gardens",
-    genus: "great_wonder",
-    techReq: "pottery",
-    obsoleteBy: "electricity",
-    buildCost: 160,
+  intelligence_agency: makeBuilding({
+    id: "intelligence_agency",
+    name: "Intelligence Agency",
+    genus: "small_wonder",
+    wonderScope: "empire",
+    techReq: "espionage",
+    buildCost: 180,
     upkeep: 0,
-    culturePerTurn: 2,
-  }),
-  hoover_dam: makeBuilding({
-    id: "hoover_dam",
-    name: "Hoover Dam",
-    genus: "great_wonder",
-    techReq: "electronics",
-    buildingReq: "factory",
-    requiresAdjacentRiver: true,
-    buildCost: 550,
-    upkeep: 0,
-    culturePerTurn: 6,
-  }),
-  isaac_newtons_college: makeBuilding({
-    id: "isaac_newtons_college",
-    name: "Isaac Newton's College",
-    genus: "great_wonder",
-    techReq: "theory_of_gravity",
-    buildingReq: "university",
-    buildCost: 400,
-    upkeep: 0,
-    scienceBonusPct: 100,
-    culturePerTurn: 4,
-  }),
-  js_bachs_cathedral: makeBuilding({
-    id: "js_bachs_cathedral",
-    name: "J.S. Bach's Cathedral",
-    genus: "great_wonder",
-    techReq: "theology",
-    buildCost: 400,
-    upkeep: 0,
-    culturePerTurn: 4,
-  }),
-  king_richards_crusade: makeBuilding({
-    id: "king_richards_crusade",
-    name: "King Richard's Crusade",
-    genus: "great_wonder",
-    techReq: "chivalry",
-    obsoleteBy: "communism",
-    buildCost: 300,
-    upkeep: 0,
+    spyVeteranBonus: 1,
+    counterEspionageBonusPct: 50,
+    revealsEnemyIntel: true,
     culturePerTurn: 3,
   }),
-  leonardos_workshop: makeBuilding({
-    id: "leonardos_workshop",
-    name: "Leonardo's Workshop",
-    genus: "great_wonder",
-    techReq: "invention",
-    obsoleteBy: "combustion",
-    buildCost: 500,
+  ironworks: makeBuilding({
+    id: "ironworks",
+    name: "Ironworks",
+    genus: "small_wonder",
+    wonderScope: "city",
+    techReq: "steam_engine",
+    buildCost: 240,
     upkeep: 0,
+    shieldBonusPct: 100,
     culturePerTurn: 4,
-  }),
-  lighthouse: makeBuilding({
-    id: "lighthouse",
-    name: "Lighthouse",
-    genus: "great_wonder",
-    techReq: "map_making",
-    obsoleteBy: "engineering",
-    requiresAdjacentOcean: true,
-    buildCost: 200,
-    upkeep: 0,
-    culturePerTurn: 2,
-  }),
-  magellans_expedition: makeBuilding({
-    id: "magellans_expedition",
-    name: "Magellan's Expedition",
-    genus: "great_wonder",
-    techReq: "magnetism",
-    obsoleteBy: "nuclear_power",
-    requiresAdjacentOcean: true,
-    buildCost: 400,
-    upkeep: 0,
-    culturePerTurn: 4,
-  }),
-  manhattan_project: makeBuilding({
-    id: "manhattan_project",
-    name: "Manhattan Project",
-    genus: "great_wonder",
-    techReq: "nuclear_fission",
-    buildCost: 600,
-    upkeep: 0,
-    culturePerTurn: 6,
-  }),
-  marco_polos_embassy: makeBuilding({
-    id: "marco_polos_embassy",
-    name: "Marco Polo's Embassy",
-    genus: "great_wonder",
-    techReq: "trade",
-    obsoleteBy: "democracy",
-    buildCost: 200,
-    upkeep: 0,
-    culturePerTurn: 2,
-  }),
-  michelangelos_chapel: makeBuilding({
-    id: "michelangelos_chapel",
-    name: "Michelangelo's Chapel",
-    genus: "great_wonder",
-    techReq: "monotheism",
-    buildingReq: "cathedral",
-    buildCost: 400,
-    upkeep: 0,
-    culturePerTurn: 4,
-  }),
-  mausoleum_of_mausolos: makeBuilding({
-    id: "mausoleum_of_mausolos",
-    name: "Mausoleum of Mausolos",
-    genus: "great_wonder",
-    techReq: "ceremonial_burial",
-    obsoleteBy: "sanitation",
-    buildCost: 200,
-    upkeep: 0,
-    culturePerTurn: 2,
-  }),
-  statue_of_zeus: makeBuilding({
-    id: "statue_of_zeus",
-    name: "Statue of Zeus",
-    genus: "great_wonder",
-    techReq: "polytheism",
-    obsoleteBy: "conscription",
-    buildCost: 200,
-    upkeep: 0,
-    culturePerTurn: 2,
-  }),
-  temple_of_artemis: makeBuilding({
-    id: "temple_of_artemis",
-    name: "Temple of Artemis",
-    genus: "great_wonder",
-    techReq: "mysticism",
-    buildingReq: "temple",
-    obsoleteBy: "theology",
-    buildCost: 160,
-    upkeep: 0,
-    culturePerTurn: 2,
-  }),
-  pyramids: makeBuilding({
-    id: "pyramids",
-    name: "Pyramids",
-    genus: "great_wonder",
-    techReq: "masonry",
-    obsoleteBy: "railroad",
-    buildCost: 250,
-    upkeep: 0,
-    culturePerTurn: 2,
-  }),
-  internet: makeBuilding({
-    id: "internet",
-    name: "Internet",
-    genus: "great_wonder",
-    techReq: "computers",
-    buildingReq: "research_lab",
-    buildCost: 600,
-    upkeep: 0,
-    culturePerTurn: 6,
-  }),
-  shakespeares_theatre: makeBuilding({
-    id: "shakespeares_theatre",
-    name: "Shakespeare's Theater",
-    genus: "great_wonder",
-    techReq: "sanitation",
-    buildCost: 300,
-    upkeep: 0,
-    culturePerTurn: 3,
-  }),
-  statue_of_liberty: makeBuilding({
-    id: "statue_of_liberty",
-    name: "Statue of Liberty",
-    genus: "great_wonder",
-    techReq: "democracy",
-    buildCost: 300,
-    upkeep: 0,
-    culturePerTurn: 4,
-  }),
-  sun_tzus_war_academy: makeBuilding({
-    id: "sun_tzus_war_academy",
-    name: "Sun Tzu's War Academy",
-    genus: "great_wonder",
-    techReq: "feudalism",
-    obsoleteBy: "mobile_warfare",
-    buildCost: 300,
-    upkeep: 0,
-    culturePerTurn: 3,
-  }),
-  united_nations: makeBuilding({
-    id: "united_nations",
-    name: "United Nations",
-    genus: "great_wonder",
-    techReq: "communism",
-    buildCost: 450,
-    upkeep: 0,
-    culturePerTurn: 6,
-  }),
-  womens_suffrage: makeBuilding({
-    id: "womens_suffrage",
-    name: "Women's Suffrage",
-    genus: "great_wonder",
-    techReq: "conscription",
-    buildCost: 450,
-    upkeep: 0,
-    culturePerTurn: 6,
   }),
   capitalization: makeBuilding({
     id: "capitalization",
@@ -920,6 +773,78 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
 };
 
 export const ALL_BUILDING_IDS = Object.keys(BUILDINGS) as readonly BuildingId[];
+
+/** All Small Wonders (Palace + 12 national Small Wonders), ordered by bit index 0..12. */
+export const SMALL_WONDER_IDS = [
+  "palace",
+  "pyramids",
+  "colossus",
+  "appian_way",
+  "heroic_epic",
+  "forbidden_palace",
+  "copernicus",
+  "citadel_aleppo",
+  "marco_polo",
+  "adam_smith",
+  "military_academy",
+  "intelligence_agency",
+  "ironworks",
+] as const;
+
+export type SmallWonderId = (typeof SMALL_WONDER_IDS)[number];
+
+/** The 12 non-Palace Small Wonders. */
+export const NATIONAL_WONDER_IDS = SMALL_WONDER_IDS.slice(1) as readonly Exclude<SmallWonderId, "palace">[];
+
+export const SMALL_WONDER_BIT: Readonly<Record<SmallWonderId, number>> = {
+  palace: 1 << 0,
+  pyramids: 1 << 1,
+  colossus: 1 << 2,
+  appian_way: 1 << 3,
+  heroic_epic: 1 << 4,
+  forbidden_palace: 1 << 5,
+  copernicus: 1 << 6,
+  citadel_aleppo: 1 << 7,
+  marco_polo: 1 << 8,
+  adam_smith: 1 << 9,
+  military_academy: 1 << 10,
+  intelligence_agency: 1 << 11,
+  ironworks: 1 << 12,
+};
+
+export const PALACE_WONDER_BIT = SMALL_WONDER_BIT.palace;
+
+/** Returns the u16 bit for `id`, or 0 if `id` is not a Small Wonder. */
+export function getSmallWonderBit(id: BuildingId): number {
+  return (SMALL_WONDER_BIT as Partial<Record<BuildingId, number>>)[id] ?? 0;
+}
+
+/** O(1) bitmask test for whether `mask` contains Small Wonder `id`. */
+export function hasSmallWonderBit(mask: number, id: BuildingId): boolean {
+  const bit = getSmallWonderBit(id);
+  return bit !== 0 && (mask & bit) !== 0;
+}
+
+/** Returns the count of Small Wonders set in `mask` (excluding Palace by default). */
+export function countSmallWonders(mask: number, includePalace = false): number {
+  let m = (includePalace ? mask : mask & ~PALACE_WONDER_BIT) & 0x1fff;
+  let count = 0;
+  while (m !== 0) {
+    m &= m - 1;
+    count++;
+  }
+  return count;
+}
+
+/** Lists all Small Wonder IDs set in `mask` in canonical bit order. */
+export function listSmallWondersFromMask(mask: number, includePalace = false): SmallWonderId[] {
+  const out: SmallWonderId[] = [];
+  for (const id of SMALL_WONDER_IDS) {
+    if (!includePalace && id === "palace") continue;
+    if ((mask & SMALL_WONDER_BIT[id]) !== 0) out.push(id);
+  }
+  return out;
+}
 
 /**
  * Freeciv `civ2civ3` city production rush-buy gold cost formula:

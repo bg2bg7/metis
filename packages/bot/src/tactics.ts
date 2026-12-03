@@ -22,7 +22,6 @@ import {
   TERRAINS,
   UNIT_TYPES,
 } from "@metis/shared";
-import { ownsWonder } from "./strategy";
 import type { WarPlan } from "./war-planner";
 
 /**
@@ -61,10 +60,9 @@ export function estimateViewCombatWinProb(view: PlayerView, attacker: UnitView, 
   if (dDef.isFighter && isAirClass(aDef.unitClass)) defPower *= 2.0;
 
   if (cityOnTile !== null && isLandClass(dDef.unitClass) && isLandClass(aDef.unitClass) && !aDef.igWall) {
-    const hasWalls =
-      Boolean(cityOnTile.hasWalls) ||
-      view.builtWonders.some((w) => w.id === "great_wall" && w.ownerId === cityOnTile.ownerId);
-    if (hasWalls) {
+    if (cityOnTile.hasCitadel) {
+      defPower *= 1 + BUILDINGS.citadel_aleppo.landDefenseBonusPct / 100;
+    } else if (cityOnTile.hasWalls) {
       defPower *= 1 + BUILDINGS.city_walls.landDefenseBonusPct / 100;
     }
   }
@@ -271,7 +269,7 @@ function isSafeSeaTileForUnit(view: PlayerView, unit: UnitView, idx: number): bo
   if (!t?.terrain) return false;
   if (!TERRAINS[t.terrain].isWater) return false;
   const uDef = UNIT_TYPES[unit.type];
-  if (uDef.unitClass === "trireme" && t.terrain === "deep_ocean" && !ownsWonder(view, "lighthouse")) {
+  if (uDef.unitClass === "trireme" && t.terrain === "deep_ocean") {
     return false;
   }
   return true;

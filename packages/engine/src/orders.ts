@@ -638,16 +638,11 @@ export function validateTurnOrders(view: PlayerView, orders: TurnOrders): readon
         const prevCat =
           city.ownDetails.production.kind === "unit"
             ? "unit"
-            : BUILDINGS[city.ownDetails.production.id].isGreatWonder ||
-                BUILDINGS[city.ownDetails.production.id].isSmallWonder
+            : BUILDINGS[city.ownDetails.production.id].isSmallWonder
               ? "wonder"
               : "improvement";
         const buyKind: "unit" | "improvement" | "wonder" =
-          target.kind === "unit"
-            ? "unit"
-            : BUILDINGS[target.id].isGreatWonder || BUILDINGS[target.id].isSmallWonder
-              ? "wonder"
-              : "improvement";
+          target.kind === "unit" ? "unit" : BUILDINGS[target.id].isSmallWonder ? "wonder" : "improvement";
         const changed = target.kind !== city.ownDetails.production.kind || target.id !== city.ownDetails.production.id;
         const effectiveShieldStock =
           changed && prevCat !== buyKind ? Math.floor(city.ownDetails.shieldStock / 2) : city.ownDetails.shieldStock;
@@ -758,15 +753,11 @@ export function previewTurnOrders(view: PlayerView, orders: TurnOrders): Plannin
     const prevCat =
       c.ownDetails.production.kind === "unit"
         ? "unit"
-        : BUILDINGS[c.ownDetails.production.id].isGreatWonder || BUILDINGS[c.ownDetails.production.id].isSmallWonder
+        : BUILDINGS[c.ownDetails.production.id].isSmallWonder
           ? "wonder"
           : "improvement";
     const nextCat: "unit" | "improvement" | "wonder" =
-      production.kind === "unit"
-        ? "unit"
-        : BUILDINGS[production.id].isGreatWonder || BUILDINGS[production.id].isSmallWonder
-          ? "wonder"
-          : "improvement";
+      production.kind === "unit" ? "unit" : BUILDINGS[production.id].isSmallWonder ? "wonder" : "improvement";
     const prodChanged =
       production.kind !== c.ownDetails.production.kind || production.id !== c.ownDetails.production.id;
     let shieldStock =

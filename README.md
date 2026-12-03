@@ -4,7 +4,7 @@ Metis is a playable, modernized take on **Freeciv 3.2's `civ2civ3` ruleset**, wr
 
 It is not a clone of any one game. It takes Civ 2/3's rules, Civ 4's diplomacy and leader personalities, and Civ 5's hexes and barbarian camps, and combines them with simultaneous turns (WeGo).
 
-> **Status:** active development (**v0.9.2-beta** on `main`; latest packaged release is **v0.8.0-alpha** for Linux x64 and Windows x64 — see [Installing the v0.8 alpha build](#installing-the-v08-alpha-build)). The ruleset content is complete (see the table below), and milestones **v0.2-alpha** through **v0.8-alpha** plus **v0.9-beta Parts 1–2** (hex-only worlds & mapgen overhaul) are included; see [ROADMAP.md](ROADMAP.md).
+> **Status:** active development (**v0.9.3-beta** on `main`; latest packaged release is **v0.9.3-beta** for Linux x64 and Windows x64 — see [Installing the v0.8 alpha build](#installing-the-v08-alpha-build)). The ruleset content is complete (see the table below), and milestones **v0.2-alpha** through **v0.8-alpha** plus **v0.9-beta Parts 1–3** (hex-only worlds, mapgen overhaul & 12-Wonder Small Wonder system) are included; see [ROADMAP.md](ROADMAP.md).
 
 ---
 
@@ -12,7 +12,7 @@ It is not a clone of any one game. It takes Civ 2/3's rules, Civ 4's diplomacy a
 
 | Influence | What Metis takes from it |
 |---|---|
-| **Civ 2 / Civ 3 (via Freeciv `civ2civ3`)** | The whole ruleset: 87 techs, 14 terrains, 20 resources, 9 governments, 57 `civ2civ3` units plus 4 Wild Animals (61 unit types), 73 buildings and wonders. It also takes the combat model (HP and firepower rounds, terrain, fortify and veteran multipliers), city radius, waste and corruption by distance, Zone of Control, and tile-based borders. Game rules are hardcoded in `packages/shared/src/ruleset/` rather than loaded from `.ruleset` files, and there is no modding layer. |
+| **Civ 2 / Civ 3 (via Freeciv `civ2civ3`)** | The core ruleset: 87 techs, 14 terrains, 20 resources, 9 governments, 57 `civ2civ3` units plus 4 Wild Animals (61 unit types), and 54 buildings & Small Wonders (including a curated 12-Wonder per-player Small Wonder roster plus Palace, destroyed on capture). It also takes the combat model (HP and firepower rounds, terrain, fortify and veteran multipliers), city radius, waste and corruption by distance, Zone of Control, and tile-based borders. Game rules are hardcoded in `packages/shared/src/ruleset/` rather than loaded from `.ruleset` files, and there is no modding layer. |
 | **Civ 4** | Diplomacy with visible attitude modifiers, leaders with distinct personalities, and early-game Wild Animals that harass anyone outside their borders. |
 | **Civ 5** | Flat-top hex maps and **barbarian camps** that spawn raiders until someone clears them. |
 | **Dominions** | **WeGo** turns: every player plans in secret, then everything resolves at once. |

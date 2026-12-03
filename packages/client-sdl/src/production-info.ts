@@ -26,7 +26,6 @@ export function unitClassLabel(u: UnitTypeDef): string {
 const BUILDING_GENUS_LABELS: Readonly<Record<BuildingGenus, string>> = {
   improvement: "Improvement",
   small_wonder: "Small Wonder",
-  great_wonder: "Great Wonder",
   special: "Special",
   convert: "Conversion",
 };
@@ -62,6 +61,23 @@ export function buildingEffectStrings(b: BuildingDef): string[] {
   const effects: string[] = [];
   if (b.growthFoodPct > 0)
     effects.push("Food Retention 50% (size 4), 34% (5-6), 25% (7+); cities size 1-3 keep 50% for free");
+  if (b.growthRetentionBonusPct) effects.push(`Empire Food Retention +${b.growthRetentionBonusPct}% (max 75%)`);
+  if (b.tradeTileBonus) effects.push(`+${b.tradeTileBonus} Trade on tiles with >=1 Trade`);
+  if (b.roadFortBuildSpeedMult) effects.push(`Road/Fort Build ${b.roadFortBuildSpeedMult}x Faster`);
+  if (b.homeRoadTradeBonus) effects.push(`+${b.homeRoadTradeBonus} Trade on roaded tiles here`);
+  if (b.militaryShieldBonusPct) effects.push(`Military Shields +${b.militaryShieldBonusPct}%`);
+  if (b.militaryVeteranBonus) effects.push(`+${b.militaryVeteranBonus} Military Veteran Level here`);
+  if (b.isSecondCapital) effects.push("Second Capital (distance corruption/waste)");
+  if (b.bombardImmune) effects.push("Immune to Siege Bombardment");
+  if (b.wallsSabotageImmune) effects.push("City Walls Immune to Sabotage");
+  if (b.empireTradeBonusPct) effects.push(`Empire Trade +${b.empireTradeBonusPct}%`);
+  if (b.borderCityVisionBonus) effects.push(`+${b.borderCityVisionBonus} Vision on Border Cities & Forts`);
+  if (b.buildingUpkeepDiscount) effects.push(`-${b.buildingUpkeepDiscount}g Upkeep on All Buildings`);
+  if (b.empireMilitaryVeteranBonus) effects.push(`+${b.empireMilitaryVeteranBonus} Military Veteran Empire-Wide`);
+  if (b.unitUpgradeDiscountPct) effects.push(`-${b.unitUpgradeDiscountPct}% Unit Upgrade Cost`);
+  if (b.spyVeteranBonus) effects.push(`+${b.spyVeteranBonus} Spy Veteran Level`);
+  if (b.counterEspionageBonusPct) effects.push(`+${b.counterEspionageBonusPct}% Counter-Espionage`);
+  if (b.revealsEnemyIntel) effects.push("Auto-Embassies & Enemy Unit Stances");
   if (b.foodWasteReductionPct > 0) effects.push(`Food Waste -${b.foodWasteReductionPct}%`);
   if (b.sizeCapUnlock) effects.push(`Unlocks City Size > ${b.sizeCapUnlock}`);
   if (b.landDefenseBonusPct > 0) effects.push(`Land Defense +${b.landDefenseBonusPct}%`);

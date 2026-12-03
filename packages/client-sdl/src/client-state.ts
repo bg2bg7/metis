@@ -40,6 +40,7 @@ import {
   type GovernmentId,
   getAvailableTechs,
   type HexCoord,
+  hasSmallWonderBit,
   hexDistance,
   hexNeighbors,
   hexToIndex,
@@ -1905,7 +1906,14 @@ export class ClientController {
     if (!v || !city.ownDetails) return [];
     const known = new Set<TechId>(v.self.knownTechs);
     const built = new Set<BuildingId>(city.ownDetails.buildings);
-    const builtWonders = new Set<BuildingId>(v.builtWonders.map((w) => w.id));
+    const inProgressOtherCities = new Set<BuildingId>();
+    for (const c of v.cities) {
+      if (c.ownerId === v.self.id && c.id !== city.id && c.ownDetails?.production.kind === "building") {
+        if (BUILDINGS[c.ownDetails.production.id].isSmallWonder) {
+          inProgressOtherCities.add(c.ownDetails.production.id);
+        }
+      }
+    }
     const hasWaterAdj = hexNeighbors(city, v.topology).some((n) => {
       const t = v.tiles[hexToIndex(n, v.topology)]?.terrain;
       return t === "ocean" || t === "deep_ocean" || t === "lake";
@@ -1921,7 +1929,7 @@ export class ClientController {
       if (def.unbuildable) continue;
       if (def.techReq && !known.has(def.techReq)) continue;
       if (def.govReq && v.self.government !== def.govReq) continue;
-      if (def.isNuclear && !v.manhattanProjectBuilt) continue;
+      if (def.isNuclear && !known.has("nuclear_fission")) continue;
       if (isSeaClass(def.unitClass) && !hasWaterAdj) continue;
       if (def.obsoleteBy) {
         const obs = UNIT_TYPES[def.obsoleteBy];
@@ -1934,10 +1942,13 @@ export class ClientController {
       if (!def.isCapitalization && built.has(id)) continue;
       if (def.techReq && !known.has(def.techReq)) continue;
       if (def.buildingReq && !built.has(def.buildingReq)) continue;
-      if (def.isGreatWonder && builtWonders.has(id)) continue;
+      if (def.isSmallWonder) {
+        if (id !== "palace" && hasSmallWonderBit(v.self.smallWonderMask, id)) continue;
+        if (inProgressOtherCities.has(id)) continue;
+      }
       if (def.requiresAdjacentOcean && !hasOceanAdj) continue;
       if (def.minCitySize && city.size < def.minCitySize) continue;
-      if (def.isSpacePart && !builtWonders.has("apollo_program")) continue;
+      if (def.isSpacePart && !known.has("space_flight")) continue;
       options.push({ kind: "building", id });
     }
     return options;

@@ -1,9 +1,11 @@
 import {
   BUILDINGS,
   type BuildingId,
+  countSmallWonders,
   getEffectiveBuildingBuildCost,
   getEffectiveUnitBuildCost,
   getTechBulbCost,
+  listSmallWondersFromMask,
   UNIT_TYPES,
   type UnitTypeId,
 } from "@metis/shared";
@@ -380,15 +382,14 @@ export function computeObserverTelemetry(state: GameState): ObserverTelemetry {
   }
 
   const wonderCountByPlayer = new Map<number, number>();
-  const wondersByCity = new Map<number, BuildingId[]>();
-  for (const [bId, info] of state.builtWonders.entries()) {
-    wonderCountByPlayer.set(info.ownerId, (wonderCountByPlayer.get(info.ownerId) ?? 0) + 1);
-    const list = wondersByCity.get(info.cityId);
-    if (list) list.push(bId);
-    else wondersByCity.set(info.cityId, [bId]);
+  for (const pid of state.playerOrder) {
+    const p = state.players.get(pid);
+    if (p) wonderCountByPlayer.set(pid, countSmallWonders(p.smallWonderMask, false));
   }
-  for (const list of wondersByCity.values()) {
-    list.sort(compareAscii);
+  const wondersByCity = new Map<number, BuildingId[]>();
+  for (const city of state.cities.values()) {
+    const list = listSmallWondersFromMask(city.smallWonderMask, false);
+    if (list.length > 0) wondersByCity.set(city.id, list);
   }
 
   const totalUnitsByPlayer = new Map<number, number>();

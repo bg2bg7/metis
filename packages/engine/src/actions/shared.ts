@@ -159,14 +159,6 @@ export function isAirRefuelPoint(state: GameState, unit: UnitState): boolean {
   return false;
 }
 
-export function transferCityWonders(state: GameState, cityId: number, newOwnerId: number): void {
-  for (const [bId, info] of state.builtWonders.entries()) {
-    if (info.cityId === cityId) {
-      state.builtWonders.set(bId, { cityId, ownerId: newOwnerId });
-    }
-  }
-}
-
 export function checkEliminationAndVictory(state: GameState, events: GameEvent[]): void {
   evaluateVictoryConditions(state, events);
 }

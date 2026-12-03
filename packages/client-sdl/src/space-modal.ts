@@ -133,19 +133,19 @@ export class SpaceModalRenderer {
 
     // Right column: Spaceship Assembly & Launch
     let ry = my + 62;
-    const apolloBuilt = view.builtWonders.some((w) => w.id === "apollo_program");
+    const hasSpaceFlight = view.self.knownTechs.includes("space_flight");
     const ss = view.self.spaceship;
     const launchQueued = Boolean(controller.draft.toTurnOrders().empire?.launchSpaceship);
 
     drawText("SPACESHIP ASSEMBLY", rightX, ry, 165, 205, 255);
     ry += 24;
     drawText(
-      `Apollo Program: ${apolloBuilt ? "Built (Space Race Active)" : "Not Built Yet"}`,
+      `Space Flight: ${hasSpaceFlight ? "Discovered (Space Race Active)" : "Required to build parts"}`,
       rightX,
       ry,
-      apolloBuilt ? 140 : 185,
-      apolloBuilt ? 235 : 185,
-      apolloBuilt ? 160 : 195,
+      hasSpaceFlight ? 140 : 185,
+      hasSpaceFlight ? 235 : 185,
+      hasSpaceFlight ? 160 : 195,
     );
     ry += 24;
 

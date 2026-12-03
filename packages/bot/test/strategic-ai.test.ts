@@ -92,7 +92,6 @@ describe("Milestone 10 — Competent Ruleset-Driven StrategicAgent", () => {
       hasRemoteOverseasTargets: false,
       expansionNeeded: true,
       knownTechs: known,
-      builtWondersGlobal: new Set(),
       ownWonders: new Set(),
     };
     const techPick = pickBestAvailableTech(view, known, ownCities, ownUnits, ctx);
@@ -239,7 +238,6 @@ describe("Milestone 10 — Competent Ruleset-Driven StrategicAgent", () => {
       hasRemoteOverseasTargets: false,
       expansionNeeded: false,
       knownTechs: new Set(view.self.knownTechs),
-      builtWondersGlobal: new Set(),
       ownWonders: new Set(),
       victoryGoal: "space_race",
     };
@@ -304,7 +302,6 @@ describe("Milestone 10 — Competent Ruleset-Driven StrategicAgent", () => {
       hasRemoteOverseasTargets: false,
       expansionNeeded: false,
       knownTechs: known,
-      builtWondersGlobal: new Set(),
       ownWonders: new Set(),
       victoryGoal: "space_race",
     };

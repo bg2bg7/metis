@@ -63,6 +63,7 @@ function addCity(
     production: { kind: "unit", id: "warriors" },
     buildQueue: [],
     buildings: new Set(isCapital ? (["palace"] as const) : []),
+    smallWonderMask: isCapital ? 1 : 0,
     workedTileIndices: [],
     specialists: { entertainer: 0, taxman: 0, scientist: 0 },
     manualWorkers: false,

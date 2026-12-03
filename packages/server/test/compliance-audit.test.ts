@@ -196,10 +196,7 @@ describe("Pre-1.0 Codebase Compliance & Performance Guardrails", () => {
       s.nuclearWinterEvents += 1;
     });
     assertMutationChangesHash((s) => {
-      s.builtWonders.set("pyramids", { cityId: 1, ownerId: 1 });
-    });
-    assertMutationChangesHash((s) => {
-      s.destroyedWonders.add("pyramids");
+      s.players.get(1)!.smallWonderMask |= 2;
     });
     assertMutationChangesHash((s) => {
       s.diplomacy.set("1:2", { state: "war", turnsLeft: 0 });
@@ -677,12 +674,12 @@ describe("Pre-1.0 Codebase Compliance & Performance Guardrails", () => {
         costGold: 60,
       },
       wonder_built: { type: "wonder_built", buildingId: "pyramids", cityId: p1City.id, ownerId: 1 },
-      wonder_race_lost: {
-        type: "wonder_race_lost",
+      wonder_destroyed: {
+        type: "wonder_destroyed",
         buildingId: "pyramids",
         cityId: p1City.id,
-        ownerId: 1,
-        newProduction: { kind: "building", id: "granary" },
+        previousOwnerId: 1,
+        conquerorId: 3,
       },
       unit_loaded: { type: "unit_loaded", unitId: p1Unit.id, transportId: 99 },
       unit_unloaded: { type: "unit_unloaded", unitId: p1Unit.id, transportId: 99, to: unseen },
@@ -771,7 +768,6 @@ describe("Pre-1.0 Codebase Compliance & Performance Guardrails", () => {
       "turn_started",
       "game_over",
       "player_eliminated",
-      "wonder_built",
       "spaceship_launched",
       "spaceship_destroyed",
       "global_warming",

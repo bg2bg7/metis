@@ -360,6 +360,7 @@ describe("Milestone 10 — Shared Engine Automation", () => {
         production: { kind: "unit", id: "warriors" },
         buildQueue: [],
         buildings: new Set(),
+        smallWonderMask: 0,
         workedTileIndices: [hexToIndex(coord, state.topology)],
         manualWorkers: false,
         governorFocus: "balanced",

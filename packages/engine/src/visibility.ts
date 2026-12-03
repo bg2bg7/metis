@@ -25,21 +25,20 @@ import {
   hasOpenBorders,
   hasSharedVision,
 } from "./diplomacy";
-import {
-  type CityView,
-  compareAscii,
-  type DiplomaticPlayerView,
-  type GameState,
-  type PlayerPublicInfo,
-  type PlayerView,
-  type PlayerVisionState,
-  type TileState,
-  type TileView,
-  type TradeRouteView,
-  type UnitView,
-  type VisibilityLevel,
+import type {
+  CityView,
+  DiplomaticPlayerView,
+  GameState,
+  PlayerPublicInfo,
+  PlayerView,
+  PlayerVisionState,
+  TileState,
+  TileView,
+  TradeRouteView,
+  UnitView,
+  VisibilityLevel,
 } from "./state";
-import { isManhattanProjectBuilt } from "./wonders";
+import { cityHasSmallWonder, hasSmallWonder } from "./wonders";
 import { buildSpaceshipView, computePlayerScore, getClimateThreshold } from "./world-systems";
 
 export const VIS_UNKNOWN = 0;
@@ -203,14 +202,32 @@ export function recomputePlayerVision(state: GameState, playerId: number): void 
       const originTile = state.tiles[hexToIndex(unit, state.topology)];
       const ignoreBlocking =
         isAirClass(def.unitClass) || (originTile !== undefined && ELEVATED_VISION_TERRAINS.has(originTile.terrain));
-      reveal(unit.col, unit.row, def.visionRadius, ignoreBlocking);
+      let radius = def.visionRadius;
+      // Marco Polo's Embassy: +1 vision range on garrisoned Forts (min radius 2)
+      const uOwner = state.players.get(unit.ownerId);
+      if (uOwner && hasSmallWonder(uOwner, "marco_polo") && originTile?.extras.has("fortress")) {
+        radius = Math.max(2, radius + 1);
+      }
+      reveal(unit.col, unit.row, radius, ignoreBlocking);
     }
   }
 
   for (const city of state.cities.values()) {
     if (visionProviders.has(city.ownerId)) {
-      // City sees its full 2-ring city radius (19 hexes)
-      reveal(city.col, city.row, 2, true);
+      // City sees its full 2-ring city radius (19 hexes); Marco Polo's Embassy grants +1 vision on border cities
+      // (any owned city with an unowned or foreign tile within 3 hexes).
+      let cityRadius = 2;
+      const cOwner = state.players.get(city.ownerId);
+      if (cOwner && hasSmallWonder(cOwner, "marco_polo")) {
+        for (const c of hexSpiral(city, 3, state.topology)) {
+          const t = state.tiles[hexToIndex(c, state.topology)];
+          if (t && t.ownerId !== city.ownerId) {
+            cityRadius = 3;
+            break;
+          }
+        }
+      }
+      reveal(city.col, city.row, cityRadius, true);
     }
   }
 
@@ -328,6 +345,7 @@ export function buildPlayerView(state: GameState, playerId: number): PlayerView 
       row: city.row,
       size: city.size,
       hasWalls: city.buildings.has("city_walls"),
+      hasCitadel: cityHasSmallWonder(city, "citadel_aleppo"),
       ownDetails: isOwn
         ? {
             foodStock: city.foodStock,
@@ -335,6 +353,7 @@ export function buildPlayerView(state: GameState, playerId: number): PlayerView 
             production: city.production,
             buildQueue: [...city.buildQueue],
             buildings: [...city.buildings],
+            smallWonderMask: city.smallWonderMask,
             workedTileIndices: [...city.workedTileIndices],
             workableTileIndices: getWorkableTileIndices(state, city, cityCtx),
             cultureTargetTileIdx: city.cultureTargetTileIdx ?? null,
@@ -397,6 +416,17 @@ export function buildPlayerView(state: GameState, playerId: number): PlayerView 
         if (!detected) continue;
       }
     }
+    const hasIntelAgency = hasSmallWonder(player, "intelligence_agency");
+    const intelStance: UnitView["intelStance"] =
+      unit.ownerId !== playerId && hasIntelAgency
+        ? unit.fortified
+          ? "fortified"
+          : unit.workerTask
+            ? "working"
+            : unit.standingOrder
+              ? "moving"
+              : "idle"
+        : undefined;
     units.push({
       id: unit.id,
       type: unit.type,
@@ -414,6 +444,7 @@ export function buildPlayerView(state: GameState, playerId: number): PlayerView 
       transportId: unit.ownerId === playerId ? (unit.transportId ?? null) : null,
       cargoIds: unit.ownerId === playerId ? [...(unit.cargoIds ?? [])] : [],
       standingOrder: unit.ownerId === playerId ? (unit.standingOrder ?? null) : null,
+      ...(intelStance !== undefined ? { intelStance } : {}),
     });
   }
 
@@ -544,6 +575,7 @@ export function buildPlayerView(state: GameState, playerId: number): PlayerView 
       totalBuildingUpkeep,
       totalUnitGoldUpkeep,
       netGoldPerTurn,
+      smallWonderMask: player.smallWonderMask,
       goldPerTurnDeals: state.goldPerTurnDeals
         .filter((d) => d.fromPlayerId === playerId || d.toPlayerId === playerId)
         .map((d) => ({ ...d })),
@@ -554,10 +586,6 @@ export function buildPlayerView(state: GameState, playerId: number): PlayerView 
     tiles,
     units,
     cities,
-    builtWonders: [...state.builtWonders.entries()]
-      .sort((a, b) => compareAscii(a[0], b[0]))
-      .map(([id, info]) => ({ id, ownerId: info.ownerId, cityId: info.cityId })),
-    manhattanProjectBuilt: isManhattanProjectBuilt(state),
     demographics: computeDemographics(state, playerId),
     turnHistory: projectTurnHistoryForPlayer(state, playerId, false),
   };
@@ -651,6 +679,8 @@ export function buildObserverView(state: GameState, focusPlayerId?: number, comb
       col: city.col,
       row: city.row,
       size: city.size,
+      hasWalls: city.buildings.has("city_walls"),
+      hasCitadel: cityHasSmallWonder(city, "citadel_aleppo"),
       ownDetails:
         city.ownerId === focusId
           ? {
@@ -659,6 +689,7 @@ export function buildObserverView(state: GameState, focusPlayerId?: number, comb
               production: city.production,
               buildQueue: [...city.buildQueue],
               buildings: [...city.buildings],
+              smallWonderMask: city.smallWonderMask,
               workedTileIndices: [...city.workedTileIndices],
               workableTileIndices: getWorkableTileIndices(state, city, obsCityCtx),
               cultureTargetTileIdx: city.cultureTargetTileIdx ?? null,

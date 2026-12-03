@@ -260,7 +260,7 @@ describe("v0.4-alpha — Engine Performance, Fairness, Migrations & Replays", ()
 
     const rawLog = stringifyReplayLog(recorder.toReplayLog());
     const parsedLog = parseReplayLog(rawLog);
-    expect(parsedLog.version).toBe(5);
+    expect(parsedLog.version).toBe(6);
     expect(parsedLog.rulesetHash).toBe(RULESET_HASH);
     expect(parsedLog.initialSnapshot).toBeDefined();
 

@@ -1673,18 +1673,24 @@ export class SpectatorInspectorRenderer {
     }
     sdl.clearClipRect();
 
-    // Great Wonders strip at bottom
+    // Small Wonders strip at bottom
     const wy = y + tableH + 8;
     sdl.setDrawColor(16, 22, 34, 255);
     sdl.fillRect(x, wy, w, wondersStripH);
     sdl.setDrawColor(UI_THEME.borderGold[0], UI_THEME.borderGold[1], UI_THEME.borderGold[2], 180);
     sdl.drawRect(x, wy, w, wondersStripH);
-    drawText(`GREAT WONDERS (${view.builtWonders.length})`, x + 10, wy + 6, 250, 226, 135, "small");
+    const builtList: Array<{ id: keyof typeof BUILDINGS; ownerId: number }> = [];
+    for (const c of cities) {
+      for (const wId of c.wonders) {
+        builtList.push({ id: wId, ownerId: c.ownerId });
+      }
+    }
+    drawText(`SMALL WONDERS (${builtList.length})`, x + 10, wy + 6, 250, 226, 135, "small");
 
-    if (view.builtWonders.length === 0) {
-      drawText("No Great Wonders have been constructed yet.", x + 10, wy + 30, 148, 166, 192, "small");
+    if (builtList.length === 0) {
+      drawText("No Small Wonders have been constructed yet.", x + 10, wy + 30, 148, 166, 192, "small");
     } else {
-      const summary = view.builtWonders
+      const summary = builtList
         .map((bw) => `${BUILDINGS[bw.id].name} (${shortCivName(view, bw.ownerId)})`)
         .join("   ·   ");
       drawText(summary, x + 10, wy + 30, 225, 234, 248, "small", {

@@ -13,6 +13,7 @@ import {
   isLandClass,
   isSeaClass,
   NATIONS,
+  PALACE_WONDER_BIT,
   SINGLE_MOVE,
   TECHS,
   TERRAIN_TRANSFORMS,
@@ -41,7 +42,7 @@ import {
 import { executeDiplomatAction } from "../espionage";
 import { getStepMoveCost } from "../pathfinding";
 import type { DiplomatActionKind, GameEvent, GameState, WorkerTaskKind } from "../state";
-import { hasActiveWonder } from "../wonders";
+import { destroyCitySmallWondersOnCapture, hasSmallWonder } from "../wonders";
 import { destroyPlayerSpaceship, ensureCityCenterInfra, resolveBarbarianCampCapture } from "../world-systems";
 import {
   type ActionExecResult,
@@ -54,7 +55,6 @@ import {
   isMoveBlockedByZoc,
   removeUnitAndCargo,
   syncTransportCargo,
-  transferCityWonders,
 } from "./shared";
 
 export function execMoveUnit(
@@ -95,12 +95,11 @@ export function execMoveUnit(
   const cityAtDest = findCityAt(state, to);
   const hasFriendlyCity =
     cityAtDest !== null && (cityAtDest.ownerId === playerId || areAllied(state, playerId, cityAtDest.ownerId));
-  const cost = getStepMoveCost(
-    unit.type,
-    fromTile,
-    { terrain: toTile.terrain, extras: toTile.extras, hasFriendlyCity },
-    { hasLighthouse: hasActiveWonder(state, playerId, "lighthouse") },
-  );
+  const cost = getStepMoveCost(unit.type, fromTile, {
+    terrain: toTile.terrain,
+    extras: toTile.extras,
+    hasFriendlyCity,
+  });
   if (!Number.isFinite(cost)) {
     return { ok: false, reason: `Terrain ${toTile.terrain} is impassable for ${unit.type}` };
   }
@@ -122,10 +121,9 @@ export function execMoveUnit(
       foreignCity.manualWorkers = false;
       foreignCity.disorderTurns = 0;
       if (hadPalace) {
-        foreignCity.buildings.delete("palace");
         destroyPlayerSpaceship(state, oldOwnerId, "capital_lost", events);
       }
-      transferCityWonders(state, foreignCity.id, playerId);
+      destroyCitySmallWondersOnCapture(state, foreignCity, oldOwnerId, playerId, events);
       pruneInvalidTradeRoutesForCity(state, foreignCity, events);
       assignCityWorkers(state, foreignCity);
       recomputeBorders(state);
@@ -254,10 +252,9 @@ export function execAttackUnit(
           enemyCity.manualWorkers = false;
           enemyCity.disorderTurns = 0;
           if (hadPalace) {
-            enemyCity.buildings.delete("palace");
             destroyPlayerSpaceship(state, oldOwnerId, "capital_lost", events);
           }
-          transferCityWonders(state, enemyCity.id, playerId);
+          destroyCitySmallWondersOnCapture(state, enemyCity, oldOwnerId, playerId, events);
           pruneInvalidTradeRoutesForCity(state, enemyCity, events);
           assignCityWorkers(state, enemyCity);
           recomputeBorders(state);
@@ -364,6 +361,7 @@ export function execFoundCity(
     production: { kind: "unit" as const, id: "warriors" as const },
     buildQueue: [],
     buildings: new Set(isFirstCity ? (["palace"] as const) : []),
+    smallWonderMask: isFirstCity ? PALACE_WONDER_BIT : 0,
     workedTileIndices: [],
     specialists: { entertainer: 0, taxman: 0, scientist: 0 },
     manualWorkers: false,
@@ -373,6 +371,9 @@ export function execFoundCity(
     disorderTurns: 0,
     tradeRoutes: [],
   };
+  if (isFirstCity) {
+    player.smallWonderMask |= PALACE_WONDER_BIT;
+  }
   state.cities.set(city.id, city);
   state.units.delete(unit.id);
   ensureCityCenterInfra(state);
@@ -479,7 +480,11 @@ export function execWorkTile(
   }
 
   const speed = uDef.workSpeedMultiplier ?? 1;
-  const adjustedTurns = Math.max(1, Math.ceil(turns / speed));
+  let adjustedTurns = Math.max(1, Math.ceil(turns / speed));
+  // Appian Way: workers build roads and forts 2x faster (-50% turns, min 1)
+  if ((task === "road" || task === "fortress") && hasSmallWonder(player, "appian_way")) {
+    adjustedTurns = Math.max(1, Math.floor(adjustedTurns / 2));
+  }
   // Sync with any co-located friendly worker already performing the same task
   let syncedTurns = adjustedTurns;
   for (const other of state.units.values()) {
@@ -510,10 +515,7 @@ export function execDisbandUnit(
   const unitType = unit.type;
   const city = findCityAt(state, unit);
   if (city && city.ownerId === playerId) {
-    const isWonder =
-      city.production.kind === "building" &&
-      (BUILDINGS[city.production.id].genus === "great_wonder" ||
-        BUILDINGS[city.production.id].genus === "small_wonder");
+    const isWonder = city.production.kind === "building" && BUILDINGS[city.production.id].isSmallWonder;
     if (!isWonder) {
       const refund = Math.floor(UNIT_TYPES[unitType].buildCost / 4);
       city.shieldStock += refund;
@@ -698,7 +700,10 @@ export function execUpgradeUnit(
   }
   const target = getUpgradeTarget(unit.type, player.knownTechs);
   if (!target) return { ok: false, reason: `No available upgrade for ${UNIT_TYPES[unit.type].name}` };
-  const cost = getUnitUpgradeCost(unit.type, target, player.knownTechs.has("invention"));
+  let cost = getUnitUpgradeCost(unit.type, target, player.knownTechs.has("invention"));
+  if (hasSmallWonder(player, "military_academy")) {
+    cost = Math.floor(cost / 2);
+  }
   if (player.gold < cost) return { ok: false, reason: `Insufficient gold to upgrade (need ${cost}g)` };
 
   const oldType = unit.type;

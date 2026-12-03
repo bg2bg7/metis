@@ -82,7 +82,7 @@ metis/
     │       ├── difficulty.ts       # AI Difficulty Tiers (Chieftain, Prince, Monarch, Emperor) & bot scaling presets
     │       ├── city-growth.ts      # Foodbox thresholds, Granary carry-over & waste tables
     │       ├── world-rules.ts      # Space Race, Culture/Victory, Pollution & Barbarian constants
-    │       ├── lore/               # Structured historical/flavor lore for all 288 ruleset entities & Civilopedia search
+    │       ├── lore/               # Structured historical/flavor lore for all 269 ruleset entities & Civilopedia search
     │       └── index.ts            # Re-exports, getTechUnlocks() & deterministic RULESET_HASH fingerprint
     ├── engine/src/
     │   ├── index.ts                # Package re-export of all engine modules
@@ -91,7 +91,7 @@ metis/
     │   ├── analytics.ts            # Deterministic per-turn telemetry snapshots, ruleset militaryPower & fog-safe Demographics/Graphs
     │   ├── borders.ts              # Culture borders, tile claiming, expansion thresholds & cached border-contact matrix
     │   ├── diplomacy.ts            # Treaties, Embassies, Trade Routes, proposal expiry, memory decay, GPT, Open Borders & city trading
-    │   ├── wonders.ts              # Great Wonder helpers (ownership, active-wonder checks, Manhattan Project)
+    │   ├── wonders.ts              # 12-Wonder Small Wonder helpers (u16 smallWonderMask bitmasks, capture destruction, tech-direct Space/Nuclear gates)
     │   ├── espionage.ts            # Diplomat/Spy actions & investigated-city reports
     │   ├── mapgen.ts               # createGameState() entrypoint delegating to 4-stage mapgen pipeline
     │   ├── mapgen/
@@ -111,8 +111,8 @@ metis/
     │   ├── automation.ts           # Deterministic fog-safe coordinated Auto-Explore & ruleset-driven Auto-Worker planners
     │   ├── world-systems.ts        # Space Race, All 5 Victory Modes, Pollution/Climate, Wild Animals & Barbarian Camps
     │   ├── resolution.ts           # Deterministic 7-phase WeGo resolveTurn() (per-phase helpers, Phase 1/2/7 shuffle, Phase 6b Barbarians)
-    │   ├── serialization.ts        # Versioned v5 .metis-save.json serialization, hex-topology, RULESET_HASH & enum checks
-    │   └── replay.ts               # Versioned v5 .metis-replay.json ReplayRecorder (Turn-1 & snapshot-anchored), verifyReplayLog() & bounded-LRU ReplaySession
+    │   ├── serialization.ts        # Versioned v6 .metis-save.json serialization, hex-topology, smallWonderMask, RULESET_HASH & enum checks
+    │   └── replay.ts               # Versioned v6 .metis-replay.json ReplayRecorder (Turn-1 & snapshot-anchored), verifyReplayLog() & bounded-LRU ReplaySession
     ├── protocol/src/
     │   ├── index.ts                # Package re-export of messages, transport & agent
     │   ├── messages.ts             # PROTOCOL_VERSION (v3), waiting-room/reconnect/timer/delta/spectator messages, submit_orders & strict parsers
@@ -240,7 +240,7 @@ metis/
 - `@metis/engine` uses a Dominions-style **WeGo** turn model (`turnMode: "wego"`) as its sole turn system:
   - **Frozen Planning Phase**: `GameState` never mutates during planning. Human clients, AI bots, and external scripts all receive the same fog-filtered `PlayerView` and construct serializable `TurnOrders` (via `OrderDraft` or raw JSON), freely undoing, revising, or resetting their turn before committing (`submit_orders { seq, turn, orders, ready }`).
   - **Zero Mid-Turn Information Leakage**: No action reveals fog of war or enemy positions until between-turn resolution; local UI previews use `previewTurnOrders(view, orders)` strictly on `PlayerView`.
-  - **7-Phase Deterministic Resolution (`resolveTurn`)**: Once all alive players commit, the server resolves turns in order: (1) Diplomacy & Empire/City Admin → (2) Rush-Buy & Unit Upgrades → (3) Embarkation (`load`) → (4) Interleaved step-by-step Movement & Combat with seeded `state.rng` shuffle per step and persistent multi-turn `standingOrder` paths → (5) Tactical/Special Actions → (6) City Founding, Worker Tasks & Fortify → (7) City Growth, fair simultaneous Great Wonder tie-breaking, Upkeep, Research, Healing, Borders, Vision, and `turn += 1`.
+  - **7-Phase Deterministic Resolution (`resolveTurn`)**: Once all alive players commit, the server resolves turns in order: (1) Diplomacy & Empire/City Admin → (2) Rush-Buy & Unit Upgrades → (3) Embarkation (`load`) → (4) Interleaved step-by-step Movement & Combat with seeded `state.rng` shuffle per step and persistent multi-turn `standingOrder` paths → (5) Tactical/Special Actions → (6) City Founding, Worker Tasks & Fortify → (7) City Growth, per-player Small Wonder completion, Upkeep, Research, Healing, Borders, Vision, and `turn += 1`.
   - **Uniform Human/AI/Script Parity**: `GameRoom` has zero `isBot` branching in turn flow; bots and external scripts plug in via `PlayerAgent` + `AgentClient` over `ClientTransport`.
 
 ### 3.7 Nation Production Traits & Two-Bot AI Architecture

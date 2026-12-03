@@ -89,12 +89,10 @@ export function scoreCitySiteDynamic(
   const knowsSeafaring = known.has("seafaring");
   const knowsMiniaturization = known.has("miniaturization");
   const knowsAuto = known.has("automobile");
-  const hasPyramids = view.builtWonders.some((w) => w.id === "pyramids" && w.ownerId === view.self.id);
 
-  const rawOpts: TileYieldOptions = { hasRailroad: knowsRailroad, hasPyramids };
+  const rawOpts: TileYieldOptions = { hasRailroad: knowsRailroad };
   const projOpts: TileYieldOptions = {
     hasRailroad: knowsRailroad,
-    hasPyramids,
     hasHarbor: hasOcean && knowsSeafaring,
     hasOffshorePlatform: hasOcean && knowsMiniaturization,
     hasSupermarket: knowsRefrig,

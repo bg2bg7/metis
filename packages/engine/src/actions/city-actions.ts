@@ -8,7 +8,7 @@ import type { ActionExecResult } from "./shared";
 export function getProductionCategory(target: ProductionTarget): "unit" | "improvement" | "wonder" {
   if (target.kind === "unit") return "unit";
   const bDef = BUILDINGS[target.id];
-  return bDef.isGreatWonder || bDef.isSmallWonder ? "wonder" : "improvement";
+  return bDef.isSmallWonder ? "wonder" : "improvement";
 }
 
 export function execBuyProduction(

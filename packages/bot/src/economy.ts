@@ -295,23 +295,23 @@ export function planEconomySpending(
     if (prod.kind !== "building") continue;
     const def = BUILDINGS[prod.id];
     if (def.isCapitalization) continue;
-    const isWonder = def.isGreatWonder || def.isSmallWonder;
+    const isWonder = def.isSmallWonder;
 
     const effCost = getEffectiveBuildingBuildCost(prod.id, view.self.nationId);
     const rem = Math.max(0, effCost - city.ownDetails.shieldStock);
     if (rem <= 0) continue;
 
-    const isRushWonder = Boolean(def.isGreatWonder) && prod.id !== "apollo_program";
-    if (isWonder && prod.id !== "apollo_program") {
+    const isRushWonder = isWonder && prod.id !== "palace";
+    if (isWonder) {
       if (!isRushWonder) continue;
       if (rem > city.ownDetails.summary.shieldSurplus * 2 || city.ownDetails.shieldStock < Math.floor(effCost * 0.5)) {
         continue;
       }
     }
 
-    const isSpaceOrApollo = Boolean(def.isSpacePart) || prod.id === "apollo_program";
+    const isSpacePart = Boolean(def.isSpacePart);
     const isHighLeverage =
-      isSpaceOrApollo ||
+      isSpacePart ||
       Boolean(def.sizeCapUnlock) ||
       def.scienceBonusPct > 0 ||
       def.goldBonusPct > 0 ||
@@ -319,18 +319,16 @@ export function planEconomySpending(
       (def.shieldBonusPct ?? 0) > 0 ||
       (def.contentCitizens > 0 &&
         (city.ownDetails.summary.unhappyCitizens > 0 || city.ownDetails.specialists.entertainer > 0));
-    const minFrac = isSpaceOrApollo ? 0.1 : isHighLeverage ? 0.15 : 0.35;
+    const minFrac = isSpacePart ? 0.1 : isHighLeverage ? 0.15 : 0.35;
     if (city.ownDetails.shieldStock < Math.floor(effCost * minFrac)) continue;
 
     const cost = getRushBuyCost(rem, city.ownDetails.shieldStock, isWonder ? "wonder" : "improvement", false);
     if (cost <= 0) continue;
 
     const turnsSaved = rem / Math.max(1, city.ownDetails.summary.shieldSurplus);
-    const isTopPriority = isSpaceOrApollo || isRushWonder;
+    const isTopPriority = isSpacePart || isRushWonder;
     const priority =
-      (prod.id === "apollo_program" ? 500 : isRushWonder ? 600 : isHighLeverage ? 120 : 40) +
-      turnsSaved * 4 -
-      cost * 0.05;
+      (isSpacePart ? 500 : isRushWonder ? 420 : isHighLeverage ? 120 : 40) + turnsSaved * 4 - cost * 0.05;
     buildingCandidates.push({ city, cost, priority, isTopPriority });
   }
   buildingCandidates.sort((a, b) => b.priority - a.priority || a.city.id - b.city.id);
@@ -459,7 +457,7 @@ export function planSurplusDefenderRecycling(
     if (role === "frontier") continue;
     if (enemyUnits.some((e) => hexDistance(city, e, view.topology) <= 4)) continue;
     const prod = city.ownDetails?.production;
-    if (prod?.kind === "building" && (BUILDINGS[prod.id].isGreatWonder || BUILDINGS[prod.id].isSmallWonder)) {
+    if (prod?.kind === "building" && BUILDINGS[prod.id].isSmallWonder) {
       continue;
     }
 

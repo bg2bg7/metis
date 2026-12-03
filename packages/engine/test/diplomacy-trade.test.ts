@@ -58,6 +58,7 @@ function addCity(state: GameState, ownerId: number, col: number, row: number, si
     production: { kind: "unit", id: "warriors" },
     buildQueue: [],
     buildings: new Set(),
+    smallWonderMask: 0,
     workedTileIndices: [],
     specialists: { entertainer: 0, taxman: 0, scientist: 0 },
     manualWorkers: false,

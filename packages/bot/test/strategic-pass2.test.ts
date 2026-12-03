@@ -211,7 +211,6 @@ describe("Milestone 13 — Strategic AI Pass 2 (Multi-Front, Naval Deficit & Lea
       hasRemoteOverseasTargets: false,
       expansionNeeded: false,
       knownTechs: player.knownTechs,
-      builtWondersGlobal: new Set(),
       ownWonders: new Set(),
     };
     const templeScore = scoreBuildingForCity("temple", view, cityView, ownCities, "core", ctx, true, new Set());
@@ -602,6 +601,7 @@ describe("Milestone 13 — Strategic AI Pass 2 (Multi-Front, Naval Deficit & Lea
             ? ["palace", "temple", "library", "marketplace", "courthouse", "cathedral"]
             : ["temple", "library", "marketplace", "courthouse", "cathedral"],
         ),
+        smallWonderMask: i === 0 ? 1 : 0,
         workedTileIndices: [0],
         manualWorkers: false,
         governorFocus: "balanced",
@@ -880,7 +880,6 @@ describe("Milestone 13 — Strategic AI Pass 2 (Multi-Front, Naval Deficit & Lea
       hasRemoteOverseasTargets: false,
       expansionNeeded: false,
       knownTechs: dryKnown,
-      builtWondersGlobal: new Set(),
       ownWonders: new Set(),
     };
     const scoreDry = scoreTech("bridge_building", dryView, dryKnown, dryCities, dryUnits, baseCtx);
@@ -1015,7 +1014,6 @@ describe("Milestone 13 — Strategic AI Pass 2 (Multi-Front, Naval Deficit & Lea
       hasRemoteOverseasTargets: true,
       expansionNeeded: false,
       knownTechs: new Set(view7.self.knownTechs),
-      builtWondersGlobal: new Set(),
       ownWonders: new Set(),
     };
     const prod = chooseCityProductionDynamic(

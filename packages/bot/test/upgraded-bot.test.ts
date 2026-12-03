@@ -127,6 +127,7 @@ describe("Milestone 7 — Upgraded HeuristicBot", () => {
       production: { kind: "unit", id: "warriors" },
       buildQueue: [],
       buildings: new Set(),
+      smallWonderMask: 0,
       workedTileIndices: [],
       specialists: { entertainer: 0, taxman: 0, scientist: 0 },
       manualWorkers: false,
@@ -266,6 +267,7 @@ describe("Milestone 7 — Upgraded HeuristicBot", () => {
       production: { kind: "unit", id: "warriors" },
       buildQueue: [],
       buildings: new Set(["granary", "barracks", "temple", "colosseum", "library"]),
+      smallWonderMask: 0,
       workedTileIndices: [
         hexToIndex({ col: 6, row: 5 }, state.topology),
         hexToIndex({ col: 7, row: 6 }, state.topology),

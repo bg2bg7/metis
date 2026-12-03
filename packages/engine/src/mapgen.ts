@@ -114,6 +114,7 @@ export function createGameState(config: GameConfig, playerSetups: readonly Playe
       embassies: new Set(),
       sharedVisionTo: new Set(),
       spaceship: createEmptySpaceship(),
+      smallWonderMask: 0,
       vision: createEmptyVision(tiles.length),
     };
     players.set(player.id, player);
@@ -138,8 +139,6 @@ export function createGameState(config: GameConfig, playerSetups: readonly Playe
     diplomacy: new Map(),
     treaties: new Map(),
     goldPerTurnDeals: [],
-    builtWonders: new Map(),
-    destroyedWonders: new Set(),
     turn: 1,
     nextUnitId,
     nextCityId: 1,

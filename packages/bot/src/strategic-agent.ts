@@ -1,11 +1,13 @@
 import { type GameEvent, OrderDraft, type PlayerView, type TurnOrders } from "@metis/engine";
 import { AgentClient, type ClientTransport, type PlayerAgent } from "@metis/protocol";
 import {
+  BUILDINGS,
   type BuildingId,
   type HexCoord,
   isLandClass,
   LEADERS,
   type LeaderId,
+  listSmallWondersFromMask,
   type NationId,
   type TechId,
   UNIT_TYPES,
@@ -165,17 +167,13 @@ export class StrategicAgent implements PlayerAgent {
     const cityRoles = classifyCityRoles(view, ownCities, enemyUnits, enemyCities, remoteTargets, personality);
     this.memory.cityRoles = cityRoles;
 
-    const builtWondersGlobal = new Set<BuildingId>(view.builtWonders.map((w) => w.id));
-    const ownWonders = new Set<BuildingId>(
-      view.builtWonders.filter((w) => w.ownerId === view.self.id).map((w) => w.id),
-    );
+    const ownWonders = new Set<BuildingId>(listSmallWondersFromMask(view.self.smallWonderMask, false));
     const valuationCtx: ValuationContext = {
       posture,
       warIntensity,
       hasRemoteOverseasTargets: remoteTargets,
       expansionNeeded: openSitesAvailable && posture === "expand",
       knownTechs: known,
-      builtWondersGlobal,
       ownWonders,
       personality,
       victoryGoal,
@@ -270,6 +268,14 @@ export class StrategicAgent implements PlayerAgent {
         draft.patchCityOrder(city.id, { governorFocus: desiredFocus, workedTileIndices: null });
       }
 
+      const blockedWonders = new Set<BuildingId>(plannedWonders);
+      for (const other of ownCities) {
+        if (other.id === city.id || !other.ownDetails) continue;
+        const op = other.ownDetails.production;
+        if (op.kind === "building" && BUILDINGS[op.id].isSmallWonder) {
+          blockedWonders.add(op.id);
+        }
+      }
       const prodCandidates: ScoredCandidate[] | undefined = traceActive ? [] : undefined;
       const desiredProd = chooseCityProductionDynamic(
         view,
@@ -281,7 +287,7 @@ export class StrategicAgent implements PlayerAgent {
         valuationCtx,
         deficit,
         topProdCity?.id === city.id,
-        plannedWonders,
+        blockedWonders,
         plannedSettlers,
         plannedWorkers,
         plannedExplorers,
@@ -303,7 +309,9 @@ export class StrategicAgent implements PlayerAgent {
       }
 
       if (desiredProd.kind === "building") {
-        plannedWonders.add(desiredProd.id);
+        if (BUILDINGS[desiredProd.id].isSmallWonder) {
+          plannedWonders.add(desiredProd.id);
+        }
       } else {
         const uDef = UNIT_TYPES[desiredProd.id];
         if (uDef.canFoundCity) plannedSettlers++;

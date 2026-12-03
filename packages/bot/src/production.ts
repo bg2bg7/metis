@@ -194,7 +194,11 @@ export function chooseCityProductionDynamic(
   const details = city.ownDetails!;
   const gov = view.self.government;
   const wp = turnCache?.waterProfileByCity.get(city.id) ?? getCityWaterProfile(view, city);
-  const unitOpts = { isCoastal: wp.hasWater, manhattanBuilt: view.manhattanProjectBuilt, nationId: view.self.nationId };
+  const unitOpts = {
+    isCoastal: wp.hasWater,
+    manhattanBuilt: ctx.knownTechs.has("nuclear_fission"),
+    nationId: view.self.nationId,
+  };
   const pickUnitCached = (uRole: UnitRole) => {
     if (!turnCache) return pickBestUnitForRole(uRole, ctx.knownTechs, gov, unitOpts);
     const key = `${uRole}:${wp.hasWater ? 1 : 0}`;
@@ -306,7 +310,7 @@ export function chooseCityProductionDynamic(
   const bestSettler = pickUnitCached("settler");
   const anyCityInDisorder = ownCities.some((c) => c.ownDetails?.summary.inDisorder);
   const buildingMajorWonderHere =
-    isTopProdCity && details.production.kind === "building" && BUILDINGS[details.production.id].isGreatWonder;
+    isTopProdCity && details.production.kind === "building" && BUILDINGS[details.production.id].isSmallWonder;
   if (
     bestSettler &&
     openSitesAvailable &&
@@ -502,7 +506,7 @@ export function chooseCityProductionDynamic(
       treasuryCrisis ||
       view.self.netGoldPerTurn < 0 ||
       (!milUnit && ctx.posture !== "war" && ctx.posture !== "mobilize")) &&
-    canBuildBuildingInView(view, city, ctx.knownTechs, "capitalization", ctx.builtWondersGlobal)
+    canBuildBuildingInView(view, city, ctx.knownTechs, "capitalization")
   ) {
     scoredPool?.push({ id: "capitalization", label: BUILDINGS.capitalization.name, score: 5, reason: "fallback_cap" });
     flushTrace();

@@ -975,7 +975,7 @@ function traitBuildingDiscountPct(traitId: TraitId, def: BuildingDef): number {
   const trait = TRAITS[traitId];
   const pct = trait.standardDiscountPct;
 
-  if (def.isGreatWonder || def.isSmallWonder) {
+  if (def.isSmallWonder) {
     return traitId === "industrious" ? (trait.wonderDiscountPct ?? 15) : 0;
   }
 

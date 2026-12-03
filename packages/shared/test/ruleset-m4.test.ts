@@ -14,9 +14,9 @@ import {
 } from "../src";
 
 describe("Milestone 4 civ2civ3 complete ruleset tables", () => {
-  test("defines all 61 unit types (57 civ2civ3 + 4 Wild Animals) and all 73 buildings/wonders", () => {
+  test("defines all 61 unit types (57 civ2civ3 + 4 Wild Animals) and all 54 buildings/small wonders", () => {
     expect(ALL_UNIT_IDS.length).toBe(61);
-    expect(ALL_BUILDING_IDS.length).toBe(73);
+    expect(ALL_BUILDING_IDS.length).toBe(54);
     expect(Object.keys(TILE_EXTRAS).length).toBe(13);
 
     // Non-buildable special units flagged
@@ -42,7 +42,7 @@ describe("Milestone 4 civ2civ3 complete ruleset tables", () => {
     expect(BUILDINGS.capitalization.isCapitalization).toBe(true);
     expect(BUILDINGS.aqueduct.sizeCapUnlock).toBe(8);
     expect(BUILDINGS.sewer_system.sizeCapUnlock).toBe(12);
-    expect(BUILDINGS.pyramids.isGreatWonder).toBe(true);
+    expect(BUILDINGS.pyramids.isSmallWonder).toBe(true);
     expect(BUILDINGS.space_structural.isSpacePart).toBe("structural");
     expect(BUILDINGS.mass_transit.pollutionPopPct).toBe(-50);
   });
@@ -76,6 +76,6 @@ describe("Milestone 4 civ2civ3 complete ruleset tables", () => {
     expect(getTechUnlocks("radio").extras).toContain("airbase");
     expect(getTechUnlocks("radio").extras).toContain("buoy");
     expect(getTechUnlocks("flight").units).toContain("fighter");
-    expect(getTechUnlocks("electronics").buildings).toContain("hoover_dam");
+    expect(getTechUnlocks("steam_engine").buildings).toContain("ironworks");
   });
 });

@@ -7,9 +7,7 @@ import {
   TECHS,
   type TechId,
 } from "@metis/shared";
-import { clampRatesForGovernment } from "../city";
 import type { GameEvent, GameState } from "../state";
-import { hasActiveWonder } from "../wonders";
 import type { ActionExecResult } from "./shared";
 
 export function execSetResearch(state: GameState, playerId: number, techId: TechId): ActionExecResult {
@@ -80,19 +78,10 @@ export function execStartRevolution(
     return { ok: false, reason: `Invalid target government ${String(targetGovernment)}` };
   }
   const targetGov = GOVERNMENTS[targetGovernment];
-  const hasLiberty = hasActiveWonder(state, playerId, "statue_of_liberty");
-  if (!hasLiberty && targetGov.techReq && !player.knownTechs.has(targetGov.techReq)) {
+  if (targetGov.techReq && !player.knownTechs.has(targetGov.techReq)) {
     return { ok: false, reason: `Requires tech ${targetGov.techReq}` };
   }
   if (player.government === targetGovernment) return { ok: false, reason: "Already in this government" };
-  if (hasLiberty) {
-    player.government = targetGovernment;
-    player.targetGovernment = null;
-    player.anarchyTurnsLeft = 0;
-    clampRatesForGovernment(player);
-    events.push({ type: "government_changed", playerId, government: player.government });
-    return { ok: true };
-  }
   if (player.government === "anarchy") {
     player.targetGovernment = targetGovernment;
     return { ok: true };

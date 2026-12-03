@@ -1,8 +1,5 @@
 import {
-  BUILDINGS,
-  type BuildingId,
   FORTRESS_HEAL_PCT,
-  getEffectiveBuildingBuildCost,
   getNextTechForGoal,
   getTechBulbCost,
   type HexCoord,
@@ -64,15 +61,7 @@ import {
   planAutoWorker,
 } from "./automation";
 import { recomputeBorders } from "./borders";
-import {
-  assignCityWorkers,
-  type CityTurnContext,
-  clampRatesForGovernment,
-  createCityTurnContext,
-  evaluateCity,
-  processCityTurn,
-  processEmpireUnitGoldUpkeep,
-} from "./city";
+import { clampRatesForGovernment, createCityTurnContext, processCityTurn, processEmpireUnitGoldUpkeep } from "./city";
 import { findCityAt } from "./combat";
 import {
   advanceDiplomacyTurn,
@@ -85,7 +74,7 @@ import {
 import type { TurnOrders, UnitOrder } from "./orders";
 import type { GameEvent, GameState, UnitAutoMode, UnitOrderAction } from "./state";
 import { recomputePlayerVision } from "./visibility";
-import { applyTurnStartWonderEffects, cityHasActiveBuilding, getEffectiveMoveRate, hasActiveWonder } from "./wonders";
+import { cityHasActiveBuilding, getEffectiveMoveRate } from "./wonders";
 import {
   ensureCityCenterInfra,
   execLaunchSpaceship,
@@ -116,57 +105,6 @@ function shuffleDeterministic<T>(items: T[], rng: SeededRng): T[] {
     items[j] = tmp;
   }
   return items;
-}
-
-/**
- * Resolves contested simultaneous Great Wonder completions fairly:
- * highest shield surplus wins, with ties broken deterministically via `state.rng`.
- */
-function resolveContestedWonders(state: GameState, cityCtx: CityTurnContext): Map<BuildingId, number> {
-  const contenders = new Map<BuildingId, Array<{ cityId: number; shieldSurplus: number }>>();
-
-  for (const pid of state.playerOrder) {
-    const player = state.players.get(pid)!;
-    if (!player.alive) continue;
-    const playerCities = [...state.cities.values()].filter((c) => c.ownerId === pid).sort((a, b) => a.id - b.id);
-
-    for (const city of playerCities) {
-      if (city.production.kind !== "building") continue;
-      const bDef = BUILDINGS[city.production.id];
-      if (!bDef.isGreatWonder) continue;
-      if (state.builtWonders.has(bDef.id) || state.destroyedWonders.has(bDef.id)) continue;
-      if (city.buildings.has(bDef.id)) continue;
-
-      let summary = !city.manualWorkers ? assignCityWorkers(state, city, cityCtx) : null;
-      if (!summary) {
-        summary = evaluateCity(state, city, cityCtx);
-      }
-      if (summary.inDisorder) continue;
-      const projectedShields = city.shieldStock + Math.max(0, summary.shieldSurplus);
-      const wonderCost = getEffectiveBuildingBuildCost(bDef.id, player.nationId);
-      if (projectedShields >= wonderCost) {
-        const list = contenders.get(bDef.id) ?? [];
-        list.push({ cityId: city.id, shieldSurplus: summary.shieldSurplus });
-        contenders.set(bDef.id, list);
-      }
-    }
-  }
-
-  const winners = new Map<BuildingId, number>();
-  const sortedWonderIds = [...contenders.keys()].sort();
-  for (const wonderId of sortedWonderIds) {
-    const list = contenders.get(wonderId)!;
-    if (list.length === 1) {
-      winners.set(wonderId, list[0]!.cityId);
-      continue;
-    }
-    list.sort((a, b) => b.shieldSurplus - a.shieldSurplus || a.cityId - b.cityId);
-    const bestSurplus = list[0]!.shieldSurplus;
-    const tied = list.filter((c) => c.shieldSurplus === bestSurplus);
-    const pick = tied.length === 1 ? tied[0]! : tied[state.rng.nextInt(0, tied.length - 1)]!;
-    winners.set(wonderId, pick.cityId);
-  }
-  return winners;
 }
 
 // =========================================================================
@@ -801,7 +739,6 @@ function resolvePhase6CivilActions(
 // =========================================================================
 function resolvePhase7WorldAdvancement(state: GameState, playerIds: readonly number[], events: GameEvent[]): void {
   const cityCtx = createCityTurnContext(state);
-  const contestedWonderWinners = resolveContestedWonders(state, cityCtx);
 
   for (const pid of playerIds) {
     const player = state.players.get(pid)!;
@@ -821,9 +758,7 @@ function resolvePhase7WorldAdvancement(state: GameState, playerIds: readonly num
     // Cities
     const playerCities = [...state.cities.values()].filter((c) => c.ownerId === pid).sort((a, b) => a.id - b.id);
     for (const city of playerCities) {
-      events.push(
-        ...processCityTurn(state, city, player, contestedWonderWinners, cityCtx, { deferBorderRecompute: true }),
-      );
+      events.push(...processCityTurn(state, city, player, cityCtx, { deferBorderRecompute: true }));
     }
 
     // Mixed gold upkeep step 2: lump-sum unit gold upkeep across empire
@@ -974,8 +909,7 @@ function resolvePhase7WorldAdvancement(state: GameState, playerIds: readonly num
           ((isLandClass(uDef.unitClass) &&
             (cityHasActiveBuilding(state, city, "barracks") ||
               cityHasActiveBuilding(state, city, "barracks_ii") ||
-              cityHasActiveBuilding(state, city, "barracks_iii") ||
-              hasActiveWonder(state, pid, "sun_tzus_war_academy"))) ||
+              cityHasActiveBuilding(state, city, "barracks_iii"))) ||
             (isSeaClass(uDef.unitClass) && city.buildings.has("port_facility")) ||
             (isAirClass(uDef.unitClass) && city.buildings.has("airport")));
         const healAmount =
@@ -995,7 +929,6 @@ function resolvePhase7WorldAdvancement(state: GameState, playerIds: readonly num
       unit.paradroppedThisTurn = false;
     }
 
-    applyTurnStartWonderEffects(state, player, events);
     player.turnReady = false;
   }
 

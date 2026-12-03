@@ -17,13 +17,17 @@ export function getFoodBoxSize(size: number): number {
 /**
  * civ2civ3 Growth_Food / Shrink_Food percentage (identical values).
  * Sizes 1-3 get a free 50%; from size 4 a Granary gives 50% (4), 34% (5-6), 25% (7+).
+ * `extraBonusPct` (e.g. +25% from Pyramids) stacks additively, capped at 75%.
  */
-export function getGranarySavingsPct(size: number, hasGranary: boolean): number {
-  if (size <= 3) return 50;
-  if (!hasGranary) return 0;
-  if (size <= 4) return 50;
-  if (size <= 6) return 34;
-  return 25;
+export function getGranarySavingsPct(size: number, hasGranary: boolean, extraBonusPct = 0): number {
+  let base = 0;
+  if (size <= 3) base = 50;
+  else if (hasGranary) {
+    if (size <= 4) base = 50;
+    else if (size <= 6) base = 34;
+    else base = 25;
+  }
+  return Math.min(75, base + extraBonusPct);
 }
 
 /** Food kept after a size change: `pct` of the NEW size's foodbox. */

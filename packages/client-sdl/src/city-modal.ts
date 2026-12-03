@@ -668,7 +668,7 @@ export class CityModalRenderer {
     const buyKind: "unit" | "improvement" | "wonder" =
       details.production.kind === "unit"
         ? "unit"
-        : BUILDINGS[details.production.id].isGreatWonder || BUILDINGS[details.production.id].isSmallWonder
+        : BUILDINGS[details.production.id].isSmallWonder
           ? "wonder"
           : "improvement";
     const buyCost = isCap
@@ -836,13 +836,11 @@ export class CityModalRenderer {
       const info = productionLabel(opt, nationId);
       const isUnit = opt.kind === "unit";
       const tag =
-        !isUnit && BUILDINGS[opt.id].isGreatWonder
-          ? "[W] "
-          : !isUnit && BUILDINGS[opt.id].isSmallWonder
-            ? "[SW] "
-            : !isUnit && BUILDINGS[opt.id].isCapitalization
-              ? "[G] "
-              : "";
+        !isUnit && BUILDINGS[opt.id].isSmallWonder
+          ? "[SW] "
+          : !isUnit && BUILDINGS[opt.id].isCapitalization
+            ? "[G] "
+            : "";
       const discTag = info.discountPct > 0 ? ` -${info.discountPct}%` : "";
       const cHovered = this.isHovering(opt);
       if (cHovered) {

@@ -922,13 +922,7 @@ export class CivilopediaModalRenderer {
       }
       case "buildings": {
         const b = BUILDINGS[id as BuildingId];
-        const kind = b?.isGreatWonder
-          ? "Great Wonder"
-          : b?.isSmallWonder
-            ? "Small Wonder"
-            : b?.isSpacePart
-              ? "Space Race Part"
-              : "City Improvement";
+        const kind = b?.isSmallWonder ? "Small Wonder" : b?.isSpacePart ? "Space Race Part" : "City Improvement";
         return b
           ? { title: b.name, subtitle: `${kind}  |  Base Cost: ${b.buildCost} shields` }
           : { title: id, subtitle: "Building" };

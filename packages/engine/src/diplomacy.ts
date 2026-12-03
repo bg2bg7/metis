@@ -33,6 +33,7 @@ import type {
   TreatyProposal,
   UnitState,
 } from "./state";
+import { destroyCitySmallWondersOnCapture, hasSmallWonder } from "./wonders";
 
 export function createEmptyDiploMemory(): DirectedDiploMemory {
   return {
@@ -543,6 +544,25 @@ export function getEmbassyTechLeakDiscount(state: GameState, playerId: number, t
  * Checks if any alive player currently sees a unit or city belonging to an uncontacted player.
  * Transitions the pair from `no_contact` -> `war` (Freeciv default) and emits `first_contact`.
  */
+function grantIntelligenceAgencyEmbassyOnContact(
+  state: GameState,
+  playerA: number,
+  playerB: number,
+  events: GameEvent[],
+): void {
+  const pA = state.players.get(playerA);
+  const pB = state.players.get(playerB);
+  if (!pA || !pB || pA.isBarbarian || pB.isBarbarian) return;
+  if (hasSmallWonder(pA, "intelligence_agency") && !pA.embassies.has(playerB)) {
+    pA.embassies.add(playerB);
+    events.push({ type: "embassy_established", viewerId: playerA, targetId: playerB });
+  }
+  if (hasSmallWonder(pB, "intelligence_agency") && !pB.embassies.has(playerA)) {
+    pB.embassies.add(playerA);
+    events.push({ type: "embassy_established", viewerId: playerB, targetId: playerA });
+  }
+}
+
 export function checkFirstContacts(state: GameState, events: GameEvent[]): void {
   const aliveIds = state.playerOrder.filter((id) => state.players.get(id)?.alive);
   const VIS_VISIBLE = 2;
@@ -561,6 +581,7 @@ export function checkFirstContacts(state: GameState, events: GameEvent[]): void 
           playerA: Math.min(viewerId, unit.ownerId),
           playerB: Math.max(viewerId, unit.ownerId),
         });
+        grantIntelligenceAgencyEmbassyOnContact(state, viewerId, unit.ownerId, events);
       }
     }
 
@@ -574,6 +595,7 @@ export function checkFirstContacts(state: GameState, events: GameEvent[]): void 
           playerA: Math.min(viewerId, city.ownerId),
           playerB: Math.max(viewerId, city.ownerId),
         });
+        grantIntelligenceAgencyEmbassyOnContact(state, viewerId, city.ownerId, events);
       }
     }
   }
@@ -1091,9 +1113,7 @@ export function executeTreaty(
         city.ownerId = clause.toPlayerId;
         city.manualWorkers = false;
         city.disorderTurns = 0;
-        for (const info of state.builtWonders.values()) {
-          if (info.cityId === city.id) info.ownerId = clause.toPlayerId;
-        }
+        destroyCitySmallWondersOnCapture(state, city, clause.fromPlayerId, clause.toPlayerId, events);
         pruneInvalidTradeRoutesForCity(state, city, events);
         assignCityWorkers(state, city);
         recomputeBorders(state);

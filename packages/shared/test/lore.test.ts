@@ -33,7 +33,7 @@ describe("Milestone 14 — Structured Lore & Civilopedia Index (@metis/shared)",
       { name: "Techs", expectedCount: 87, rulesetKeys: Object.keys(TECHS), loreRecord: TECH_LORE },
       {
         name: "Buildings & Wonders",
-        expectedCount: 73,
+        expectedCount: 54,
         rulesetKeys: Object.keys(BUILDINGS),
         loreRecord: BUILDING_LORE,
       },
@@ -57,7 +57,7 @@ describe("Milestone 14 — Structured Lore & Civilopedia Index (@metis/shared)",
       }
       total += c.expectedCount;
     }
-    expect(total).toBe(288);
+    expect(total).toBe(269);
   });
 
   test("listCivilopediaItems and getLoreEntry cover all 8 categories", () => {
@@ -72,7 +72,7 @@ describe("Milestone 14 — Structured Lore & Civilopedia Index (@metis/shared)",
       }
       totalItems += items.length;
     }
-    expect(totalItems).toBe(288);
+    expect(totalItems).toBe(269);
     expect(getLoreEntry("techs", "nonexistent_tech")).toBeNull();
   });
 

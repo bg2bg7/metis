@@ -5,6 +5,7 @@ import {
   GOVERNMENTS,
   type GovernmentId,
   getRushBuyCost,
+  hasSmallWonderBit,
   hexDistance,
   hexNeighbors,
   hexToIndex,
@@ -14,21 +15,20 @@ import {
   type UnitTypeId,
 } from "@metis/shared";
 
-/** Curated high-impact Great & Small Wonders prioritized by HeuristicAgent. */
+/** Curated high-impact Small Wonders prioritized by HeuristicAgent. */
 export const WONDER_PRIORITY: readonly BuildingId[] = [
   "pyramids",
-  "great_library",
-  "hanging_gardens",
   "colossus",
-  "lighthouse",
-  "michelangelos_chapel",
-  "leonardos_workshop",
-  "js_bachs_cathedral",
-  "asmiths_trading_co",
-  "statue_of_liberty",
-  "hoover_dam",
-  "united_nations",
-  "apollo_program",
+  "appian_way",
+  "heroic_epic",
+  "forbidden_palace",
+  "copernicus",
+  "citadel_aleppo",
+  "marco_polo",
+  "adam_smith",
+  "military_academy",
+  "intelligence_agency",
+  "ironworks",
   "sdi_defense",
 ];
 
@@ -55,7 +55,7 @@ export function isCoastalCity(view: PlayerView, city: CityView): boolean {
 }
 
 export function ownsWonder(view: PlayerView, wonderId: BuildingId): boolean {
-  return view.builtWonders.some((w) => w.id === wonderId && w.ownerId === view.self.id);
+  return hasSmallWonderBit(view.self.smallWonderMask, wonderId);
 }
 
 /**
@@ -78,7 +78,7 @@ export function planGovernmentSwitch(
     enemyUnits.some((e) => e.ownerId !== 0 && hexDistance(c, e, view.topology) <= 5),
   ).length;
   const inHeavyWar = activeWars >= 1 && (threatenedCities > 0 || activeWars >= 2);
-  const hasStatueOfLiberty = ownsWonder(view, "statue_of_liberty");
+  const hasStatueOfLiberty = false;
 
   const warPriority: Array<Exclude<GovernmentId, "anarchy">> = ["communism", "fundamentalism", "monarchy", "tribal"];
   const peacePriority: Array<Exclude<GovernmentId, "anarchy">> = [
@@ -357,18 +357,17 @@ export function pickWonderForCity(
     .sort((a, b) => b.ownDetails!.summary.shieldSurplus - a.ownDetails!.summary.shieldSurplus || a.id - b.id)[0];
   if (!bestProdCity || bestProdCity.id !== city.id) return null;
 
-  const builtGlobal = new Set(view.builtWonders.map((w) => w.id));
   const cityBuildings = new Set(city.ownDetails.buildings);
 
   for (const wId of WONDER_PRIORITY) {
     const def = BUILDINGS[wId];
     if (def.techReq && !known.has(def.techReq)) continue;
-    if (def.obsoleteBy && known.has(def.obsoleteBy)) continue;
-    if (def.genus === "great_wonder" && builtGlobal.has(wId)) continue;
+    if (def.obsoleteBy && !def.isSmallWonder && known.has(def.obsoleteBy)) continue;
+    if (def.isSmallWonder && hasSmallWonderBit(view.self.smallWonderMask, wId)) continue;
     if (cityBuildings.has(wId)) continue;
     if (alreadyPlannedWonders.has(wId)) continue;
     if (def.buildingReq && !cityBuildings.has(def.buildingReq)) continue;
-    // Keep going if already investing in this wonder, or start if build time <= 25 turns
+    // Keep going if already investing in this wonder, or start if build time <= 35 turns
     const alreadyBuilding = city.ownDetails.production.kind === "building" && city.ownDetails.production.id === wId;
     const turnsEst = Math.ceil(
       Math.max(1, def.buildCost - city.ownDetails.shieldStock) / Math.max(1, city.ownDetails.summary.shieldSurplus),
@@ -381,10 +380,10 @@ export function pickWonderForCity(
 }
 
 /**
- * Selects a Space Race part if Apollo Program is built and spaceship isn't launched yet.
+ * Selects a Space Race part if Space Flight is known and spaceship isn't launched yet.
  */
 export function pickSpaceshipPart(view: PlayerView, city: CityView, known: ReadonlySet<TechId>): BuildingId | null {
-  if (!view.builtWonders.some((w) => w.id === "apollo_program")) return null;
+  if (!known.has("space_flight")) return null;
   if (view.self.spaceship.launched) return null;
   const bldgs = new Set(city.ownDetails?.buildings ?? []);
   const ss = view.self.spaceship;
@@ -421,9 +420,7 @@ export function maybeRushBuyCity(
   }
   const prod = city.ownDetails.production;
   const buildCost = prod.kind === "unit" ? UNIT_TYPES[prod.id].buildCost : BUILDINGS[prod.id].buildCost;
-  const isWonder =
-    prod.kind === "building" &&
-    (BUILDINGS[prod.id].genus === "great_wonder" || BUILDINGS[prod.id].genus === "small_wonder");
+  const isWonder = prod.kind === "building" && BUILDINGS[prod.id].isSmallWonder;
   const rushKind = prod.kind === "unit" ? "unit" : isWonder ? "wonder" : "improvement";
   const remaining = Math.max(0, buildCost - city.ownDetails.shieldStock);
   const cost = getRushBuyCost(

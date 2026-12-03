@@ -15,6 +15,9 @@ import {
   getMissingPrereqChain,
   getTechBulbCost,
   getTechUnlocks,
+  getUnitUpgradeCost,
+  getUpgradeTarget,
+  hasSmallWonderBit,
   hexDistance,
   hexNeighbors,
   hexToIndex,
@@ -58,7 +61,6 @@ export interface ValuationContext {
   readonly hasRemoteOverseasTargets: boolean;
   readonly expansionNeeded: boolean;
   readonly knownTechs: ReadonlySet<TechId>;
-  readonly builtWondersGlobal: ReadonlySet<BuildingId>;
   readonly ownWonders: ReadonlySet<BuildingId>;
   /** Optional Leader AI personality scalar profile (Milestone 12). */
   readonly personality?: LeaderPersonality | null;
@@ -310,27 +312,26 @@ export function canBuildBuildingInView(
   city: CityView,
   known: ReadonlySet<TechId>,
   bId: BuildingId,
-  builtGlobal: ReadonlySet<BuildingId>,
   waterProfile?: CityWaterProfile,
   ownBuiltSmallWonders?: ReadonlySet<BuildingId>,
+  inProgressSmallWonders?: ReadonlySet<BuildingId>,
 ): boolean {
   const def = BUILDINGS[bId];
   const ownBldgs = city.ownDetails?.buildings ?? [];
   if (!def.isCapitalization && !def.isSpacePart && ownBldgs.includes(bId)) return false;
   if (def.techReq && !known.has(def.techReq)) return false;
-  if (def.obsoleteBy && known.has(def.obsoleteBy)) return false;
+  if (def.obsoleteBy && !def.isSmallWonder && known.has(def.obsoleteBy)) return false;
   if (def.buildingReq && !ownBldgs.includes(def.buildingReq)) return false;
   if (def.requiredBuildings && !def.requiredBuildings.every((r) => ownBldgs.includes(r))) return false;
-  if (def.isGreatWonder && builtGlobal.has(bId)) return false;
   if (def.isSmallWonder) {
-    if (ownBuiltSmallWonders) {
-      if (ownBuiltSmallWonders.has(bId)) return false;
-    } else if (view.cities.some((c) => c.ownerId === view.self.id && c.ownDetails?.buildings.includes(bId))) {
-      return false;
+    if (bId !== "palace") {
+      if (hasSmallWonderBit(view.self.smallWonderMask, bId)) return false;
+      if (ownBuiltSmallWonders?.has(bId)) return false;
     }
+    if (inProgressSmallWonders?.has(bId)) return false;
   }
   if (def.minCitySize && city.size < def.minCitySize) return false;
-  if (def.isSpacePart && !builtGlobal.has("apollo_program")) return false;
+  if (def.isSpacePart && !known.has("space_flight")) return false;
 
   if (
     def.requiresAdjacentOcean ||
@@ -382,7 +383,7 @@ export function scoreBuildingForCity(
   if (!details) return 0;
   const def: BuildingDef = BUILDINGS[bId];
   if (
-    !canBuildBuildingInView(view, city, ctx.knownTechs, bId, ctx.builtWondersGlobal, waterProfile, ownBuiltSmallWonders)
+    !canBuildBuildingInView(view, city, ctx.knownTechs, bId, waterProfile, ownBuiltSmallWonders, alreadyPlannedWonders)
   )
     return 0;
   if (def.isCapitalization) {
@@ -429,102 +430,194 @@ export function scoreBuildingForCity(
     return 0;
   }
 
-  // Great / Small Wonders: top core production cities (up to 2 wonders in progress empire-wide)
-  if (def.isGreatWonder || def.isSmallWonder) {
+  // Small Wonders: evaluated dynamically from BuildingDef ruleset mechanics (zero hardcoded wonder lists)
+  if (def.isSmallWonder) {
+    // Don't relocate Palace unless we don't have one
+    if (bId === "palace" && hasSmallWonderBit(view.self.smallWonderMask, "palace")) return 0;
     if (alreadyPlannedWonders.has(bId)) return 0;
-    if (role === "fringe" || role === "frontier") return 0;
+    if (sum.inDisorder || sum.shieldSurplus < 3) return 0;
+
+    // Border defense wonders (Citadel) and second-capital wonders (Forbidden Palace) may be built on frontier/fringe
+    const allowOuterPlacement = Boolean(def.isSecondCapital || def.landDefenseBonusPct > 0);
+    if (!allowOuterPlacement && (role === "fringe" || role === "frontier")) return 0;
     const canTakeWonder =
       isTopProdCity ||
-      (role === "core" && sum.shieldSurplus >= 8 && alreadyPlannedWonders.size < 2) ||
-      (bId === "apollo_program" && role === "core" && sum.shieldSurplus >= 6);
+      allowOuterPlacement ||
+      (role === "core" && sum.shieldSurplus >= 5 && alreadyPlannedWonders.size < 2);
     if (!canTakeWonder) return 0;
-    if (sum.inDisorder || sum.shieldSurplus < 4) return 0;
+
     const isContinuing = details.production.kind === "building" && details.production.id === bId;
-    const maxWonderTurns = bId === "apollo_program" ? 80 : 48;
-    if (!isContinuing && turnsToBuild > maxWonderTurns) return 0;
-    if (ctx.warIntensity >= 2 && !isContinuing && bId !== "apollo_program") return 0;
-
-    // Score wonder dynamically from its local BuildingDef stats + empire-wide wonder effects
-    const nCities = ownCities.length;
-    const cultWeight = ctx.victoryGoal === "culture" ? 7.5 : 4.2;
-    let wonderValue = 36 + def.culturePerTurn * cultWeight;
-    if (def.growthFoodPct > 0) wonderValue += nCities * 10;
-    if (def.contentCitizens > 0) wonderValue += nCities * def.contentCitizens * 7;
-    if (def.scienceBonusPct > 0) {
-      wonderValue += Math.max(8, sum.scienceOutput) * (def.scienceBonusPct / 100) * 10;
+    if (!isContinuing && turnsToBuild > 42) return 0;
+    if (ctx.warIntensity >= 2 && !isContinuing && def.landDefenseBonusPct === 0 && !def.militaryShieldBonusPct) {
+      return 0;
     }
-    if (def.shieldBonusPct && def.shieldBonusPct > 0) wonderValue += nCities * 8;
-    if (def.producesVeteranLand || def.producesVeteranSea || def.producesVeteranAir) wonderValue += 28;
-    if (def.landDefenseBonusPct > 0) wonderValue += nCities * 5;
-    if (def.healthPct && def.healthPct > 0) wonderValue += nCities * 5;
 
-    // Empire-wide special wonder effects (matched to wonders.ts / city.ts mechanics)
-    switch (bId) {
-      case "apollo_program":
-        wonderValue += ctx.victoryGoal === "space_race" ? 380 : 250;
-        break;
-      case "pyramids":
-        wonderValue += nCities * 22 + 40;
-        break;
-      case "hoover_dam":
-        wonderValue += nCities * 26 + 50;
-        break;
-      case "michelangelos_chapel":
-      case "js_bachs_cathedral":
-        wonderValue += nCities * 20 + 35;
-        break;
-      case "asmiths_trading_co":
-        wonderValue += nCities * 22 + 30;
-        break;
-      case "hanging_gardens":
-      case "statue_of_liberty":
-      case "shakespeares_theatre":
-      case "cure_for_cancer":
-        wonderValue += nCities * 14 + 35;
-        break;
-      case "sun_tzus_war_academy":
-      case "great_wall":
-      case "womens_suffrage":
-      case "statue_of_zeus":
-      case "united_nations":
-        wonderValue += nCities * (ctx.warIntensity > 0 ? 18 : 11) + 30;
-        break;
-      case "darwins_voyage":
-      case "great_library":
-      case "internet":
-        wonderValue += Math.max(60, view.self.sciencePerTurn * 1.4) + nCities * 10;
-        break;
-      case "leonardos_workshop":
-        wonderValue += nCities * 16 + 45;
-        break;
-      case "colossus":
-      case "copernicus_observatory":
-      case "isaac_newtons_college":
-      case "king_richards_crusade":
-        wonderValue += Math.max(30, sum.netTrade * 3.5 + sum.shieldOutput * 4) + 30;
-        break;
-      case "temple_of_artemis":
-      case "mausoleum_of_mausolos":
-      case "marco_polos_embassy":
-      case "eiffel_tower":
-        wonderValue += nCities * 10 + 28;
-        break;
-      case "lighthouse":
-      case "magellans_expedition":
-        wonderValue +=
-          (ctx.hasRemoteOverseasTargets ? 85 : 35) * personalityFactor(ctx.personality?.navalAffinity, 0.35);
-        break;
-      default:
-        if (wonderValue < 60 && def.isGreatWonder) {
-          wonderValue += Math.min(80, def.buildCost * 0.22 + nCities * 5);
+    const p = ctx.personality;
+    const expFactor = personalityFactor(p?.expansion, 0.22);
+    const infraFactor = personalityFactor(p?.infrastructure, 0.22);
+    const sciFactor = personalityFactor(p?.science, 0.25) * (ctx.victoryGoal === "space_race" ? 1.2 : 1.0);
+    const aggFactor = personalityFactor(p?.aggression, 0.25) * (ctx.victoryGoal === "conquest" ? 1.15 : 1.0);
+    const cultWeight = ctx.victoryGoal === "culture" ? 7.5 : 3.8;
+
+    let wonderValue = def.culturePerTurn * cultWeight;
+
+    // 1. Empire growth retention (Pyramids: +25% food retained on growth, capped at 75%)
+    if (def.growthRetentionBonusPct && def.growthRetentionBonusPct > 0) {
+      let growthGain = 0;
+      for (const c of ownCities) {
+        const d = c.ownDetails;
+        if (!d) continue;
+        const cap = getCitySizeCapFromBuildings(d.buildings);
+        if (c.size < cap && d.summary.foodSurplus >= 0) {
+          const basePct = getGranarySavingsPct(c.size, d.buildings.includes("granary"), 0);
+          const boostedPct = getGranarySavingsPct(c.size, d.buildings.includes("granary"), def.growthRetentionBonusPct);
+          const deltaPct = Math.max(0, boostedPct - basePct);
+          const surplusFactor = d.summary.foodSurplus > 0 ? 12 + Math.min(8, d.summary.foodSurplus * 2) : 6;
+          growthGain += (deltaPct / 25) * surplusFactor;
         }
-        break;
+      }
+      wonderValue += growthGain * expFactor;
     }
 
-    if (isContinuing) wonderValue *= 1.4;
-    wonderValue *= personalityFactor(ctx.personality?.wonderAffinity, 0.35);
-    const warMult = ctx.posture === "war" && bId !== "apollo_program" ? 0.65 : 1.0;
-    return (wonderValue / Math.max(4, turnsToBuild) ** 0.5) * warMult;
+    // 2. City tile trade bonus (Colossus: +1 Trade on worked tiles with >= 1 Trade)
+    if (def.tradeTileBonus && def.tradeTileBonus > 0) {
+      let tradeTiles = 1; // city center typically has trade
+      for (const tIdx of details.workedTileIndices) {
+        const t = view.tiles[tIdx];
+        if (!t?.terrain) continue;
+        const hasRoad = t.extras?.includes("road") || t.extras?.includes("railroad") || t.extras?.includes("maglev");
+        const hasRiver = t.extras?.includes("river");
+        const isWater = t.terrain === "ocean" || t.terrain === "deep_ocean" || t.terrain === "lake";
+        if (hasRoad || hasRiver || isWater || t.resource) tradeTiles++;
+      }
+      wonderValue += tradeTiles * def.tradeTileBonus * 11 * infraFactor;
+    }
+
+    // 3. Worker road/fort speed + home city road trade bonus (Appian Way)
+    if (def.roadFortBuildSpeedMult && def.roadFortBuildSpeedMult > 1) {
+      const workerCount = view.units.filter(
+        (u) => u.ownerId === view.self.id && UNIT_TYPES[u.type].canWorkTiles,
+      ).length;
+      wonderValue += (Math.max(1, workerCount) * 14 + ownCities.length * 6) * infraFactor;
+    }
+    if (def.homeRoadTradeBonus && def.homeRoadTradeBonus > 0) {
+      let roadedTiles = 1; // city center always has road
+      for (const tIdx of details.workedTileIndices) {
+        const t = view.tiles[tIdx];
+        if (t?.extras?.includes("road") || t?.extras?.includes("railroad") || t?.extras?.includes("maglev")) {
+          roadedTiles++;
+        }
+      }
+      wonderValue += roadedTiles * def.homeRoadTradeBonus * 10 * infraFactor;
+    }
+
+    // 4. City military shield bonus + veteran bonus (Heroic Epic)
+    if (def.militaryShieldBonusPct && def.militaryShieldBonusPct > 0) {
+      const milShare = ctx.warIntensity > 0 ? 0.8 : 0.45;
+      wonderValue += Math.max(4, sum.shieldOutput) * (def.militaryShieldBonusPct / 100) * 14 * milShare * aggFactor;
+    }
+    if (def.militaryVeteranBonus && def.militaryVeteranBonus > 0) {
+      wonderValue += def.militaryVeteranBonus * (ctx.warIntensity > 0 ? 44 : 26) * aggFactor;
+    }
+
+    // 5. Second capital for distance-based corruption/waste (Forbidden Palace)
+    if (def.isSecondCapital && ownCities.length >= 3) {
+      const palaceCity = ownCities.find((c) => c.ownDetails?.buildings.includes("palace"));
+      if (palaceCity && palaceCity.id !== city.id) {
+        let savedCorruption = 0;
+        let savedWaste = 0;
+        for (const c of ownCities) {
+          const d = c.ownDetails;
+          if (!d) continue;
+          const oldDist = hexDistance(c, palaceCity, view.topology);
+          const newDist = Math.min(oldDist, hexDistance(c, city, view.topology));
+          if (oldDist > 0 && newDist < oldDist) {
+            const frac = (oldDist - newDist) / oldDist;
+            savedCorruption += d.summary.corruptionTrade * frac;
+            savedWaste += d.summary.wasteShields * frac;
+          }
+        }
+        wonderValue += (savedCorruption * 10 + savedWaste * 13) * infraFactor;
+      }
+    }
+
+    // 6. City Science multiplier (Copernicus' Observatory: +100% base Science)
+    if (def.scienceBonusPct > 0) {
+      const sciBase = Math.max(4, sum.scienceOutput);
+      wonderValue += sciBase * (def.scienceBonusPct / 100) * 11 * sciFactor;
+    }
+
+    // 7. City Shield multiplier (Ironworks: +100% base Shields)
+    if (def.shieldBonusPct && def.shieldBonusPct > 0) {
+      wonderValue += Math.max(4, sum.shieldOutput) * (def.shieldBonusPct / 100) * 13 * infraFactor;
+    }
+
+    // 8. City defense + bombard/sabotage immunity (Citadel of Aleppo)
+    if (def.landDefenseBonusPct > 0) {
+      const borderMult = role === "frontier" ? 2.2 : ctx.warIntensity > 0 ? 1.4 : 0.45;
+      const bombardVal = def.bombardImmune ? 28 : 0;
+      wonderValue += ((def.landDefenseBonusPct / 100) * 24 + bombardVal) * borderMult * aggFactor;
+    }
+
+    // 9. Empire-wide Trade bonus + border vision (Marco Polo's Embassy)
+    if (def.empireTradeBonusPct && def.empireTradeBonusPct > 0) {
+      let totalTrade = 0;
+      for (const c of ownCities) {
+        totalTrade += c.ownDetails?.summary.tradeOutput ?? 0;
+      }
+      wonderValue += totalTrade * (def.empireTradeBonusPct / 100) * 8.5 * infraFactor;
+    }
+    if (def.borderCityVisionBonus && def.borderCityVisionBonus > 0) {
+      wonderValue += Math.min(ownCities.length, 6) * def.borderCityVisionBonus * (ctx.warIntensity > 0 ? 7 : 4);
+    }
+
+    // 10. Empire-wide building upkeep discount (Adam Smith's Trading Co.)
+    if (def.buildingUpkeepDiscount && def.buildingUpkeepDiscount > 0) {
+      let savedGold = 0;
+      for (const c of ownCities) {
+        for (const cbId of c.ownDetails?.buildings ?? []) {
+          const u = BUILDINGS[cbId].upkeep;
+          if (u > 0) savedGold += Math.min(u, def.buildingUpkeepDiscount);
+        }
+      }
+      wonderValue += savedGold * 14 * infraFactor;
+    }
+
+    // 11. Empire-wide military veteran + unit upgrade discount (Military Academy)
+    if (def.empireMilitaryVeteranBonus && def.empireMilitaryVeteranBonus > 0) {
+      wonderValue += ownCities.length * def.empireMilitaryVeteranBonus * (ctx.warIntensity > 0 ? 16 : 9) * aggFactor;
+    }
+    if (def.unitUpgradeDiscountPct && def.unitUpgradeDiscountPct > 0) {
+      let upgradeBacklogGold = 0;
+      const hasInv = ctx.knownTechs.has("invention");
+      for (const u of view.units) {
+        if (u.ownerId !== view.self.id) continue;
+        const target = getUpgradeTarget(u.type, ctx.knownTechs);
+        if (target) {
+          upgradeBacklogGold += getUnitUpgradeCost(u.type, target, hasInv);
+        }
+      }
+      wonderValue += upgradeBacklogGold * (def.unitUpgradeDiscountPct / 100) * 0.22 * aggFactor;
+    }
+
+    // 12. Espionage & intel (Intelligence Agency)
+    if (def.counterEspionageBonusPct || def.revealsEnemyIntel || def.spyVeteranBonus) {
+      const contactedRivals = view.diplomacy.filter((d) => d.state !== "no_contact").length;
+      const intelScale = Math.max(1, contactedRivals) * (ctx.warIntensity > 0 ? 1.35 : 0.9);
+      wonderValue += (24 + intelScale * 18) * personalityFactor(p?.science, 0.2);
+    }
+
+    if (wonderValue <= 2) return 0;
+    if (isContinuing) wonderValue *= 1.45;
+    wonderValue *= personalityFactor(p?.wonderAffinity, 0.35);
+    const warMult =
+      ctx.posture === "war" &&
+      def.landDefenseBonusPct === 0 &&
+      !def.militaryShieldBonusPct &&
+      !def.empireMilitaryVeteranBonus
+        ? 0.65
+        : 1.0;
+    return (wonderValue / Math.max(3, turnsToBuild) ** 0.55) * warMult;
   }
 
   // Standard city improvements: compute direct economic/military value from BuildingDef fields
@@ -605,9 +698,6 @@ export function scoreBuildingForCity(
     if (bId === "cathedral" && ctx.knownTechs.has("theology")) {
       effectiveContent += 1;
     }
-    if (bId === "temple" && ctx.ownWonders.has("temple_of_artemis")) {
-      effectiveContent += 2;
-    }
     const growthHeadroom = sum.foodSurplus > 0 && city.size >= 4 ? 2 : 0;
     const usefulContent = Math.min(effectiveContent, Math.max(1, effectiveUnhappy + growthHeadroom));
     const unhappyPressure = sum.inDisorder
@@ -656,7 +746,7 @@ export function scoreBuildingForCity(
   if (def.seaDefenseBonusPct && def.seaDefenseBonusPct > 0 && role === "naval_hub" && ctx.warIntensity > 0) {
     value += 14 * navalFactor;
   }
-  if (def.sdiDefensePct && def.sdiDefensePct > 0 && view.manhattanProjectBuilt) {
+  if (def.sdiDefensePct && def.sdiDefensePct > 0 && ctx.knownTechs.has("laser")) {
     value += role === "core" ? 42 : 20;
   }
 
@@ -723,8 +813,7 @@ export function scoreGovernmentForEmpire(
 
   // 1. Tile output penalty vs trade bonus (+1 trade/tile roughly doubles empire science & gold, amplified by science/gold buildings)
   const hasRailroad = view.self.knownTechs.includes("railroad");
-  const hasPyramids = view.builtWonders.some((w) => w.id === "pyramids" && w.ownerId === view.self.id);
-  const penaltyActive = g.outputPenaltyThreshold !== null && !hasRailroad && !hasPyramids;
+  const penaltyActive = g.outputPenaltyThreshold !== null && !hasRailroad;
   const outputPenaltyCost = penaltyActive ? totalPop * (g.outputPenaltyThreshold! <= 2 ? 3.2 : 1.4) : 0;
   let avgSciMult = 1.0;
   if (ownCities.length > 0) {
@@ -954,7 +1043,7 @@ function scoreTechDirect(
     }
   }
 
-  // 2. Unlocked buildings & wonders
+  // 2. Unlocked buildings & Small Wonders
   const spaceWeight = ctx.victoryGoal === "space_race" || known.size >= 32 ? 155 : 65;
   for (const bId of unlocks.buildings) {
     const bDef = BUILDINGS[bId];
@@ -963,15 +1052,21 @@ function scoreTechDirect(
       value += spaceWeight;
       continue;
     }
-    if (bId === "apollo_program") {
-      if (!ctx.builtWondersGlobal.has(bId)) {
-        value += spaceWeight * 1.2;
-      }
-      continue;
-    }
-    if (bDef.isGreatWonder) {
-      if (!ctx.builtWondersGlobal.has(bId)) {
-        value += (26 + bDef.culturePerTurn * (ctx.victoryGoal === "culture" ? 4.5 : 2)) * wonderFactor;
+    if (bDef.isSmallWonder && bId !== "palace") {
+      if (!hasSmallWonderBit(view.self.smallWonderMask, bId)) {
+        let wVal = 24 + bDef.culturePerTurn * (ctx.victoryGoal === "culture" ? 4.5 : 2);
+        if (bDef.growthRetentionBonusPct) wVal += ownCities.length * 5 * expFactor;
+        if (bDef.tradeTileBonus || bDef.empireTradeBonusPct || bDef.homeRoadTradeBonus) wVal += 24 * infraFactor;
+        if (bDef.isSecondCapital && ownCities.length >= 3) wVal += ownCities.length * 7 * infraFactor;
+        if (bDef.scienceBonusPct > 0) wVal += 32 * sciFactor;
+        if (bDef.shieldBonusPct) wVal += 32 * infraFactor;
+        if (bDef.militaryShieldBonusPct || bDef.empireMilitaryVeteranBonus || bDef.unitUpgradeDiscountPct) {
+          wVal += (ctx.warIntensity > 0 ? 34 : 18) * aggFactor;
+        }
+        if (bDef.buildingUpkeepDiscount) wVal += ownCities.length * 6 * infraFactor;
+        if (bDef.landDefenseBonusPct > 0) wVal += (ctx.warIntensity > 0 ? 24 : 10) * aggFactor;
+        if (bDef.revealsEnemyIntel) wVal += 20;
+        value += wVal * wonderFactor;
       }
       continue;
     }
@@ -1205,10 +1300,9 @@ export function pickBestGovernmentSwitch(
   if (view.self.government === "anarchy") return null;
   const curGov = view.self.government;
   const curScore = scoreGovernmentForEmpire(curGov, view, ownCities, ownUnits, warIntensity, personality);
-  const hasStatueOfLiberty = view.builtWonders.some((w) => w.id === "statue_of_liberty" && w.ownerId === view.self.id);
   // Require a clear margin to justify 1–3 turns of Anarchy (higher during active war to prevent skirmish thrashing)
-  const baseMargin = hasStatueOfLiberty ? 8 : Math.min(52, Math.max(18, ownCities.length * 4));
-  const switchMargin = !hasStatueOfLiberty && warIntensity > 0 ? Math.round(baseMargin * 1.25) : baseMargin;
+  const baseMargin = Math.min(52, Math.max(18, ownCities.length * 4));
+  const switchMargin = warIntensity > 0 ? Math.round(baseMargin * 1.25) : baseMargin;
 
   let bestGov: Exclude<GovernmentId, "anarchy"> | null = null;
   let bestScore = curScore + switchMargin;

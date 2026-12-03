@@ -26,7 +26,7 @@ describe("Milestone 8 — Metis Canonical Ruleset & Balance Pass", () => {
     expect(Object.keys(RESOURCES).length).toBe(20);
     expect(GOVERNMENT_ORDER.length).toBe(9);
     expect(ALL_UNIT_IDS.length).toBe(61);
-    expect(ALL_BUILDING_IDS.length).toBe(73);
+    expect(ALL_BUILDING_IDS.length).toBe(54);
   });
 
   test("applies Pillar 1 (Military & Unit Costs) balance tweaks", () => {
@@ -53,16 +53,19 @@ describe("Milestone 8 — Metis Canonical Ruleset & Balance Pass", () => {
     expect(BUILDINGS.sewer_system.upkeep).toBe(1);
   });
 
-  test("applies Pillar 3 (Tech Pacing, Buildings & Great Wonders) balance tweaks", () => {
-    expect(BUILDINGS.pyramids.buildCost).toBe(250);
-    expect(BUILDINGS.great_library.buildCost).toBe(350);
-    expect(BUILDINGS.leonardos_workshop.buildCost).toBe(500);
-    expect(BUILDINGS.hoover_dam.buildCost).toBe(550);
-    expect(BUILDINGS.colossus.buildCost).toBe(160);
-    expect(BUILDINGS.temple_of_artemis.buildCost).toBe(160);
-    expect(BUILDINGS.hanging_gardens.buildCost).toBe(160);
-    expect(BUILDINGS.eiffel_tower.buildCost).toBe(220);
-    expect(BUILDINGS.cure_for_cancer.buildCost).toBe(450);
+  test("applies Pillar 3 (Tech Pacing, Buildings & Small Wonders) balance tweaks", () => {
+    expect(BUILDINGS.pyramids.buildCost).toBe(140);
+    expect(BUILDINGS.colossus.buildCost).toBe(100);
+    expect(BUILDINGS.appian_way.buildCost).toBe(100);
+    expect(BUILDINGS.heroic_epic.buildCost).toBe(120);
+    expect(BUILDINGS.forbidden_palace.buildCost).toBe(160);
+    expect(BUILDINGS.copernicus.buildCost).toBe(160);
+    expect(BUILDINGS.citadel_aleppo.buildCost).toBe(140);
+    expect(BUILDINGS.marco_polo.buildCost).toBe(220);
+    expect(BUILDINGS.adam_smith.buildCost).toBe(240);
+    expect(BUILDINGS.military_academy.buildCost).toBe(220);
+    expect(BUILDINGS.intelligence_agency.buildCost).toBe(180);
+    expect(BUILDINGS.ironworks.buildCost).toBe(240);
 
     expect(BUILDINGS.marketplace.buildCost).toBe(50);
     expect(BUILDINGS.library.buildCost).toBe(50);

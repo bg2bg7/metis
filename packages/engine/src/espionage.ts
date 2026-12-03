@@ -18,6 +18,7 @@ import { assignCityWorkers, evaluateCity } from "./city";
 import { cancelTradeRoutesBetween, mutateDirectedDiploMemory, setDiplomaticRelation } from "./diplomacy";
 import type { CityState, DiplomatActionKind, GameEvent, GameState, InvestigatedCityReport, UnitState } from "./state";
 import { recomputePlayerVision } from "./visibility";
+import { cityHasSmallWonder, destroyCitySmallWondersOnCapture, hasSmallWonder } from "./wonders";
 
 function findCapitalDist(state: GameState, city: CityState): number {
   for (const c of state.cities.values()) {
@@ -79,6 +80,8 @@ function resolveDiplomaticDefense(
   targetCoord: { col: number; row: number },
   city: CityState | null,
 ): boolean {
+  const targetOwner = state.players.get(targetOwnerId);
+  const hasAgency = targetOwner !== undefined && hasSmallWonder(targetOwner, "intelligence_agency");
   const defenders = [...state.units.values()]
     .filter(
       (u) =>
@@ -89,7 +92,18 @@ function resolveDiplomaticDefense(
     )
     .sort((a, b) => a.id - b.id);
 
-  if (defenders.length === 0) return true;
+  // Intelligence Agency: +50% counter-espionage defense (even without a stationed diplomat,
+  // enemy operatives face a 35% interception check; with stationed defenders, attacker win odds are halved).
+  if (defenders.length === 0) {
+    if (hasAgency) {
+      const interceptChance = Math.max(0.1, 0.35 - actor.veteranLevel * 0.05);
+      if (state.rng.next() < interceptChance) {
+        state.units.delete(actor.id);
+        return false;
+      }
+    }
+    return true;
+  }
 
   const actorIsSpy = Boolean(UNIT_TYPES[actor.type].isSpy);
   for (const def of defenders) {
@@ -99,7 +113,8 @@ function resolveDiplomaticDefense(
     if (!actorIsSpy && defIsSpy) actorChance -= 0.25;
     actorChance += (actor.veteranLevel - def.veteranLevel) * 0.1;
     if (city?.buildings.has("courthouse")) actorChance -= 0.1;
-    actorChance = Math.max(0.15, Math.min(0.85, actorChance));
+    if (hasAgency) actorChance *= 0.5;
+    actorChance = Math.max(0.1, Math.min(0.85, actorChance));
 
     if (state.rng.next() < actorChance) {
       // Attacker eliminates defending diplomat/spy
@@ -406,7 +421,13 @@ export function executeDiplomatAction(
   }
 
   if (action === "sabotage_building") {
-    const destructible = ([...city.buildings] as BuildingId[]).filter((bId) => BUILDINGS[bId].sabotage > 0).sort();
+    const wallsProtected = cityHasSmallWonder(city, "citadel_aleppo");
+    if (wallsProtected && params.targetBuildingId === "city_walls") {
+      return { ok: false, reason: "City Walls are immune to sabotage while Citadel of Aleppo stands" };
+    }
+    const destructible = ([...city.buildings] as BuildingId[])
+      .filter((bId) => BUILDINGS[bId].sabotage > 0 && !(wallsProtected && bId === "city_walls"))
+      .sort();
     if (destructible.length === 0) {
       return { ok: false, reason: "No sabotageable buildings in city" };
     }
@@ -488,6 +509,7 @@ export function executeDiplomatAction(
     city.inDisorder = false;
     city.disorderTurns = 0;
     city.manualWorkers = false;
+    destroyCitySmallWondersOnCapture(state, city, oldOwnerId, unit.ownerId, events);
     // Flip any garrison units in the city to the new owner
     for (const u of state.units.values()) {
       if (u.ownerId === oldOwnerId && u.col === city.col && u.row === city.row) {

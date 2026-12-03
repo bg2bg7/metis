@@ -76,11 +76,10 @@ describe("Milestone 5 — Space Race & All 5 Victory Modes", () => {
       p1.knownTechs.add(t);
     }
 
-    // Without Apollo or required buildings -> rejected
+    // Without required buildings -> rejected
     expect(canBuildBuildingInCity(state, city, p1, "space_structural").ok).toBe(false);
 
-    // Add Apollo Program in world + required buildings (factory, library, university, research_lab)
-    state.builtWonders.set("apollo_program", { cityId, ownerId: 1 });
+    // Add required buildings (factory, library, university, research_lab) — Space Flight tech directly unlocks Space Parts
     city.buildings.add("factory");
     city.buildings.add("library");
     city.buildings.add("university");

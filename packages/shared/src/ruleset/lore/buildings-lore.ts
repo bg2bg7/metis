@@ -146,12 +146,6 @@ export const BUILDING_LORE: Record<BuildingId, LoreEntry> = {
       "Royal residences and ministries anchored imperial authority, projecting administrative order outward and inspiring loyalty across nearby provinces.",
     tip: "Designates your Capital, minimizing corruption and waste in surrounding cities.",
   },
-  ecclesiastical_palace: {
-    tagline: "A second seat of administration steadies distant provinces.",
-    history:
-      "Regional courts and sacred centers of authority allowed sprawling empires to govern far-flung frontiers without losing revenue to distance.",
-    tip: "Small Wonder acting as a secondary capital for corruption and waste calculations.",
-  },
   police_station: {
     tagline: "Civic order calms unrest during prolonged foreign wars.",
     history:
@@ -254,185 +248,77 @@ export const BUILDING_LORE: Record<BuildingId, LoreEntry> = {
       "Faculties of natural philosophy, medicine, and mathematics trained generations of thinkers who propelled empires into the modern era.",
     tip: "Adds +50% Science output (requires Library).",
   },
-  apollo_program: {
-    tagline: "One giant leap opens the race to Alpha Centauri.",
+  pyramids: {
+    tagline: "Monumental stone granaries preserve harvests across generations.",
     history:
-      "Mobilizing a nation's finest engineers, astrophysicists, and factories proved humanity could build vessels capable of escaping Earth's gravity well.",
-    tip: "Small Wonder that unlocks Space Structural, Component, and Module construction.",
-  },
-  asmiths_trading_co: {
-    tagline: "Free enterprise subsidizes the upkeep of civic commerce.",
-    history:
-      "Named for the Scottish pioneer of political economy, this great trading house streamlined logistics so efficiently that small civic institutions paid for themselves.",
-    tip: "Great Wonder that waives gold upkeep on all buildings costing 1 gold per turn.",
+      "Towering stepped tombs and royal storehouses demonstrated an empire's capacity to organize labor and safeguard grain surpluses against lean seasons.",
+    tip: "Empire Small Wonder granting +25% food retained on city growth in all cities (stacks with Granaries, capped at 75%).",
   },
   colossus: {
     tagline: "A bronze titan straddling the harbor beckons the world's ships.",
     history:
       "Inspired by the famed statue of Helios at Rhodes, this towering monument symbolized maritime prosperity and drew merchants from every shore.",
-    tip: "Great Wonder granting +1 Trade on every worked tile in its city that produces at least 1 trade.",
+    tip: "City Small Wonder granting +1 Trade on every worked tile in this city that already produces at least 1 Trade.",
   },
-  copernicus_observatory: {
+  appian_way: {
+    tagline: "Paved imperial highways bind provinces and speed marching legions.",
+    history:
+      "Engineered with layered stone foundations and milestones, Rome's queen of roads carried commerce, couriers, and frontier engineers across the peninsula.",
+    tip: "Empire Small Wonder: Workers build roads and forts 2x faster (-50% turns, min 1); +1 Trade on roaded worked tiles in its home city.",
+  },
+  heroic_epic: {
+    tagline: "Songs of legendary deeds steel new recruits for the battlefield.",
+    history:
+      "Recited in barracks and public squares, foundational epics forged a martial identity that drew volunteers and hardened regiments before their first campaign.",
+    tip: "City Small Wonder: +50% shield production toward military units in this city; military units trained here start with +1 veteran promotion.",
+  },
+  forbidden_palace: {
+    tagline: "A second imperial seat brings order to distant provinces.",
+    history:
+      "Regional courts and grand administrative palaces allowed sprawling empires to govern far-flung frontiers without losing revenue and shields to distance.",
+    tip: "Empire Small Wonder acting as a second capital for distance-based corruption and waste calculations.",
+  },
+  copernicus: {
     tagline: "Lenses aimed at the stars redefine the cosmos.",
     history:
       "Dedicated astronomical observatories overturned ancient dogma through patient measurement, becoming beacons of Renaissance scientific prestige.",
-    tip: "Great Wonder granting +100% Science output in its city.",
+    tip: "City Small Wonder granting +100% base Science output in this city.",
   },
-  cure_for_cancer: {
-    tagline: "Conquering humanity's deadliest malady brings worldwide relief.",
+  citadel_aleppo: {
+    tagline: "Concentric stone bastions defy siege engines and saboteurs alike.",
     history:
-      "Breakthrough genetic and clinical therapies eradicated a scourge feared across generations, uplifting morale in every city of the realm.",
-    tip: "Great Wonder granting +1 content citizen in every city of your empire.",
+      "Crowning a steep fortified hill with deep glacis walls, iron gates, and subterranean cisterns, the Citadel of Aleppo withstood centuries of assault.",
+    tip: "City Small Wonder: 3x city land defense (replaces City Walls), garrisoned units are immune to siege bombardment, and City Walls are immune to Spy sabotage.",
   },
-  darwins_voyage: {
-    tagline: "A naturalist's expedition unlocks the engine of evolution.",
+  marco_polo: {
+    tagline: "Merchant envoys weave caravan networks and frontier watchposts.",
     history:
-      "Charting flora and fauna across distant archipelagos yielded insights into natural selection that energized every branch of modern science.",
-    tip: "Great Wonder that immediately grants 2 free technologies upon completion.",
+      "Long-distance commercial missions opened lucrative trade routes across continents while returning invaluable intelligence on neighboring realms.",
+    tip: "Empire Small Wonder: +25% Trade in all cities; +1 vision range on all border cities and garrisoned Forts.",
   },
-  eiffel_tower: {
-    tagline: "An iron lattice soaring above the skyline proclaims industrial mastery.",
+  adam_smith: {
+    tagline: "Free enterprise subsidizes the upkeep of civic institutions.",
     history:
-      "Built to showcase structural steel and engineering boldness, this iconic tower captivated foreign envoys and citizens alike.",
-    tip: "Great Wonder generating strong Culture and diplomatic prestige.",
+      "Named for the Scottish pioneer of political economy, this great trading house streamlined logistics so efficiently that civic infrastructure cost less to maintain.",
+    tip: "Empire Small Wonder reducing gold upkeep by 1 per turn on every building empire-wide (buildings costing <= 1 become free).",
   },
-  great_library: {
-    tagline: "Every scroll in the known world gathered beneath one roof.",
+  military_academy: {
+    tagline: "A permanent staff college professionalizes the entire officer corps.",
     history:
-      "Like ancient Alexandria's fabled archive, this institution collected treatises from every visiting ship and caravan, keeping its owners abreast of foreign breakthroughs.",
-    tip: "Great Wonder granting automatic free techs already known by multiple rival civilizations.",
+      "Formal academies standardized tactics, logistics, and weapons modernization, allowing armies to refit obsolete regiments at a fraction of the cost.",
+    tip: "Empire Small Wonder: all newly trained military units empire-wide start with +1 veteran promotion; -50% gold cost for unit upgrades.",
   },
-  great_wall: {
-    tagline: "Stone ramparts snaking across the frontier hold raiders at bay.",
+  intelligence_agency: {
+    tagline: "Cryptographers and field operatives guard state secrets and read enemy intent.",
     history:
-      "Fortified border walls, beacon towers, and garrison gates protected settled river valleys from nomadic incursions for centuries.",
-    tip: "Great Wonder granting City Walls defense to all your cities against land units and barbarians.",
+      "Centralized intelligence bureaus trained elite spies, disrupted foreign sabotage rings, and compiled dossiers on rival governments and troop dispositions.",
+    tip: "Empire Small Wonder: newly trained Spies start with +1 veteran level, +50% counter-espionage defense, automatic embassies with contacted civs, and reveals visible enemy unit posture.",
   },
-  hanging_gardens: {
-    tagline: "Terraced greenery blooming in the desert delights the empire.",
+  ironworks: {
+    tagline: "Blast furnaces and rolling mills forge an industrial powerhouse.",
     history:
-      "Engineered pumps lifted water to lush rooftop gardens, turning an arid capital into a living jewel celebrated across the ancient world.",
-    tip: "Great Wonder granting +1 happy citizen empire-wide (and extra happiness in its city).",
-  },
-  hoover_dam: {
-    tagline: "Taming a mighty canyon powers an entire continent.",
-    history:
-      "A triumph of concrete engineering and hydroelectric generation, this colossal dam delivered clean electricity to factories across the nation.",
-    tip: "Great Wonder acting as a clean Hydro Plant in every city on its continent.",
-  },
-  isaac_newtons_college: {
-    tagline: "Principia's legacy turns a university town into a scientific capital.",
-    history:
-      "Centers of mathematical physics inspired by Newton's laws drew the sharpest minds of the Enlightenment to push human knowledge forward.",
-    tip: "Great Wonder granting +100% Science output in its city.",
-  },
-  js_bachs_cathedral: {
-    tagline: "Sublime counterpoint brings harmony to every city in the realm.",
-    history:
-      "Sacred music composed for grand pipe organs transcended regional divides, soothing unrest and enriching cultural life across the nation.",
-    tip: "Great Wonder making 2 unhappy citizens content in every city.",
-  },
-  king_richards_crusade: {
-    tagline: "Royal mobilization spurs workshops and mines to feverish output.",
-    history:
-      "Grand military and civic enterprises rallied artisans, smiths, and laborers around a shared cause, briefly multiplying local industrial productivity.",
-    tip: "Great Wonder adding +1 Shield on every worked tile in its city until Industrialization.",
-  },
-  leonardos_workshop: {
-    tagline: "A master polymath's studio keeps armies perpetually modernized.",
-    history:
-      "Blending engineering sketches, metallurgy, and optics, this legendary workshop continually retrofitted aging equipment to the latest standard.",
-    tip: "Great Wonder that automatically upgrades one obsolete unit per turn for free.",
-  },
-  lighthouse: {
-    tagline: "A burning beacon guides fragile hulls safely across the deep.",
-    history:
-      "Modeled on the Pharos of Alexandria, a towering coastal flame let ancient sailors navigate treacherous currents and venture beyond sight of land.",
-    tip: "Great Wonder granting +1 sea movement and allowing Triremes to cross Deep Ocean safely.",
-  },
-  magellans_expedition: {
-    tagline: "Circumnavigating the globe proves the oceans belong to the bold.",
-    history:
-      "Mapping the straits and trade winds around the entire planet gave maritime nations unmatched speed and confidence on every sea.",
-    tip: "Great Wonder granting +2 movement points to all your naval units.",
-  },
-  manhattan_project: {
-    tagline: "The secret of the atom forever alters the balance of power.",
-    history:
-      "A crash program uniting physicists and industrial plants produced the first atomic device, ushering all nations into the nuclear era.",
-    tip: "Great Wonder that unlocks Nuclear weapon construction.",
-  },
-  marco_polos_embassy: {
-    tagline: "Envoys and travelogues open diplomatic doors across the world.",
-    history:
-      "Intrepid merchants returning from distant courts brought back vital intelligence on foreign rulers, sciences, and trade opportunities.",
-    tip: "Great Wonder establishing instant embassies with every civilization.",
-  },
-  michelangelos_chapel: {
-    tagline: "Frescoed ceilings elevate faith into immortal art.",
-    history:
-      "Masterworks of Renaissance sculpture and painting inspired awe across Christendom, echoing the calming power of grand cathedrals everywhere.",
-    tip: "Great Wonder providing the happiness effect of a Cathedral in every city.",
-  },
-  mausoleum_of_mausolos: {
-    tagline: "A marble tomb so grand it gave its name to all monuments after.",
-    history:
-      "Built at Halicarnassus with towering colonnades and sculpted friezes, this tomb bolstered civic reverence and deterred enemy subversion.",
-    tip: "Great Wonder boosting happiness with City Walls/Courthouses and protecting cities from revolt.",
-  },
-  statue_of_zeus: {
-    tagline: "The king of the gods enthroned in ivory and gold steadies wartime resolve.",
-    history:
-      "Towering inside the sanctuary at Olympia, this colossal statue projected martial majesty and reminded citizens why their armies marched.",
-    tip: "Great Wonder reducing war weariness across your empire.",
-  },
-  temple_of_artemis: {
-    tagline: "A forest of marble columns amplifies devotion in every sanctuary.",
-    history:
-      "Rebuilt in gleaming stone at Ephesus, the great temple drew pilgrims from across the Mediterranean and strengthened religious civic life.",
-    tip: "Great Wonder granting extra happiness from every Temple in your empire.",
-  },
-  pyramids: {
-    tagline: "Eternal geometric tombs testify to organized agrarian abundance.",
-    history:
-      "Raising millions of limestone blocks required meticulous food logistics and central administration, perfecting granary management across the kingdom.",
-    tip: "Great Wonder granting a free Granary effect in every city.",
-  },
-  internet: {
-    tagline: "A planetary web of networks shares knowledge at the speed of light.",
-    history:
-      "Packet-switched fiber and satellite links bound universities, cities, and citizens into a single real-time archive of human civilization.",
-    tip: "Great Wonder revealing global tech progress and supercharging late-game science/culture.",
-  },
-  shakespeares_theatre: {
-    tagline: "Immortal drama turns a bustling city into a haven of joy.",
-    history:
-      "Playhouses open to nobles and groundlings alike celebrated wit, tragedy, and history, keeping even the largest metropolis content.",
-    tip: "Great Wonder eliminating unhappiness in its host city.",
-  },
-  statue_of_liberty: {
-    tagline: "A torch raised high proclaims freedom from old chains.",
-    history:
-      "Gifted as a monument to constitutional liberty, this colossus symbolized peaceful political transitions without the chaos of revolution.",
-    tip: "Great Wonder allowing instant government switches with zero turns of Anarchy.",
-  },
-  sun_tzus_war_academy: {
-    tagline: "The Art of War shapes every garrison into a disciplined force.",
-    history:
-      "Codifying strategy, logistics, and terrain mastery, this famed academy ensured every regiment entered battle thoroughly drilled.",
-    tip: "Great Wonder providing veteran status to all newly trained land units.",
-  },
-  united_nations: {
-    tagline: "An assembly of nations strives to bind war with diplomacy.",
-    history:
-      "Born from the ashes of global conflict, this international forum promoted mediation, peace treaties, and collective security.",
-    tip: "Great Wonder aiding diplomatic relations and healing units across your realm.",
-  },
-  womens_suffrage: {
-    tagline: "Full civic participation strengthens the home front.",
-    history:
-      "Extending the franchise to all citizens deepened democratic legitimacy and sustained civic morale even through demanding conflicts.",
-    tip: "Great Wonder acting as a Police Station in every city to curb war weariness.",
+      "Concentrating coal, iron ore, and steam-driven foundries in a single district multiplied heavy manufacturing output to unprecedented scale.",
+    tip: "City Small Wonder granting +100% base Shield production in this city.",
   },
   capitalization: {
     tagline: "Direct industrial capacity straight into the national treasury.",

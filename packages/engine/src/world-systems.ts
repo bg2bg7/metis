@@ -10,6 +10,7 @@ import {
   CLIMATE_TRANSFORMS,
   CULTURE_VICTORY_LEAD_PCT,
   CULTURE_VICTORY_MIN_POINTS,
+  countSmallWonders,
   evaluateSpaceship,
   getBarbarianCampBounty,
   type HexCoord,
@@ -40,7 +41,6 @@ import type {
   UnitState,
 } from "./state";
 import { createEmptyVision, ELEVATED_VISION_TERRAINS, hasLineOfSight } from "./visibility";
-import { hasActiveWonder } from "./wonders";
 
 // ============================================================================
 // Space Race
@@ -211,26 +211,23 @@ export function destroyPlayerSpaceship(
  * - Net city pollution = max(0, prodPollu + popPollu + BASE_CITY_POLLUTION (-25)).
  */
 export function computeCityPollution(
-  state: GameState,
+  _state: GameState,
   city: CityState,
-  owner: PlayerState,
+  _owner: PlayerState,
   shieldOutput: number,
 ): number {
   let prodPct = 100;
   const hasRecycling = city.buildings.has("recycling_center");
-  const hasHooverHere = city.buildings.has("hoover_dam");
-  const hasHooverEmpire = hasActiveWonder(state, owner.id, "hoover_dam");
   const hasSolar = city.buildings.has("solar_plant");
   const hasHydro = city.buildings.has("hydro_plant");
   const hasNuclear = city.buildings.has("nuclear_plant");
 
-  if (hasHooverHere || hasSolar) {
+  if (hasSolar) {
     prodPct -= 75;
     if (hasRecycling) prodPct -= 25;
   } else if (hasHydro) {
     prodPct -= 50;
     if (hasRecycling) prodPct -= 25;
-    if (hasHooverEmpire) prodPct -= 25;
   } else if (hasNuclear) {
     prodPct -= 50;
     if (hasRecycling) prodPct -= 25;
@@ -245,7 +242,6 @@ export function computeCityPollution(
   if (city.buildings.has("offshore_platform")) popPct += 25;
   if (city.buildings.has("super_highways")) popPct += 25;
   if (city.buildings.has("mass_transit")) popPct -= 50;
-  if (hasActiveWonder(state, owner.id, "eiffel_tower")) popPct -= 25;
   const popPollution = Math.floor((city.size * Math.max(0, popPct)) / 100);
 
   return Math.max(0, prodPollution + popPollution + BASE_CITY_POLLUTION);
@@ -418,6 +414,7 @@ export function ensureBarbarianPlayer(state: GameState): PlayerState {
       embassies: new Set(),
       sharedVisionTo: new Set(),
       spaceship: createEmptySpaceship(),
+      smallWonderMask: 0,
       vision: createEmptyVision(state.tiles.length),
     };
     state.players.set(BARBARIAN_PLAYER_ID, barb);
@@ -1074,10 +1071,7 @@ export function computePlayerScore(state: GameState, playerId: number): number {
       totalPop += c.size;
     }
   }
-  let wonderCount = 0;
-  for (const info of state.builtWonders.values()) {
-    if (info.ownerId === playerId) wonderCount++;
-  }
+  const wonderCount = countSmallWonders(player.smallWonderMask, false);
   const ss = player.spaceship;
   const ssParts = ss.structurals + ss.propulsion + ss.fuel + ss.habitation + ss.lifeSupport + ss.solarPanel;
 

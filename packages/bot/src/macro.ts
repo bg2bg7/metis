@@ -142,8 +142,8 @@ export function chooseVictoryGoal(
 ): VictoryGoal {
   const ss = view.self.spaceship;
   const hasSpaceParts = ss.structurals + ss.propulsion + ss.fuel + ss.habitation + ss.lifeSupport + ss.solarPanel > 0;
-  const ownApollo = view.builtWonders.some((w) => w.id === "apollo_program" && w.ownerId === view.self.id);
-  if (ownApollo || hasSpaceParts) return "space_race";
+  const hasSpaceFlight = view.self.knownTechs.includes("space_flight");
+  if (hasSpaceFlight || hasSpaceParts) return "space_race";
 
   const agg = personality?.aggression ?? 50;
   const sci = personality?.science ?? 50;
@@ -197,9 +197,13 @@ export function computeEmpirePosture(
     return "war";
   }
 
-  const apolloBuilt = view.builtWonders.some((w) => w.id === "apollo_program");
-  if (apolloBuilt || view.self.culture >= 7500 || (victoryGoal === "space_race" && view.self.knownTechs.length >= 40)) {
-    if (apolloBuilt) reasonsOut?.push("apollo_built");
+  const hasSpaceFlight = view.self.knownTechs.includes("space_flight");
+  if (
+    hasSpaceFlight ||
+    view.self.culture >= 7500 ||
+    (victoryGoal === "space_race" && view.self.knownTechs.length >= 40)
+  ) {
+    if (hasSpaceFlight) reasonsOut?.push("space_flight");
     if (view.self.culture >= 7500) reasonsOut?.push(`culture=${view.self.culture}`);
     if (victoryGoal === "space_race" && view.self.knownTechs.length >= 40) {
       reasonsOut?.push(`techs=${view.self.knownTechs.length}`);

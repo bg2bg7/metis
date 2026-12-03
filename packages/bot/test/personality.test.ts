@@ -25,7 +25,6 @@ function makeBaseContext(known: ReadonlySet<TechId>, leaderId?: keyof typeof LEA
     hasRemoteOverseasTargets: false,
     expansionNeeded: false,
     knownTechs: known,
-    builtWondersGlobal: new Set<BuildingId>(),
     ownWonders: new Set<BuildingId>(),
     personality: leaderId ? LEADERS[leaderId].personality : null,
   };

@@ -13,7 +13,7 @@ import {
   UNIT_TYPES,
 } from "@metis/shared";
 import type { CityState, GameEvent, GameState, UnitState } from "./state";
-import { hasActiveWonder } from "./wonders";
+import { cityHasSmallWonder } from "./wonders";
 
 export const VETERAN_MULTIPLIERS = [1.0, 1.25, 1.5, 1.75] as const;
 
@@ -81,12 +81,19 @@ export function getDefensePower(
     power *= 2.0;
   }
 
-  // City Walls or Great Wall (+100% land defense, bypassed by igWall / Sea / Air / Missiles)
-  const hasWalls =
-    cityOnTile !== null &&
-    (cityOnTile.buildings.has("city_walls") || hasActiveWonder(state, cityOnTile.ownerId, "great_wall"));
-  if (isLandClass(uDef.unitClass) && hasWalls && (!aDef || (isLandClass(aDef.unitClass) && !aDef.igWall))) {
-    power *= 1 + BUILDINGS.city_walls.landDefenseBonusPct / 100;
+  // Citadel of Aleppo (+200% = 3x land defense) or City Walls (+100% = 2x land defense),
+  // taking max (not stacked to 6x); bypassed by igWall / Sea / Air / Missiles.
+  const hasCitadel = cityOnTile !== null && cityHasSmallWonder(cityOnTile, "citadel_aleppo");
+  const hasWalls = cityOnTile?.buildings.has("city_walls");
+  if (
+    isLandClass(uDef.unitClass) &&
+    (hasCitadel || hasWalls) &&
+    (!aDef || (isLandClass(aDef.unitClass) && !aDef.igWall))
+  ) {
+    const bonusPct = hasCitadel
+      ? BUILDINGS.citadel_aleppo.landDefenseBonusPct
+      : BUILDINGS.city_walls.landDefenseBonusPct;
+    power *= 1 + bonusPct / 100;
   }
 
   // Coastal Defense (+100% defense vs sea attackers)
@@ -308,6 +315,13 @@ export function resolveBombard(state: GameState, attacker: UnitState, coord: Hex
   const cityOnTile = findCityAt(state, coord);
   const attackPower = getAttackPower(attacker) * 1.2;
   const damagedUnitIds: number[] = [];
+
+  // Citadel of Aleppo: garrisoned units are immune to siege bombardment collateral damage
+  if (cityOnTile && cityHasSmallWonder(cityOnTile, "citadel_aleppo")) {
+    attacker.movesLeft = 0;
+    attacker.actedThisTurn = true;
+    return damagedUnitIds;
+  }
 
   const targets = [...state.units.values()]
     .filter((u) => u.ownerId !== attacker.ownerId && u.col === coord.col && u.row === coord.row)

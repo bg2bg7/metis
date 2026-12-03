@@ -17,7 +17,7 @@ import { hasNonAlliedForeignUnitsAt } from "./actions";
 import { computeTileYield, getGovernorWeights, type TileYieldOptions } from "./city";
 import { canAttackPlayer } from "./diplomacy";
 import type { CityState, GameState, PlayerState, TileState, UnitOrderAction, UnitState, WorkerTaskKind } from "./state";
-import { cityHasActiveBuilding, getCityMaxSize, hasActiveWonder } from "./wonders";
+import { cityHasSmallWonder, getCityMaxSize } from "./wonders";
 
 export interface AutoPlanResult {
   readonly path: HexCoord[];
@@ -59,7 +59,6 @@ interface WorkerContextCache {
  */
 export interface AutomationTurnContext {
   readonly threatCache: AutomationThreatCache;
-  readonly hasLighthouse: boolean;
   readonly unknownCountByRadius: Map<number, Int8Array>;
   hasUnknownTiles?: boolean;
   workerCache?: WorkerContextCache;
@@ -68,7 +67,6 @@ export interface AutomationTurnContext {
 export function createAutomationTurnContext(state: GameState, player: PlayerState): AutomationTurnContext {
   return {
     threatCache: buildThreatCache(state, player),
-    hasLighthouse: hasActiveWonder(state, player.id, "lighthouse"),
     unknownCountByRadius: new Map(),
   };
 }
@@ -277,7 +275,7 @@ function planWorkerFlee(
 
   for (const nb of hexNeighbors(here, topo)) {
     const nIdx = hexToIndex(nb, topo);
-    if (!isExploredTilePassable(state, player, unit, nb, cache, false)) continue;
+    if (!isExploredTilePassable(state, player, unit, nb, cache)) continue;
     if (isAutoStepBlockedByZoc(unit, startIdx, nIdx, cache)) continue;
 
     let minHostileDist = 10;
@@ -333,7 +331,6 @@ function isExploredTilePassable(
   unit: UnitState,
   coord: HexCoord,
   cache: AutomationThreatCache,
-  hasLighthouse: boolean,
 ): boolean {
   const idx = hexToIndex(coord, state.topology);
   const level = player.vision.levels[idx] ?? 0;
@@ -350,7 +347,7 @@ function isExploredTilePassable(
   } else if (isSeaClass(uDef.unitClass)) {
     const isFriendlyPort = cache.friendlyPortTiles.has(idx);
     if (!tDef.isWater && !isFriendlyPort) return false;
-    if (uDef.unitClass === "trireme" && terrain === "deep_ocean" && !hasLighthouse) {
+    if (uDef.unitClass === "trireme" && terrain === "deep_ocean") {
       return false;
     }
   } else if (!isAirClass(uDef.unitClass)) {
@@ -430,7 +427,6 @@ export function planAutoExplore(
   const cache = turnCtx?.threatCache ?? buildThreatCache(state, player);
   if (cache.enemyWithin1.has(startIdx)) return null;
 
-  const hasLighthouse = turnCtx?.hasLighthouse ?? hasActiveWonder(state, player.id, "lighthouse");
   const uDef = UNIT_TYPES[unit.type];
   const visionRadius = Math.max(1, uDef.visionRadius);
   const unknownCache = getLazyUnknownCountTable(totalTiles, visionRadius, turnCtx);
@@ -505,7 +501,7 @@ export function planAutoExplore(
       const nIdx = hexToIndex(n, topo);
       if (closed[nIdx] === 1) continue;
       if (cache.enemyWithin1.has(nIdx)) continue;
-      if (!isExploredTilePassable(state, player, unit, n, cache, hasLighthouse)) continue;
+      if (!isExploredTilePassable(state, player, unit, n, cache)) continue;
       if (isAutoStepBlockedByZoc(unit, curIdx, nIdx, cache)) continue;
       const nextCost = minCost + stepMoveCost(state, player, unit, curIdx, nIdx);
       if (nextCost > MAX_COST) continue;
@@ -536,16 +532,16 @@ function hasWaterAccess(state: GameState, player: PlayerState, coord: HexCoord):
   return false;
 }
 
-function buildCityYieldOptions(state: GameState, player: PlayerState, city: CityState | null): TileYieldOptions {
+function buildCityYieldOptions(_state: GameState, player: PlayerState, city: CityState | null): TileYieldOptions {
   return {
     celebrating: city?.celebrating ?? false,
     hasRailroad: player.knownTechs.has("railroad"),
-    hasPyramids: hasActiveWonder(state, player.id, "pyramids"),
     hasSupermarket: city?.buildings.has("supermarket") ?? false,
     hasHarbor: city?.buildings.has("harbor") ?? false,
     hasOffshorePlatform: city?.buildings.has("offshore_platform") ?? false,
     hasSuperHighways: city?.buildings.has("super_highways") ?? false,
-    hasColossus: city ? cityHasActiveBuilding(state, city, "colossus") : false,
+    hasColossus: city ? cityHasSmallWonder(city, "colossus") : false,
+    hasAppianWayHome: city ? cityHasSmallWonder(city, "appian_way") : false,
   };
 }
 
@@ -972,7 +968,7 @@ export function planAutoWorker(
       const nIdx = hexToIndex(n, topo);
       if (closed[nIdx] === 1) continue;
       if (cache.enemyWithin1.has(nIdx)) continue;
-      if (!isExploredTilePassable(state, player, unit, n, cache, false)) continue;
+      if (!isExploredTilePassable(state, player, unit, n, cache)) continue;
       if (isAutoStepBlockedByZoc(unit, curIdx, nIdx, cache)) continue;
       const nextCost = minCost + stepMoveCost(state, player, unit, curIdx, nIdx);
       if (nextCost > MAX_COST) continue;
@@ -1247,7 +1243,7 @@ export function planAutoConnect(
       const nIdx = hexToIndex(n, topo);
       if (closed[nIdx] === 1) continue;
       if (cache.enemyWithin1.has(nIdx)) continue;
-      if (!isExploredTilePassable(state, player, unit, n, cache, false)) continue;
+      if (!isExploredTilePassable(state, player, unit, n, cache)) continue;
       if (isAutoStepBlockedByZoc(unit, curIdx, nIdx, cache)) continue;
       const nextCost = minCost + stepMoveCost(state, player, unit, curIdx, nIdx);
       if (nextCost > MAX_COST) continue;

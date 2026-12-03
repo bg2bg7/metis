@@ -105,7 +105,7 @@ The binaries are **unsigned**. Windows SmartScreen shows *"Windows protected you
 
 ## v0.2-alpha — AI & Balance `[COMPLETE]`
 
-**Status:** complete in `8a68abb` (2026-11-27). Not yet packaged as a release; `METIS_VERSION` remains `0.1.0-alpha`.
+**Status:** complete in `8a68abb` (2026-11-27). Shipped in **v0.8.0-alpha**.
 
 **Goal:** make `StrategicAgent` the strongest and most consistent opponent, and make regressions measurable.
 
@@ -121,7 +121,7 @@ The binaries are **unsigned**. Windows SmartScreen shows *"Windows protected you
 
 ## v0.3-alpha — Hardening, Tooling & CI `[COMPLETE]`
 
-**Status:** complete (2026-12-02). Not yet packaged as a release; `METIS_VERSION` remains `0.1.0-alpha`.
+**Status:** complete (2026-12-02). Shipped in **v0.8.0-alpha**.
 
 **Goal:** close security/validation exploits, eliminate test flakiness, and establish automated CI/linting guardrails before major refactors.
 
@@ -137,7 +137,7 @@ The binaries are **unsigned**. Windows SmartScreen shows *"Windows protected you
 
 ## v0.4-alpha — Engine Performance, Migrations & Modularity `[COMPLETE]`
 
-**Status:** complete (2026-12-02). Not yet packaged as a release; `METIS_VERSION` remains `0.1.0-alpha`.
+**Status:** complete (2026-12-02). Shipped in **v0.8.0-alpha**.
 
 **Goal:** remove quadratic/cubic simulation bottlenecks, add forward-compatible save/replay migrations, and break up monolithic engine modules.
 
@@ -152,7 +152,7 @@ The binaries are **unsigned**. Windows SmartScreen shows *"Windows protected you
 
 ## v0.5-alpha — Client Architecture & Rendering `[COMPLETE]`
 
-**Status:** complete (2026-12-02). Not yet packaged as a release; `METIS_VERSION` remains `0.1.0-alpha`.
+**Status:** complete (2026-12-02). Shipped in **v0.8.0-alpha**.
 
 **Goal:** unify SDL3 client modal/input architecture, eliminate idle CPU burn and per-frame recomputation, and harden FFI/HiDPI handling.
 
@@ -167,7 +167,7 @@ The binaries are **unsigned**. Windows SmartScreen shows *"Windows protected you
 
 ## v0.6-alpha — Diplomacy, Gameplay & UX `[COMPLETE]`
 
-**Status:** complete (2026-12-02). Not yet packaged as a release; `METIS_VERSION` remains `0.1.0-alpha`.
+**Status:** complete (2026-12-02). Shipped in **v0.8.0-alpha**.
 
 **Goal:** unlock full diplomacy gameplay in the engine and UI, add WeGo turn-resolution animations, and polish everyday planning ergonomics.
 
@@ -182,7 +182,7 @@ The binaries are **unsigned**. Windows SmartScreen shows *"Windows protected you
 
 ## v0.7-alpha — Bot AI Observability, Diplomacy & Modularity `[COMPLETE]`
 
-**Status:** complete (2026-12-02). Not yet packaged as a release; `METIS_VERSION` remains `0.1.0-alpha`.
+**Status:** complete (2026-12-02). Shipped in **v0.8.0-alpha**.
 
 **Goal:** make `StrategicAgent` decisions inspectable, bring AI diplomacy up to parity with its ROI valuation engine, and decompose monolithic bot modules.
 
@@ -197,13 +197,55 @@ The binaries are **unsigned**. Windows SmartScreen shows *"Windows protected you
 
 ## v0.8-alpha — Multiplayer Readiness `[COMPLETE]`
 
-**Status:** complete (2026-12-02). Not yet packaged as a release; `METIS_VERSION` remains `0.1.0-alpha`.
+**Status:** complete (2026-12-02). Shipped in **v0.8.0-alpha**.
 
 **Goal:** make live WebSocket multiplayer resilient, responsive, and pleasant to host and join.
 
 - **Pre-game waiting-room lobby** — broadcast `lobby_state` (with `hostPlayerId`, `config`, and `cancelled` status) from `GameRoom` and built `WaitingRoomRenderer` in `client-sdl` with live player roster, in-lobby nation/leader selection (`lobby_update`), ready toggles (removing auto-ready on `welcome` for multiplayer), host start/cancel (`start_game`/`cancel_lobby`), recent servers (`multiplayer.json`), and one-click Copy-URL (`SDL_SetClipboardText`).
-- **Reconnection & session tokens** — issue cryptographically random per-player `reconnectToken` on `welcome` (persisted in `multiplayer.json`, plus `--reconnect-token` CLI flag) so disconnected humans can rejoin an active `GameRoom` without deadlocking WeGo, with constant-time token verification, full `PlayerView` resync, and automatic exponential-backoff reconnect banner/retry in `client-sdl`.
+- **Reconnection & session tokens** — issue cryptographically random per-player `reconnectToken` on `welcome` (persisted in `multiplayer.json`, plus `--reconnect-token` CLI flag) so disconnected humans can rejoin an active `GameRoom` without deadlocking WeGo, pausing turn auto-advance when zero alive humans remain connected (unless AI takeover is active) and cleanly tearing down connections on `GameRoom.dispose()`, with constant-time token verification, full `PlayerView` resync, and automatic exponential-backoff reconnect banner/retry in `client-sdl`.
 - **Turn timers & AFK handling** — added configurable WeGo turn timers (`Off / 60s / 120s / 300s`, `--turn-timer`) in `GameRoom` with live `MM:SS` HUD countdown and draft-preserving auto-commit on expiry, plus optional `StrategicAgent` takeover for disconnected humans via an injected `createTakeoverAgent` factory (preserving the `@metis/server` → `@metis/bot` DAG).
 - **Transport resilience & bandwidth** — bumped `PROTOCOL_VERSION` to `3`, enabled WebSocket `perMessageDeflate`, `maxPayloadLength`, `idleTimeout`, and bounded backpressure queueing in `ws-server.ts`; added lossless sparse `PlayerViewDelta` updates (`diffPlayerViews` / `applyPlayerViewDelta`, incremental `turnHistory`); hardened `WebSocketClientTransport` error/close lifecycle and `AgentClient.runTurn` error recovery; added opt-in remote spectator WebSocket support (`allowSpectators`, `spectatorToken`, `set_spectator_pov`, Join-as-Spectator & `--spectate`).
 
-**Acceptance:** verified by unit, integration, live WebSocket, and headless SDL3 tests (`view-delta.test.ts`, `v3-transport-agent.test.ts`, `multiplayer-v08.test.ts`, `waiting-room.test.ts`) — 2+ humans can lobby, pick nations, play a multi-turn match over WebSocket with delta updates, disconnect and cleanly reconnect mid-game, spectate remotely with POV switching, and survive AFK timer expiry or AI takeover without stalling `GameRoom`.
+**Acceptance:** verified by unit, integration, live WebSocket, and headless SDL3 tests (`view-delta.test.ts`, `v3-transport-agent.test.ts`, `multiplayer-v08.test.ts`, `room-lifecycle.test.ts`, `waiting-room.test.ts`) — 2+ humans can lobby, pick nations, play a multi-turn match over WebSocket with delta updates, disconnect and cleanly reconnect mid-game, spectate remotely with POV switching, and survive AFK timer expiry or AI takeover without stalling `GameRoom`.
+
+---
+
+## v0.8.0-alpha Release — 2026-12-02
+
+Packaged release incorporating **v0.2-alpha through v0.8-alpha** for **Linux x64 (X11) and Windows x64**. `METIS_VERSION` is `0.8.0-alpha` (`package.json` / `packages/client-sdl/src/version.ts`). Build both artifacts with `bun run package` (`packages/client-sdl/scripts/build-release.ts`).
+
+| Platform | Archive | Requirements |
+|---|---|---|
+| Linux x64 | `Metis-0.8.0-alpha-linux-x64.tar.gz` | glibc ≥ 2.35 (Ubuntu 22.04+, Debian 12+), X11 or XWayland |
+| Windows x64 | `Metis-0.8.0-alpha-win64.zip` | Windows 10/11 x64 |
+
+`SHA256SUMS` sits beside the archives:
+
+```
+1d2091334b5d59968082a1c8189cfae1ade95ffb2567cceea931a9e6573f11c9  Metis-0.8.0-alpha-linux-x64.tar.gz
+943e80bca1928756dee8f6a4509015d19466412bd5ddc84617d0e4e3f4886dce  Metis-0.8.0-alpha-win64.zip
+```
+
+Both staged binaries pass `--selftest` (`SELFTEST_OK version=0.8.0-alpha … sheets=18/18 turn=2 hash=933e9ce4`, verified natively on Linux and under Wine for Windows). `--version` prints `Metis 0.8.0-alpha`.
+
+```bash
+tar -xzf Metis-0.8.0-alpha-linux-x64.tar.gz
+cd Metis-0.8.0-alpha-linux-x64
+./metis --selftest
+./metis
+```
+
+```powershell
+Expand-Archive Metis-0.8.0-alpha-win64.zip -DestinationPath .
+cd Metis-0.8.0-alpha-win64
+.\Metis.exe --selftest
+.\Metis.exe
+```
+
+| What | Linux | Windows |
+|---|---|---|
+| Config (`client.json`, `setup.json`, `multiplayer.json`) | `$XDG_CONFIG_HOME/metis` or `~/.config/metis` | `%APPDATA%\Metis` |
+| Saves and replays | `$XDG_DATA_HOME/metis/saves` or `~/.local/share/metis/saves` | `%APPDATA%\Metis\saves` |
+| Crash log | `…/metis/logs/crash.log` | `%APPDATA%\Metis\logs\crash.log` |
+
+The binaries are **unsigned**. Windows SmartScreen shows *"Windows protected your PC"*: choose **More info → Run anyway**. macOS remains deferred; see [PORTING.md](PORTING.md).

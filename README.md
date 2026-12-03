@@ -4,7 +4,7 @@ Metis is a playable, modernized take on **Freeciv 3.2's `civ2civ3` ruleset**, wr
 
 It is not a clone of any one game. It takes Civ 2/3's rules, Civ 4's diplomacy and leader personalities, and Civ 5's hexes and barbarian camps, and combines them with simultaneous turns (WeGo).
 
-> **Status:** active development. The ruleset content is complete (see the table below). **v0.1.0-alpha** is released for Linux x64 (X11) and Windows x64 — see [Installing the v0.1 alpha build](#installing-the-v01-alpha-build). **v0.2-alpha** through **v0.8-alpha** (AI & balance, hardening/CI, engine performance, client architecture, diplomacy UX, bot observability, and multiplayer readiness) are complete (not yet packaged); see [ROADMAP.md](ROADMAP.md).
+> **Status:** active development. The ruleset content is complete (see the table below). **v0.8.0-alpha** is released for Linux x64 (X11) and Windows x64 — see [Installing the v0.8 alpha build](#installing-the-v08-alpha-build). Milestones **v0.2-alpha** through **v0.8-alpha** (AI & balance, hardening/CI, engine performance, client architecture, diplomacy UX, bot observability, and multiplayer readiness) are all included; see [ROADMAP.md](ROADMAP.md).
 
 ---
 
@@ -129,24 +129,24 @@ The AI is a priority of this project. Two bots share one interface (`PlayerAgent
 
 ---
 
-## Installing the v0.1 alpha build
+## Installing the v0.8 alpha build
 
 `bun run package` produces two self-contained folders and their archives:
 
 | Platform | Archive | Requirements |
 |---|---|---|
-| Linux x64 | `Metis-0.1.0-alpha-linux-x64.tar.gz` | glibc ≥ 2.35 (Ubuntu 22.04+, Debian 12+), X11 or XWayland |
-| Windows x64 | `Metis-0.1.0-alpha-win64.zip` | Windows 10/11 x64 |
+| Linux x64 | `Metis-0.8.0-alpha-linux-x64.tar.gz` | glibc ≥ 2.35 (Ubuntu 22.04+, Debian 12+), X11 or XWayland |
+| Windows x64 | `Metis-0.8.0-alpha-win64.zip` | Windows 10/11 x64 |
 
 ```bash
-tar -xzf Metis-0.1.0-alpha-linux-x64.tar.gz
-cd Metis-0.1.0-alpha-linux-x64
+tar -xzf Metis-0.8.0-alpha-linux-x64.tar.gz
+cd Metis-0.8.0-alpha-linux-x64
 ./metis
 ```
 
 ```powershell
-Expand-Archive Metis-0.1.0-alpha-win64.zip -DestinationPath .
-cd Metis-0.1.0-alpha-win64
+Expand-Archive Metis-0.8.0-alpha-win64.zip -DestinationPath .
+cd Metis-0.8.0-alpha-win64
 .\Metis.exe
 ```
 
@@ -155,7 +155,7 @@ The binaries are unsigned. On Windows, SmartScreen shows *"Windows protected you
 Each folder is complete on its own: the compiled binary, SDL3, the Hexemplio/Amplio2 sprites, the sound effects, and the DejaVu Sans font. `SHA256SUMS` sits next to the archives.
 
 ```bash
-./metis --version                  # Metis 0.1.0-alpha
+./metis --version                  # Metis 0.8.0-alpha
 ./metis --selftest                 # libraries, assets, font, renderer, and one real 2-bot turn
 ./metis --save-dir ~/games/metis   # where saves and replays are written
 ```
@@ -164,7 +164,7 @@ Each folder is complete on its own: the compiled binary, SDL3, the Hexemplio/Amp
 
 | What | Linux | Windows |
 |---|---|---|
-| Config (`client.json`, `setup.json`) | `$XDG_CONFIG_HOME/metis` or `~/.config/metis` | `%APPDATA%\Metis` |
+| Config (`client.json`, `setup.json`, `multiplayer.json`) | `$XDG_CONFIG_HOME/metis` or `~/.config/metis` | `%APPDATA%\Metis` |
 | Saves and replays | `$XDG_DATA_HOME/metis/saves` or `~/.local/share/metis/saves` | `%APPDATA%\Metis\saves` |
 | Crash log | `…/metis/logs/crash.log` | `%APPDATA%\Metis\logs\crash.log` |
 
@@ -184,8 +184,8 @@ bun run sim --seed 42 --turns 50 --bots 4              # headless bot-only sim
 bun run sim --benchmark --seeds 11,22,33,44 --turns 60          # StrategicAgent vs HeuristicAgent A/B
 bun run sim --benchmark-leaders --seeds 11,22,33,44 --turns 60  # leader personality benchmark
 bun run replay --file saves/demo.metis-replay.json     # check deterministic replay
-bun run package                                       # build both v0.1 alpha archives into dist/release
-bun run typecheck && bun test
+bun run package                                       # build both v0.8 alpha archives into dist/release
+bun run lint && bun run typecheck && bun test
 ```
 
 ## Layout

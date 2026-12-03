@@ -1,6 +1,6 @@
 # PORTING.md — Shipping Metis on Linux, Windows and macOS
 
-Status: **implemented and shipped in v0.1.0-alpha (2026-11-27) for Linux x64 (X11) and Windows x64; macOS deferred.** The Linux artifact is a self-contained `.tar.gz` folder (`bun run package`); the AppImage wrapper and signed installers remain future work.
+Status: **implemented and shipped (initially v0.1.0-alpha on 2026-11-27; latest v0.8.0-alpha on 2026-12-02) for Linux x64 (X11) and Windows x64; macOS deferred.** The Linux artifact is a self-contained `.tar.gz` folder (`bun run package`); the AppImage wrapper and signed installers remain future work.
 
 ## 1. Decisions
 

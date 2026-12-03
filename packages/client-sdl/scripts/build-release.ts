@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 import { spawnSync } from "node:child_process";
 /**
- * Builds the v0.1 alpha release folders and archives:
+ * Builds the Metis release folders and archives:
  *
  *   dist/release/Metis-<version>-linux-x64.tar.gz
  *   dist/release/Metis-<version>-win64.zip

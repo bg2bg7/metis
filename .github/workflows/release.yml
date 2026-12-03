@@ -1,0 +1,131 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build & Verify Linux (Ubuntu 22.04)
+    runs-on: ubuntu-22.04
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      linux_hash: ${{ steps.pkg.outputs.linux_hash }}
+    env:
+      SDL_VIDEO_DRIVER: dummy
+      SDL_AUDIODRIVER: dummy
+      SDL_RENDER_DRIVER: software
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.5"
+
+      - name: Read version & validate tag
+        id: meta
+        run: |
+          VERSION="$(bun -e 'console.log(require("./package.json").version)')"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            TAG="${GITHUB_REF#refs/tags/}"
+            if [[ "$TAG" != "v$VERSION" ]]; then
+              echo "::error::Tag $TAG does not match package.json version v$VERSION"
+              exit 1
+            fi
+          fi
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Lint & Typecheck
+        run: bun run lint && bun run typecheck
+
+      - name: Cache SDL3 Linux libraries
+        id: sdl-cache
+        uses: actions/cache@v4
+        with:
+          path: dist/sdl-linux
+          key: sdl3-linux-ubuntu2204-${{ hashFiles('packages/client-sdl/scripts/sdl3-versions.json', 'packages/client-sdl/scripts/build-sdl-linux.sh') }}
+
+      - name: Build SDL3 Linux libraries
+        if: steps.sdl-cache.outputs.cache-hit != 'true'
+        run: WORK="$PWD" bash packages/client-sdl/scripts/build-sdl-linux.sh
+
+      - name: Run test suite
+        env:
+          LD_LIBRARY_PATH: ${{ github.workspace }}/dist/sdl-linux
+        run: bun test
+
+      - name: Package Linux x64 & Windows x64 releases
+        id: pkg
+        run: |
+          OUT="$(bun run package 2>&1 | tee /dev/stderr)"
+          HASH="$(echo "$OUT" | grep -oE 'SELFTEST_OK[^\n]*hash=[0-9a-f]+' | head -n1 | sed -E 's/.*hash=([0-9a-f]+).*/\1/')"
+          if [[ -z "$HASH" ]]; then
+            echo "::error::Could not extract Linux SELFTEST_OK hash"
+            exit 1
+          fi
+          echo "linux_hash=$HASH" >> "$GITHUB_OUTPUT"
+
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-files
+          path: dist/release/*
+          if-no-files-found: error
+
+  verify-windows:
+    name: Verify Windows x64 Binary
+    needs: build
+    runs-on: windows-latest
+    steps:
+      - name: Download release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: release-files
+          path: release-files
+
+      - name: Extract & run native Windows selftest
+        shell: pwsh
+        run: |
+          $version = "${{ needs.build.outputs.version }}"
+          $expectedHash = "${{ needs.build.outputs.linux_hash }}"
+          Expand-Archive -Path "release-files/Metis-$version-win64.zip" -DestinationPath "win-test"
+          Push-Location "win-test/Metis-$version-win64"
+          $out = & .\Metis.exe --selftest 2>&1 | Out-String
+          Write-Host $out
+          Pop-Location
+          if ($LASTEXITCODE -ne 0) { throw "Metis.exe --selftest exited $LASTEXITCODE" }
+          if ($out -notmatch "SELFTEST_OK.*hash=([0-9a-f]+)") { throw "Missing SELFTEST_OK hash in Windows output" }
+          $winHash = $Matches[1]
+          if ($winHash -ne $expectedHash) {
+            throw "Deterministic hash mismatch: linux=$expectedHash windows=$winHash"
+          }
+          Write-Host "Verified Windows native selftest hash=$winHash matches Linux"
+
+  publish:
+    name: Publish GitHub Release
+    needs: [build, verify-windows]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: release-files
+          path: release-files
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: release-files/*
+          generate_release_notes: true
+          prerelease: ${{ contains(github.ref_name, '-') }}

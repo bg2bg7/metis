@@ -8,7 +8,6 @@ import {
   isAirClass,
   type MapTopology,
   offsetToAxial,
-  type TechId,
   type TerrainId,
   UNIT_TYPES,
   wrapCoord,
@@ -460,12 +459,8 @@ export function buildPlayerView(state: GameState, playerId: number): PlayerView 
       };
     }
 
-    let tradableTechsFromSelf: TechId[] | undefined;
-    let tradableTechsFromOther: TechId[] | undefined;
     let tradableCitiesFromOther: { readonly id: number; readonly name: string; readonly size: number }[] | undefined;
     if (rel.state !== "no_contact" && other.alive && !other.isBarbarian) {
-      tradableTechsFromSelf = [...player.knownTechs].filter((t) => !other.knownTechs.has(t)).sort();
-      tradableTechsFromOther = [...other.knownTechs].filter((t) => !player.knownTechs.has(t)).sort();
       // Only expose explored, non-capital, non-last cities owned by `other` (strictly fog-safe)
       const otherCities = [...state.cities.values()].filter((c) => c.ownerId === pid);
       if (otherCities.length > 1) {
@@ -491,8 +486,6 @@ export function buildPlayerView(state: GameState, playerId: number): PlayerView 
       weShareVision: hasSharedVision(state, playerId, pid),
       theyShareVision: hasSharedVision(state, pid, playerId),
       attitude: computeDiplomaticAttitude(state, pid, playerId),
-      ...(tradableTechsFromSelf ? { tradableTechsFromSelf } : {}),
-      ...(tradableTechsFromOther ? { tradableTechsFromOther } : {}),
       ...(tradableCitiesFromOther ? { tradableCitiesFromOther } : {}),
       embassyIntel,
     });

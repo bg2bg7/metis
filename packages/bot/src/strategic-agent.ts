@@ -181,20 +181,12 @@ export class StrategicAgent implements PlayerAgent {
       victoryGoal,
     };
 
-    // 5. Dynamic Tech Selection (zero hardcoded tech lists; compute DAG values once when needed by tech or diplomacy)
+    // 5. Dynamic Tech Selection (zero hardcoded tech lists)
     const justResearched = events.some((ev) => ev.type === "tech_researched" && ev.playerId === view.self.id);
     const needsTechPick = !view.self.currentResearch || justResearched;
-    const needsDiploTechPricing =
-      view.treaties.some((t) => t.toPlayerId === view.self.id && t.clauses.some((c) => c.kind === "tech")) ||
-      view.diplomacy.some(
-        (d) =>
-          (d.state === "peace" || d.state === "alliance") &&
-          ((d.tradableTechsFromOther?.length ?? 0) > 0 || (d.tradableTechsFromSelf?.length ?? 0) > 0),
-      );
-    const dagTechValues =
-      needsTechPick || needsDiploTechPricing
-        ? computeDagTechValues(view, known, ownCities, ownUnits, valuationCtx)
-        : undefined;
+    const dagTechValues = needsTechPick
+      ? computeDagTechValues(view, known, ownCities, ownUnits, valuationCtx)
+      : undefined;
 
     let techTrace: TechDecisionTrace | null = null;
     if (needsTechPick) {
@@ -219,8 +211,8 @@ export class StrategicAgent implements PlayerAgent {
       draft.patchEmpireOrder({ launchSpaceship: true });
     }
 
-    // 8. Dynamic Tax / Luxury / Science Rates
-    planDynamicTaxRates(draft, view, ownCities);
+    // 8. Dynamic Tax / Luxury / Science Rates (with short-burst upgrade-wave funding)
+    planDynamicTaxRates(draft, view, ownCities, ownUnits, known);
 
     // 9. Diplomacy & War Declaration (synchronized with per-front assault readiness)
     const readyFronts = new Set<number>();
@@ -243,7 +235,6 @@ export class StrategicAgent implements PlayerAgent {
       personality,
       victoryGoal,
       this.memory,
-      dagTechValues,
       runawayPlayerId,
       diploTraces,
     );
@@ -348,6 +339,7 @@ export class StrategicAgent implements PlayerAgent {
       enemyCities,
       warPlan,
       explorerIds,
+      orderedUnits,
     );
     for (const id of milOrdered) orderedUnits.add(id);
 

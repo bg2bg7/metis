@@ -1,6 +1,7 @@
 import type { CityView, OrderDraft, PlayerView, UnitView } from "@metis/engine";
 import {
   type GovernmentId,
+  getUpgradeTarget,
   type HexCoord,
   hexDistance,
   hexToIndex,
@@ -12,6 +13,7 @@ import {
 } from "@metis/shared";
 import { findAirBase } from "./air-ops";
 import { orderAirWing, orderAssaultGroup } from "./assault-ops";
+import { computeUnitCombatPower, HIGH_LEVERAGE_UPGRADE_RATIO } from "./economy";
 import { buildEnemyZocSet, findMoveAndAttackApproach, pathLandToward, selectKeyTerrainOutposts } from "./land-tactics";
 import { computeMilitaryDeficit, type MilitaryRoleDeficit } from "./military-deficit";
 import {
@@ -114,8 +116,10 @@ export class UnitGroupManager {
     enemyCities: readonly CityView[],
     warPlan: WarPlan | null,
     explorerIds: ReadonlySet<number>,
+    preOrderedUnits?: ReadonlySet<number>,
   ): Set<number> {
-    const ordered = new Set<number>();
+    const ordered = new Set<number>(preOrderedUnits);
+    const knownTechs = new Set<TechId>(view.self.knownTechs);
     const ownUnitMap = new Map(ownUnits.map((u) => [u.id, u]));
     const enemyZocSet = buildEnemyZocSet(view, enemyUnits);
     const ownCitySet = new Set(ownCities.map((c) => hexToIndex(c, view.topology)));
@@ -158,7 +162,7 @@ export class UnitGroupManager {
       const defendersHere = ownUnits
         .filter(
           (u) =>
-            !ordered.has(u.id) &&
+            (!ordered.has(u.id) || (preOrderedUnits?.has(u.id) ?? false)) &&
             !explorerIds.has(u.id) &&
             u.transportId === null &&
             u.col === city.col &&
@@ -182,6 +186,8 @@ export class UnitGroupManager {
         const gUnit = defendersHere[i]!;
         garrisonUnitIds.add(gUnit.id);
         ordered.add(gUnit.id);
+        // Preserve pre-issued economy orders (e.g. unit upgrade or home-city rebalance)
+        if (preOrderedUnits?.has(gUnit.id)) continue;
 
         // Opportunistic sally only if a weak adjacent enemy is a very high-prob kill AND we have another defender
         const adjWeak =
@@ -479,6 +485,31 @@ export class UnitGroupManager {
           }
         } else {
           draft.setUnitOrder({ unitId: u.id, action: { kind: u.fortified ? "skip" : "fortify" } });
+          ordered.add(u.id);
+          continue;
+        }
+      }
+
+      // Recall high-leverage obsolete field/outpost units to the nearest friendly city to upgrade
+      const upgTarget = getUpgradeTarget(u.type, knownTechs);
+      if (
+        upgTarget &&
+        ownCities.length > 0 &&
+        !ownCitySet.has(hexToIndex(u, view.topology)) &&
+        computeUnitCombatPower(upgTarget) / Math.max(1, computeUnitCombatPower(u.type)) >=
+          HIGH_LEVERAGE_UPGRADE_RATIO &&
+        !enemyUnits.some((e) => hexDistance(u, e, view.topology) <= 2)
+      ) {
+        const uLmHere = landmasses[hexToIndex(u, view.topology)] ?? 0;
+        const sameLand = ownCities.filter(
+          (c) => uLmHere === 0 || (landmasses[hexToIndex(c, view.topology)] ?? 0) === uLmHere,
+        );
+        const targetCity = (sameLand.length > 0 ? sameLand : ownCities)
+          .slice()
+          .sort((a, b) => hexDistance(u, a, view.topology) - hexDistance(u, b, view.topology) || a.id - b.id)[0]!;
+        const recallPath = pathLandToward(view, u, { col: targetCity.col, row: targetCity.row }, enemyUnits, zocOpts);
+        if (recallPath && recallPath.length > 0) {
+          draft.setUnitOrder({ unitId: u.id, path: recallPath });
           ordered.add(u.id);
           continue;
         }

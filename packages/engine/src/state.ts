@@ -207,7 +207,6 @@ export type TreatyClause =
       readonly toPlayerId: number;
       readonly amountPerTurn: number;
     }
-  | { readonly kind: "tech"; readonly fromPlayerId: number; readonly toPlayerId: number; readonly techId: TechId }
   | { readonly kind: "city"; readonly fromPlayerId: number; readonly toPlayerId: number; readonly cityId: number };
 
 export interface TreatyProposal {
@@ -502,10 +501,6 @@ export interface DiplomaticPlayerView {
   readonly theyShareVision: boolean;
   /** How `playerId` feels about the viewing player (Civ 4-style directed attitude). */
   readonly attitude: AttitudeBreakdown;
-  /** Techs known by self that this contacted partner does not yet know. */
-  readonly tradableTechsFromSelf?: readonly TechId[];
-  /** Techs known by this contacted partner that self does not yet know. */
-  readonly tradableTechsFromOther?: readonly TechId[];
   /** Explored, non-capital, non-last cities owned by this partner eligible for city trading. */
   readonly tradableCitiesFromOther?: readonly { readonly id: number; readonly name: string; readonly size: number }[];
   /** Only populated when `hasEmbassy === true`. */

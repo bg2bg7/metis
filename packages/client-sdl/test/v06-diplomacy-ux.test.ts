@@ -169,8 +169,6 @@ describe("v0.6-alpha Diplomacy Modal, Turn Animations & UX Ergonomics", () => {
         diplomacy: view.diplomacy.map((d) => ({
           ...d,
           state: "peace" as const,
-          tradableTechsFromSelf: ["alphabet" as const],
-          tradableTechsFromOther: ["bronze_working" as const],
         })),
       };
       c1.proposeTreaty(2, [{ kind: "open_borders" }]);
@@ -179,8 +177,7 @@ describe("v0.6-alpha Diplomacy Modal, Turn Animations & UX Ergonomics", () => {
       diploModal.toggleBilateralPact("open_borders", view.self.id, 2);
       diploModal.adjustSideGold("offer", 50, view.self.id, 2, 100);
       diploModal.adjustSideGpt("demand", 5, view.self.id, 2);
-      diploModal.toggleSideTech("offer", "alphabet", view.self.id, 2);
-      expect(diploModal.getComposerClauses().length).toBe(4);
+      expect(diploModal.getComposerClauses().length).toBe(3);
 
       const drawText: DrawTextFn = (text, x, y, r = 255, g = 255, b = 255) => {
         sdl.setDrawColor(r, g, b, 255);

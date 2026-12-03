@@ -4,7 +4,6 @@ import {
   type AttitudeModifier,
   attitudeScoreToTier,
   CEASE_FIRE_TURNS,
-  canResearchTech,
   DIPLO_MEMORY_DECAY_INTERVAL,
   GPT_TREATY_TURNS,
   type HexCoord,
@@ -15,7 +14,6 @@ import {
   MAX_KNOWN_TECH_DISCOUNT_PCT,
   MAX_TRADE_ROUTES_PER_CITY,
   OPEN_BORDERS_ATTITUDE_BONUS,
-  TECHS,
   type TechId,
   TREATY_PROPOSAL_EXPIRY_TURNS,
   UNIT_TYPES,
@@ -937,14 +935,6 @@ export function validateTreatyClauses(
           return { ok: false, reason: "Gold-per-turn amount must be a positive integer" };
         }
         break;
-      case "tech":
-        if (!isParticipantPair(clause.fromPlayerId, clause.toPlayerId)) {
-          return { ok: false, reason: "Tech clause participants must match treaty parties" };
-        }
-        if (typeof clause.techId !== "string" || !(clause.techId in TECHS)) {
-          return { ok: false, reason: "Unknown technology in treaty clause" };
-        }
-        break;
       case "city":
         if (!isParticipantPair(clause.fromPlayerId, clause.toPlayerId)) {
           return { ok: false, reason: "City clause participants must match treaty parties" };
@@ -977,11 +967,10 @@ export function executeTreaty(
   const clauseCheck = validateTreatyClauses(proposal.fromPlayerId, proposal.toPlayerId, proposal.clauses);
   if (!clauseCheck.ok) return clauseCheck;
 
-  // Validate gold, city & chained tech clauses atomically before mutating anything
+  // Validate gold & city clauses atomically before mutating anything
   const goldOut = new Map<number, number>();
   const citiesTradedAwayCount = new Map<number, number>();
   const seenCityIds = new Set<number>();
-  const techClausesByRecipient = new Map<number, { giverId: number; techId: TechId }[]>();
 
   for (const clause of proposal.clauses) {
     if (clause.kind === "gold") {
@@ -994,15 +983,6 @@ export function executeTreaty(
         return { ok: false, reason: "Insufficient gold to fulfill treaty" };
       }
       goldOut.set(clause.fromPlayerId, total);
-    } else if (clause.kind === "tech") {
-      const giver = state.players.get(clause.fromPlayerId);
-      const receiver = state.players.get(clause.toPlayerId);
-      if (!giver || !receiver || !giver.knownTechs.has(clause.techId)) {
-        return { ok: false, reason: "Giver does not know proposed technology" };
-      }
-      const list = techClausesByRecipient.get(clause.toPlayerId) ?? [];
-      list.push({ giverId: clause.fromPlayerId, techId: clause.techId });
-      techClausesByRecipient.set(clause.toPlayerId, list);
     } else if (clause.kind === "city") {
       if (seenCityIds.has(clause.cityId)) {
         return { ok: false, reason: "Duplicate city in treaty clauses" };
@@ -1027,28 +1007,6 @@ export function executeTreaty(
     }
     if (ownedCount - count < 1) {
       return { ok: false, reason: "Cannot trade away a civilization's last remaining city" };
-    }
-  }
-
-  // Validate chained tech trades via fixed-point prerequisite resolution (order-independent)
-  for (const [receiverId, pendingTechs] of techClausesByRecipient) {
-    const receiver = state.players.get(receiverId)!;
-    const simulatedKnown = new Set<TechId>(receiver.knownTechs);
-    const remaining = pendingTechs.filter((t) => !simulatedKnown.has(t.techId));
-    let progressed = true;
-    while (remaining.length > 0 && progressed) {
-      progressed = false;
-      for (let i = remaining.length - 1; i >= 0; i--) {
-        const entry = remaining[i]!;
-        if (canResearchTech(entry.techId, simulatedKnown)) {
-          simulatedKnown.add(entry.techId);
-          remaining.splice(i, 1);
-          progressed = true;
-        }
-      }
-    }
-    if (remaining.length > 0) {
-      return { ok: false, reason: "Recipient lacks prerequisites for proposed technology" };
     }
   }
 
@@ -1126,20 +1084,6 @@ export function executeTreaty(
           amountPerTurn: clause.amountPerTurn,
           turnsLeft: GPT_TREATY_TURNS,
         });
-        break;
-      }
-      case "tech": {
-        const receiver = state.players.get(clause.toPlayerId)!;
-        if (!receiver.knownTechs.has(clause.techId)) {
-          receiver.knownTechs.add(clause.techId);
-          events.push({ type: "tech_researched", playerId: receiver.id, techId: clause.techId });
-          if (receiver.currentResearch === clause.techId) {
-            receiver.currentResearch = null;
-          }
-          if (receiver.researchGoal === clause.techId) {
-            receiver.researchGoal = null;
-          }
-        }
         break;
       }
       case "city": {

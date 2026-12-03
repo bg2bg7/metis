@@ -9,8 +9,6 @@ import {
   getLeaderDialogue,
   LEADERS,
   NATIONS,
-  TECHS,
-  type TechId,
   TRAITS,
 } from "@metis/shared";
 import { FocusNavState } from "./focus-nav";
@@ -38,7 +36,6 @@ export type DiploModalHit =
     }
   | { readonly kind: "composer_adjust_gold"; readonly side: "offer" | "demand"; readonly delta: number }
   | { readonly kind: "composer_adjust_gpt"; readonly side: "offer" | "demand"; readonly delta: number }
-  | { readonly kind: "composer_toggle_tech"; readonly side: "offer" | "demand"; readonly techId: TechId }
   | { readonly kind: "composer_toggle_city"; readonly side: "offer" | "demand"; readonly cityId: number }
   | { readonly kind: "composer_submit"; readonly toPlayerId: number }
   | { readonly kind: "pedia"; readonly ref: CivilopediaRef };
@@ -101,8 +98,6 @@ export function describeClause(c: TreatyClause, view?: PlayerView): string {
       return `${dirTag(c.fromPlayerId)}${c.amount}g`;
     case "gold_per_turn":
       return `${dirTag(c.fromPlayerId)}${c.amountPerTurn}g/t (20t)`;
-    case "tech":
-      return `${dirTag(c.fromPlayerId)}${TECHS[c.techId]?.name ?? c.techId}`;
     case "city": {
       const cityName =
         view?.cities.find((ct) => ct.id === c.cityId)?.name ??
@@ -247,35 +242,6 @@ export class DiploModalRenderer {
         fromPlayerId: side === "offer" ? selfId : partnerId,
         toPlayerId: side === "offer" ? partnerId : selfId,
         amountPerTurn: next,
-      });
-    }
-  }
-
-  hasSideTech(side: "offer" | "demand", techId: TechId, selfId: number): boolean {
-    return this.draftClauses.some(
-      (cl) =>
-        cl.kind === "tech" &&
-        cl.techId === techId &&
-        (side === "offer" ? cl.fromPlayerId === selfId : cl.toPlayerId === selfId),
-    );
-  }
-
-  toggleSideTech(side: "offer" | "demand", techId: TechId, selfId: number, partnerId: number): void {
-    if (this.hasSideTech(side, techId, selfId)) {
-      this.draftClauses = this.draftClauses.filter(
-        (cl) =>
-          !(
-            cl.kind === "tech" &&
-            cl.techId === techId &&
-            (side === "offer" ? cl.fromPlayerId === selfId : cl.toPlayerId === selfId)
-          ),
-      );
-    } else {
-      this.draftClauses.push({
-        kind: "tech",
-        fromPlayerId: side === "offer" ? selfId : partnerId,
-        toPlayerId: side === "offer" ? partnerId : selfId,
-        techId,
       });
     }
   }
@@ -475,7 +441,6 @@ export class DiploModalRenderer {
       side: "offer" | "demand",
       cx: number,
       title: string,
-      techs: readonly TechId[],
       cities: readonly { readonly id: number; readonly name: string; readonly size: number }[],
       scrollOffset: number,
     ): ScrollRegion => {
@@ -547,11 +512,11 @@ export class DiploModalRenderer {
       }
       sy += 26;
 
-      // Scrollable Techs + Cities list
+      // Scrollable Cities list
       const listY = sy;
       const listH = Math.max(24, colsY + colsH - listY - 6);
       const itemH = 22;
-      const totalItems = (techs.length > 0 ? 1 + techs.length : 0) + (cities.length > 0 ? 1 + cities.length : 0);
+      const totalItems = cities.length > 0 ? 1 + cities.length : 0;
       const contentH = totalItems * (itemH + 2);
       const maxScroll = Math.max(0, contentH - listH);
       const clampedScroll = Math.max(0, Math.min(maxScroll, scrollOffset));
@@ -559,35 +524,10 @@ export class DiploModalRenderer {
       sdl.setClipRect(cx + 4, listY, colW - 8, listH);
       let iy = listY - clampedScroll;
 
-      if (techs.length === 0 && cities.length === 0) {
-        drawText("No tradable technologies or cities.", cx + 10, listY + 6, 135, 150, 170, "small", {
+      if (cities.length === 0) {
+        drawText("No tradable cities.", cx + 10, listY + 6, 135, 150, 170, "small", {
           maxWidth: colW - 20,
         });
-      }
-
-      if (techs.length > 0) {
-        if (iy + itemH >= listY && iy <= listY + listH) {
-          drawText("TECHNOLOGIES", cx + 8, iy + 3, 155, 195, 240, "small");
-        }
-        iy += itemH + 2;
-        for (const tid of techs) {
-          if (iy + itemH >= listY && iy <= listY + listH) {
-            const active = this.hasSideTech(side, tid, selfId);
-            const tName = TECHS[tid]?.name ?? tid;
-            this.drawBtn(
-              cx + 8,
-              iy,
-              colW - 18,
-              itemH,
-              active ? `[x] ${tName}` : tName,
-              active ? [42, 82, 60] : [30, 40, 58],
-              active ? [120, 225, 150] : [76, 98, 134],
-              { kind: "composer_toggle_tech", side, techId: tid },
-              drawText,
-            );
-          }
-          iy += itemH + 2;
-        }
       }
 
       if (cities.length > 0) {
@@ -618,19 +558,11 @@ export class DiploModalRenderer {
       return { x: cx, y: listY, w: colW, h: listH, maxScroll };
     };
 
-    this.offerRegion = renderSideColumn(
-      "offer",
-      offerX,
-      "WE OFFER",
-      activeDiplo.tradableTechsFromSelf ?? [],
-      ownTradableCities,
-      this.composerOfferScroll,
-    );
+    this.offerRegion = renderSideColumn("offer", offerX, "WE OFFER", ownTradableCities, this.composerOfferScroll);
     this.demandRegion = renderSideColumn(
       "demand",
       demandX,
       "WE DEMAND",
-      activeDiplo.tradableTechsFromOther ?? [],
       activeDiplo.tradableCitiesFromOther ?? [],
       this.composerDemandScroll,
     );
@@ -640,7 +572,7 @@ export class DiploModalRenderer {
     const summaryText =
       this.draftClauses.length > 0
         ? `Clauses (${this.draftClauses.length}): ${this.draftClauses.map((c) => describeClause(c, view)).join(" + ")}`
-        : "Select pacts, gold, GPT, technologies, or cities above to compose a treaty.";
+        : "Select pacts, gold, GPT, or cities above to compose a treaty.";
     drawText(summaryText, rightX + 14, footY, 225, 232, 245, "small", { maxWidth: rightW - 28 });
 
     const canSubmit = this.draftClauses.length > 0;

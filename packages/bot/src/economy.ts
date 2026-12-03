@@ -12,13 +12,84 @@ import {
   isLandClass,
   type TechId,
   UNIT_TYPES,
+  type UnitTypeId,
 } from "@metis/shared";
 import type { CityRole } from "./valuation";
 
 /**
- * Dynamic Tax / Luxury / Science optimizer driven by actual city disorder/celebration state and treasury health.
+ * Ruleset-pure effective combat power metric for a unit type (`max(A, D) * sqrt(HP * FP)`).
  */
-export function planDynamicTaxRates(draft: OrderDraft, view: PlayerView, ownCities: readonly CityView[]): void {
+export function computeUnitCombatPower(unitType: UnitTypeId): number {
+  const def = UNIT_TYPES[unitType];
+  return Math.max(def.attack, def.defense) * Math.sqrt(Math.max(1, def.hitpoints * def.firepower));
+}
+
+/** Minimum power-ratio jump (e.g. Warrior->Musketeer 4.24x, Phalanx->Musketeer 2.12x) that triggers priority modernization. */
+export const HIGH_LEVERAGE_UPGRADE_RATIO = 1.75;
+
+export interface UpgradeBacklogSummary {
+  readonly highLeverageCount: number;
+  readonly highLeverageInCityCount: number;
+  readonly highLeverageTotalCost: number;
+  readonly highLeverageInCityCost: number;
+  readonly cheapestHighLeverageCost: number;
+}
+
+/**
+ * Summarizes pending high-leverage unit upgrades across the empire (strictly ruleset-derived).
+ */
+export function summarizeUpgradeBacklog(
+  view: PlayerView,
+  ownCities: readonly CityView[],
+  ownUnits: readonly UnitView[],
+  known: ReadonlySet<TechId>,
+): UpgradeBacklogSummary {
+  const ownCitySet = new Set(ownCities.map((c) => hexToIndex(c, view.topology)));
+  const hasInvention = known.has("invention");
+  let highLeverageCount = 0;
+  let highLeverageInCityCount = 0;
+  let highLeverageTotalCost = 0;
+  let highLeverageInCityCost = 0;
+  let cheapestHighLeverageCost = Number.POSITIVE_INFINITY;
+
+  for (const unit of ownUnits) {
+    if (unit.workerTask || unit.transportId !== null) continue;
+    const upgTarget = getUpgradeTarget(unit.type, known);
+    if (!upgTarget) continue;
+    const curPow = computeUnitCombatPower(unit.type);
+    const nextPow = computeUnitCombatPower(upgTarget);
+    if (nextPow / Math.max(1, curPow) < HIGH_LEVERAGE_UPGRADE_RATIO) continue;
+    const cost = getUnitUpgradeCost(unit.type, upgTarget, hasInvention);
+    if (cost <= 0) continue;
+    highLeverageCount++;
+    highLeverageTotalCost += cost;
+    if (cost < cheapestHighLeverageCost) cheapestHighLeverageCost = cost;
+    if (ownCitySet.has(hexToIndex(unit, view.topology))) {
+      highLeverageInCityCount++;
+      highLeverageInCityCost += cost;
+    }
+  }
+
+  return {
+    highLeverageCount,
+    highLeverageInCityCount,
+    highLeverageTotalCost,
+    highLeverageInCityCost,
+    cheapestHighLeverageCost: Number.isFinite(cheapestHighLeverageCost) ? cheapestHighLeverageCost : 0,
+  };
+}
+
+/**
+ * Dynamic Tax / Luxury / Science optimizer driven by actual city disorder/celebration state,
+ * treasury health, and high-leverage military modernization backlogs.
+ */
+export function planDynamicTaxRates(
+  draft: OrderDraft,
+  view: PlayerView,
+  ownCities: readonly CityView[],
+  ownUnits?: readonly UnitView[],
+  known?: ReadonlySet<TechId>,
+): void {
   if (view.self.government === "anarchy") return;
   const gov = GOVERNMENTS[view.self.government];
   const maxRate = gov.maxRatePct;
@@ -81,6 +152,13 @@ export function planDynamicTaxRates(draft: OrderDraft, view: PlayerView, ownCiti
   const curTax = view.self.taxRate;
   const gold = view.self.gold;
   const net = view.self.netGoldPerTurn;
+  const backlog = ownUnits && known ? summarizeUpgradeBacklog(view, ownCities, ownUnits, known) : null;
+  const needsUpgradeWave =
+    backlog !== null &&
+    backlog.highLeverageCount >= 2 &&
+    gold < Math.min(360, backlog.highLeverageTotalCost) &&
+    net < Math.ceil(Math.min(360, backlog.highLeverageTotalCost) / 6);
+
   let targetTax = curTax;
   if (allTechsResearched) {
     targetTax = Math.max(40, maxRate - targetLux);
@@ -88,10 +166,14 @@ export function planDynamicTaxRates(draft: OrderDraft, view: PlayerView, ownCiti
     targetTax = Math.min(maxRate, curTax + 20);
   } else if (gold + net < 20 || (net < 0 && gold < 120) || (net < -6 && gold < 240) || (gold < 60 && net < 2)) {
     targetTax = Math.min(maxRate, curTax + 10);
+  } else if (needsUpgradeWave && curTax < Math.min(maxRate, 50)) {
+    // Short-burst tax surge to fund a high-leverage military modernization wave (e.g. Gunpowder/Conscription)
+    targetTax = Math.min(maxRate, Math.min(50, curTax + 10));
   } else if (
-    (curTax >= 30 && gold >= 160 && net >= 18) ||
-    (curTax >= 20 && gold >= 220 && net >= 10) ||
-    (curTax >= 10 && gold >= 360 && net >= 14)
+    !needsUpgradeWave &&
+    ((curTax >= 30 && gold >= 160 && net >= 18) ||
+      (curTax >= 20 && gold >= 220 && net >= 10) ||
+      (curTax >= 10 && gold >= 360 && net >= 14))
   ) {
     targetTax = Math.max(0, curTax - 10);
   }
@@ -172,10 +254,40 @@ export function planEconomySpending(
     }
   }
 
-  // 2. Rush-buy high-ROI buildings & space parts BEFORE non-urgent unit upgrades
+  // 2. Collect unit upgrade candidates in owned cities and split into high-leverage vs routine upgrades
   const atWar = view.diplomacy.some((d) => d.state === "war");
+  const ownCitySet = new Set(ownCities.map((c) => hexToIndex(c, view.topology)));
+  const hasInvention = known.has("invention");
+  const upgradeReserve = Math.max(atWar ? 25 : 40, Math.max(0, -view.self.netGoldPerTurn) * 5);
+
+  const highLeverageUpgrades: Array<{ unit: UnitView; cost: number; roi: number }> = [];
+  const routineUpgrades: Array<{ unit: UnitView; cost: number; roi: number }> = [];
+  for (const unit of ownUnits) {
+    if (orderedUnits.has(unit.id) || unit.movesLeft <= 0 || unit.workerTask || unit.transportId !== null) continue;
+    if (!ownCitySet.has(hexToIndex(unit, view.topology))) continue;
+    const upgTarget = getUpgradeTarget(unit.type, known);
+    if (!upgTarget) continue;
+    const cost = getUnitUpgradeCost(unit.type, upgTarget, hasInvention);
+    if (cost <= 0) continue;
+    const curPow = computeUnitCombatPower(unit.type);
+    const nextPow = computeUnitCombatPower(upgTarget);
+    const powerGain = Math.max(1, nextPow - curPow);
+    const powerRatio = nextPow / Math.max(1, curPow);
+    const nearEnemy = enemyUnits.some((e) => hexDistance(unit, e, view.topology) <= 6);
+    const frontMult = nearEnemy ? 1.6 : atWar ? 1.25 : 1.0;
+    const roi = (powerGain * frontMult) / cost;
+    if (powerRatio >= HIGH_LEVERAGE_UPGRADE_RATIO || ((nearEnemy || atWar) && powerRatio >= 1.4)) {
+      highLeverageUpgrades.push({ unit, cost, roi });
+    } else {
+      routineUpgrades.push({ unit, cost, roi });
+    }
+  }
+  highLeverageUpgrades.sort((a, b) => b.roi - a.roi || a.unit.id - b.unit.id);
+  routineUpgrades.sort((a, b) => b.roi - a.roi || a.unit.id - b.unit.id);
+
+  // 2a. Collect building rush-buy candidates
   const baseReserve = atWar ? 75 : 40;
-  const buildingCandidates: { city: CityView; cost: number; priority: number }[] = [];
+  const buildingCandidates: { city: CityView; cost: number; priority: number; isTopPriority: boolean }[] = [];
   for (const city of ownCities) {
     if (!city.ownDetails || city.ownDetails.boughtThisTurn || city.ownDetails.summary.inDisorder) continue;
     if (city.ownDetails.firstProductionTurn || city.ownDetails.shieldStock <= 0) continue;
@@ -214,45 +326,57 @@ export function planEconomySpending(
     if (cost <= 0) continue;
 
     const turnsSaved = rem / Math.max(1, city.ownDetails.summary.shieldSurplus);
+    const isTopPriority = isSpaceOrApollo || isRushWonder;
     const priority =
       (prod.id === "apollo_program" ? 500 : isRushWonder ? 600 : isHighLeverage ? 120 : 40) +
       turnsSaved * 4 -
       cost * 0.05;
-    buildingCandidates.push({ city, cost, priority });
+    buildingCandidates.push({ city, cost, priority, isTopPriority });
   }
   buildingCandidates.sort((a, b) => b.priority - a.priority || a.city.id - b.city.id);
+
+  // 2b. Spend gold in strict ROI priority order:
+  //   (i)   Space parts & nearly-complete Great Wonders
+  //   (ii)  High-leverage military upgrades (e.g. Warrior/Phalanx -> Musketeers/Riflemen)
+  //   (iii) Regular building rush-buys (preserving an upgrade escrow when high-leverage upgrades are pending)
+  //   (iv)  Routine unit upgrades (e.g. Musketeers -> Riflemen at peace, Workers -> Engineers)
   for (const cand of buildingCandidates) {
+    if (!cand.isTopPriority) continue;
     if (budgetGold >= cand.cost + baseReserve) {
       draft.patchCityOrder(cand.city.id, { buyProduction: true });
       budgetGold -= cand.cost;
     }
   }
 
-  // 3. Upgrade obsolete units stationed in owned cities, prioritized by combat-power ROI & front-line exposure
-  const ownCitySet = new Set(ownCities.map((c) => hexToIndex(c, view.topology)));
-  const upgradeReserve = Math.max(atWar ? 35 : 60, Math.max(0, -view.self.netGoldPerTurn) * 6);
-  const upgradeCandidates: Array<{ unit: UnitView; cost: number; roi: number }> = [];
-  for (const unit of ownUnits) {
-    if (orderedUnits.has(unit.id) || unit.movesLeft <= 0 || unit.workerTask || unit.transportId !== null) continue;
-    if (!ownCitySet.has(hexToIndex(unit, view.topology))) continue;
-    const upgTarget = getUpgradeTarget(unit.type, known);
-    if (!upgTarget) continue;
-    const cost = getUnitUpgradeCost(unit.type, upgTarget, known.has("invention"));
-    if (cost <= 0) continue;
-    const curDef = UNIT_TYPES[unit.type];
-    const nextDef = UNIT_TYPES[upgTarget];
-    const curPow =
-      Math.max(curDef.attack, curDef.defense) * Math.sqrt(Math.max(1, curDef.hitpoints * curDef.firepower));
-    const nextPow =
-      Math.max(nextDef.attack, nextDef.defense) * Math.sqrt(Math.max(1, nextDef.hitpoints * nextDef.firepower));
-    const powerGain = Math.max(1, nextPow - curPow);
-    const nearEnemy = enemyUnits.some((e) => hexDistance(unit, e, view.topology) <= 6);
-    const frontMult = nearEnemy ? 1.6 : atWar ? 1.2 : 1.0;
-    const roi = (powerGain * frontMult) / cost;
-    upgradeCandidates.push({ unit, cost, roi });
+  let unfulfilledHighLeverageCost = 0;
+  for (const cand of highLeverageUpgrades) {
+    if (budgetGold >= cand.cost + upgradeReserve) {
+      draft.setUnitOrder({ unitId: cand.unit.id, action: { kind: "upgrade" } });
+      orderedUnits.add(cand.unit.id);
+      budgetGold -= cand.cost;
+    } else {
+      unfulfilledHighLeverageCost += cand.cost;
+    }
   }
-  upgradeCandidates.sort((a, b) => b.roi - a.roi || a.unit.id - b.unit.id);
-  for (const cand of upgradeCandidates) {
+
+  // Ring-fence gold for pending high-leverage upgrades (including field units returning to cities)
+  // so routine building rush-buys do not continuously drain the treasury below the next upgrade cost.
+  const backlog = summarizeUpgradeBacklog(view, ownCities, ownUnits, known);
+  const pendingUpgradeNeed = Math.max(
+    unfulfilledHighLeverageCost,
+    backlog.highLeverageCount > highLeverageUpgrades.length ? backlog.cheapestHighLeverageCost : 0,
+  );
+  const buildingReserve = baseReserve + Math.min(180, pendingUpgradeNeed);
+
+  for (const cand of buildingCandidates) {
+    if (cand.isTopPriority) continue;
+    if (budgetGold >= cand.cost + buildingReserve) {
+      draft.patchCityOrder(cand.city.id, { buyProduction: true });
+      budgetGold -= cand.cost;
+    }
+  }
+
+  for (const cand of routineUpgrades) {
     if (budgetGold >= cand.cost + upgradeReserve) {
       draft.setUnitOrder({ unitId: cand.unit.id, action: { kind: "upgrade" } });
       orderedUnits.add(cand.unit.id);

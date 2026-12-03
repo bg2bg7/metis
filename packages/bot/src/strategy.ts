@@ -221,8 +221,6 @@ export function planDiplomacy(
 
     let goldDemanded = 0;
     let goldOffered = 0;
-    let techDemanded = 0;
-    let techOffered = 0;
     let cityDemanded = false;
     let proposesPeace = false;
     let proposesAlliance = false;
@@ -243,9 +241,6 @@ export function planDiplomacy(
       } else if (c.kind === "gold_per_turn") {
         if (c.fromPlayerId === view.self.id) goldDemanded += c.amountPerTurn * 15;
         else if (c.toPlayerId === view.self.id) goldOffered += c.amountPerTurn * 15;
-      } else if (c.kind === "tech") {
-        if (c.fromPlayerId === view.self.id) techDemanded++;
-        else if (c.toPlayerId === view.self.id) techOffered++;
       } else if (c.kind === "city") {
         if (c.fromPlayerId === view.self.id) cityDemanded = true;
         else if (c.toPlayerId === view.self.id) hasPositiveClause = true;
@@ -270,15 +265,9 @@ export function planDiplomacy(
 
     const maxGoldConcession =
       senderStronger || multiFrontWar ? Math.floor(view.self.gold * 0.4) : Math.floor(view.self.gold * 0.2);
-    const fairGold = goldDemanded <= maxGoldConcession + goldOffered + techOffered * 45;
-    const fairTech =
-      techDemanded <= techOffered + Math.floor(goldOffered / 50) + (senderStronger && proposesPeace ? 1 : 0);
+    const fairGold = goldDemanded <= maxGoldConcession + goldOffered;
 
-    const accept =
-      !besiegingSender &&
-      fairGold &&
-      fairTech &&
-      (hasPositiveClause || goldOffered > 0 || techOffered > 0 || proposesAlliance);
+    const accept = !besiegingSender && fairGold && (hasPositiveClause || goldOffered > 0 || proposesAlliance);
     draft.addRespondTreaty(treaty.id, accept);
   }
 

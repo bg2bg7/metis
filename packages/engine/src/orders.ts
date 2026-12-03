@@ -295,25 +295,6 @@ function parseTreatyClause(v: unknown): TreatyClause | null {
         cityId: o.cityId,
       };
     }
-    case "tech": {
-      if (
-        typeof o.fromPlayerId !== "number" ||
-        !Number.isInteger(o.fromPlayerId) ||
-        typeof o.toPlayerId !== "number" ||
-        !Number.isInteger(o.toPlayerId) ||
-        o.fromPlayerId === o.toPlayerId ||
-        typeof o.techId !== "string" ||
-        !(o.techId in TECHS)
-      ) {
-        return null;
-      }
-      return {
-        kind: "tech",
-        fromPlayerId: o.fromPlayerId,
-        toPlayerId: o.toPlayerId,
-        techId: o.techId as TechId,
-      };
-    }
     default:
       return null;
   }

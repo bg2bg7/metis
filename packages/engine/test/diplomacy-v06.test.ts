@@ -24,6 +24,7 @@ import {
   SAVE_FORMAT_VERSION,
   serializeGameState,
   setDiplomaticRelation,
+  type TreatyClause,
 } from "../src";
 
 function makeTwoPlayerState(seed = 101) {
@@ -45,42 +46,12 @@ function makeTwoPlayerState(seed = 101) {
 }
 
 describe("v0.6-alpha Engine Diplomacy Depth & OrderDraft Redo", () => {
-  test("chained tech trades succeed regardless of clause order, and missing prereqs still fail", () => {
+  test("tech trading clauses are rejected by treaty validation", () => {
     const state = makeTwoPlayerState(101);
-    const p1 = state.players.get(1)!;
-    const p2 = state.players.get(2)!;
-    p1.knownTechs.clear();
-    p2.knownTechs.clear();
-    p1.knownTechs.add("alphabet");
-    p1.knownTechs.add("writing"); // requires alphabet
-
     const events: GameEvent[] = [];
-    // Dependent tech listed BEFORE prerequisite tech
-    const propRes = execProposeTreaty(
-      state,
-      1,
-      2,
-      [
-        { kind: "tech", fromPlayerId: 1, toPlayerId: 2, techId: "writing" },
-        { kind: "tech", fromPlayerId: 1, toPlayerId: 2, techId: "alphabet" },
-      ],
-      events,
-    );
-    expect(propRes.ok).toBe(true);
-    const tid = state.nextTreatyId - 1;
-    const accRes = execRespondTreaty(state, 2, tid, true, events);
-    expect(accRes.ok).toBe(true);
-    expect(p2.knownTechs.has("alphabet")).toBe(true);
-    expect(p2.knownTechs.has("writing")).toBe(true);
-
-    // Missing prereq (literacy requires writing + code_of_laws) must fail
-    p1.knownTechs.add("code_of_laws");
-    p1.knownTechs.add("literacy");
-    execProposeTreaty(state, 1, 2, [{ kind: "tech", fromPlayerId: 1, toPlayerId: 2, techId: "literacy" }], events);
-    const tid2 = state.nextTreatyId - 1;
-    const failRes = execRespondTreaty(state, 2, tid2, true, events);
-    expect(failRes.ok).toBe(false);
-    expect(p2.knownTechs.has("literacy")).toBe(false);
+    const bogusClause = { kind: "tech", fromPlayerId: 1, toPlayerId: 2, techId: "alphabet" } as unknown as TreatyClause;
+    const propRes = execProposeTreaty(state, 1, 2, [bogusClause], events);
+    expect(propRes.ok).toBe(false);
   });
 
   test("treaty proposals expire silently after TREATY_PROPOSAL_EXPIRY_TURNS without rejection penalty", () => {

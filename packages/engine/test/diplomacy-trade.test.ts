@@ -257,12 +257,11 @@ describe("Phase 3B Diplomacy, Treaties, Embassies & Trade Routes", () => {
     expect(hashGameState(state)).not.toBe(hashWithRoute);
   });
 
-  it("transfers Gold, Tech, and Map memory atomically in accepted treaties and preserves determinism", () => {
+  it("transfers Gold, Map memory, and Alliance atomically in accepted treaties and preserves determinism", () => {
     const run = () => {
       const s = makeDiploState(99);
       setDiplomaticRelation(s, 1, 2, "peace", 0);
       s.players.get(1)!.gold = 200;
-      s.players.get(2)!.knownTechs.add("alphabet");
 
       execProposeTreaty(
         s,
@@ -270,7 +269,7 @@ describe("Phase 3B Diplomacy, Treaties, Embassies & Trade Routes", () => {
         2,
         [
           { kind: "gold", fromPlayerId: 1, toPlayerId: 2, amount: 50 },
-          { kind: "tech", fromPlayerId: 2, toPlayerId: 1, techId: "alphabet" },
+          { kind: "map", fromPlayerId: 2, toPlayerId: 1 },
           { kind: "alliance" },
         ],
         [],
@@ -279,7 +278,7 @@ describe("Phase 3B Diplomacy, Treaties, Embassies & Trade Routes", () => {
       execRespondTreaty(s, 2, tid, true, []);
 
       expect(s.players.get(1)!.gold).toBe(150);
-      expect(s.players.get(1)!.knownTechs.has("alphabet")).toBe(true);
+      expect(s.players.get(2)!.gold).toBeGreaterThanOrEqual(50);
       expect(getDiplomaticRelation(s, 1, 2).state).toBe("alliance");
       return hashGameState(s);
     };

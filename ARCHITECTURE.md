@@ -90,7 +90,7 @@ metis/
     │   ├── view-delta.ts           # Lossless sparse PlayerViewDelta diffPlayerViews() & applyPlayerViewDelta() (tiles, entities, incremental turnHistory)
     │   ├── analytics.ts            # Deterministic per-turn telemetry snapshots, ruleset militaryPower & fog-safe Demographics/Graphs
     │   ├── borders.ts              # Culture borders, tile claiming, expansion thresholds & cached border-contact matrix
-    │   ├── diplomacy.ts            # Treaties, Embassies, Trade Routes, chained techs, proposal expiry, memory decay, GPT, Open Borders & city trading
+    │   ├── diplomacy.ts            # Treaties, Embassies, Trade Routes, proposal expiry, memory decay, GPT, Open Borders & city trading
     │   ├── wonders.ts              # Great Wonder helpers (ownership, active-wonder checks, Manhattan Project)
     │   ├── espionage.ts            # Diplomat/Spy actions & investigated-city reports
     │   ├── mapgen.ts               # createGameState() entrypoint delegating to 4-stage mapgen pipeline
@@ -130,16 +130,16 @@ metis/
     │   ├── decision-trace.ts       # Opt-in bounded DecisionTraceBuffer & CLI summary formatter for StrategicAgent
     │   ├── valuation.ts            # Zero-hardcoded ruleset introspection & ROI (units, buildings, wonders, govs, tech DAG + top-N trace hooks)
     │   ├── war-planner.ts          # Fog-safe neighbor power assessment, anti-runaway priority, mobilization staging & WarPlan objectives
-    │   ├── military-deficit.ts     # Ruleset-pure military role deficit calculation (strict carrier vs transport separation) & role selection
+    │   ├── military-deficit.ts     # Ruleset-pure power-weighted military role deficit calculation (strict carrier vs transport separation) & role selection
     │   ├── land-tactics.ts         # Enemy ZoC sets, ZoC-aware land pathing, Move+Attack approach, flanking & terrain outposts
     │   ├── assault-ops.ts          # Combined-arms assault group execution & air wing mission dispatch
     │   ├── air-ops.ts              # Fog-safe air base selection & round-trip fuel/move safe air mission planner
     │   ├── unit-groups.ts          # Persistent combined-arms UnitGroupManager coordinator & re-export barrel
-    │   ├── economy.ts              # Dynamic tax/lux/sci hysteresis, rush-buy/upgrade allocator, home rebalancing & defender recycling
+    │   ├── economy.ts              # Dynamic tax/lux/sci hysteresis (with upgrade-wave surges), upgrade-priority rush-buy/escrow allocator, home rebalancing & defender recycling
     │   ├── expansion.ts            # Per-turn CitySiteTurnCache, 19-tile yield site scoring & open-site selection
     │   ├── production.ts           # City governor focus, per-turn production cache & ROI building/unit selection
     │   ├── civilians.ts            # Workers, auto_worker/auto_connect/auto_explore delegation, fortresses, settlers, caravans & spies
-    │   ├── diplomacy.ts            # DAG-priced tech/gold/GPT/vision/open-borders trading, per-partner cooldowns & anti-runaway coalitions
+    │   ├── diplomacy.ts            # ROI gold/GPT/vision/open-borders diplomacy, per-partner cooldowns & anti-runaway coalitions
     │   ├── macro.ts                # StrategicMemory (cooldowns, landmassCache), posture, city roles, victory goal & re-export barrel
     │   ├── strategic-agent.ts      # Default deterministic fog-respecting StrategicAgent & StrategicBot with opt-in DecisionTrace
     │   ├── strategy.ts             # Legacy HeuristicAgent strategic helpers

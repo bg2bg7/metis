@@ -8,6 +8,7 @@ import {
   type TechId,
   UNIT_TYPES,
 } from "@metis/shared";
+import { computeUnitCombatPower } from "./economy";
 import { type CityRole, pickBestUnitForRole, type UnitRole } from "./valuation";
 import type { WarPlan } from "./war-planner";
 
@@ -53,17 +54,42 @@ export function computeMilitaryDeficit(
     (u) =>
       isLandClass(UNIT_TYPES[u.type].unitClass) && !UNIT_TYPES[u.type].canFoundCity && !UNIT_TYPES[u.type].canWorkTiles,
   );
-  const curDefenders = landMil.filter((u) => {
+  const bestDefId = pickBestUnitForRole("defender", knownTechs, government, { nationId });
+  const bestAtkId = pickBestUnitForRole("attacker", knownTechs, government, { nationId });
+  const bestRaiderId = pickBestUnitForRole("raider", knownTechs, government, { nationId });
+  const bestSiegeId = pickBestUnitForRole("siege", knownTechs, government, { nationId });
+  const bestDefPow = bestDefId ? computeUnitCombatPower(bestDefId) : 1;
+  const bestAtkPow = bestAtkId ? computeUnitCombatPower(bestAtkId) : 1;
+  const bestRaiderPow = bestRaiderId ? computeUnitCombatPower(bestRaiderId) : 1;
+  const bestSiegePow = bestSiegeId ? computeUnitCombatPower(bestSiegeId) : 1;
+
+  // Weight existing units by relative combat power against our best buildable unit for each role
+  // so obsolete ancient units (e.g. Warriors/Phalanxes once Musketeers unlock) do not mask a real deficit.
+  const powerWeight = (u: UnitView, bestPow: number, floor: number): number =>
+    Math.min(1, Math.max(floor, computeUnitCombatPower(u.type) / Math.max(1, bestPow)));
+
+  const curDefenders = landMil.reduce((sum, u) => {
     const d = UNIT_TYPES[u.type];
-    return d.defense >= d.attack && d.defense >= 1 && d.bombardRate === 0;
-  }).length;
-  const curSiege = landMil.filter((u) => UNIT_TYPES[u.type].bombardRate > 0).length;
-  const curRaiders = landMil.filter(
-    (u) => UNIT_TYPES[u.type].attack >= 2 && UNIT_TYPES[u.type].moveRate >= 4 && UNIT_TYPES[u.type].bombardRate === 0,
-  ).length;
-  const curAttackers = landMil.filter(
-    (u) => UNIT_TYPES[u.type].attack >= 2 && UNIT_TYPES[u.type].moveRate <= 2 && UNIT_TYPES[u.type].bombardRate === 0,
-  ).length;
+    return d.defense >= d.attack && d.defense >= 1 && d.bombardRate === 0 ? sum + powerWeight(u, bestDefPow, 0.2) : sum;
+  }, 0);
+  const curSiege = landMil.reduce(
+    (sum, u) => (UNIT_TYPES[u.type].bombardRate > 0 ? sum + powerWeight(u, bestSiegePow, 0.35) : sum),
+    0,
+  );
+  const curRaiders = landMil.reduce(
+    (sum, u) =>
+      UNIT_TYPES[u.type].attack >= 2 && UNIT_TYPES[u.type].moveRate >= 4 && UNIT_TYPES[u.type].bombardRate === 0
+        ? sum + powerWeight(u, bestRaiderPow, 0.35)
+        : sum,
+    0,
+  );
+  const curAttackers = landMil.reduce(
+    (sum, u) =>
+      UNIT_TYPES[u.type].attack >= 2 && UNIT_TYPES[u.type].moveRate <= 2 && UNIT_TYPES[u.type].bombardRate === 0
+        ? sum + powerWeight(u, bestAtkPow, 0.35)
+        : sum,
+    0,
+  );
 
   const assaultSize = warPlan
     ? Math.max(...warPlan.fronts.map((f) => f.targetAssaultSize), 0)
@@ -118,10 +144,10 @@ export function computeMilitaryDeficit(
   const desiredAirBombers = warPlan !== null && canBuildBomber ? Math.max(1, Math.floor(ownCities.length / 5)) : 0;
 
   return {
-    defender: Math.max(0, desiredDefenders - curDefenders),
-    attacker: Math.max(0, desiredAttackers - curAttackers),
-    siege: Math.max(0, desiredSiege - curSiege),
-    raider: Math.max(0, desiredRaiders - curRaiders),
+    defender: Math.max(0, Math.round(desiredDefenders - curDefenders)),
+    attacker: Math.max(0, Math.round(desiredAttackers - curAttackers)),
+    siege: Math.max(0, Math.round(desiredSiege - curSiege)),
+    raider: Math.max(0, Math.round(desiredRaiders - curRaiders)),
     transport: Math.max(0, desiredTransports - curTransports),
     carrier: Math.max(0, desiredCarriers - curCarriers),
     naval_escort: Math.max(0, desiredEscorts - curEscorts),

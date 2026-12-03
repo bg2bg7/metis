@@ -76,7 +76,7 @@ Diplomacy is a mix of Freeciv's formal states and Civ 4's attitudes.
 
 **States:** No Contact, War, Cease-Fire, Armistice, Peace, Alliance. Embassies give tech leakage. Shared vision and trade routes are also tied into diplomacy.
 
-**Treaties** are deterministic proposals made up of clauses: cease-fire, peace, alliance, embassy, shared vision, map, gold, and tech. They are validated and executed atomically in phase 1 of resolution.
+**Treaties** are deterministic proposals made up of clauses: cease-fire, peace, alliance, open borders, embassy, shared vision, map, gold, gold-per-turn, and cities. They are validated and executed atomically in phase 1 of resolution. Technology trading is intentionally omitted — techs instead get cheaper as more civilizations discover them (with additional embassy tech leakage).
 
 **Attitudes** are directed. Each AI computes its opinion of every other player as a sum of named modifiers, and the player can see the same list. They map to five tiers: Furious, Annoyed, Cautious, Pleased, Friendly. Modifiers include:
 
@@ -93,7 +93,7 @@ Other design points:
 
 - Breaking a cease-fire costs you attitude with the victim, and so does declaring war on them.
 - Governments with a Senate cannot declare war during a cease-fire, armistice, or peace, as in `civ2civ3`.
-- Bots evaluate incoming treaties by comparing score, war pressure, gold, tech, and the clauses offered, and they never read hidden state.
+- Bots evaluate incoming treaties by comparing score, war pressure, gold, and the clauses offered, and they never read hidden state.
 
 ### Barbarians and wild animals
 
@@ -124,6 +124,7 @@ The AI is a priority of this project. Two bots share one interface (`PlayerAgent
 - More dangerous war play: neighbor assessment, war plans with rally points, objective selection, and amphibious assaults (`war-planner.ts`, `unit-groups.ts`).
 - Early-game aggression: escorting Settlers, clearing barbarian camps for gold, and retreating civilians from threats.
 - Using ZoC and combat prediction in tactics, so the AI screens its flanks and attacks when the odds are good (`tactics.ts`).
+- ROI-driven military modernization: high-leverage unit upgrades (e.g. Warrior/Phalanx to Musketeers/Riflemen) take priority over routine building rush-buys with upgrade escrow, short-burst tax surges for upgrade waves, power-weighted military role deficits, and recall of obsolete field units to cities (`economy.ts`, `military-deficit.ts`, `unit-groups.ts`).
 - A leader benchmark (`bun run sim --benchmark-leaders`) that pits contrasting personalities against each other across seeds.
 - Still open: making personality matter more in diplomacy without making any leader harmless.
 

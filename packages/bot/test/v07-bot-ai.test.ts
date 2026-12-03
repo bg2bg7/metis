@@ -10,19 +10,12 @@ import {
 import { isInsideHexWorld, type TechId, UNIT_TYPES } from "@metis/shared";
 import { canReturnSafelyAfterStrike, findAirBase, selectAirMission } from "../src/air-ops";
 import { DecisionTraceBuffer, formatDecisionTraceSummary } from "../src/decision-trace";
-import {
-  detectRunawayLeader,
-  isOnDiploCooldown,
-  planSmartDiplomacy,
-  priceTechInGold,
-  setDiploCooldown,
-} from "../src/diplomacy";
+import { detectRunawayLeader, isOnDiploCooldown, planSmartDiplomacy, setDiploCooldown } from "../src/diplomacy";
 import { createCitySiteTurnCache, findBestCitySiteDynamic, hasOpenCitySiteDynamic } from "../src/expansion";
 import { createStrategicMemory } from "../src/macro";
 import { computeMilitaryDeficit } from "../src/military-deficit";
 import { StrategicAgent } from "../src/strategic-agent";
 import { computeKnownLandmasses, getOrComputeKnownLandmasses, hasRemoteOverseasTargets } from "../src/tactics";
-import { computeDagTechValues } from "../src/valuation";
 import { assessNeighbors, updateWarPlan } from "../src/war-planner";
 
 function makeBaseState(seed = 101, playerCount = 3) {
@@ -99,37 +92,11 @@ describe("v0.7-alpha — DecisionTrace observability & determinism", () => {
 });
 
 describe("v0.7-alpha — ROI diplomacy, cooldowns & anti-runaway coalitions", () => {
-  test("priceTechInGold scales dynamically with DAG value & bulb cost instead of flat 45-50g", () => {
-    const state = makeBaseState(77, 2);
-    const view = buildPlayerView(state, 1);
-    const known = new Set<TechId>(view.self.knownTechs);
-    const ownCities = view.cities.filter((c) => c.ownerId === 1);
-    const ownUnits = view.units.filter((u) => u.ownerId === 1);
-    const dag = computeDagTechValues(view, known, ownCities, ownUnits, {
-      posture: "develop",
-      warIntensity: 0,
-      hasRemoteOverseasTargets: false,
-      expansionNeeded: false,
-      knownTechs: known,
-      builtWondersGlobal: new Set(),
-      ownWonders: new Set(),
-    });
-    const earlyPrice = priceTechInGold("alphabet", view, dag);
-    const latePrice = priceTechInGold("flight", view, dag);
-    expect(earlyPrice).toBeGreaterThanOrEqual(30);
-    expect(latePrice).toBeGreaterThan(earlyPrice);
-  });
-
-  test("proactively proposes tech-for-tech swap and respects per-partner cooldowns", () => {
+  test("proactively proposes open borders and respects per-partner cooldowns", () => {
     const state = makeBaseState(88, 2);
     setDiplomaticRelation(state, 1, 2, "peace");
-    state.players.get(1)!.knownTechs.add("alphabet");
-    state.players.get(2)!.knownTechs.add("masonry");
     state.players.get(1)!.embassies.add(2);
     state.players.get(2)!.embassies.add(1);
-    // Mark open borders so the agent moves directly to tech trade
-    const rel = state.diplomacy.get("1:2");
-    if (rel) rel.openBorders = true;
 
     const view = buildPlayerView(state, 1);
     const ownCities = view.cities.filter((c) => c.ownerId === 1);
@@ -142,10 +109,10 @@ describe("v0.7-alpha — ROI diplomacy, cooldowns & anti-runaway coalitions", ()
     planSmartDiplomacy(draft1, view, ownCities, ownUnits, [], [], neighbors, null, new Set(), null, "space_race", mem);
     const proposals1 = draft1.toTurnOrders().diplomacy?.proposeTreaties ?? [];
     expect(proposals1.length).toBe(1);
-    expect(proposals1[0]!.clauses.some((c) => c.kind === "tech")).toBe(true);
-    expect(isOnDiploCooldown(mem, 2, "tech_trade", view.turn + 1)).toBe(true);
+    expect(proposals1[0]!.clauses.some((c) => c.kind === "open_borders")).toBe(true);
+    expect(isOnDiploCooldown(mem, 2, "open_borders", view.turn + 1)).toBe(true);
 
-    // Next turn within cooldown should NOT spam another tech proposal
+    // Next turn within cooldown should NOT spam another open borders proposal
     const draft2 = new OrderDraft(view.turn + 1);
     planSmartDiplomacy(
       draft2,
@@ -162,8 +129,8 @@ describe("v0.7-alpha — ROI diplomacy, cooldowns & anti-runaway coalitions", ()
       mem,
     );
     expect(draft2.toTurnOrders().diplomacy?.proposeTreaties?.length ?? 0).toBe(0);
-    setDiploCooldown(mem, 2, "tech_trade", view.turn);
-    expect(isOnDiploCooldown(mem, 2, "tech_trade", view.turn)).toBe(false);
+    setDiploCooldown(mem, 2, "open_borders", view.turn);
+    expect(isOnDiploCooldown(mem, 2, "open_borders", view.turn)).toBe(false);
   });
 
   test("detectRunawayLeader triggers on spaceship launch or >1.35x median score after T40", () => {

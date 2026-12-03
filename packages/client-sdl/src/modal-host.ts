@@ -397,9 +397,6 @@ export function createModalHosts(renderers: ModalRendererBundle): Map<ActiveModa
           case "composer_adjust_gpt":
             if (partnerId !== null) diploModal.adjustSideGpt(hit.side, hit.delta, selfId, partnerId);
             break;
-          case "composer_toggle_tech":
-            if (partnerId !== null) diploModal.toggleSideTech(hit.side, hit.techId, selfId, partnerId);
-            break;
           case "composer_toggle_city":
             if (partnerId !== null) diploModal.toggleSideCity(hit.side, hit.cityId, selfId, partnerId);
             break;

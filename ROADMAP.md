@@ -195,13 +195,15 @@ The binaries are **unsigned**. Windows SmartScreen shows *"Windows protected you
 
 ---
 
-## v0.8-alpha — Multiplayer Readiness `[PLANNED]`
+## v0.8-alpha — Multiplayer Readiness `[COMPLETE]`
+
+**Status:** complete (2026-12-02). Not yet packaged as a release; `METIS_VERSION` remains `0.1.0-alpha`.
 
 **Goal:** make live WebSocket multiplayer resilient, responsive, and pleasant to host and join.
 
-- **Pre-game waiting-room lobby** — broadcast `lobby_state` from `GameRoom` and build a waiting-room UI in `client-sdl` with player roster, nation/leader selection, ready toggles (removing auto-ready on `welcome`), host start/cancel, recent servers, and copy-URL.
-- **Reconnection & session tokens** — issue per-player reconnect tokens on `welcome` so disconnected humans can rejoin an active `GameRoom` without deadlocking WeGo; cleanly resume `PlayerView` sync on reconnect.
-- **Turn timers & AFK handling** — add configurable WeGo turn timers in `GameRoom` with auto-commit on expiry and optional `StrategicAgent` takeover for disconnected players.
-- **Transport resilience & bandwidth** — enable WebSocket `perMessageDeflate` and add delta `PlayerView` updates (changed tiles/entities + incremental telemetry); add `maxPayloadLength`, `idleTimeout`, and backpressure handling in `ws-server.ts`; fix `WebSocketClientTransport` error/close lifecycle and `AgentClient.runTurn` error handling; add remote spectator WebSocket support.
+- **Pre-game waiting-room lobby** — broadcast `lobby_state` (with `hostPlayerId`, `config`, and `cancelled` status) from `GameRoom` and built `WaitingRoomRenderer` in `client-sdl` with live player roster, in-lobby nation/leader selection (`lobby_update`), ready toggles (removing auto-ready on `welcome` for multiplayer), host start/cancel (`start_game`/`cancel_lobby`), recent servers (`multiplayer.json`), and one-click Copy-URL (`SDL_SetClipboardText`).
+- **Reconnection & session tokens** — issue cryptographically random per-player `reconnectToken` on `welcome` (persisted in `multiplayer.json`, plus `--reconnect-token` CLI flag) so disconnected humans can rejoin an active `GameRoom` without deadlocking WeGo, with constant-time token verification, full `PlayerView` resync, and automatic exponential-backoff reconnect banner/retry in `client-sdl`.
+- **Turn timers & AFK handling** — added configurable WeGo turn timers (`Off / 60s / 120s / 300s`, `--turn-timer`) in `GameRoom` with live `MM:SS` HUD countdown and draft-preserving auto-commit on expiry, plus optional `StrategicAgent` takeover for disconnected humans via an injected `createTakeoverAgent` factory (preserving the `@metis/server` → `@metis/bot` DAG).
+- **Transport resilience & bandwidth** — bumped `PROTOCOL_VERSION` to `3`, enabled WebSocket `perMessageDeflate`, `maxPayloadLength`, `idleTimeout`, and bounded backpressure queueing in `ws-server.ts`; added lossless sparse `PlayerViewDelta` updates (`diffPlayerViews` / `applyPlayerViewDelta`, incremental `turnHistory`); hardened `WebSocketClientTransport` error/close lifecycle and `AgentClient.runTurn` error recovery; added opt-in remote spectator WebSocket support (`allowSpectators`, `spectatorToken`, `set_spectator_pov`, Join-as-Spectator & `--spectate`).
 
-**Acceptance:** 2+ humans can lobby, pick nations, play a multi-turn match over WebSocket, disconnect and cleanly reconnect mid-game, and survive AFK timer expiry without stalling `GameRoom`.
+**Acceptance:** verified by unit, integration, live WebSocket, and headless SDL3 tests (`view-delta.test.ts`, `v3-transport-agent.test.ts`, `multiplayer-v08.test.ts`, `waiting-room.test.ts`) — 2+ humans can lobby, pick nations, play a multi-turn match over WebSocket with delta updates, disconnect and cleanly reconnect mid-game, spectate remotely with POV switching, and survive AFK timer expiry or AI takeover without stalling `GameRoom`.

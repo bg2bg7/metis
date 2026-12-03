@@ -90,6 +90,7 @@ import {
   measureText,
   UI_THEME,
 } from "./ui-theme";
+import { WaitingRoomRenderer } from "./waiting-room";
 import { type WorldGenController, WorldGenRenderer } from "./worldgen-screen";
 
 export const TOP_BAR_H = 38;
@@ -111,7 +112,11 @@ export interface HudButtonRect {
     | "open_city"
     | "toggle_auto"
     | "toggle_sound"
-    | "options";
+    | "options"
+    | "reconnect_now"
+    | "return_main_menu"
+    | "spectator_next_pov"
+    | "spectator_toggle_fog";
   readonly x: number;
   readonly y: number;
   readonly w: number;
@@ -520,6 +525,7 @@ export class ClientRenderer {
   readonly eventFeed: EventFeedRenderer;
   readonly stackPanel: StackPanelRenderer;
   readonly lobbyRenderer: LobbyRenderer;
+  readonly waitingRoomRenderer: WaitingRoomRenderer;
   readonly worldGenRenderer: WorldGenRenderer;
   readonly replayHud: ReplayHudRenderer;
   readonly tournamentHud: TournamentHudRenderer;
@@ -545,6 +551,7 @@ export class ClientRenderer {
     this.eventFeed = new EventFeedRenderer(sdl);
     this.stackPanel = new StackPanelRenderer(sdl);
     this.lobbyRenderer = new LobbyRenderer(sdl);
+    this.waitingRoomRenderer = new WaitingRoomRenderer(sdl);
     this.worldGenRenderer = new WorldGenRenderer(sdl, atlas);
     this.replayHud = new ReplayHudRenderer(sdl);
     this.tournamentHud = new TournamentHudRenderer(sdl);
@@ -694,6 +701,22 @@ export class ClientRenderer {
     } else {
       this.sdl.setRenderScale(1.0);
     }
+  }
+
+  renderWaitingRoom(
+    controller: ClientController,
+    serverUrl: string,
+    viewportW: number,
+    viewportH: number,
+    uiScale = 1.0,
+  ): void {
+    const scale = Math.max(0.75, Math.min(2.0, uiScale));
+    const effectiveScale = scale * this.sdl.getPixelDensity();
+    const uiW = Math.floor(viewportW / effectiveScale);
+    const uiH = Math.floor(viewportH / effectiveScale);
+    this.sdl.setRenderScale(effectiveScale);
+    this.waitingRoomRenderer.render(controller, serverUrl, uiW, uiH, this.drawText, true);
+    this.sdl.setRenderScale(1.0);
   }
 
   renderWorldGen(worldgen: WorldGenController, viewportW: number, viewportH: number, uiScale = 1.0): void {
@@ -2084,7 +2107,10 @@ export class ClientRenderer {
     const netSign = view.self.netGoldPerTurn >= 0 ? "+" : "";
     const climateTag =
       view.globalWarmingRiskPct > 0 || view.nuclearWinterRiskPct > 0 ? ` | GW:${view.globalWarmingRiskPct}%` : "";
-    const topLeftText = `Turn ${view.turn} | ${turnTag} | Gold: ${view.self.gold} (${netSign}${view.self.netGoldPerTurn}/t) | Cul: ${view.self.culture}${climateTag}`;
+    const dcTag = controller.disconnectedPlayerIds.length > 0 ? ` | DC:${controller.disconnectedPlayerIds.length}` : "";
+    const topLeftText = controller.isSpectator
+      ? `Turn ${view.turn} | SPECTATING (${readyCount}/${aliveCount} ready)${dcTag}`
+      : `Turn ${view.turn} | ${turnTag} | Gold: ${view.self.gold} (${netSign}${view.self.netGoldPerTurn}/t) | Cul: ${view.self.culture}${climateTag}${dcTag}`;
     const incomingTreaties = view.treaties.filter((t) => t.toPlayerId === view.self.id).length;
 
     const compact = W < 1260;
@@ -2304,6 +2330,120 @@ export class ClientRenderer {
         [250, 240, 195],
         this.drawText,
       );
+    }
+
+    // Turn timer countdown pill (top-right below top bar)
+    const remainingSec = controller.getRemainingTurnTimerSec();
+    if (remainingSec !== null) {
+      const mins = Math.floor(remainingSec / 60);
+      const secs = remainingSec % 60;
+      const timerLabel = `TIMER ${mins}:${secs < 10 ? "0" : ""}${secs}`;
+      const isUrgent = remainingSec <= 10;
+      const isWarn = remainingSec <= 30;
+      const timerBg: readonly [number, number, number] = isUrgent
+        ? [110, 28, 32]
+        : isWarn
+          ? [96, 68, 24]
+          : [28, 42, 66];
+      const timerBorder: readonly [number, number, number] = isUrgent
+        ? [240, 95, 95]
+        : isWarn
+          ? [245, 195, 85]
+          : [115, 165, 225];
+      const pillW = Math.ceil(measureText(this.drawText, timerLabel, "small").w) + 22;
+      drawPillBadge(
+        this.sdl,
+        W - pillW - 12,
+        barH + 8,
+        timerLabel,
+        timerBg,
+        timerBorder,
+        [250, 245, 235],
+        this.drawText,
+      );
+    }
+
+    // Remote Spectator POV switcher strip (top-left below top bar)
+    if (controller.isSpectator) {
+      const povName =
+        controller.spectatorPov === "observer"
+          ? "Observer"
+          : (view.players.find((p) => p.id === controller.spectatorPov)?.name ?? `P${controller.spectatorPov}`);
+      const povLabel = `POV: ${povName} [Click to cycle]`;
+      const povW = hudBtnWidth(povLabel, 130, 240);
+      const sx = 12;
+      const sy = barH + 8;
+      this.sdl.setDrawColor(46, 42, 82, 235);
+      this.sdl.fillRect(sx, sy, povW, 24);
+      this.sdl.setDrawColor(156, 146, 235, 255);
+      this.sdl.drawRect(sx, sy, povW, 24);
+      this.drawText(povLabel, sx + 6, sy, 235, 235, 255, "small", {
+        maxWidth: povW - 12,
+        centerHeight: 24,
+        shrinkToFit: true,
+      });
+      this.hudButtons.push({ id: "spectator_next_pov", x: sx, y: sy, w: povW, h: 24 });
+
+      if (controller.spectatorPov === "observer") {
+        const fogLabel = controller.spectatorCombinedFog ? "Fog: Combined" : "Fog: Omniscient";
+        const fogW = hudBtnWidth(fogLabel, 108, 160);
+        const fx = sx + povW + 8;
+        this.sdl.setDrawColor(36, 48, 72, 235);
+        this.sdl.fillRect(fx, sy, fogW, 24);
+        this.sdl.setDrawColor(115, 155, 210, 255);
+        this.sdl.drawRect(fx, sy, fogW, 24);
+        this.drawText(fogLabel, fx + 6, sy, 225, 238, 255, "small", {
+          maxWidth: fogW - 12,
+          centerHeight: 24,
+          shrinkToFit: true,
+        });
+        this.hudButtons.push({ id: "spectator_toggle_fog", x: fx, y: sy, w: fogW, h: 24 });
+      }
+    }
+
+    // Mid-game connection lost / reconnecting banner
+    if (controller.connectionState === "disconnected" || controller.connectionState === "reconnecting") {
+      const bannerW = Math.min(540, W - 40);
+      const bannerH = 38;
+      const bx = Math.floor((W - bannerW) / 2);
+      const byBanner = barH + 10;
+      this.sdl.setDrawColor(78, 26, 30, 245);
+      this.sdl.fillRect(bx, byBanner, bannerW, bannerH);
+      this.sdl.setDrawColor(235, 110, 110, 255);
+      this.sdl.drawRect(bx, byBanner, bannerW, bannerH);
+      const msgText =
+        controller.connectionState === "reconnecting"
+          ? "Reconnecting to server..."
+          : "Connection lost — click Reconnect or return to Main Menu";
+      this.drawText(msgText, bx + 12, byBanner, 255, 235, 235, "small", {
+        maxWidth: Math.max(80, bannerW - 236),
+        centerHeight: bannerH,
+        shrinkToFit: true,
+      });
+
+      const recX = bx + bannerW - 214;
+      this.sdl.setDrawColor(42, 92, 58, 255);
+      this.sdl.fillRect(recX, byBanner + 6, 104, 26);
+      this.sdl.setDrawColor(125, 225, 150, 255);
+      this.sdl.drawRect(recX, byBanner + 6, 104, 26);
+      this.drawText("Reconnect", recX + 4, byBanner + 6, 240, 255, 245, "small", {
+        maxWidth: 96,
+        align: "center",
+        centerHeight: 26,
+      });
+      this.hudButtons.push({ id: "reconnect_now", x: recX, y: byBanner + 6, w: 104, h: 26 });
+
+      const menuX = bx + bannerW - 104;
+      this.sdl.setDrawColor(54, 44, 58, 255);
+      this.sdl.fillRect(menuX, byBanner + 6, 94, 26);
+      this.sdl.setDrawColor(175, 150, 195, 255);
+      this.sdl.drawRect(menuX, byBanner + 6, 94, 26);
+      this.drawText("Main Menu", menuX + 4, byBanner + 6, 240, 235, 250, "small", {
+        maxWidth: 86,
+        align: "center",
+        centerHeight: 26,
+      });
+      this.hudButtons.push({ id: "return_main_menu", x: menuX, y: byBanner + 6, w: 94, h: 26 });
     }
 
     const by = H - BOTTOM_BAR_H;

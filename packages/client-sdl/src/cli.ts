@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import { StrategicBot } from "@metis/bot";
+import { StrategicAgent, StrategicBot } from "@metis/bot";
 import { parseReplayLog } from "@metis/engine";
 import { type ClientTransport, createMemoryTransportPair, WebSocketClientTransport } from "@metis/protocol";
 import { GameRoom, loadRoomFromSaveFile, type MetisWsServer, startWebSocketServer } from "@metis/server";
@@ -8,7 +8,7 @@ import { DEFAULT_MAPGEN_PARAMS, resolveMapScriptId } from "@metis/shared";
 import { HexemplioAtlas } from "./atlas";
 import { AudioManager } from "./audio";
 import { CivilopediaState } from "./civilopedia-modal";
-import { loadClientConfig, saveClientConfig } from "./client-config";
+import { loadClientConfig, recordRecentServer, saveClientConfig, saveReconnectSession } from "./client-config";
 import { ClientController, type ClientOptions } from "./client-state";
 import { Camera } from "./hex-projection";
 import { InputHandler } from "./input";
@@ -34,9 +34,12 @@ function hasFlag(name: string): boolean {
 interface ActiveSession {
   readonly action: Exclude<LobbyLaunchAction, { readonly kind: "open_replay" }>;
   readonly controller: ClientController;
-  readonly transport: ClientTransport;
+  transport: ClientTransport;
   readonly hostedServer: MetisWsServer | null;
   readonly localRoom: GameRoom | null;
+  readonly serverUrl: string;
+  reconnectTimer: ReturnType<typeof setTimeout> | null;
+  reconnectAttempt: number;
 }
 
 function rollDifferentSeed(previousSeed: number): number {
@@ -57,9 +60,12 @@ function launchSession(
   let transport: ClientTransport;
   let hostedServer: MetisWsServer | null = null;
   let localRoom: GameRoom | null = null;
+  let serverUrl = "";
 
   if (action.kind === "join_server") {
     console.log(`[Metis Client] Connecting to ${action.url} as ${action.playerName}...`);
+    serverUrl = action.url;
+    recordRecentServer(action.url);
     transport = new WebSocketClientTransport(action.url);
   } else if (action.kind === "load_save") {
     console.log(`[Metis Client] Loading saved game from ${action.path}...`);
@@ -85,6 +91,19 @@ function launchSession(
     );
     hostedServer = startWebSocketServer(action.port, {
       minPlayers: action.totalPlayers,
+      autoStartWhenAllReady: false,
+      ...(action.turnTimerSec && action.turnTimerSec > 0 ? { turnTimerSec: action.turnTimerSec } : {}),
+      allowSpectators: action.allowSpectators === true,
+      botTakeoverOnDisconnect: action.botTakeoverOnDisconnect === true,
+      ...(action.botTakeoverOnDisconnect
+        ? {
+            createTakeoverAgent: ({ name, nationId, leaderId }) =>
+              new StrategicAgent(name, {
+                ...(nationId ? { nationId } : {}),
+                ...(leaderId ? { leaderId } : {}),
+              }),
+          }
+        : {}),
       saveDir,
       config: {
         seed: action.seed,
@@ -98,6 +117,7 @@ function launchSession(
         mapGen: action.mapGen,
       },
     });
+    serverUrl = hostedServer.url;
     localRoom = hostedServer.room;
     const hostPair = createMemoryTransportPair("host-1");
     hostedServer.room.attachConnection(hostPair.server);
@@ -143,7 +163,15 @@ function launchSession(
 
   const nationId = "nationId" in action ? action.nationId : undefined;
   const leaderId = "leaderId" in action ? action.leaderId : undefined;
-  const controller = new ClientController(action.playerName, transport, { nationId, leaderId });
+  const isMultiplayer = action.kind === "host_server" || action.kind === "join_server";
+  const controller = new ClientController(action.playerName, transport, {
+    nationId,
+    leaderId,
+    autoReady: !isMultiplayer,
+    ...(action.kind === "join_server" && action.reconnectToken ? { reconnectToken: action.reconnectToken } : {}),
+    ...(action.kind === "join_server" && action.asSpectator ? { asSpectator: true } : {}),
+    ...(action.kind === "join_server" && action.spectatorToken ? { spectatorToken: action.spectatorToken } : {}),
+  });
   controller.onSoundEffect = (sfx) => audio.play(sfx);
   controller.onSoundEnabledChange = (enabled) => audio.setEnabled(enabled);
   controller.onSoundVolumeChange = (volume) => audio.setVolume(volume);
@@ -170,7 +198,65 @@ function launchSession(
     controller.statusMessage = `Hosting on ${hostedServer.url} — waiting for players...`;
   }
 
-  return { action, controller, transport, hostedServer, localRoom };
+  const activeSession: ActiveSession = {
+    action,
+    controller,
+    transport,
+    hostedServer,
+    localRoom,
+    serverUrl,
+    reconnectTimer: null,
+    reconnectAttempt: 0,
+  };
+
+  if (action.kind === "join_server") {
+    controller.onReconnectToken = (token, playerId) => {
+      activeSession.reconnectAttempt = 0;
+      if (activeSession.reconnectTimer) {
+        clearTimeout(activeSession.reconnectTimer);
+        activeSession.reconnectTimer = null;
+      }
+      saveReconnectSession({
+        url: action.url,
+        playerName: action.playerName,
+        playerId,
+        reconnectToken: token,
+        savedAt: Date.now(),
+      });
+    };
+
+    const attemptReconnect = () => {
+      if (activeSession.reconnectTimer) {
+        clearTimeout(activeSession.reconnectTimer);
+        activeSession.reconnectTimer = null;
+      }
+      if (!controller.reconnectToken && !controller.isSpectator) return;
+      const nextTransport = new WebSocketClientTransport(action.url);
+      activeSession.transport = nextTransport;
+      controller.reattachTransport(nextTransport);
+    };
+
+    controller.onManualReconnect = () => {
+      activeSession.reconnectAttempt = 0;
+      attemptReconnect();
+    };
+
+    controller.onConnectionLost = () => {
+      if (controller.lobbyCancelledReason) return;
+      if (!controller.view || (!controller.reconnectToken && !controller.isSpectator)) return;
+      if (activeSession.reconnectAttempt >= 4) return;
+      const delayMs = 1000 * 2 ** activeSession.reconnectAttempt;
+      activeSession.reconnectAttempt++;
+      activeSession.reconnectTimer = setTimeout(() => {
+        activeSession.reconnectTimer = null;
+        if (controller.connectionState === "disconnected") {
+          attemptReconnect();
+        }
+      }, delayMs);
+    };
+  }
+
+  return activeSession;
 }
 
 function launchReplay(path: string, camera: Camera): ReplayViewerController {
@@ -207,12 +293,20 @@ async function main(): Promise<void> {
     }
   }
   const connectUrl = getArg("connect", "");
+  const spectateUrl = getArg("spectate", "");
+  const reconnectTokenArg = getArg("reconnect-token", "");
+  const spectatorTokenArg = getArg("spectator-token", "");
   const loadPath = getArg("load", "");
   const replayPath = getArg("replay", "");
   const playerName = getArg("name", "Player");
   const saveDir = getArg("save-dir", defaultSaveDir());
   const hasDirectLaunch =
-    Boolean(connectUrl) || Boolean(loadPath) || Boolean(replayPath) || hasFlag("seed") || hasFlag("quick");
+    Boolean(connectUrl) ||
+    Boolean(spectateUrl) ||
+    Boolean(loadPath) ||
+    Boolean(replayPath) ||
+    hasFlag("seed") ||
+    hasFlag("quick");
   const seed = Number(getArg("seed", "42"));
   const botCount = Number(getArg("bots", "3"));
   const width = Number(getArg("width", "32"));
@@ -352,19 +446,32 @@ async function main(): Promise<void> {
     const initialAction: Exclude<
       LobbyLaunchAction,
       { readonly kind: "open_replay" } | { readonly kind: "start_tournament" }
-    > = connectUrl
-      ? { kind: "join_server", playerName, url: connectUrl }
-      : {
-          kind: "start_local",
+    > = spectateUrl
+      ? {
+          kind: "join_server",
           playerName,
-          seed,
-          width,
-          height,
-          bots: botCount,
-          mapGen: directMapGen,
-          maxTurns: 250,
-          barbarians: true,
-        };
+          url: spectateUrl,
+          asSpectator: true,
+          ...(spectatorTokenArg ? { spectatorToken: spectatorTokenArg } : {}),
+        }
+      : connectUrl
+        ? {
+            kind: "join_server",
+            playerName,
+            url: connectUrl,
+            ...(reconnectTokenArg ? { reconnectToken: reconnectTokenArg } : {}),
+          }
+        : {
+            kind: "start_local",
+            playerName,
+            seed,
+            width,
+            height,
+            bots: botCount,
+            mapGen: directMapGen,
+            maxTurns: 250,
+            barbarians: true,
+          };
     session = launchSession(initialAction, camera, audio, clientOptions, saveDir);
     wireSessionCallbacks(session);
   } else {
@@ -380,6 +487,7 @@ async function main(): Promise<void> {
     cleanedUp = true;
     running = false;
     try {
+      if (session?.reconnectTimer) clearTimeout(session.reconnectTimer);
       session?.transport.close();
       session?.hostedServer?.stop();
     } catch {
@@ -431,6 +539,8 @@ async function main(): Promise<void> {
       }
     }
   };
+
+  let lastTimerDisplaySec: number | null = null;
 
   const loop = async (): Promise<void> => {
     if (!running) return;
@@ -628,6 +738,52 @@ async function main(): Promise<void> {
       }
 
       if (session) {
+        // Pre-game multiplayer waiting room (shown until `game_start` arrives)
+        const inWaitingRoom =
+          session.controller.view === null &&
+          (session.action.kind === "host_server" || session.action.kind === "join_server");
+        if (inWaitingRoom) {
+          handleGlobalWindowEvents(events);
+          for (const ev of events) {
+            if (ev.type === "quit") {
+              cleanupAndExit(0);
+              return;
+            }
+          }
+          const wrAction = renderer.waitingRoomRenderer.handleEvents(
+            scaleEvents(events, clientOptions.uiScale),
+            session.controller,
+            session.serverUrl,
+          );
+          if (wrAction === "leave" || returnToMenuRequested) {
+            returnToMenuRequested = false;
+            if (session.reconnectTimer) clearTimeout(session.reconnectTimer);
+            session.transport.close();
+            session.hostedServer?.stop();
+            session = null;
+            lobby = new LobbyController(saveDir);
+            lobby.playerName = playerName;
+            sdl.startTextInput();
+            dirty = true;
+          } else if (dirty) {
+            renderer.renderWaitingRoom(
+              session.controller,
+              session.serverUrl,
+              camera.viewportW,
+              camera.viewportH,
+              clientOptions.uiScale,
+            );
+            dirty = false;
+          }
+          setTimeout(() => void loop(), 0);
+          return;
+        }
+
+        const remSec = session.controller.getRemainingTurnTimerSec();
+        if (remSec !== lastTimerDisplaySec) {
+          lastTimerDisplaySec = remSec;
+          dirty = true;
+        }
         if (session.controller.turnAnimator.isActive()) {
           session.controller.turnAnimator.update(performance.now());
           dirty = true;
@@ -649,6 +805,7 @@ async function main(): Promise<void> {
           const currentOptions: ClientOptions = { ...session.controller.options };
           const nextSeed = rollDifferentSeed(session.action.seed);
           const nextAction = { ...session.action, seed: nextSeed };
+          if (session.reconnectTimer) clearTimeout(session.reconnectTimer);
           session.transport.close();
           session.hostedServer?.stop();
           session = launchSession(nextAction, camera, audio, currentOptions, saveDir);
@@ -658,6 +815,7 @@ async function main(): Promise<void> {
           dirty = false;
         } else if (returnToMenuRequested) {
           returnToMenuRequested = false;
+          if (session.reconnectTimer) clearTimeout(session.reconnectTimer);
           session.transport.close();
           session.hostedServer?.stop();
           session = null;

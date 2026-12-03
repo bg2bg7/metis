@@ -23,4 +23,5 @@ export * from "./tech-modal";
 export * from "./tournament-standings";
 export * from "./turn-animation";
 export * from "./version";
+export * from "./waiting-room";
 export * from "./worldgen-screen";

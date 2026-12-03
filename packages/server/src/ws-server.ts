@@ -14,6 +14,8 @@ interface WsData {
   connectionId: string;
   onMsg: MessageHandler<ClientMessage> | null;
   onClose: CloseHandler | null;
+  pendingQueue: string[];
+  closed: boolean;
 }
 
 export interface WsServerOptions {
@@ -21,6 +23,14 @@ export interface WsServerOptions {
   readonly adminToken?: string;
   /** Maximum HTTP request body size in bytes for `POST /load` (defaults to 16 MiB). */
   readonly maxHttpBodyBytes?: number;
+  /** Maximum WebSocket incoming message payload in bytes (defaults to 4 MiB). */
+  readonly maxPayloadLength?: number;
+  /** WebSocket idle timeout in seconds (defaults to 120s). */
+  readonly idleTimeoutSec?: number;
+  /** WebSocket send backpressure cap in bytes before queueing/closing slow clients (defaults to 8 MiB). */
+  readonly backpressureLimitBytes?: number;
+  /** Enable RFC 7692 permessage-deflate compression (defaults to true). */
+  readonly perMessageDeflate?: boolean;
 }
 
 export interface MetisWsServer {
@@ -32,6 +42,10 @@ export interface MetisWsServer {
 }
 
 const DEFAULT_MAX_HTTP_BODY_BYTES = 16 * 1024 * 1024;
+const DEFAULT_MAX_WS_PAYLOAD_BYTES = 4 * 1024 * 1024;
+const DEFAULT_WS_IDLE_TIMEOUT_SEC = 120;
+const DEFAULT_WS_BACKPRESSURE_LIMIT_BYTES = 8 * 1024 * 1024;
+const MAX_PENDING_QUEUE_ITEMS = 64;
 
 function isValidBearerToken(authHeader: string | null, expectedToken: string): boolean {
   if (!authHeader?.startsWith("Bearer ")) return false;
@@ -58,14 +72,40 @@ function authorizeAdminRequest(req: Request, adminToken: string | undefined): Re
   return null;
 }
 
+function flushWsQueue(ws: ServerWebSocket<WsData>, backpressureLimit: number): void {
+  if (ws.data.closed) return;
+  while (ws.data.pendingQueue.length > 0) {
+    if (ws.getBufferedAmount() >= backpressureLimit) return;
+    const next = ws.data.pendingQueue.shift()!;
+    const res = ws.send(next);
+    if (res === -1) {
+      // Backpressured: stop flushing until drain() fires
+      return;
+    }
+    if (res === 0) {
+      ws.data.closed = true;
+      ws.data.pendingQueue = [];
+      return;
+    }
+  }
+}
+
 export function startWebSocketServer(
   port: number,
   roomOptions: RoomOptions,
   serverOptions: WsServerOptions = {},
 ): MetisWsServer {
-  const room = new GameRoom(roomOptions);
+  // Enable delta PlayerView updates by default over live WebSocket connections unless explicitly disabled
+  const room = new GameRoom({
+    ...roomOptions,
+    useDeltaUpdates: roomOptions.useDeltaUpdates ?? true,
+  });
   const adminToken = serverOptions.adminToken?.trim() || undefined;
   const maxHttpBodyBytes = serverOptions.maxHttpBodyBytes ?? DEFAULT_MAX_HTTP_BODY_BYTES;
+  const maxPayloadLength = serverOptions.maxPayloadLength ?? DEFAULT_MAX_WS_PAYLOAD_BYTES;
+  const idleTimeoutSec = serverOptions.idleTimeoutSec ?? DEFAULT_WS_IDLE_TIMEOUT_SEC;
+  const backpressureLimit = serverOptions.backpressureLimitBytes ?? DEFAULT_WS_BACKPRESSURE_LIMIT_BYTES;
+  const perMessageDeflate = serverOptions.perMessageDeflate ?? true;
   let nextConnId = 1;
 
   const server = Bun.serve<WsData>({
@@ -78,6 +118,8 @@ export function startWebSocketServer(
             connectionId: `ws-${nextConnId++}`,
             onMsg: null,
             onClose: null,
+            pendingQueue: [],
+            closed: false,
           },
         });
         if (upgraded) return undefined;
@@ -150,11 +192,36 @@ export function startWebSocketServer(
       return new Response("Metis Game Server (WS: /ws | HTTP: POST /save, POST /load, GET /replay)", { status: 200 });
     },
     websocket: {
+      perMessageDeflate,
+      maxPayloadLength,
+      idleTimeout: idleTimeoutSec,
+      backpressureLimit,
+      closeOnBackpressureLimit: false,
       open(ws: ServerWebSocket<WsData>) {
         const conn: ServerClientConnection = {
           connectionId: ws.data.connectionId,
           send(msg: ServerMessage) {
-            ws.send(JSON.stringify(msg));
+            if (ws.data.closed) return;
+            const encoded = JSON.stringify(msg);
+            if (ws.data.pendingQueue.length > 0 || ws.getBufferedAmount() >= backpressureLimit) {
+              if (ws.data.pendingQueue.length >= MAX_PENDING_QUEUE_ITEMS) {
+                ws.data.closed = true;
+                ws.data.pendingQueue = [];
+                try {
+                  ws.close(1013, "Send queue overflow");
+                } catch {
+                  // ignore
+                }
+                return;
+              }
+              ws.data.pendingQueue.push(encoded);
+              return;
+            }
+            const res = ws.send(encoded);
+            if (res === 0) {
+              ws.data.closed = true;
+              ws.data.pendingQueue = [];
+            }
           },
           onMessage(handler) {
             ws.data.onMsg = handler;
@@ -163,7 +230,14 @@ export function startWebSocketServer(
             ws.data.onClose = handler;
           },
           close() {
-            ws.close();
+            if (ws.data.closed) return;
+            ws.data.closed = true;
+            ws.data.pendingQueue = [];
+            try {
+              ws.close();
+            } catch {
+              // ignore
+            }
           },
         };
         room.attachConnection(conn);
@@ -177,7 +251,12 @@ export function startWebSocketServer(
         }
         ws.data.onMsg?.(parsed);
       },
+      drain(ws: ServerWebSocket<WsData>) {
+        flushWsQueue(ws, backpressureLimit);
+      },
       close(ws: ServerWebSocket<WsData>) {
+        ws.data.closed = true;
+        ws.data.pendingQueue = [];
         ws.data.onClose?.();
       },
     },
@@ -190,6 +269,7 @@ export function startWebSocketServer(
     httpUrl: `http://127.0.0.1:${actualPort}`,
     room,
     stop() {
+      room.dispose();
       server.stop(true);
     },
   };

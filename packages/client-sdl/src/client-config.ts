@@ -342,3 +342,139 @@ export function saveSetupPrefs(patch: Partial<SetupPrefs>, explicitPath?: string
     return false;
   }
 }
+
+// ============================================================================
+// Multiplayer Preferences (Recent Servers, Last Reconnect Session, Host Options)
+// ============================================================================
+
+export interface ReconnectSessionInfo {
+  readonly url: string;
+  readonly playerName: string;
+  readonly playerId: number;
+  readonly reconnectToken: string;
+  readonly savedAt: number;
+}
+
+export interface MultiplayerPrefs {
+  readonly recentServers: readonly string[];
+  readonly lastSession: ReconnectSessionInfo | null;
+  readonly hostTurnTimerSec: number;
+  readonly hostAllowSpectators: boolean;
+  readonly hostBotTakeover: boolean;
+}
+
+export const DEFAULT_MULTIPLAYER_PREFS: Readonly<MultiplayerPrefs> = {
+  recentServers: [],
+  lastSession: null,
+  hostTurnTimerSec: 0,
+  hostAllowSpectators: false,
+  hostBotTakeover: true,
+};
+
+const MAX_RECENT_SERVERS = 8;
+
+export function resolveMultiplayerConfigPath(): string {
+  return join(userConfigDir(), "multiplayer.json");
+}
+
+function parseReconnectSession(raw: unknown): ReconnectSessionInfo | null {
+  if (!raw || typeof raw !== "object") return null;
+  const o = raw as Record<string, unknown>;
+  if (
+    typeof o.url !== "string" ||
+    !o.url.trim() ||
+    typeof o.playerName !== "string" ||
+    typeof o.playerId !== "number" ||
+    !Number.isInteger(o.playerId) ||
+    typeof o.reconnectToken !== "string" ||
+    !o.reconnectToken.trim() ||
+    typeof o.savedAt !== "number" ||
+    !Number.isFinite(o.savedAt)
+  ) {
+    return null;
+  }
+  return {
+    url: o.url.trim(),
+    playerName: o.playerName.slice(0, 64),
+    playerId: o.playerId,
+    reconnectToken: o.reconnectToken,
+    savedAt: o.savedAt,
+  };
+}
+
+export function loadMultiplayerPrefs(explicitPath?: string): MultiplayerPrefs {
+  const defaults: MultiplayerPrefs = { ...DEFAULT_MULTIPLAYER_PREFS, recentServers: [] };
+  if (!explicitPath && isHeadlessDummy()) {
+    return defaults;
+  }
+  const filePath = explicitPath ?? resolveMultiplayerConfigPath();
+  if (!existsSync(filePath)) {
+    return defaults;
+  }
+  try {
+    const raw = JSON.parse(readFileSync(filePath, "utf8")) as Record<string, unknown>;
+    const recentServers = Array.isArray(raw.recentServers)
+      ? raw.recentServers
+          .filter((s): s is string => typeof s === "string" && s.trim().length > 0)
+          .map((s) => s.trim())
+          .slice(0, MAX_RECENT_SERVERS)
+      : [];
+    const timerRaw = raw.hostTurnTimerSec;
+    const hostTurnTimerSec =
+      typeof timerRaw === "number" && Number.isInteger(timerRaw) && timerRaw >= 0 && timerRaw <= 3600
+        ? timerRaw
+        : defaults.hostTurnTimerSec;
+    return {
+      recentServers,
+      lastSession: parseReconnectSession(raw.lastSession),
+      hostTurnTimerSec,
+      hostAllowSpectators:
+        typeof raw.hostAllowSpectators === "boolean" ? raw.hostAllowSpectators : defaults.hostAllowSpectators,
+      hostBotTakeover: typeof raw.hostBotTakeover === "boolean" ? raw.hostBotTakeover : defaults.hostBotTakeover,
+    };
+  } catch {
+    return defaults;
+  }
+}
+
+export function saveMultiplayerPrefs(patch: Partial<MultiplayerPrefs>, explicitPath?: string): boolean {
+  if (!explicitPath && isHeadlessDummy()) {
+    return false;
+  }
+  const filePath = explicitPath ?? resolveMultiplayerConfigPath();
+  try {
+    const existing = loadMultiplayerPrefs(explicitPath);
+    const merged: MultiplayerPrefs = {
+      recentServers:
+        patch.recentServers !== undefined
+          ? [...patch.recentServers].slice(0, MAX_RECENT_SERVERS)
+          : existing.recentServers,
+      lastSession: patch.lastSession !== undefined ? patch.lastSession : existing.lastSession,
+      hostTurnTimerSec: patch.hostTurnTimerSec !== undefined ? patch.hostTurnTimerSec : existing.hostTurnTimerSec,
+      hostAllowSpectators:
+        patch.hostAllowSpectators !== undefined ? patch.hostAllowSpectators : existing.hostAllowSpectators,
+      hostBotTakeover: patch.hostBotTakeover !== undefined ? patch.hostBotTakeover : existing.hostBotTakeover,
+    };
+    mkdirSync(dirname(filePath), { recursive: true });
+    writeFileSync(filePath, `${JSON.stringify(merged, null, 2)}\n`, "utf8");
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function recordRecentServer(url: string, explicitPath?: string): boolean {
+  const cleaned = url.trim();
+  if (!cleaned) return false;
+  const existing = loadMultiplayerPrefs(explicitPath);
+  const next = [cleaned, ...existing.recentServers.filter((u) => u !== cleaned)].slice(0, MAX_RECENT_SERVERS);
+  return saveMultiplayerPrefs({ recentServers: next }, explicitPath);
+}
+
+export function saveReconnectSession(session: ReconnectSessionInfo, explicitPath?: string): boolean {
+  return saveMultiplayerPrefs({ lastSession: session }, explicitPath);
+}
+
+export function clearReconnectSession(explicitPath?: string): boolean {
+  return saveMultiplayerPrefs({ lastSession: null }, explicitPath);
+}

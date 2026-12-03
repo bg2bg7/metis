@@ -1,10 +1,13 @@
+import { randomBytes, timingSafeEqual } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   buildObserverView,
   buildPlayerView,
+  createEmptyTurnOrders,
   createGameState,
   deserializeGameState,
+  diffPlayerViews,
   ensureCityCenterInfra,
   type GameConfig,
   type GameEvent,
@@ -24,21 +27,45 @@ import {
 } from "@metis/engine";
 import {
   type ClientMessage,
+  type LobbyConfigSummary,
   type LobbyPlayerSummary,
+  type PlayerAgent,
   PROTOCOL_VERSION,
   type ServerClientConnection,
+  type TurnTimerState,
 } from "@metis/protocol";
 
-import { BARBARIAN_PLAYER_ID, type LeaderId, type NationId } from "@metis/shared";
+import { BARBARIAN_PLAYER_ID, LEADERS, type LeaderId, type NationId } from "@metis/shared";
 
 interface ConnectedSlot {
   readonly playerId: number;
   name: string;
   isBot: boolean;
   ready: boolean;
+  connected: boolean;
+  readonly reconnectToken: string;
   nationId?: NationId;
   leaderId?: LeaderId;
+  conn: ServerClientConnection | null;
+  lastSentView: PlayerView | null;
+  takeoverAgent: PlayerAgent | null;
+  takeoverSubmittedTurn: number;
+}
+
+interface RemoteSpectatorSlot {
+  readonly connectionId: string;
+  readonly name: string;
   readonly conn: ServerClientConnection;
+  pov: ObserverPov;
+  combinedFog: boolean;
+  lastSentView: PlayerView | null;
+}
+
+export interface TakeoverAgentContext {
+  readonly playerId: number;
+  readonly name: string;
+  readonly nationId?: NationId;
+  readonly leaderId?: LeaderId;
 }
 
 export interface RoomOptions {
@@ -46,7 +73,20 @@ export interface RoomOptions {
   readonly minPlayers: number;
   /** Optional upper bound on lobby player slots (defaults to unlimited for new games, or loaded player count for saves). */
   readonly maxPlayers?: number;
+  /** When false, the host must explicitly send `start_game` once all players are ready (default: true). */
   readonly autoStartWhenAllReady?: boolean;
+  /** Configurable WeGo turn timer in seconds (0 or omitted = disabled). */
+  readonly turnTimerSec?: number;
+  /** When true and `createTakeoverAgent` is provided, an AI agent submits orders for disconnected humans. */
+  readonly botTakeoverOnDisconnect?: boolean;
+  /** Injected factory for takeover agents (keeps `@metis/server` decoupled from `@metis/bot`). */
+  readonly createTakeoverAgent?: (ctx: TakeoverAgentContext) => PlayerAgent;
+  /** Allow remote WebSocket spectators to connect (default: false). */
+  readonly allowSpectators?: boolean;
+  /** Optional secret token required for remote spectators when `allowSpectators` is true. */
+  readonly spectatorToken?: string;
+  /** Send sparse `state_delta` updates after `game_start` (default: false for in-memory rooms, true for WS servers). */
+  readonly useDeltaUpdates?: boolean;
   readonly onGameOver?: (state: GameState) => void;
   /** Optional pre-loaded GameState (from a save file) to resume when players connect. */
   readonly initialState?: GameState;
@@ -61,7 +101,7 @@ export interface SavedFilesResult {
   readonly stateHash: string;
 }
 
-/** Local spectator point-of-view: a single player's fog, or the omniscient observer. */
+/** Local or remote spectator point-of-view: a single player's fog, or the omniscient observer. */
 export type ObserverPov = number | "observer";
 
 export interface ObserverUpdate {
@@ -88,15 +128,28 @@ function sanitizeFileBase(raw: string): string {
   return cleaned || `save-${Date.now()}`;
 }
 
+function generateReconnectToken(): string {
+  return randomBytes(16).toString("hex");
+}
+
+function tokensEqual(a: string, b: string): boolean {
+  const bufA = Buffer.from(a, "utf8");
+  const bufB = Buffer.from(b, "utf8");
+  if (bufA.length !== bufB.length) return false;
+  return timingSafeEqual(bufA, bufB);
+}
+
 /**
- * Authoritative WeGo GameRoom managing lobby slots, uniform `submit_orders` handling,
- * simultaneous turn resolution, deterministic replay recording, save/load snapshots,
+ * Authoritative WeGo GameRoom managing lobby slots, host authority, reconnect tokens,
+ * configurable turn timers, optional disconnected-player AI takeover, delta broadcasts,
+ * remote spectators, deterministic replay recording, save/load snapshots,
  * and strictly fog-of-war-filtered state broadcasts.
- * Treats human clients, AI bots, and external scripts 100% identically.
  */
 export class GameRoom {
   private readonly options: RoomOptions;
   private readonly slots = new Map<number, ConnectedSlot>();
+  private readonly spectators = new Map<string, RemoteSpectatorSlot>();
+  private hostPlayerId: number | null = null;
   private nextPlayerId = 1;
   private state: GameState | null = null;
   private pendingLoadedState: GameState | null = null;
@@ -106,6 +159,8 @@ export class GameRoom {
   private readonly observerCallbacks = new Set<(update: ObserverUpdate) => void>();
   private observerPov: ObserverPov = "observer";
   private observerCombinedFog = true;
+  private turnTimerHandle: ReturnType<typeof setTimeout> | null = null;
+  private turnDeadlineMs: number | null = null;
 
   constructor(options: RoomOptions) {
     this.options = options;
@@ -122,8 +177,76 @@ export class GameRoom {
     return this.state !== null;
   }
 
+  getHostPlayerId(): number | null {
+    return this.hostPlayerId;
+  }
+
   getReadyPlayerIds(): number[] {
     return [...this.readyPlayers].sort((a, b) => a - b);
+  }
+
+  getDisconnectedPlayerIds(): number[] {
+    const ids: number[] = [];
+    for (const s of this.slots.values()) {
+      if (!s.connected && !s.isBot) ids.push(s.playerId);
+    }
+    return ids.sort((a, b) => a - b);
+  }
+
+  getTurnTimerState(): TurnTimerState | null {
+    const durationSec = this.options.turnTimerSec ?? 0;
+    if (!this.state || this.state.gameOver || durationSec <= 0 || this.turnDeadlineMs === null) {
+      return null;
+    }
+    return {
+      turn: this.state.turn,
+      durationSec,
+      remainingMs: Math.max(0, this.turnDeadlineMs - Date.now()),
+    };
+  }
+
+  /** Clears any active turn timer. Call when shutting down a server or discarding a room. */
+  dispose(): void {
+    this.clearTurnTimer();
+  }
+
+  private clearTurnTimer(): void {
+    if (this.turnTimerHandle !== null) {
+      clearTimeout(this.turnTimerHandle);
+      this.turnTimerHandle = null;
+    }
+    this.turnDeadlineMs = null;
+  }
+
+  private startTurnTimer(): void {
+    this.clearTurnTimer();
+    const durationSec = this.options.turnTimerSec ?? 0;
+    if (!this.state || this.state.gameOver || durationSec <= 0) return;
+    const expectedTurn = this.state.turn;
+    const durationMs = Math.max(100, Math.round(durationSec * 1000));
+    this.turnDeadlineMs = Date.now() + durationMs;
+    this.turnTimerHandle = setTimeout(() => {
+      this.onTurnTimerExpired(expectedTurn);
+    }, durationMs);
+  }
+
+  private onTurnTimerExpired(expectedTurn: number): void {
+    this.turnTimerHandle = null;
+    this.turnDeadlineMs = null;
+    if (!this.state || this.state.gameOver || this.state.turn !== expectedTurn) return;
+
+    // Auto-commit every alive player who hasn't committed yet using their latest draft (or empty orders).
+    for (const pid of this.state.playerOrder) {
+      const player = this.state.players.get(pid);
+      if (!player?.alive || this.readyPlayers.has(pid)) continue;
+      if (!this.pendingOrders.has(pid)) {
+        this.pendingOrders.set(pid, createEmptyTurnOrders(this.state.turn));
+      }
+      this.readyPlayers.add(pid);
+      player.turnReady = true;
+    }
+
+    this.resolveCurrentTurn();
   }
 
   exportSaveSnapshot(): GameSaveSnapshot {
@@ -202,6 +325,7 @@ export class GameRoom {
   loadSaveSnapshot(rawSnapshot: unknown): { turn: number; stateHash: string } {
     const loaded = deserializeGameState(rawSnapshot);
     ensureCityCenterInfra(loaded);
+    this.clearTurnTimer();
     this.pendingOrders.clear();
     this.readyPlayers.clear();
     this.replayRecorder = ReplayRecorder.fromSnapshot(serializeGameState(loaded));
@@ -209,7 +333,10 @@ export class GameRoom {
     if (this.state !== null || this.slots.size >= loaded.playerOrder.length) {
       this.state = loaded;
       this.pendingLoadedState = null;
-      this.broadcastStateUpdate([]);
+      for (const s of this.slots.values()) s.lastSentView = null;
+      for (const sp of this.spectators.values()) sp.lastSentView = null;
+      this.startTurnTimer();
+      this.broadcastStateUpdate([], undefined, true);
     } else {
       this.pendingLoadedState = loaded;
     }
@@ -241,12 +368,64 @@ export class GameRoom {
     return this.nextPlayerId++;
   }
 
+  private ensureHostAssigned(): void {
+    if (this.hostPlayerId !== null) {
+      const current = this.slots.get(this.hostPlayerId);
+      if (current && !current.isBot && current.connected) return;
+    }
+    const humans = [...this.slots.values()]
+      .filter((s) => !s.isBot && s.connected)
+      .sort((a, b) => a.playerId - b.playerId);
+    this.hostPlayerId = humans[0]?.playerId ?? null;
+  }
+
+  private buildLobbyConfigSummary(): LobbyConfigSummary {
+    const cfg = this.pendingLoadedState?.config ?? this.options.config;
+    const minPlayers = this.pendingLoadedState ? this.pendingLoadedState.playerOrder.length : this.options.minPlayers;
+    const maxPlayers = this.pendingLoadedState ? this.pendingLoadedState.playerOrder.length : this.options.maxPlayers;
+    return {
+      mapScript: cfg.mapGen?.script ?? "pangaea",
+      width: cfg.width,
+      height: cfg.height,
+      maxTurns: cfg.maxTurns,
+      minPlayers,
+      ...(maxPlayers !== undefined ? { maxPlayers } : {}),
+      turnTimerSec: this.options.turnTimerSec ?? 0,
+      allowSpectators: this.options.allowSpectators === true,
+      botTakeover: Boolean(this.options.botTakeoverOnDisconnect && this.options.createTakeoverAgent),
+    };
+  }
+
+  private buildLobbyPlayers(): LobbyPlayerSummary[] {
+    return [...this.slots.values()]
+      .sort((a, b) => a.playerId - b.playerId)
+      .map((s) => ({
+        id: s.playerId,
+        name: s.name,
+        isBot: s.isBot,
+        ready: s.ready,
+        connected: s.connected,
+        ...(s.nationId ? { nationId: s.nationId } : {}),
+        ...(s.leaderId ? { leaderId: s.leaderId } : {}),
+      }));
+  }
+
+  private buildSpectatorView(spec: RemoteSpectatorSlot): PlayerView {
+    if (!this.state) {
+      throw new Error("Cannot build spectator view before game starts");
+    }
+    return spec.pov === "observer"
+      ? buildObserverView(this.state, undefined, spec.combinedFog)
+      : buildPlayerView(this.state, spec.pov);
+  }
+
   attachConnection(conn: ServerClientConnection): void {
     let slot: ConnectedSlot | null = null;
+    let spectator: RemoteSpectatorSlot | null = null;
 
     conn.onMessage((msg: ClientMessage) => {
       if (msg.type === "hello") {
-        if (slot !== null) {
+        if (slot !== null || spectator !== null) {
           conn.send({ type: "error", message: "Already registered" });
           return;
         }
@@ -258,6 +437,109 @@ export class GameRoom {
           conn.close();
           return;
         }
+
+        // Remote spectator registration
+        if (msg.role === "spectator") {
+          if (!this.options.allowSpectators) {
+            conn.send({ type: "error", message: "Spectators are disabled for this room" });
+            conn.close();
+            return;
+          }
+          if (this.options.spectatorToken) {
+            if (!msg.spectatorToken || !tokensEqual(msg.spectatorToken, this.options.spectatorToken)) {
+              conn.send({ type: "error", message: "Invalid spectator token" });
+              conn.close();
+              return;
+            }
+          }
+          spectator = {
+            connectionId: conn.connectionId,
+            name: msg.name.slice(0, 32) || "Spectator",
+            conn,
+            pov: "observer",
+            combinedFog: true,
+            lastSentView: null,
+          };
+          this.spectators.set(conn.connectionId, spectator);
+          conn.send({
+            type: "welcome",
+            version: PROTOCOL_VERSION,
+            playerId: 0,
+            isSpectator: true,
+          });
+          if (this.state) {
+            const view = this.buildSpectatorView(spectator);
+            spectator.lastSentView = view;
+            conn.send({
+              type: "game_start",
+              view,
+              turnTimer: this.getTurnTimerState(),
+              disconnectedPlayerIds: this.getDisconnectedPlayerIds(),
+            });
+          } else {
+            conn.send({
+              type: "lobby_state",
+              players: this.buildLobbyPlayers(),
+              started: false,
+              hostPlayerId: this.hostPlayerId,
+              config: this.buildLobbyConfigSummary(),
+            });
+          }
+          return;
+        }
+
+        // Reconnect flow with session token
+        if (msg.reconnectToken) {
+          const matched = [...this.slots.values()].find(
+            (s) => !s.isBot && tokensEqual(s.reconnectToken, msg.reconnectToken!),
+          );
+          if (!matched) {
+            conn.send({ type: "error", message: "Invalid reconnect token" });
+            conn.close();
+            return;
+          }
+          const prevConn = matched.conn;
+          matched.conn = conn;
+          matched.connected = true;
+          matched.takeoverAgent = null;
+          matched.takeoverSubmittedTurn = -1;
+          matched.lastSentView = null;
+          slot = matched;
+
+          if (prevConn && prevConn !== conn) {
+            try {
+              prevConn.close();
+            } catch {
+              // ignore close error on superseded connection
+            }
+          }
+
+          this.ensureHostAssigned();
+          conn.send({
+            type: "welcome",
+            version: PROTOCOL_VERSION,
+            playerId: matched.playerId,
+            reconnectToken: matched.reconnectToken,
+            isHost: matched.playerId === this.hostPlayerId,
+            reconnected: true,
+          });
+
+          if (this.state?.players.has(matched.playerId)) {
+            const view = buildPlayerView(this.state, matched.playerId);
+            matched.lastSentView = view;
+            conn.send({
+              type: "game_start",
+              view,
+              turnTimer: this.getTurnTimerState(),
+              disconnectedPlayerIds: this.getDisconnectedPlayerIds(),
+            });
+            this.broadcastPlayerConnection(matched.playerId, true, false);
+          } else {
+            this.broadcastLobby();
+          }
+          return;
+        }
+
         if (this.state !== null) {
           conn.send({ type: "error", message: "Game already in progress" });
           conn.close();
@@ -273,23 +555,97 @@ export class GameRoom {
         }
         const safeName = msg.name.slice(0, 32) || "Player";
         const playerId = this.allocatePlayerIdForJoin(safeName, msg.isBot);
+        const reconnectToken = msg.isBot ? "" : generateReconnectToken();
         slot = {
           playerId,
           name: safeName || `Player ${playerId}`,
           isBot: msg.isBot,
           ready: false,
+          connected: true,
+          reconnectToken,
           ...(msg.nationId ? { nationId: msg.nationId } : {}),
           ...(msg.leaderId ? { leaderId: msg.leaderId } : {}),
           conn,
+          lastSentView: null,
+          takeoverAgent: null,
+          takeoverSubmittedTurn: -1,
         };
         this.slots.set(playerId, slot);
-        conn.send({ type: "welcome", version: PROTOCOL_VERSION, playerId });
+        this.ensureHostAssigned();
+        conn.send({
+          type: "welcome",
+          version: PROTOCOL_VERSION,
+          playerId,
+          ...(reconnectToken ? { reconnectToken } : {}),
+          isHost: playerId === this.hostPlayerId,
+        });
         this.broadcastLobby();
+        return;
+      }
+
+      // Remote spectator messages
+      if (spectator) {
+        if (msg.type === "set_spectator_pov") {
+          if (!this.state) {
+            conn.send({ type: "error", message: "Game has not started" });
+            return;
+          }
+          if (msg.pov !== "observer" && !this.state.players.has(msg.pov)) {
+            conn.send({ type: "error", message: `Unknown player POV ${msg.pov}` });
+            return;
+          }
+          spectator.pov = msg.pov;
+          spectator.combinedFog = msg.combinedFog;
+          const view = this.buildSpectatorView(spectator);
+          spectator.lastSentView = view;
+          conn.send({
+            type: "state_update",
+            view,
+            events: [],
+            turnTimer: this.getTurnTimerState(),
+            disconnectedPlayerIds: this.getDisconnectedPlayerIds(),
+          });
+          return;
+        }
+        conn.send({ type: "error", message: "Spectators are read-only" });
         return;
       }
 
       if (!slot) {
         conn.send({ type: "error", message: "Must send hello first" });
+        return;
+      }
+
+      if (msg.type === "lobby_update") {
+        if (this.state !== null) {
+          conn.send({ type: "error", message: "Cannot change nation after game has started" });
+          return;
+        }
+        if (msg.nationId !== undefined) {
+          if (msg.nationId === null) {
+            delete slot.nationId;
+            delete slot.leaderId;
+          } else {
+            slot.nationId = msg.nationId;
+            if (slot.leaderId && LEADERS[slot.leaderId].nationId !== msg.nationId) {
+              delete slot.leaderId;
+            }
+          }
+        }
+        if (msg.leaderId !== undefined) {
+          if (msg.leaderId === null) {
+            delete slot.leaderId;
+          } else {
+            const leaderDef = LEADERS[msg.leaderId];
+            if (!leaderDef) {
+              conn.send({ type: "error", message: `Unknown leaderId: ${msg.leaderId}` });
+              return;
+            }
+            slot.leaderId = msg.leaderId;
+            slot.nationId = leaderDef.nationId;
+          }
+        }
+        this.broadcastLobby();
         return;
       }
 
@@ -303,22 +659,48 @@ export class GameRoom {
         return;
       }
 
+      if (msg.type === "start_game") {
+        if (this.state !== null) return;
+        if (slot.playerId !== this.hostPlayerId) {
+          conn.send({ type: "error", message: "Only the host can start the game" });
+          return;
+        }
+        const started = this.tryStartGame();
+        if (!started) {
+          conn.send({
+            type: "error",
+            message: "Cannot start: wait until enough players have joined and everyone is ready",
+          });
+        }
+        return;
+      }
+
+      if (msg.type === "cancel_lobby") {
+        if (this.state !== null) return;
+        if (slot.playerId !== this.hostPlayerId) {
+          conn.send({ type: "error", message: "Only the host can cancel the lobby" });
+          return;
+        }
+        this.cancelLobby("Lobby cancelled by host");
+        return;
+      }
+
       if (msg.type === "chat") {
         const trimmed = msg.text.trim();
         if (trimmed === "/save" || trimmed.startsWith("/save ")) {
           const arg = trimmed.slice("/save".length).trim();
           if (!this.state) {
-            slot.conn.send({ type: "chat", fromPlayerId: 0, text: "[Server] Cannot save: game has not started." });
+            slot.conn?.send({ type: "chat", fromPlayerId: 0, text: "[Server] Cannot save: game has not started." });
             return;
           }
           try {
             const saved = this.saveToDisk(arg || undefined);
             const notice = `[Server] Saved Turn ${saved.turn} (${saved.stateHash}) -> ${saved.savePath}`;
             for (const s of this.slots.values()) {
-              s.conn.send({ type: "chat", fromPlayerId: 0, text: notice });
+              s.conn?.send({ type: "chat", fromPlayerId: 0, text: notice });
             }
           } catch (err) {
-            slot.conn.send({
+            slot.conn?.send({
               type: "chat",
               fromPlayerId: 0,
               text: `[Server] Save failed: ${err instanceof Error ? err.message : String(err)}`,
@@ -327,7 +709,7 @@ export class GameRoom {
           return;
         }
         for (const s of this.slots.values()) {
-          s.conn.send({ type: "chat", fromPlayerId: slot.playerId, text: msg.text });
+          s.conn?.send({ type: "chat", fromPlayerId: slot.playerId, text: msg.text });
         }
         return;
       }
@@ -378,34 +760,191 @@ export class GameRoom {
           readyPlayerIds: readyIds,
         });
         this.broadcastTurnReady(readyIds);
-
-        // If every alive player has committed, resolve the turn simultaneously
-        const allAliveReady = this.state.playerOrder.every((pid) => {
-          const p = this.state!.players.get(pid)!;
-          return !p.alive || this.readyPlayers.has(pid);
-        });
-        if (allAliveReady) {
-          const turnResolved = this.state.turn;
-          const ordersToResolve = new Map(this.pendingOrders);
-          this.pendingOrders.clear();
-          this.readyPlayers.clear();
-
-          const res = resolveTurn(this.state, ordersToResolve);
-          this.replayRecorder?.recordTurn(turnResolved, ordersToResolve, this.state);
-          this.broadcastStateUpdate(res.events, res.rejectedOrders);
-          if (this.state.gameOver) {
-            this.options.onGameOver?.(this.state);
-          }
-        }
+        this.checkAndResolveTurn();
       }
     });
 
     conn.onClose(() => {
-      if (slot && this.state === null) {
+      if (spectator) {
+        this.spectators.delete(spectator.connectionId);
+        return;
+      }
+      if (!slot) return;
+      // Ignore close from an old connection already replaced by a reconnect
+      if (slot.conn !== conn) return;
+
+      if (this.state === null) {
         this.slots.delete(slot.playerId);
+        this.ensureHostAssigned();
         this.broadcastLobby();
+        return;
+      }
+
+      // Mid-game disconnect: keep slot alive for reconnect
+      slot.connected = false;
+      slot.conn = null;
+      let takeoverActive = false;
+      if (this.options.botTakeoverOnDisconnect && this.options.createTakeoverAgent && !slot.isBot) {
+        slot.takeoverAgent = this.options.createTakeoverAgent({
+          playerId: slot.playerId,
+          name: slot.name,
+          ...(slot.nationId ? { nationId: slot.nationId } : {}),
+          ...(slot.leaderId ? { leaderId: slot.leaderId } : {}),
+        });
+        slot.takeoverSubmittedTurn = -1;
+        takeoverActive = true;
+      }
+      this.broadcastPlayerConnection(slot.playerId, false, takeoverActive);
+
+      if (takeoverActive) {
+        this.runTakeoverForSlot(slot, []);
+      } else {
+        this.checkAndResolveTurn();
       }
     });
+  }
+
+  private cancelLobby(reason: string): void {
+    const players = this.buildLobbyPlayers();
+    const config = this.buildLobbyConfigSummary();
+    for (const s of this.slots.values()) {
+      s.conn?.send({
+        type: "lobby_state",
+        players,
+        started: false,
+        hostPlayerId: null,
+        config,
+        cancelled: true,
+        cancelReason: reason,
+      });
+    }
+    for (const sp of this.spectators.values()) {
+      sp.conn.send({
+        type: "lobby_state",
+        players,
+        started: false,
+        hostPlayerId: null,
+        config,
+        cancelled: true,
+        cancelReason: reason,
+      });
+    }
+    const conns: ServerClientConnection[] = [];
+    for (const s of this.slots.values()) {
+      if (s.conn) conns.push(s.conn);
+    }
+    for (const sp of this.spectators.values()) {
+      conns.push(sp.conn);
+    }
+    this.slots.clear();
+    this.spectators.clear();
+    this.hostPlayerId = null;
+    for (const c of conns) {
+      try {
+        c.close();
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  private runTakeoverForSlot(slot: ConnectedSlot, events: readonly GameEvent[]): void {
+    if (!this.state || this.state.gameOver || slot.connected || !slot.takeoverAgent) return;
+    const player = this.state.players.get(slot.playerId);
+    if (!player?.alive || this.readyPlayers.has(slot.playerId)) return;
+    if (slot.takeoverSubmittedTurn === this.state.turn) return;
+
+    const turn = this.state.turn;
+    slot.takeoverSubmittedTurn = turn;
+    const view = buildPlayerView(this.state, slot.playerId);
+    const visibleEvents = events.filter((ev) => this.isEventVisibleTo(ev, slot.playerId));
+
+    const applyOrders = (orders: TurnOrders): void => {
+      if (!this.state || this.state.gameOver || this.state.turn !== turn) return;
+      if (slot.connected) return; // Human reconnected before async takeover finished
+      const p = this.state.players.get(slot.playerId);
+      if (!p?.alive) return;
+      const parsed = isValidatedTurnOrders(orders) ? orders : parseTurnOrders(orders);
+      this.pendingOrders.set(slot.playerId, parsed ?? createEmptyTurnOrders(turn));
+      this.readyPlayers.add(slot.playerId);
+      p.turnReady = true;
+      this.broadcastTurnReady(this.getReadyPlayerIds());
+      this.checkAndResolveTurn();
+    };
+
+    try {
+      const result = slot.takeoverAgent.decideTurn(view, visibleEvents);
+      if (result instanceof Promise) {
+        result.then(
+          (orders) => applyOrders(orders),
+          () => applyOrders(createEmptyTurnOrders(turn)),
+        );
+      } else {
+        applyOrders(result);
+      }
+    } catch {
+      applyOrders(createEmptyTurnOrders(turn));
+    }
+  }
+
+  private checkAndResolveTurn(): void {
+    if (!this.state || this.state.gameOver) return;
+
+    const hasTimer = (this.options.turnTimerSec ?? 0) > 0;
+    const allAliveReady = this.state.playerOrder.every((pid) => {
+      const p = this.state!.players.get(pid)!;
+      if (!p.alive) return true;
+      if (this.readyPlayers.has(pid)) return true;
+      // If a human disconnected with no takeover agent and no turn timer, don't deadlock WeGo
+      // once every connected alive player has committed.
+      const slot = this.slots.get(pid);
+      if (slot && !slot.connected && !slot.takeoverAgent && !hasTimer) {
+        return true;
+      }
+      return false;
+    });
+
+    if (!allAliveReady) return;
+
+    // Ensure disconnected non-takeover players have at least empty orders when auto-advancing
+    for (const pid of this.state.playerOrder) {
+      const p = this.state.players.get(pid);
+      if (!p?.alive || this.readyPlayers.has(pid)) continue;
+      if (!this.pendingOrders.has(pid)) {
+        this.pendingOrders.set(pid, createEmptyTurnOrders(this.state.turn));
+      }
+      this.readyPlayers.add(pid);
+      p.turnReady = true;
+    }
+
+    this.resolveCurrentTurn();
+  }
+
+  private resolveCurrentTurn(): void {
+    if (!this.state || this.state.gameOver) return;
+    this.clearTurnTimer();
+    const turnResolved = this.state.turn;
+    const ordersToResolve = new Map(this.pendingOrders);
+    this.pendingOrders.clear();
+    this.readyPlayers.clear();
+
+    const res = resolveTurn(this.state, ordersToResolve);
+    this.replayRecorder?.recordTurn(turnResolved, ordersToResolve, this.state);
+    if (!this.state.gameOver) {
+      this.startTurnTimer();
+    }
+    this.broadcastStateUpdate(res.events, res.rejectedOrders);
+    if (this.state.gameOver) {
+      this.options.onGameOver?.(this.state);
+      return;
+    }
+
+    // Trigger AI takeover agents for any disconnected human slots on the newly started turn
+    for (const s of this.slots.values()) {
+      if (!s.connected && s.takeoverAgent) {
+        this.runTakeoverForSlot(s, res.events);
+      }
+    }
   }
 
   tryStartGame(): boolean {
@@ -440,62 +979,152 @@ export class GameRoom {
 
     this.pendingOrders.clear();
     this.readyPlayers.clear();
+    this.startTurnTimer();
+    const turnTimer = this.getTurnTimerState();
+    const disconnectedPlayerIds = this.getDisconnectedPlayerIds();
 
     for (const s of this.slots.values()) {
       if (!this.state.players.has(s.playerId)) continue;
       const view = buildPlayerView(this.state, s.playerId);
-      s.conn.send({ type: "game_start", view });
+      s.lastSentView = view;
+      s.conn?.send({
+        type: "game_start",
+        view,
+        ...(turnTimer !== null ? { turnTimer } : {}),
+        ...(disconnectedPlayerIds.length > 0 ? { disconnectedPlayerIds } : {}),
+      });
+    }
+    for (const sp of this.spectators.values()) {
+      const view = this.buildSpectatorView(sp);
+      sp.lastSentView = view;
+      sp.conn.send({
+        type: "game_start",
+        view,
+        ...(turnTimer !== null ? { turnTimer } : {}),
+        ...(disconnectedPlayerIds.length > 0 ? { disconnectedPlayerIds } : {}),
+      });
     }
     this.emitObserverUpdate([]);
     return true;
   }
 
   private broadcastLobby(): void {
-    const players: LobbyPlayerSummary[] = [...this.slots.values()]
-      .sort((a, b) => a.playerId - b.playerId)
-      .map((s) => ({
-        id: s.playerId,
-        name: s.name,
-        isBot: s.isBot,
-        ready: s.ready,
-        ...(s.nationId ? { nationId: s.nationId } : {}),
-        ...(s.leaderId ? { leaderId: s.leaderId } : {}),
-      }));
+    const players = this.buildLobbyPlayers();
+    const config = this.buildLobbyConfigSummary();
+    const msg = {
+      type: "lobby_state" as const,
+      players,
+      started: this.state !== null,
+      hostPlayerId: this.hostPlayerId,
+      config,
+    };
     for (const s of this.slots.values()) {
-      s.conn.send({ type: "lobby_state", players, started: this.state !== null });
+      s.conn?.send(msg);
+    }
+    for (const sp of this.spectators.values()) {
+      sp.conn.send(msg);
+    }
+  }
+
+  private broadcastPlayerConnection(playerId: number, connected: boolean, botTakeover: boolean): void {
+    const disconnectedPlayerIds = this.getDisconnectedPlayerIds();
+    const msg = {
+      type: "player_connection_update" as const,
+      playerId,
+      connected,
+      botTakeover,
+      disconnectedPlayerIds,
+    };
+    for (const s of this.slots.values()) {
+      s.conn?.send(msg);
+    }
+    for (const sp of this.spectators.values()) {
+      sp.conn.send(msg);
     }
   }
 
   private broadcastTurnReady(readyPlayerIds: readonly number[]): void {
     if (!this.state) return;
     for (const s of this.slots.values()) {
-      s.conn.send({ type: "turn_ready_update", turn: this.state.turn, readyPlayerIds });
+      s.conn?.send({ type: "turn_ready_update", turn: this.state.turn, readyPlayerIds });
+    }
+    for (const sp of this.spectators.values()) {
+      sp.conn.send({ type: "turn_ready_update", turn: this.state.turn, readyPlayerIds });
     }
   }
 
   private broadcastStateUpdate(
     events: readonly GameEvent[],
     rejectedOrdersByPlayer?: ReadonlyMap<number, readonly string[]>,
+    forceFull = false,
   ): void {
     if (!this.state) return;
+    const useDelta = this.options.useDeltaUpdates === true && !forceFull;
+    const turnTimer = this.getTurnTimerState();
+    const disconnectedPlayerIds = this.getDisconnectedPlayerIds();
+
     for (const s of this.slots.values()) {
       if (!this.state.players.has(s.playerId)) continue;
+      if (!s.conn) continue;
       const view = buildPlayerView(this.state, s.playerId);
       const visibleEvents = events.filter((ev) => this.isEventVisibleTo(ev, s.playerId));
       const rejected = rejectedOrdersByPlayer?.get(s.playerId);
-      s.conn.send({
-        type: "state_update",
-        view,
-        events: visibleEvents,
-        ...(rejected && rejected.length > 0 ? { rejectedOrders: [...rejected] } : {}),
-      });
+
+      if (useDelta && s.lastSentView && s.lastSentView.turn < view.turn) {
+        const delta = diffPlayerViews(s.lastSentView, view);
+        s.lastSentView = view;
+        s.conn.send({
+          type: "state_delta",
+          delta,
+          events: visibleEvents,
+          ...(rejected && rejected.length > 0 ? { rejectedOrders: [...rejected] } : {}),
+          ...(turnTimer !== null ? { turnTimer } : {}),
+          ...(disconnectedPlayerIds.length > 0 ? { disconnectedPlayerIds } : {}),
+        });
+      } else {
+        s.lastSentView = view;
+        s.conn.send({
+          type: "state_update",
+          view,
+          events: visibleEvents,
+          ...(rejected && rejected.length > 0 ? { rejectedOrders: [...rejected] } : {}),
+          ...(turnTimer !== null ? { turnTimer } : {}),
+          ...(disconnectedPlayerIds.length > 0 ? { disconnectedPlayerIds } : {}),
+        });
+      }
     }
+
+    for (const sp of this.spectators.values()) {
+      const view = this.buildSpectatorView(sp);
+      const specEvents =
+        sp.pov === "observer" ? events : events.filter((ev) => this.isEventVisibleTo(ev, sp.pov as number));
+      if (useDelta && sp.lastSentView && sp.lastSentView.turn < view.turn) {
+        const delta = diffPlayerViews(sp.lastSentView, view);
+        sp.lastSentView = view;
+        sp.conn.send({
+          type: "state_delta",
+          delta,
+          events: specEvents,
+          ...(turnTimer !== null ? { turnTimer } : {}),
+          ...(disconnectedPlayerIds.length > 0 ? { disconnectedPlayerIds } : {}),
+        });
+      } else {
+        sp.lastSentView = view;
+        sp.conn.send({
+          type: "state_update",
+          view,
+          events: specEvents,
+          ...(turnTimer !== null ? { turnTimer } : {}),
+          ...(disconnectedPlayerIds.length > 0 ? { disconnectedPlayerIds } : {}),
+        });
+      }
+    }
+
     this.emitObserverUpdate(events);
   }
 
   /**
    * Pushes a fresh spectator `PlayerView` to local observer callbacks.
-   * Local-only: remote `/ws` clients keep receiving strictly player-scoped views.
    */
   private emitObserverUpdate(events: readonly GameEvent[]): void {
     if (!this.state) return;

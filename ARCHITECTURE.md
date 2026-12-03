@@ -87,6 +87,7 @@ metis/
     ├── engine/src/
     │   ├── index.ts                # Package re-export of all engine modules
     │   ├── state.ts                # GameState, CityState, UnitState, PlayerView, hashGameState()
+    │   ├── view-delta.ts           # Lossless sparse PlayerViewDelta diffPlayerViews() & applyPlayerViewDelta() (tiles, entities, incremental turnHistory)
     │   ├── analytics.ts            # Deterministic per-turn telemetry snapshots, ruleset militaryPower & fog-safe Demographics/Graphs
     │   ├── borders.ts              # Culture borders, tile claiming, expansion thresholds & cached border-contact matrix
     │   ├── diplomacy.ts            # Treaties, Embassies, Trade Routes, chained techs, proposal expiry, memory decay, GPT, Open Borders & city trading
@@ -114,15 +115,15 @@ metis/
     │   └── replay.ts               # Versioned v4 .metis-replay.json ReplayRecorder (Turn-1 & snapshot-anchored), verifyReplayLog() & bounded-LRU ReplaySession
     ├── protocol/src/
     │   ├── index.ts                # Package re-export of messages, transport & agent
-    │   ├── messages.ts             # PROTOCOL_VERSION (v2), submit_orders { seq, turn, orders, ready }/turn_ready_update messages & parsers
-    │   ├── transport.ts            # ClientTransport, MemoryTransportPair, WebSocketClientTransport
-    │   └── agent.ts                # Uniform PlayerAgent interface, AgentClient runner & step-driven ManualAgentClient
+    │   ├── messages.ts             # PROTOCOL_VERSION (v3), waiting-room/reconnect/timer/delta/spectator messages, submit_orders & strict parsers
+    │   ├── transport.ts            # ClientTransport, MemoryTransportPair, hardened WebSocketClientTransport (onError, at-most-once onClose)
+    │   └── agent.ts                # Uniform PlayerAgent interface, delta-aware/error-safe AgentClient runner & step-driven ManualAgentClient
     ├── server/src/
     │   ├── index.ts                # Package re-export of room, replay-spectator & ws-server
-    │   ├── room.ts                 # WeGo GameRoom (lobby, draft/commit, resolveTurn, ReplayRecorder, save/load, /save chat, local observer callbacks, saveReplayToDisk, loadRoomFromSaveFile)
+    │   ├── room.ts                 # WeGo GameRoom (host-controlled waiting room, reconnect tokens, turn timers, injected takeover agent, state_delta, remote spectators, ReplayRecorder, save/load)
     │   ├── replay-spectator.ts     # Server-owned ReplaySession wrapper exposing only PlayerView (observer/player POV)
-    │   ├── ws-server.ts            # Bun.serve WebSocket server (/ws) + HTTP POST /save, POST /load, GET /replay
-    │   ├── cli.ts                  # `bun run server` CLI (with --load & --save-dir)
+    │   ├── ws-server.ts            # Bun.serve WebSocket server (/ws with perMessageDeflate, maxPayloadLength, idleTimeout, backpressure) + HTTP POST /save, POST /load, GET /replay
+    │   ├── cli.ts                  # `bun run server` CLI (--load, --save-dir, --turn-timer, --allow-spectators, --spectator-token, --auto-start)
     │   └── replay-cli.ts           # `bun run replay` deterministic action-log hash verifier CLI
     ├── bot/src/
     │   ├── index.ts                # Package re-export of agents, planners & sim runner
@@ -147,9 +148,9 @@ metis/
     │   └── sim-runner.ts           # `bun run sim` headless multi-bot WeGo sim, `--trace`/`--trace-out`, `--benchmark` & `--benchmark-leaders` CLI
     └── client-sdl/src/
         ├── index.ts                # Package re-export of client modules
-        ├── sdl3.ts                 # Lazy bun:ffi bindings (64-bit safe read.ptr, HiDPI, SDL_WaitEventTimeout, SDL_RenderGeometry, clipboard paste, memoized measureText, idempotent destroy)
+        ├── sdl3.ts                 # Lazy bun:ffi bindings (64-bit safe read.ptr, HiDPI, SDL_WaitEventTimeout, SDL_RenderGeometry, clipboard read/write, memoized measureText, idempotent destroy)
         ├── ui-theme.ts             # Shared Imperial Slate & Gold palette, modal frames, buttons, badges, tooltips & memoized fitTextToWidth
-        ├── client-config.ts        # XDG-backed client options persistence (fullscreen, UI scale, sound, borders)
+        ├── client-config.ts        # XDG-backed client options, setup prefs & multiplayer.json (recent servers, reconnect session, host defaults) persistence
         ├── settler-preview.ts      # Fog-safe Settler 19-tile city-radius yield preview & site validity calculator
         ├── audio.ts                # Optional libSDL3_mixer 3.x SFX manager with leak-free dlopen lifecycle (no-op in headless mode)
         ├── spec-parser.ts          # Pure Freeciv .spec sprite-sheet parser
@@ -168,7 +169,8 @@ metis/
         ├── turn-animation.ts       # Fog-safe WeGo turn-resolution animator (movement glide + combat flash overlays with instant-skip)
         ├── event-feed.ts           # Collapsible scrollable Turn Event & Notification Feed ([Q])
         ├── stack-panel.ts          # Bottom-left Unit Stack Selector panel for multi-unit hexes
-        ├── lobby-screen.ts         # Main Menu (New Game, AI Tournament, Multiplayer, Load Saved Game, Replay Viewer, World Generator, Civilopedia, Quit) + New Game setup
+        ├── lobby-screen.ts         # Main Menu, New Game, AI Tournament, Multiplayer Host/Join (recent servers, reconnect, spectator mode), Load, Replays
+        ├── waiting-room.ts         # Pre-game multiplayer waiting room (live roster, nation/leader pickers, ready toggle, Copy URL, host Start/Cancel)
         ├── worldgen-screen.ts      # Interactive world generator preview screen
         ├── tournament-mode.ts      # AI Tournament spectator: local GameRoom + traced StrategicAgent bots, observer POV switcher, AI Brain traces & replay export
         ├── spectator-inspector.ts  # Unified 6-tab Spectator Inspector (Overview, Units, Diplomacy, Graphs, Cities & Wonders, AI Brain trace scrubber)

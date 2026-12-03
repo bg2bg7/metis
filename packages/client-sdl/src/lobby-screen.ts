@@ -37,8 +37,11 @@ import type { DrawTextFn } from "./city-modal";
 import {
   DEFAULT_NEW_GAME_PREFS,
   DEFAULT_TOURNAMENT_PREFS,
+  loadMultiplayerPrefs,
   loadSetupPrefs,
   type NewGamePrefs,
+  type ReconnectSessionInfo,
+  saveMultiplayerPrefs,
   saveSetupPrefs,
   type TournamentPrefs,
 } from "./client-config";
@@ -71,7 +74,7 @@ export type MenuScreen =
 /** Backwards-compatible tab alias used by existing callers/tests. */
 export type LobbyTab = "local" | "host" | "join" | "load";
 export type LobbyMapSizeId = MapSizeId;
-export type LobbyFieldId = "playerName" | "seed" | "port" | "joinUrl" | "filePath";
+export type LobbyFieldId = "playerName" | "seed" | "port" | "joinUrl" | "filePath" | "spectatorToken";
 
 export const LOBBY_MAP_SIZES = MAP_SIZE_PRESETS;
 
@@ -111,6 +114,9 @@ export type LobbyLaunchAction =
       readonly maxTurns: number;
       readonly barbarians: boolean;
       readonly wrapX?: boolean;
+      readonly turnTimerSec?: number;
+      readonly allowSpectators?: boolean;
+      readonly botTakeoverOnDisconnect?: boolean;
     }
   | {
       readonly kind: "join_server";
@@ -118,6 +124,9 @@ export type LobbyLaunchAction =
       readonly nationId?: NationId;
       readonly leaderId?: LeaderId;
       readonly url: string;
+      readonly asSpectator?: boolean;
+      readonly spectatorToken?: string;
+      readonly reconnectToken?: string;
     }
   | {
       readonly kind: "load_save";
@@ -169,6 +178,12 @@ export type LobbyHit =
   | { readonly kind: "select_file"; readonly path: string }
   | { readonly kind: "refresh_files" }
   | { readonly kind: "reset_defaults" }
+  | { readonly kind: "cycle_turn_timer" }
+  | { readonly kind: "toggle_allow_spectators" }
+  | { readonly kind: "toggle_bot_takeover" }
+  | { readonly kind: "toggle_join_spectator" }
+  | { readonly kind: "select_recent_server"; readonly url: string }
+  | { readonly kind: "reconnect_last_session" }
   | { readonly kind: "launch" };
 
 interface HitBox {
@@ -180,6 +195,7 @@ interface HitBox {
 }
 
 const MAX_TURN_PRESETS = [150, 250, 400, 1000] as const;
+const TURN_TIMER_PRESETS = [0, 60, 120, 300] as const;
 
 export function scanSaveDirectory(dir = defaultSaveDir()): DiscoveredSaveFile[] {
   if (!existsSync(dir)) return [];
@@ -241,7 +257,14 @@ export class LobbyController {
   hostPortText = "7777";
   hostTotalPlayers = 2;
   hostBots = 0;
+  hostTurnTimerSec = 0;
+  hostAllowSpectators = false;
+  hostBotTakeover = true;
   joinUrl = "ws://127.0.0.1:7777/ws";
+  joinAsSpectator = false;
+  joinSpectatorToken = "";
+  recentServers: string[] = [];
+  lastReconnectSession: ReconnectSessionInfo | null = null;
 
   // Load / Replay
   filePath = "";
@@ -267,7 +290,17 @@ export class LobbyController {
     this.applyNewGamePrefs(this.newGamePrefs);
     this.tournamentPlayers = this.tournamentPrefs.tournamentPlayers;
     this.tournamentSlots = this.tournamentPrefs.tournamentSlots.map((s) => ({ ...s }));
+    this.refreshMultiplayerPrefs();
     this.refreshFiles();
+  }
+
+  refreshMultiplayerPrefs(): void {
+    const mp = loadMultiplayerPrefs();
+    this.recentServers = [...mp.recentServers];
+    this.lastReconnectSession = mp.lastSession;
+    this.hostTurnTimerSec = mp.hostTurnTimerSec;
+    this.hostAllowSpectators = mp.hostAllowSpectators;
+    this.hostBotTakeover = mp.hostBotTakeover;
   }
 
   private applyNewGamePrefs(p: NewGamePrefs): void {
@@ -514,6 +547,9 @@ export class LobbyController {
       case "filePath":
         if (this.filePath.length < 160) this.filePath += text;
         break;
+      case "spectatorToken":
+        if (this.joinSpectatorToken.length < 96) this.joinSpectatorToken += text;
+        break;
     }
   }
 
@@ -534,6 +570,9 @@ export class LobbyController {
         break;
       case "filePath":
         this.filePath = this.filePath.slice(0, -1);
+        break;
+      case "spectatorToken":
+        this.joinSpectatorToken = this.joinSpectatorToken.slice(0, -1);
         break;
     }
   }
@@ -606,6 +645,9 @@ export class LobbyController {
         maxTurns: this.maxTurns,
         barbarians: this.barbarians,
         wrapX: dims.wrapX,
+        turnTimerSec: this.hostTurnTimerSec,
+        allowSpectators: this.hostAllowSpectators,
+        botTakeoverOnDisconnect: this.hostBotTakeover,
       };
     }
 
@@ -631,6 +673,10 @@ export class LobbyController {
       playerName: name,
       ...nationPatch,
       url,
+      ...(this.joinAsSpectator ? { asSpectator: true } : {}),
+      ...(this.joinAsSpectator && this.joinSpectatorToken.trim()
+        ? { spectatorToken: this.joinSpectatorToken.trim() }
+        : {}),
     };
   }
 
@@ -750,6 +796,40 @@ export class LobbyController {
       case "reset_defaults":
         this.resetCurrentScreenDefaults();
         return { quit: false, launch: null };
+      case "cycle_turn_timer": {
+        const idx = TURN_TIMER_PRESETS.indexOf(this.hostTurnTimerSec as (typeof TURN_TIMER_PRESETS)[number]);
+        this.hostTurnTimerSec = TURN_TIMER_PRESETS[(idx + 1) % TURN_TIMER_PRESETS.length]!;
+        saveMultiplayerPrefs({ hostTurnTimerSec: this.hostTurnTimerSec });
+        return { quit: false, launch: null };
+      }
+      case "toggle_allow_spectators":
+        this.hostAllowSpectators = !this.hostAllowSpectators;
+        saveMultiplayerPrefs({ hostAllowSpectators: this.hostAllowSpectators });
+        return { quit: false, launch: null };
+      case "toggle_bot_takeover":
+        this.hostBotTakeover = !this.hostBotTakeover;
+        saveMultiplayerPrefs({ hostBotTakeover: this.hostBotTakeover });
+        return { quit: false, launch: null };
+      case "toggle_join_spectator":
+        this.joinAsSpectator = !this.joinAsSpectator;
+        return { quit: false, launch: null };
+      case "select_recent_server":
+        this.joinUrl = hit.url;
+        this.statusMessage = `Selected server: ${hit.url}`;
+        return { quit: false, launch: null };
+      case "reconnect_last_session": {
+        const s = this.lastReconnectSession;
+        if (!s) return { quit: false, launch: null };
+        return {
+          quit: false,
+          launch: {
+            kind: "join_server",
+            playerName: s.playerName,
+            url: s.url,
+            reconnectToken: s.reconnectToken,
+          },
+        };
+      }
       case "launch":
         this.persistCurrentScreenPrefs();
         return { quit: false, launch: this.buildLaunchAction() };
@@ -1715,15 +1795,60 @@ export class LobbyRenderer {
           drawText,
           10,
         );
-        y += 40;
+        y += 38;
+
+        drawText("Turn Timer:", leftX, y + 5, 190, 208, 232);
+        this.drawBtn(
+          leftX + 118,
+          y,
+          120,
+          26,
+          lobby.hostTurnTimerSec > 0 ? `${lobby.hostTurnTimerSec}s / turn` : "Off",
+          lobby.hostTurnTimerSec > 0 ? [46, 74, 114] : [42, 50, 68],
+          lobby.hostTurnTimerSec > 0 ? [135, 195, 255] : [110, 128, 160],
+          { kind: "cycle_turn_timer" },
+          drawText,
+          10,
+        );
+        y += 34;
+
+        drawText("Spectators:", leftX, y + 5, 190, 208, 232);
+        this.drawBtn(
+          leftX + 118,
+          y,
+          120,
+          26,
+          lobby.hostAllowSpectators ? "Allowed" : "Disabled",
+          lobby.hostAllowSpectators ? [40, 86, 56] : [42, 50, 68],
+          lobby.hostAllowSpectators ? [120, 220, 145] : [110, 128, 160],
+          { kind: "toggle_allow_spectators" },
+          drawText,
+          10,
+        );
+        y += 34;
+
+        drawText("AI Takeover:", leftX, y + 5, 190, 208, 232);
+        this.drawBtn(
+          leftX + 118,
+          y,
+          120,
+          26,
+          lobby.hostBotTakeover ? "On (DC)" : "Off",
+          lobby.hostBotTakeover ? [40, 86, 56] : [42, 50, 68],
+          lobby.hostBotTakeover ? [120, 220, 145] : [110, 128, 160],
+          { kind: "toggle_bot_takeover" },
+          drawText,
+          10,
+        );
 
         this.renderMapGenPanel(lobby, rightX, subY, rightW, drawText);
       } else {
         const formX = cx + 24;
         const formW = cardW - 48;
+        let jy = subY;
         this.drawTextField(
           formX,
-          subY,
+          jy,
           formW,
           130,
           "Player Name:",
@@ -1732,9 +1857,10 @@ export class LobbyRenderer {
           "playerName",
           drawText,
         );
+        jy += 40;
         this.drawTextField(
           formX,
-          subY + 44,
+          jy,
           formW,
           130,
           "Server URL:",
@@ -1743,6 +1869,78 @@ export class LobbyRenderer {
           "joinUrl",
           drawText,
         );
+        jy += 40;
+
+        // Join as Spectator toggle + optional token
+        drawText("Join Mode:", formX, jy + 4, 190, 208, 232);
+        this.drawBtn(
+          formX + 130,
+          jy,
+          168,
+          26,
+          lobby.joinAsSpectator ? "Spectator (Read-Only)" : "Player",
+          lobby.joinAsSpectator ? [62, 58, 108] : [42, 68, 104],
+          lobby.joinAsSpectator ? [168, 160, 240] : [128, 182, 240],
+          { kind: "toggle_join_spectator" },
+          drawText,
+          10,
+        );
+        if (lobby.joinAsSpectator) {
+          this.drawTextField(
+            formX + 312,
+            jy,
+            Math.max(140, formW - 312),
+            64,
+            "Token:",
+            lobby.joinSpectatorToken,
+            lobby.focusedField === "spectatorToken",
+            "spectatorToken",
+            drawText,
+          );
+        }
+        jy += 38;
+
+        // One-click Reconnect to last session
+        if (lobby.lastReconnectSession) {
+          const s = lobby.lastReconnectSession;
+          this.drawBtn(
+            formX,
+            jy,
+            formW,
+            28,
+            `Reconnect to ${s.url} as ${s.playerName} (P${s.playerId})`,
+            [42, 82, 56],
+            [118, 218, 145],
+            { kind: "reconnect_last_session" },
+            drawText,
+            12,
+          );
+          jy += 36;
+        }
+
+        // Recent servers list
+        if (lobby.recentServers.length > 0) {
+          drawText("RECENT SERVERS", formX, jy, 250, 225, 150, "small");
+          jy += 20;
+          const maxRows = Math.min(4, lobby.recentServers.length);
+          for (let i = 0; i < maxRows; i++) {
+            const url = lobby.recentServers[i]!;
+            const selected = lobby.joinUrl === url;
+            this.drawBtn(
+              formX,
+              jy,
+              formW,
+              24,
+              url,
+              selected ? [46, 68, 102] : [26, 33, 48],
+              selected ? [130, 185, 245] : [64, 78, 106],
+              { kind: "select_recent_server", url },
+              drawText,
+              10,
+            );
+            jy += 28;
+          }
+        }
       }
     } else {
       // Load Game / Replays

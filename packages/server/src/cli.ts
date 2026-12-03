@@ -8,6 +8,10 @@ function getArg(name: string, fallback: string): string {
   return idx !== -1 && process.argv[idx + 1] ? process.argv[idx + 1]! : fallback;
 }
 
+function hasFlag(name: string): boolean {
+  return process.argv.includes(`--${name}`);
+}
+
 const port = Number(getArg("port", "7777"));
 const seed = Number(getArg("seed", "42"));
 const width = Number(getArg("width", "32"));
@@ -16,6 +20,10 @@ const minPlayers = Number(getArg("players", "2"));
 const maxPlayersRaw = getArg("max-players", "");
 const maxPlayers = maxPlayersRaw ? Number(maxPlayersRaw) : undefined;
 const maxTurns = Number(getArg("max-turns", "200"));
+const turnTimerSec = Math.max(0, Math.floor(Number(getArg("turn-timer", "0")) || 0));
+const allowSpectators = hasFlag("allow-spectators");
+const spectatorToken = getArg("spectator-token", "") || process.env.METIS_SPECTATOR_TOKEN || undefined;
+const autoStartWhenAllReady = hasFlag("auto-start");
 const scriptArg = resolveMapScriptId(getArg("script", "pangaea"));
 const loadPath = getArg("load", "");
 const saveDir = getArg("save-dir", "saves");
@@ -35,6 +43,10 @@ const srv = startWebSocketServer(
   {
     minPlayers: initialState ? initialState.playerOrder.length : minPlayers,
     ...(maxPlayers !== undefined && Number.isInteger(maxPlayers) && maxPlayers > 0 ? { maxPlayers } : {}),
+    autoStartWhenAllReady,
+    ...(turnTimerSec > 0 ? { turnTimerSec } : {}),
+    allowSpectators,
+    ...(spectatorToken ? { spectatorToken } : {}),
     config: initialState
       ? initialState.config
       : {
@@ -57,5 +69,5 @@ const srv = startWebSocketServer(
 );
 
 console.log(
-  `[Metis Server] Listening on ${srv.url} (HTTP: ${srv.httpUrl}/save, /load, /replay | mode=wego, seed=${initialState ? initialState.config.seed : seed}, players=${initialState ? initialState.playerOrder.length : minPlayers})`,
+  `[Metis Server] Listening on ${srv.url} (HTTP: ${srv.httpUrl}/save, /load, /replay | mode=wego, seed=${initialState ? initialState.config.seed : seed}, players=${initialState ? initialState.playerOrder.length : minPlayers}, timer=${turnTimerSec > 0 ? `${turnTimerSec}s` : "off"}, spectators=${allowSpectators ? "on" : "off"})`,
 );

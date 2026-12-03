@@ -414,6 +414,17 @@ export class InputHandler {
                 else if (hit.id === "toggle_auto") controller.toggleUnitAutomation();
                 else if (hit.id === "open_city" && controller.selectedCityId !== null) {
                   controller.openCityModal(controller.selectedCityId);
+                } else if (hit.id === "reconnect_now") {
+                  controller.onManualReconnect?.();
+                } else if (hit.id === "return_main_menu") {
+                  controller.onReturnToMainMenu?.();
+                } else if (hit.id === "spectator_next_pov" && view) {
+                  const povOrder: Array<number | "observer"> = ["observer", ...view.players.map((p) => p.id)];
+                  const curIdx = povOrder.indexOf(controller.spectatorPov);
+                  const nextPov = povOrder[(curIdx + 1) % povOrder.length] ?? "observer";
+                  controller.setSpectatorPov(nextPov, controller.spectatorCombinedFog);
+                } else if (hit.id === "spectator_toggle_fog") {
+                  controller.setSpectatorPov(controller.spectatorPov, !controller.spectatorCombinedFog);
                 }
                 break;
               }

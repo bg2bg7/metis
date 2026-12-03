@@ -1,4 +1,5 @@
 import {
+  applyPlayerViewDelta,
   CITY_GOVERNOR_FOCUSES,
   type CityGovernorFocus,
   type CityView,
@@ -6,6 +7,7 @@ import {
   type DiplomatActionKind,
   type EffectiveUnitPlan,
   findHexPath,
+  type GameEvent,
   getStepMoveCost,
   type InvestigatedCityReport,
   OrderDraft,
@@ -20,7 +22,15 @@ import {
   type UnitView,
   type WorkerTaskKind,
 } from "@metis/engine";
-import { type ClientTransport, PROTOCOL_VERSION, type ServerMessage } from "@metis/protocol";
+import {
+  type ClientTransport,
+  type LobbyConfigSummary,
+  type LobbyPlayerSummary,
+  PROTOCOL_VERSION,
+  type ServerMessage,
+  type SpectatorPovTarget,
+  type TurnTimerState,
+} from "@metis/protocol";
 import {
   BUILDINGS,
   type BuildingId,
@@ -153,7 +163,7 @@ export function projectPathMovement(
  */
 export class ClientController {
   readonly playerName: string;
-  private readonly transport: ClientTransport;
+  private transport: ClientTransport;
   private seq = 1;
 
   playerId: number | null = null;
@@ -205,6 +215,9 @@ export class ClientController {
   onRegenerateMap?: () => void;
   onSaveGame?: () => string | null;
   onReturnToMainMenu?: () => void;
+  onReconnectToken?: (token: string, playerId: number) => void;
+  onConnectionLost?: () => void;
+  onManualReconnect?: () => void;
   hoveredHex: HexCoord | null = null;
   hoverPath: HexCoord[] = [];
   hoverOdds: HoverOddsPreview | null = null;
@@ -212,22 +225,93 @@ export class ClientController {
   onFirstView?: (view: PlayerView) => void;
   private notifiedFirstView = false;
 
+  // v0.8-alpha Multiplayer state (waiting room, reconnect, turn timer, remote spectator)
+  reconnectToken: string | null = null;
+  isHost = false;
+  isSpectator = false;
+  spectatorPov: SpectatorPovTarget = "observer";
+  spectatorCombinedFog = true;
+  lobbyPlayers: readonly LobbyPlayerSummary[] = [];
+  lobbyHostPlayerId: number | null = null;
+  lobbyConfig: LobbyConfigSummary | null = null;
+  lobbyCancelledReason: string | null = null;
+  disconnectedPlayerIds: number[] = [];
+  turnTimer: {
+    readonly turn: number;
+    readonly durationSec: number;
+    readonly remainingMs: number;
+    readonly receivedAtMs: number;
+  } | null = null;
+  connectionState: "connecting" | "connected" | "disconnected" | "reconnecting" = "connecting";
+
+  private readonly autoReady: boolean;
+  private readonly initialReconnectToken?: string;
+  private readonly spectatorToken?: string;
   private readonly nationId?: NationId;
   private readonly leaderId?: LeaderId;
 
   constructor(
     playerName: string,
     transport: ClientTransport,
-    opts?: { readonly nationId?: NationId; readonly leaderId?: LeaderId },
+    opts?: {
+      readonly nationId?: NationId;
+      readonly leaderId?: LeaderId;
+      readonly autoReady?: boolean;
+      readonly reconnectToken?: string;
+      readonly asSpectator?: boolean;
+      readonly spectatorToken?: string;
+    },
   ) {
     this.playerName = playerName;
     this.transport = transport;
     this.nationId = opts?.nationId;
     this.leaderId = opts?.leaderId;
-    this.transport.onMessage((msg) => this.handleMessage(msg));
+    this.autoReady = opts?.autoReady ?? true;
+    this.initialReconnectToken = opts?.reconnectToken;
+    this.isSpectator = opts?.asSpectator ?? false;
+    this.spectatorToken = opts?.spectatorToken;
+    this.attachTransportHandlers(transport);
+  }
+
+  private attachTransportHandlers(transport: ClientTransport): void {
+    transport.onMessage((msg) => {
+      if (this.transport !== transport) return;
+      this.handleMessage(msg);
+    });
+    transport.onClose(() => {
+      if (this.transport !== transport) return;
+      if (this.connectionState !== "disconnected") {
+        this.connectionState = "disconnected";
+        if (this.lobbyCancelledReason) {
+          this.statusMessage = this.lobbyCancelledReason;
+        } else if (this.view) {
+          this.statusMessage = "Connection lost — attempting to reconnect...";
+        } else {
+          this.statusMessage = "Disconnected from server.";
+        }
+        this.notifyStateChange();
+        this.onConnectionLost?.();
+      }
+    });
+    transport.onError?.((reason) => {
+      if (this.transport !== transport) return;
+      this.statusMessage = `Connection error: ${reason}`;
+      this.notifyStateChange();
+    });
+  }
+
+  /** Swaps in a new `ClientTransport` and sends a reconnect `hello` using the stored session token. */
+  reattachTransport(nextTransport: ClientTransport): void {
+    this.transport = nextTransport;
+    this.connectionState = "reconnecting";
+    this.statusMessage = "Reconnecting to server...";
+    this.attachTransportHandlers(nextTransport);
+    this.connect();
+    this.notifyStateChange();
   }
 
   connect(): void {
+    const token = this.reconnectToken ?? this.initialReconnectToken;
     this.transport.send({
       type: "hello",
       version: PROTOCOL_VERSION,
@@ -235,7 +319,58 @@ export class ClientController {
       isBot: false,
       ...(this.nationId ? { nationId: this.nationId } : {}),
       ...(this.leaderId ? { leaderId: this.leaderId } : {}),
+      ...(token && !this.isSpectator ? { reconnectToken: token } : {}),
+      ...(this.isSpectator ? { role: "spectator" as const } : {}),
+      ...(this.isSpectator && this.spectatorToken ? { spectatorToken: this.spectatorToken } : {}),
     });
+  }
+
+  setLobbyReady(ready: boolean): void {
+    if (this.view !== null || this.isSpectator) return;
+    this.transport.send({ type: "ready", ready });
+  }
+
+  setLobbyNationLeader(nationId: NationId | null, leaderId: LeaderId | null): void {
+    if (this.view !== null || this.isSpectator) return;
+    this.transport.send({ type: "lobby_update", nationId, leaderId });
+  }
+
+  requestStartGame(): void {
+    if (this.view !== null || !this.isHost) return;
+    this.transport.send({ type: "start_game" });
+  }
+
+  requestCancelLobby(): void {
+    if (this.view !== null || !this.isHost) return;
+    this.transport.send({ type: "cancel_lobby" });
+  }
+
+  setSpectatorPov(pov: SpectatorPovTarget, combinedFog: boolean): void {
+    if (!this.isSpectator) return;
+    this.spectatorPov = pov;
+    this.spectatorCombinedFog = combinedFog;
+    this.transport.send({ type: "set_spectator_pov", pov, combinedFog });
+  }
+
+  getRemainingTurnTimerSec(nowMs = Date.now()): number | null {
+    if (!this.turnTimer || !this.view || this.view.gameOver) return null;
+    if (this.turnTimer.turn !== this.view.turn) return null;
+    const elapsed = Math.max(0, nowMs - this.turnTimer.receivedAtMs);
+    return Math.max(0, Math.ceil((this.turnTimer.remainingMs - elapsed) / 1000));
+  }
+
+  private applyTurnTimer(timer: TurnTimerState | null | undefined): void {
+    if (timer === undefined) return;
+    if (timer === null) {
+      this.turnTimer = null;
+      return;
+    }
+    this.turnTimer = {
+      turn: timer.turn,
+      durationSec: timer.durationSec,
+      remainingMs: timer.remainingMs,
+      receivedAtMs: Date.now(),
+    };
   }
 
   notifyStateChange(): void {
@@ -372,250 +507,92 @@ export class ClientController {
     switch (msg.type) {
       case "welcome":
         this.playerId = msg.playerId;
-        this.statusMessage = `Joined as ${this.playerName} (Player ${msg.playerId})`;
-        this.transport.send({ type: "ready", ready: true });
+        this.connectionState = "connected";
+        this.isHost = msg.isHost === true;
+        if (msg.isSpectator !== undefined) {
+          this.isSpectator = msg.isSpectator;
+        }
+        if (msg.reconnectToken) {
+          this.reconnectToken = msg.reconnectToken;
+          this.onReconnectToken?.(msg.reconnectToken, msg.playerId);
+        }
+        this.statusMessage = msg.isSpectator
+          ? `Connected as Spectator (${this.playerName})`
+          : msg.reconnected
+            ? `Reconnected as ${this.playerName} (Player ${msg.playerId})`
+            : `Joined as ${this.playerName} (Player ${msg.playerId})`;
+        if (this.autoReady && !this.isSpectator && !msg.reconnected) {
+          this.transport.send({ type: "ready", ready: true });
+        }
+        break;
+      case "lobby_state":
+        this.lobbyPlayers = msg.players;
+        this.lobbyHostPlayerId = msg.hostPlayerId ?? null;
+        if (msg.config) this.lobbyConfig = msg.config;
+        this.isHost = this.playerId !== null && this.lobbyHostPlayerId === this.playerId;
+        if (msg.cancelled) {
+          this.lobbyCancelledReason = msg.cancelReason ?? "Lobby cancelled by host";
+          this.statusMessage = this.lobbyCancelledReason;
+        }
         break;
       case "game_start":
+        this.connectionState = "connected";
         this.view = msg.view;
         this.draft.reset(msg.view.turn);
         this.committed = false;
-        this.readyPlayerIds = [];
+        this.readyPlayerIds = msg.view.players.filter((p) => p.turnReady).map((p) => p.id);
         this.recentMovementTrails = [];
+        this.applyTurnTimer(msg.turnTimer);
+        if (msg.disconnectedPlayerIds) {
+          this.disconnectedPlayerIds = [...msg.disconnectedPlayerIds];
+        }
         this.refreshPreview();
-        this.statusMessage = `Turn ${msg.view.turn} — Plan orders, then press [Enter] to commit.`;
+        this.statusMessage = this.isSpectator
+          ? `Spectating Turn ${msg.view.turn}`
+          : `Turn ${msg.view.turn} — Plan orders, then press [Enter] to commit.`;
         if (!this.notifiedFirstView) {
           this.notifiedFirstView = true;
           this.onFirstView?.(msg.view);
         }
         break;
-      case "state_update": {
-        this.view = msg.view;
-        this.draft.reset(msg.view.turn);
-        this.committed = false;
-        this.readyPlayerIds = msg.view.players.filter((p) => p.turnReady).map((p) => p.id);
-        this.refreshPreview();
-        if (this.selectedUnitId !== null && !msg.view.units.some((u) => u.id === this.selectedUnitId)) {
-          this.selectedUnitId = null;
-        }
-        if (this.selectedCityId !== null && !msg.view.cities.some((c) => c.id === this.selectedCityId)) {
-          this.selectedCityId = null;
-        }
-        if (this.activeModal?.kind === "city") {
-          const openCityId = this.activeModal.cityId;
-          if (!msg.view.cities.some((c) => c.id === openCityId && c.ownerId === msg.view.self.id)) {
-            this.activeModal = null;
-          }
-        }
-        this.recentMapMarkers = [];
-        this.recentMovementTrails = buildMovementTrails(msg.events, msg.view);
-        if (this.options.animateTurnResolution && msg.view.turn > 1) {
-          this.turnAnimator.start(msg.events, msg.view, performance.now());
-        } else {
-          this.turnAnimator.skip();
-        }
-        let highPriorityStatus: string | null = null;
-        const setHighPriorityStatus = (text: string): void => {
-          highPriorityStatus = text;
-          this.statusMessage = text;
-        };
-        const playedSfx = new Set<SoundEffectId>();
-        const cueSfx = (sfx: SoundEffectId) => {
-          if (!playedSfx.has(sfx)) {
-            playedSfx.add(sfx);
-            this.onSoundEffect?.(sfx);
-          }
-        };
-        for (const ev of msg.events) {
-          const logEntry = formatGameEvent(ev, msg.view, this.nextEventLogId++);
-          if (logEntry) {
-            this.eventLog.unshift(logEntry);
-            if (this.eventLog.length > 100) this.eventLog.pop();
-          }
-          if (ev.type === "combat_resolved") {
-            cueSfx("combat");
-            this.recentMapMarkers.push({
-              coord: ev.coord,
-              kind: ev.attackerWon ? "combat_win" : "combat_loss",
-              label: ev.attackerWon ? "ATK WIN" : "DEF HELD",
-              turn: msg.view.turn,
-            });
-            this.statusMessage = ev.attackerWon
-              ? `Victory! Attacker survived (${ev.attackerHpLeft} HP)`
-              : `Defeat! Defender survived (${ev.defenderHpLeft} HP)`;
-          } else if (ev.type === "tile_bombarded") {
-            cueSfx("combat");
-            this.recentMapMarkers.push({
-              coord: ev.coord,
-              kind: "bombard",
-              label: "BOMBARD",
-              turn: msg.view.turn,
-            });
-          } else if (ev.type === "city_captured") {
-            cueSfx("city_captured");
-            const capCity = msg.view.cities.find((c) => c.id === ev.cityId);
-            if (capCity) {
-              this.recentMapMarkers.push({
-                coord: { col: capCity.col, row: capCity.row },
-                kind: "capture",
-                label: "CAPTURED",
-                turn: msg.view.turn,
-              });
-            }
-          } else if (ev.type === "city_founded") {
-            cueSfx("city_founded");
-            this.recentMapMarkers.push({
-              coord: ev.coord,
-              kind: "founded",
-              label: "FOUNDED",
-              turn: msg.view.turn,
-            });
-            this.statusMessage = `Founded ${ev.name}!`;
-          } else if (ev.type === "tech_researched") {
-            cueSfx("tech");
-            setHighPriorityStatus(`Discovered ${TECHS[ev.techId]?.name ?? ev.techId}!`);
-          } else if (ev.type === "production_completed" || ev.type === "city_grew") {
-            cueSfx("complete");
-          } else if (ev.type === "government_changed") {
-            cueSfx("fanfare");
-            setHighPriorityStatus(`Government changed to ${GOVERNMENTS[ev.government].name}!`);
-          } else if (ev.type === "city_disorder") {
-            cueSfx("error");
-            setHighPriorityStatus(`Civil Disorder in city #${ev.cityId}!`);
-          } else if (ev.type === "first_contact") {
-            cueSfx("diplomacy");
-            const otherId = ev.playerA === msg.view.self.id ? ev.playerB : ev.playerA;
-            this.lastDiploEventByPlayer.set(otherId, { trigger: "first_contact", turn: msg.view.turn });
-            if (this.selectedDiploPlayerId === null) this.selectedDiploPlayerId = otherId;
-            setHighPriorityStatus(`First contact established with a foreign nation! Press [F4] for Diplomacy.`);
-          } else if (ev.type === "diplomacy_changed") {
-            if (ev.state === "war") cueSfx("war");
-            else cueSfx("diplomacy");
-            const otherId = ev.playerA === msg.view.self.id ? ev.playerB : ev.playerA;
-            const trigger: DialogueTrigger | null =
-              ev.state === "war"
-                ? "war_declared"
-                : ev.state === "cease_fire"
-                  ? "cease_fire_agreed"
-                  : ev.state === "armistice" || ev.state === "peace"
-                    ? "peace_agreed"
-                    : ev.state === "alliance"
-                      ? "alliance_agreed"
-                      : null;
-            if (trigger) {
-              this.lastDiploEventByPlayer.set(otherId, { trigger, turn: msg.view.turn });
-            }
-            if (ev.state === "war") {
-              setHighPriorityStatus(`War declared! Press [F4] for Diplomacy.`);
-            }
-          } else if (ev.type === "treaty_proposed") {
-            cueSfx("diplomacy");
-            setHighPriorityStatus(`New treaty proposal received! Press [F4] to review.`);
-          } else if (ev.type === "treaty_accepted") {
-            cueSfx("diplomacy");
-            const otherId = ev.fromPlayerId === msg.view.self.id ? ev.toPlayerId : ev.fromPlayerId;
-            this.lastDiploEventByPlayer.set(otherId, { trigger: "treaty_accepted", turn: msg.view.turn });
-            setHighPriorityStatus(`Treaty accepted! Press [F4] for Diplomacy.`);
-          } else if (ev.type === "treaty_rejected") {
-            const otherId = ev.fromPlayerId === msg.view.self.id ? ev.toPlayerId : ev.fromPlayerId;
-            this.lastDiploEventByPlayer.set(otherId, { trigger: "treaty_rejected", turn: msg.view.turn });
-          } else if (ev.type === "open_borders_changed") {
-            cueSfx("diplomacy");
-            setHighPriorityStatus(`Open Borders ${ev.active ? "established" : "closed"}.`);
-          } else if (ev.type === "city_traded") {
-            cueSfx("diplomacy");
-            setHighPriorityStatus(`City transferred via treaty!`);
-          } else if (ev.type === "trade_route_established") {
-            cueSfx("complete");
-            this.statusMessage = `Trade route established! +${ev.oneTimeGold}g bonus (+${ev.tradePerTurn} trade/turn)`;
-          } else if (ev.type === "embassy_established") {
-            cueSfx("diplomacy");
-            this.statusMessage = `Embassy established!`;
-          } else if (ev.type === "unit_upgraded") {
-            cueSfx("promotion");
-            this.statusMessage = `Upgraded ${UNIT_TYPES[ev.fromType].name} -> ${UNIT_TYPES[ev.toType].name} (${ev.costGold}g)`;
-          } else if (ev.type === "production_bought") {
-            cueSfx("complete");
-            this.statusMessage = `Rush-bought production for ${ev.costGold}g!`;
-          } else if (ev.type === "wonder_built") {
-            cueSfx("wonder");
-            const wCity = msg.view.cities.find((c) => c.id === ev.cityId);
-            if (wCity) {
-              this.recentMapMarkers.push({
-                coord: { col: wCity.col, row: wCity.row },
-                kind: "wonder",
-                label: "WONDER",
-                turn: msg.view.turn,
-              });
-            }
-            setHighPriorityStatus(`${BUILDINGS[ev.buildingId].name} has been completed!`);
-          } else if (ev.type === "nuke_detonated") {
-            cueSfx("explosion");
-            this.recentMapMarkers.push({
-              coord: ev.coord,
-              kind: "nuke",
-              label: ev.interceptedBySdi ? "SDI BLOCK" : "NUKE!",
-              turn: msg.view.turn,
-            });
-            setHighPriorityStatus(
-              ev.interceptedBySdi
-                ? `Nuclear missile intercepted by SDI Defense!`
-                : `Nuclear strike detonated! (${ev.destroyedUnitIds.length} units destroyed)`,
+      case "state_update":
+        this.applyIncomingStateUpdate(
+          msg.view,
+          msg.events,
+          msg.rejectedOrders,
+          msg.turnTimer,
+          msg.disconnectedPlayerIds,
+        );
+        break;
+      case "state_delta":
+        if (this.view) {
+          try {
+            const reconstructed = applyPlayerViewDelta(this.view, msg.delta);
+            this.applyIncomingStateUpdate(
+              reconstructed,
+              msg.events,
+              msg.rejectedOrders,
+              msg.turnTimer,
+              msg.disconnectedPlayerIds,
             );
-          } else if (ev.type === "spy_action") {
-            setHighPriorityStatus(ev.detail);
-          } else if (ev.type === "city_investigated" && ev.viewerId === msg.view.self.id) {
-            this.setActiveModal({ kind: "investigation", report: ev.report });
-          } else if (ev.type === "unit_crashed_fuel") {
-            cueSfx("combat");
-            setHighPriorityStatus(`Air unit ran out of fuel and crashed!`);
-          } else if (ev.type === "barbarian_camp_cleared" && ev.playerId === this.playerId) {
-            cueSfx("complete");
-            setHighPriorityStatus(`Barbarian Camp conquered! Plundered +${ev.gold}g!`);
-          } else if (ev.type === "tile_pillaged") {
-            cueSfx("combat");
-            this.statusMessage = `Barbarians pillaged ${ev.extra}!`;
-          } else if (ev.type === "spaceship_launched") {
-            cueSfx("fanfare");
-            setHighPriorityStatus(`Player ${ev.playerId} launched a spaceship (ETA Turn ${ev.arrivalTurn})!`);
-          } else if (ev.type === "global_warming") {
-            setHighPriorityStatus(`Global Warming! ${ev.changedTiles} tiles degraded.`);
-          } else if (ev.type === "nuclear_winter") {
-            setHighPriorityStatus(`Nuclear Winter! ${ev.changedTiles} tiles cooled.`);
-          } else if (ev.type === "barbarian_ransom" && ev.playerId === this.playerId) {
-            cueSfx("complete");
-            setHighPriorityStatus(`Captured Barbarian Leader for ${ev.gold}g ransom!`);
-          } else if (ev.type === "turn_started") {
-            cueSfx("turn");
-            if (highPriorityStatus === null) {
-              this.statusMessage = `Turn ${ev.turn} — Plan orders & press [Enter] to commit.`;
-            }
-          } else if (ev.type === "game_over") {
-            cueSfx("fanfare");
-            const vLabel = ev.victoryType ? ev.victoryType.replace("_", " ").toUpperCase() : "OVER";
-            setHighPriorityStatus(
-              `Game Over (${vLabel})! Winner(s): ${ev.winnerIds.length > 0 ? ev.winnerIds.map((id) => `Player ${id}`).join(", ") : "None"}`,
-            );
+          } catch (err) {
+            this.statusMessage = `Sync error: ${err instanceof Error ? err.message : String(err)}`;
           }
         }
-        if (msg.rejectedOrders && msg.rejectedOrders.length > 0) {
-          for (const reason of msg.rejectedOrders) {
-            this.eventLog.unshift({
-              id: this.nextEventLogId++,
-              turn: msg.view.turn,
-              category: "info",
-              text: `Order rejected: ${reason}`,
-            });
-            if (this.eventLog.length > 100) this.eventLog.pop();
-          }
-          if (msg.rejectedOrders.length === 1) {
-            this.statusMessage = `Order rejected: ${msg.rejectedOrders[0]}`;
-          } else {
-            this.statusMessage = `${msg.rejectedOrders.length} orders rejected (${msg.rejectedOrders[0]})`;
-          }
-        }
-        this.recomputeHover();
+        break;
+      case "player_connection_update": {
+        this.disconnectedPlayerIds = [...msg.disconnectedPlayerIds];
+        const pName = this.view?.players.find((p) => p.id === msg.playerId)?.name ?? `Player ${msg.playerId}`;
+        this.statusMessage = msg.connected
+          ? `${pName} reconnected.`
+          : msg.botTakeover
+            ? `${pName} disconnected (AI takeover active).`
+            : `${pName} disconnected.`;
         break;
       }
+      case "turn_timer_update":
+        this.applyTurnTimer(msg.timer);
+        break;
       case "orders_accepted":
         this.committed = msg.ready;
         this.readyPlayerIds = [...msg.readyPlayerIds];
@@ -640,6 +617,245 @@ export class ClientController {
         break;
     }
     this.notifyStateChange();
+  }
+
+  private applyIncomingStateUpdate(
+    nextView: PlayerView,
+    events: readonly GameEvent[],
+    rejectedOrders?: readonly string[],
+    turnTimer?: TurnTimerState | null,
+    disconnectedPlayerIds?: readonly number[],
+  ): void {
+    const msg = { view: nextView, events, rejectedOrders };
+    this.applyTurnTimer(turnTimer);
+    if (disconnectedPlayerIds) {
+      this.disconnectedPlayerIds = [...disconnectedPlayerIds];
+    }
+    this.view = msg.view;
+    this.draft.reset(msg.view.turn);
+    this.committed = false;
+    this.readyPlayerIds = msg.view.players.filter((p) => p.turnReady).map((p) => p.id);
+    this.refreshPreview();
+    if (this.selectedUnitId !== null && !msg.view.units.some((u) => u.id === this.selectedUnitId)) {
+      this.selectedUnitId = null;
+    }
+    if (this.selectedCityId !== null && !msg.view.cities.some((c) => c.id === this.selectedCityId)) {
+      this.selectedCityId = null;
+    }
+    if (this.activeModal?.kind === "city") {
+      const openCityId = this.activeModal.cityId;
+      if (!msg.view.cities.some((c) => c.id === openCityId && c.ownerId === msg.view.self.id)) {
+        this.activeModal = null;
+      }
+    }
+    this.recentMapMarkers = [];
+    this.recentMovementTrails = buildMovementTrails(msg.events, msg.view);
+    if (this.options.animateTurnResolution && msg.view.turn > 1) {
+      this.turnAnimator.start(msg.events, msg.view, performance.now());
+    } else {
+      this.turnAnimator.skip();
+    }
+    let highPriorityStatus: string | null = null;
+    const setHighPriorityStatus = (text: string): void => {
+      highPriorityStatus = text;
+      this.statusMessage = text;
+    };
+    const playedSfx = new Set<SoundEffectId>();
+    const cueSfx = (sfx: SoundEffectId) => {
+      if (!playedSfx.has(sfx)) {
+        playedSfx.add(sfx);
+        this.onSoundEffect?.(sfx);
+      }
+    };
+    for (const ev of msg.events) {
+      const logEntry = formatGameEvent(ev, msg.view, this.nextEventLogId++);
+      if (logEntry) {
+        this.eventLog.unshift(logEntry);
+        if (this.eventLog.length > 100) this.eventLog.pop();
+      }
+      if (ev.type === "combat_resolved") {
+        cueSfx("combat");
+        this.recentMapMarkers.push({
+          coord: ev.coord,
+          kind: ev.attackerWon ? "combat_win" : "combat_loss",
+          label: ev.attackerWon ? "ATK WIN" : "DEF HELD",
+          turn: msg.view.turn,
+        });
+        this.statusMessage = ev.attackerWon
+          ? `Victory! Attacker survived (${ev.attackerHpLeft} HP)`
+          : `Defeat! Defender survived (${ev.defenderHpLeft} HP)`;
+      } else if (ev.type === "tile_bombarded") {
+        cueSfx("combat");
+        this.recentMapMarkers.push({
+          coord: ev.coord,
+          kind: "bombard",
+          label: "BOMBARD",
+          turn: msg.view.turn,
+        });
+      } else if (ev.type === "city_captured") {
+        cueSfx("city_captured");
+        const capCity = msg.view.cities.find((c) => c.id === ev.cityId);
+        if (capCity) {
+          this.recentMapMarkers.push({
+            coord: { col: capCity.col, row: capCity.row },
+            kind: "capture",
+            label: "CAPTURED",
+            turn: msg.view.turn,
+          });
+        }
+      } else if (ev.type === "city_founded") {
+        cueSfx("city_founded");
+        this.recentMapMarkers.push({
+          coord: ev.coord,
+          kind: "founded",
+          label: "FOUNDED",
+          turn: msg.view.turn,
+        });
+        this.statusMessage = `Founded ${ev.name}!`;
+      } else if (ev.type === "tech_researched") {
+        cueSfx("tech");
+        setHighPriorityStatus(`Discovered ${TECHS[ev.techId]?.name ?? ev.techId}!`);
+      } else if (ev.type === "production_completed" || ev.type === "city_grew") {
+        cueSfx("complete");
+      } else if (ev.type === "government_changed") {
+        cueSfx("fanfare");
+        setHighPriorityStatus(`Government changed to ${GOVERNMENTS[ev.government].name}!`);
+      } else if (ev.type === "city_disorder") {
+        cueSfx("error");
+        setHighPriorityStatus(`Civil Disorder in city #${ev.cityId}!`);
+      } else if (ev.type === "first_contact") {
+        cueSfx("diplomacy");
+        const otherId = ev.playerA === msg.view.self.id ? ev.playerB : ev.playerA;
+        this.lastDiploEventByPlayer.set(otherId, { trigger: "first_contact", turn: msg.view.turn });
+        if (this.selectedDiploPlayerId === null) this.selectedDiploPlayerId = otherId;
+        setHighPriorityStatus(`First contact established with a foreign nation! Press [F4] for Diplomacy.`);
+      } else if (ev.type === "diplomacy_changed") {
+        if (ev.state === "war") cueSfx("war");
+        else cueSfx("diplomacy");
+        const otherId = ev.playerA === msg.view.self.id ? ev.playerB : ev.playerA;
+        const trigger: DialogueTrigger | null =
+          ev.state === "war"
+            ? "war_declared"
+            : ev.state === "cease_fire"
+              ? "cease_fire_agreed"
+              : ev.state === "armistice" || ev.state === "peace"
+                ? "peace_agreed"
+                : ev.state === "alliance"
+                  ? "alliance_agreed"
+                  : null;
+        if (trigger) {
+          this.lastDiploEventByPlayer.set(otherId, { trigger, turn: msg.view.turn });
+        }
+        if (ev.state === "war") {
+          setHighPriorityStatus(`War declared! Press [F4] for Diplomacy.`);
+        }
+      } else if (ev.type === "treaty_proposed") {
+        cueSfx("diplomacy");
+        setHighPriorityStatus(`New treaty proposal received! Press [F4] to review.`);
+      } else if (ev.type === "treaty_accepted") {
+        cueSfx("diplomacy");
+        const otherId = ev.fromPlayerId === msg.view.self.id ? ev.toPlayerId : ev.fromPlayerId;
+        this.lastDiploEventByPlayer.set(otherId, { trigger: "treaty_accepted", turn: msg.view.turn });
+        setHighPriorityStatus(`Treaty accepted! Press [F4] for Diplomacy.`);
+      } else if (ev.type === "treaty_rejected") {
+        const otherId = ev.fromPlayerId === msg.view.self.id ? ev.toPlayerId : ev.fromPlayerId;
+        this.lastDiploEventByPlayer.set(otherId, { trigger: "treaty_rejected", turn: msg.view.turn });
+      } else if (ev.type === "open_borders_changed") {
+        cueSfx("diplomacy");
+        setHighPriorityStatus(`Open Borders ${ev.active ? "established" : "closed"}.`);
+      } else if (ev.type === "city_traded") {
+        cueSfx("diplomacy");
+        setHighPriorityStatus(`City transferred via treaty!`);
+      } else if (ev.type === "trade_route_established") {
+        cueSfx("complete");
+        this.statusMessage = `Trade route established! +${ev.oneTimeGold}g bonus (+${ev.tradePerTurn} trade/turn)`;
+      } else if (ev.type === "embassy_established") {
+        cueSfx("diplomacy");
+        this.statusMessage = `Embassy established!`;
+      } else if (ev.type === "unit_upgraded") {
+        cueSfx("promotion");
+        this.statusMessage = `Upgraded ${UNIT_TYPES[ev.fromType].name} -> ${UNIT_TYPES[ev.toType].name} (${ev.costGold}g)`;
+      } else if (ev.type === "production_bought") {
+        cueSfx("complete");
+        this.statusMessage = `Rush-bought production for ${ev.costGold}g!`;
+      } else if (ev.type === "wonder_built") {
+        cueSfx("wonder");
+        const wCity = msg.view.cities.find((c) => c.id === ev.cityId);
+        if (wCity) {
+          this.recentMapMarkers.push({
+            coord: { col: wCity.col, row: wCity.row },
+            kind: "wonder",
+            label: "WONDER",
+            turn: msg.view.turn,
+          });
+        }
+        setHighPriorityStatus(`${BUILDINGS[ev.buildingId].name} has been completed!`);
+      } else if (ev.type === "nuke_detonated") {
+        cueSfx("explosion");
+        this.recentMapMarkers.push({
+          coord: ev.coord,
+          kind: "nuke",
+          label: ev.interceptedBySdi ? "SDI BLOCK" : "NUKE!",
+          turn: msg.view.turn,
+        });
+        setHighPriorityStatus(
+          ev.interceptedBySdi
+            ? `Nuclear missile intercepted by SDI Defense!`
+            : `Nuclear strike detonated! (${ev.destroyedUnitIds.length} units destroyed)`,
+        );
+      } else if (ev.type === "spy_action") {
+        setHighPriorityStatus(ev.detail);
+      } else if (ev.type === "city_investigated" && ev.viewerId === msg.view.self.id) {
+        this.setActiveModal({ kind: "investigation", report: ev.report });
+      } else if (ev.type === "unit_crashed_fuel") {
+        cueSfx("combat");
+        setHighPriorityStatus(`Air unit ran out of fuel and crashed!`);
+      } else if (ev.type === "barbarian_camp_cleared" && ev.playerId === this.playerId) {
+        cueSfx("complete");
+        setHighPriorityStatus(`Barbarian Camp conquered! Plundered +${ev.gold}g!`);
+      } else if (ev.type === "tile_pillaged") {
+        cueSfx("combat");
+        this.statusMessage = `Barbarians pillaged ${ev.extra}!`;
+      } else if (ev.type === "spaceship_launched") {
+        cueSfx("fanfare");
+        setHighPriorityStatus(`Player ${ev.playerId} launched a spaceship (ETA Turn ${ev.arrivalTurn})!`);
+      } else if (ev.type === "global_warming") {
+        setHighPriorityStatus(`Global Warming! ${ev.changedTiles} tiles degraded.`);
+      } else if (ev.type === "nuclear_winter") {
+        setHighPriorityStatus(`Nuclear Winter! ${ev.changedTiles} tiles cooled.`);
+      } else if (ev.type === "barbarian_ransom" && ev.playerId === this.playerId) {
+        cueSfx("complete");
+        setHighPriorityStatus(`Captured Barbarian Leader for ${ev.gold}g ransom!`);
+      } else if (ev.type === "turn_started") {
+        cueSfx("turn");
+        if (highPriorityStatus === null) {
+          this.statusMessage = `Turn ${ev.turn} — Plan orders & press [Enter] to commit.`;
+        }
+      } else if (ev.type === "game_over") {
+        cueSfx("fanfare");
+        const vLabel = ev.victoryType ? ev.victoryType.replace("_", " ").toUpperCase() : "OVER";
+        setHighPriorityStatus(
+          `Game Over (${vLabel})! Winner(s): ${ev.winnerIds.length > 0 ? ev.winnerIds.map((id) => `Player ${id}`).join(", ") : "None"}`,
+        );
+      }
+    }
+    if (msg.rejectedOrders && msg.rejectedOrders.length > 0) {
+      for (const reason of msg.rejectedOrders) {
+        this.eventLog.unshift({
+          id: this.nextEventLogId++,
+          turn: msg.view.turn,
+          category: "info",
+          text: `Order rejected: ${reason}`,
+        });
+        if (this.eventLog.length > 100) this.eventLog.pop();
+      }
+      if (msg.rejectedOrders.length === 1) {
+        this.statusMessage = `Order rejected: ${msg.rejectedOrders[0]}`;
+      } else {
+        this.statusMessage = `${msg.rejectedOrders.length} orders rejected (${msg.rejectedOrders[0]})`;
+      }
+    }
+    this.recomputeHover();
   }
 
   getPreviewView(): PlayerView | null {
@@ -674,12 +890,12 @@ export class ClientController {
   }
 
   isMyTurn(): boolean {
-    if (!this.view || this.view.gameOver || !this.view.self.alive) return false;
+    if (this.isSpectator || !this.view || this.view.gameOver || !this.view.self.alive) return false;
     return !this.committed;
   }
 
   canEditOrders(): boolean {
-    return Boolean(this.view && !this.view.gameOver && this.view.self.alive);
+    return Boolean(!this.isSpectator && this.view && !this.view.gameOver && this.view.self.alive);
   }
 
   /** True when the player must pick a technology before the turn may be committed. */

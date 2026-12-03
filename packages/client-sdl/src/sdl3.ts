@@ -155,6 +155,7 @@ const SDL_DEFS = {
   SDL_StartTextInput: { args: [FFIType.ptr], returns: FFIType.bool },
   SDL_StopTextInput: { args: [FFIType.ptr], returns: FFIType.bool },
   SDL_GetClipboardText: { args: [], returns: FFIType.ptr },
+  SDL_SetClipboardText: { args: [FFIType.cstring], returns: FFIType.bool },
   SDL_free: { args: [FFIType.ptr], returns: FFIType.void },
 } as const;
 
@@ -713,6 +714,11 @@ export class Sdl3Context {
     } finally {
       lib.SDL_free(p);
     }
+  }
+
+  setClipboardText(text: string): boolean {
+    if (this.destroyed) return false;
+    return Boolean(getSdlLib().symbols.SDL_SetClipboardText(cstr(text)));
   }
 
   isDestroyed(): boolean {

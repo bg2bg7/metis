@@ -16,6 +16,7 @@ export * from "./replay";
 export * from "./resolution";
 export * from "./serialization";
 export * from "./state";
+export * from "./view-delta";
 export * from "./visibility";
 export * from "./wonders";
 export * from "./world-systems";

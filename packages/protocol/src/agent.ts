@@ -1,4 +1,10 @@
-import type { GameEvent, PlayerView, TurnOrders } from "@metis/engine";
+import {
+  applyPlayerViewDelta,
+  createEmptyTurnOrders,
+  type GameEvent,
+  type PlayerView,
+  type TurnOrders,
+} from "@metis/engine";
 import type { LeaderId, NationId } from "@metis/shared";
 import { PROTOCOL_VERSION, type ServerMessage } from "./messages";
 import type { ClientTransport } from "./transport";
@@ -15,6 +21,10 @@ export interface PlayerAgent {
   decideTurn(view: PlayerView, events: readonly GameEvent[]): TurnOrders | Promise<TurnOrders>;
 }
 
+export interface AgentClientOptions {
+  readonly onError?: (err: unknown, turn: number) => void;
+}
+
 /**
  * Connects any `PlayerAgent` to a server over `ClientTransport` (memory or WebSocket).
  * The server treats `AgentClient` and human SDL3 clients 100% identically.
@@ -22,14 +32,21 @@ export interface PlayerAgent {
 export class AgentClient {
   readonly agent: PlayerAgent;
   private readonly transport: ClientTransport;
+  private readonly onError?: (err: unknown, turn: number) => void;
   private playerId: number | null = null;
+  private lastView: PlayerView | null = null;
   private seq = 1;
   private lastSubmittedTurn = -1;
+  private closed = false;
 
-  constructor(agent: PlayerAgent, transport: ClientTransport) {
+  constructor(agent: PlayerAgent, transport: ClientTransport, options: AgentClientOptions = {}) {
     this.agent = agent;
     this.transport = transport;
+    this.onError = options.onError;
     this.transport.onMessage((msg) => this.handleMessage(msg));
+    this.transport.onClose(() => {
+      this.closed = true;
+    });
   }
 
   getPlayerId(): number | null {
@@ -54,40 +71,71 @@ export class AgentClient {
         this.transport.send({ type: "ready", ready: true });
         break;
       case "game_start":
+        this.lastView = msg.view;
         this.runTurn(msg.view, []);
         break;
       case "state_update":
+        this.lastView = msg.view;
         this.runTurn(msg.view, msg.events);
         break;
+      case "state_delta": {
+        if (!this.lastView) return;
+        try {
+          const nextView = applyPlayerViewDelta(this.lastView, msg.delta);
+          this.lastView = nextView;
+          this.runTurn(nextView, msg.events);
+        } catch (err) {
+          this.onError?.(err, msg.delta.turn);
+        }
+        break;
+      }
       default:
         break;
     }
   }
 
+  private submitSafe(turn: number, orders: TurnOrders): void {
+    if (this.closed) return;
+    this.transport.send({
+      type: "submit_orders",
+      seq: this.seq++,
+      turn,
+      orders,
+      ready: true,
+    });
+  }
+
+  private handleTurnFailure(err: unknown, turn: number): void {
+    if (this.onError) {
+      this.onError(err, turn);
+    } else {
+      console.error(`[AgentClient] ${this.agent.name} failed on turn ${turn}:`, err);
+    }
+    // Fall back to empty orders so a single agent error never deadlocks WeGo resolution.
+    this.submitSafe(turn, createEmptyTurnOrders(turn));
+  }
+
   private runTurn(view: PlayerView, events: readonly GameEvent[]): void {
-    if (view.gameOver || !view.self.alive) return;
+    if (this.closed || view.gameOver || !view.self.alive) return;
     if (this.lastSubmittedTurn === view.turn) return;
     this.lastSubmittedTurn = view.turn;
 
-    const result = this.agent.decideTurn(view, events);
-    if (result instanceof Promise) {
-      result.then((orders) => {
-        this.transport.send({
-          type: "submit_orders",
-          seq: this.seq++,
-          turn: view.turn,
-          orders,
-          ready: true,
-        });
-      });
-    } else {
-      this.transport.send({
-        type: "submit_orders",
-        seq: this.seq++,
-        turn: view.turn,
-        orders: result,
-        ready: true,
-      });
+    try {
+      const result = this.agent.decideTurn(view, events);
+      if (result instanceof Promise) {
+        result.then(
+          (orders) => {
+            this.submitSafe(view.turn, orders);
+          },
+          (err) => {
+            this.handleTurnFailure(err, view.turn);
+          },
+        );
+      } else {
+        this.submitSafe(view.turn, result);
+      }
+    } catch (err) {
+      this.handleTurnFailure(err, view.turn);
     }
   }
 }
@@ -169,6 +217,12 @@ export class ManualAgentClient {
       case "state_update":
         this.view = msg.view;
         this.events = msg.events;
+        break;
+      case "state_delta":
+        if (this.view) {
+          this.view = applyPlayerViewDelta(this.view, msg.delta);
+          this.events = msg.events;
+        }
         break;
       default:
         break;

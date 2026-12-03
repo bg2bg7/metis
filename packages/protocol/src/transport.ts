@@ -2,6 +2,7 @@ import { type ClientMessage, parseServerMessage, type ServerMessage } from "./me
 
 export type MessageHandler<T> = (msg: T) => void;
 export type CloseHandler = () => void;
+export type ErrorHandler = (reason: string) => void;
 
 /**
  * Client-side transport abstraction.
@@ -11,6 +12,7 @@ export interface ClientTransport {
   send(msg: ClientMessage): void;
   onMessage(handler: MessageHandler<ServerMessage>): void;
   onClose(handler: CloseHandler): void;
+  onError?(handler: ErrorHandler): void;
   close(): void;
 }
 
@@ -78,6 +80,9 @@ export function createMemoryTransportPair(connectionId: string): {
     onClose(handler) {
       clientCloseHandler = handler;
     },
+    onError() {
+      // In-memory transports do not emit network errors.
+    },
     close() {
       if (closed) return;
       closed = true;
@@ -117,26 +122,47 @@ export function createMemoryTransportPair(connectionId: string): {
 
 /**
  * Live WebSocket client transport (works in Bun and browsers).
+ * Guarantees at-most-once `onClose`, safe post-close `send()`, and explicit `onError` surfacing.
  */
 export class WebSocketClientTransport implements ClientTransport {
   private ws: WebSocket;
   private msgHandler: MessageHandler<ServerMessage> | null = null;
   private closeHandler: CloseHandler | null = null;
+  private errorHandler: ErrorHandler | null = null;
   private openQueue: ClientMessage[] = [];
   private isOpen = false;
+  private isClosed = false;
+  private closeFired = false;
 
   constructor(url: string) {
     this.ws = new WebSocket(url);
 
     this.ws.addEventListener("open", () => {
-      this.isOpen = true;
-      for (const msg of this.openQueue) {
-        this.ws.send(JSON.stringify(msg));
+      if (this.isClosed) {
+        try {
+          this.ws.close();
+        } catch {
+          // ignore
+        }
+        return;
       }
+      this.isOpen = true;
+      const queued = this.openQueue;
       this.openQueue = [];
+      for (const msg of queued) {
+        if (this.isClosed) break;
+        try {
+          this.ws.send(JSON.stringify(msg));
+        } catch (err) {
+          this.emitError(err instanceof Error ? err.message : "WebSocket send failed");
+          this.handleClosed();
+          break;
+        }
+      }
     });
 
     this.ws.addEventListener("message", (event) => {
+      if (this.isClosed) return;
       const text = typeof event.data === "string" ? event.data : String(event.data);
       const parsed = parseServerMessage(text);
       if (parsed && this.msgHandler) {
@@ -144,15 +170,48 @@ export class WebSocketClientTransport implements ClientTransport {
       }
     });
 
+    this.ws.addEventListener("error", (event) => {
+      const detail =
+        "message" in event && typeof (event as { message?: unknown }).message === "string"
+          ? (event as { message: string }).message
+          : "WebSocket connection error";
+      this.emitError(detail);
+      if (this.ws.readyState === WebSocket.CLOSING || this.ws.readyState === WebSocket.CLOSED) {
+        this.handleClosed();
+      }
+    });
+
     this.ws.addEventListener("close", () => {
-      this.isOpen = false;
-      this.closeHandler?.();
+      this.handleClosed();
     });
   }
 
+  private emitError(reason: string): void {
+    this.errorHandler?.(reason);
+  }
+
+  private handleClosed(): void {
+    this.isOpen = false;
+    this.isClosed = true;
+    this.openQueue = [];
+    if (this.closeFired) return;
+    this.closeFired = true;
+    this.closeHandler?.();
+  }
+
+  isConnected(): boolean {
+    return this.isOpen && !this.isClosed;
+  }
+
   send(msg: ClientMessage): void {
+    if (this.isClosed) return;
     if (this.isOpen) {
-      this.ws.send(JSON.stringify(msg));
+      try {
+        this.ws.send(JSON.stringify(msg));
+      } catch (err) {
+        this.emitError(err instanceof Error ? err.message : "WebSocket send failed");
+        this.handleClosed();
+      }
     } else {
       this.openQueue.push(msg);
     }
@@ -164,9 +223,25 @@ export class WebSocketClientTransport implements ClientTransport {
 
   onClose(handler: CloseHandler): void {
     this.closeHandler = handler;
+    if (this.closeFired) {
+      handler();
+    }
+  }
+
+  onError(handler: ErrorHandler): void {
+    this.errorHandler = handler;
   }
 
   close(): void {
-    this.ws.close();
+    if (this.isClosed) return;
+    this.isClosed = true;
+    this.isOpen = false;
+    this.openQueue = [];
+    try {
+      this.ws.close();
+    } catch {
+      // ignore close errors on already-failed sockets
+    }
+    this.handleClosed();
   }
 }

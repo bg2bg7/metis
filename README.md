@@ -4,7 +4,7 @@ Metis is a playable, modernized take on **Freeciv 3.2's `civ2civ3` ruleset**, wr
 
 It is not a clone of any one game. It takes Civ 2/3's rules, Civ 4's diplomacy and leader personalities, and Civ 5's hexes and barbarian camps, and combines them with simultaneous turns (WeGo).
 
-> **Status:** active development. The ruleset content is complete (see the table below). **v0.1.0-alpha** is released for Linux x64 (X11) and Windows x64 — see [Installing the v0.1 alpha build](#installing-the-v01-alpha-build). **v0.2-alpha** (AI & balance) and **v0.3-alpha** (hardening, tooling & CI) are complete (not yet packaged); next up is **v0.4-alpha** (engine performance, migrations & modularity); see [ROADMAP.md](ROADMAP.md).
+> **Status:** active development. The ruleset content is complete (see the table below). **v0.1.0-alpha** is released for Linux x64 (X11) and Windows x64 — see [Installing the v0.1 alpha build](#installing-the-v01-alpha-build). **v0.2-alpha** through **v0.8-alpha** (AI & balance, hardening/CI, engine performance, client architecture, diplomacy UX, bot observability, and multiplayer readiness) are complete (not yet packaged); see [ROADMAP.md](ROADMAP.md).
 
 ---
 

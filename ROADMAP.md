@@ -17,7 +17,7 @@ Source of truth on disk: `/usr/share/freeciv/civ2civ3/*.ruleset` and `README.civ
 | Governments | 9 | **9 / 9** (100%) |
 | Units | 57 | **57 / 57** (100%) + 4 Wild Animals |
 | Buildings & Wonders | 73 | **73 / 73** (100%) |
-| Nations, Traits & Leaders | Metis Custom | **8 Traits / 12 Nations / 24 Leaders** |
+| Nations, Traits & Leaders | Metis Custom | **8 Traits / 20 Nations / 40 Leaders** |
 
 ---
 
@@ -252,7 +252,7 @@ The binaries are **unsigned**. Windows SmartScreen shows *"Windows protected you
 
 ---
 
-## v0.9-beta — Hex-Only Worlds, Mapgen Overhaul & Small Wonders `[IN PROGRESS — v0.9.3-beta]`
+## v0.9-beta — Hex-Only Worlds, Mapgen Overhaul, Small Wonders & AI Updates `[IN PROGRESS — v0.9.4-beta]`
 
 **Goal:** simplify Metis to thematic hexagonal worlds only and overhaul map generation so starts and expansion rings feel consistently playable without flooding the map with special resources.
 
@@ -272,6 +272,12 @@ The binaries are **unsigned**. Windows SmartScreen shows *"Windows protected you
   - Tracked Small Wonder ownership in flat `u16` `smallWonderMask` bitmasks on `PlayerState` and `CityState` (mixed into `hashGameState()`), enforced `maxPerPlayer = 1` + duplicate-queue prevention across cities, destroyed non-Palace Small Wonders on city capture/revolt/trade (emitting `wonder_destroyed` and allowing rebuild), and wired all 12 mechanical effects across city yields, growth retention, corruption/waste distance, worker road/fort speed, combat/bombardment, espionage/counter-espionage, border/fort vision, and fog-safe `intelStance`.
   - Replaced hardcoded wonder switches in `StrategicAgent` (`valuation.ts`) with ruleset-driven Small Wonder ROI scoring and per-turn duplicate-queue prevention across cities (`strategic-agent.ts`).
   - Bumped `METIS_VERSION` to `0.9.3-beta` and save/replay formats to **v6** (`SAVE_FORMAT_VERSION = 6`, `REPLAY_FORMAT_VERSION = 6`), regenerated demo fixtures, and verified all gates (`--benchmark --gate`: **8/8 StrategicBot wins**, **1.36** score ratio, **45.0 ms/turn**; `--benchmark-leaders --gate`: **12.6%** score spread, **54.3 ms/turn**; 6-player 180-turn headless sim: **32 Small Wonders** built organically via ROI, 0 crashes).
+- **Part 4 — Nations/Leaders Expansion, Starting Phalanxes & AI Overhaul (`complete — v0.9.4-beta`)**:
+  - Expanded Nations and Leaders from 12/24 to **20 Nations / 40 Leaders** (adding Babylon, Arabia, Russia, Mongols, Spain, Ottomans, Aztecs, and Carthage with unique 2-trait pairs, full 12-trigger dialogue, and 293 total Civilopedia lore entries), expanded every nation's `cityNames` list to **30** historical names, and updated Civilopedia to display the first **15**.
+  - Changed Turn-1 starting combat units from 2 no-upkeep `warriors` to 2 no-upkeep `phalanx` units (keeping `2 Settlers + 1 Worker` and `explorer` buildability), and preserved no-upkeep Phalanxes from distant auto-explore and surplus defender recycling in `StrategicAgent`.
+  - Tightened AI alliance gating (blocking Cautious coalition alliances and top-2 rival alliances, raising runaway detection to 1.55× median after Turn 50), fixed `assessNeighbors()` military power ratio compression, scaled `defaultAssaultSize` up to 18 with empire size, and stopped bots from offering premature peace while winning.
+  - Added Martial Law Military Police garrison scaling (`computeCityMinGarrison`), Settler lockstep escort pairing (never stepping outside borders unescorted or `auto_explore`-ing Settlers), city-perimeter ZoC screening (`pickCityScreenCoord`), veteran-aware damaged-unit rotation to friendly cities/fortresses (`getVeteranRetreatHpPct` / `findNearestHealCoord`), and stronger Barracks (`producesVeteranLand`) and veteran-upgrade ROI.
+  - Bumped `METIS_VERSION` to `0.9.4-beta` and regenerated demo save/replay fixtures.
 
 ---
 
@@ -314,3 +320,9 @@ cd Metis-0.9.3-beta-win64
 | Crash log | `…/metis/logs/crash.log` | `%APPDATA%\Metis\logs\crash.log` |
 
 The binaries are **unsigned**. Windows SmartScreen shows *"Windows protected your PC"*: choose **More info → Run anyway**. macOS remains deferred; see [PORTING.md](PORTING.md).
+
+---
+
+## v0.9.4-beta Release — 2026-12-03
+
+Packaged release covering **v0.9-beta Part 4** (20 Nations / 40 Leaders with 30 city names each, starting no-upkeep Phalanxes, tightened AI alliances & active war planning, Settler lockstep escorts, Martial Law MP scaling, city-perimeter ZoC screening, damaged-unit rotation, Barracks/veterancy ROI, and 20-turn government revolution stability), tagged `v0.9.4-beta`. `METIS_VERSION` is `0.9.4-beta` (`package.json` / `packages/client-sdl/src/version.ts`); `.github/workflows/release.yml` builds and publishes the Linux x64 and Windows x64 archives on the `v0.9.4-beta` tag.

@@ -77,12 +77,12 @@ metis/
     │       ├── buildings.ts        # BuildingDef (city improvements)
     │       ├── techs.ts            # All 87 Freeciv 3.2 civ2civ3 techs + DAG/goal helpers
     │       ├── governments.ts      # GovernmentDef (penalty threshold, trade bonus, upkeep)
-    │       ├── nations.ts          # 8 production-discount Traits, 12 Nations (unique 2-trait pairs, city names) & 24 Leaders
-    │       ├── dialogue.ts         # 5-tier Civ 4 attitude types & per-leader diplomatic dialogue (24 leaders + fallbacks)
+    │       ├── nations.ts          # 8 production-discount Traits, 20 Nations (unique 2-trait pairs, 30 city names each) & 40 Leaders
+    │       ├── dialogue.ts         # 5-tier Civ 4 attitude types & per-leader diplomatic dialogue (40 leaders + fallbacks)
     │       ├── difficulty.ts       # AI Difficulty Tiers (Chieftain, Prince, Monarch, Emperor) & bot scaling presets
     │       ├── city-growth.ts      # Foodbox thresholds, Granary carry-over & waste tables
     │       ├── world-rules.ts      # Space Race, Culture/Victory, Pollution & Barbarian constants
-    │       ├── lore/               # Structured historical/flavor lore for all 269 ruleset entities & Civilopedia search
+    │       ├── lore/               # Structured historical/flavor lore for all 293 ruleset entities & Civilopedia search
     │       └── index.ts            # Re-exports, getTechUnlocks() & deterministic RULESET_HASH fingerprint
     ├── engine/src/
     │   ├── index.ts                # Package re-export of all engine modules

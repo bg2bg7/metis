@@ -1,12 +1,18 @@
 import type { CityView, OrderDraft, PlayerView, UnitView } from "@metis/engine";
 import { hexDistance, hexToIndex, isAirClass, UNIT_TYPES } from "@metis/shared";
 import { findAirBase, selectAirMission } from "./air-ops";
-import { findMoveAndAttackApproach, type LandZocOptions, pathLandToward, pickFlankZocCoord } from "./land-tactics";
+import {
+  findMoveAndAttackApproach,
+  findNearestHealCoord,
+  getVeteranRetreatHpPct,
+  type LandZocOptions,
+  pathLandToward,
+  pickFlankZocCoord,
+} from "./land-tactics";
 import { estimateViewCombatWinProb, selectViewBestDefender, shouldHoldForSiegeSupport } from "./tactics";
 import type { UnitGroup } from "./unit-groups";
 
 const ASSAULT_MIN_ATTACK_ODDS = 0.38;
-const RETREAT_HP_PCT = 0.4;
 
 export function orderAssaultGroup(
   draft: OrderDraft,
@@ -24,27 +30,35 @@ export function orderAssaultGroup(
   const dest =
     group.state === "forming" ? group.rallyCoord : group.state === "regrouping" ? group.regroupCoord : group.objective;
   const claimedFlankIdx = new Set<number>();
+  // Lead assaults with healthier, higher-veterancy units first
+  const orderedMembers = [...members].sort(
+    (a, b) =>
+      b.veteranLevel - a.veteranLevel ||
+      b.hp / Math.max(1, UNIT_TYPES[b.type].hitpoints) - a.hp / Math.max(1, UNIT_TYPES[a.type].hitpoints) ||
+      a.id - b.id,
+  );
 
-  for (const unit of members) {
+  for (const unit of orderedMembers) {
     if (ordered.has(unit.id) || unit.movesLeft <= 0) continue;
     const uDef = UNIT_TYPES[unit.type];
 
-    // Retreat severely wounded units to nearest friendly city to heal
-    if (unit.hp < uDef.hitpoints * RETREAT_HP_PCT && ownCities.length > 0) {
-      const nearestOwn = [...ownCities].sort(
-        (a, b) => hexDistance(unit, a, view.topology) - hexDistance(unit, b, view.topology),
-      )[0]!;
-      if (unit.col !== nearestOwn.col || unit.row !== nearestOwn.row) {
-        const healPath = pathLandToward(view, unit, { col: nearestOwn.col, row: nearestOwn.row }, enemyUnits, zocOpts);
-        if (healPath && healPath.length > 0) {
-          draft.setUnitOrder({ unitId: unit.id, path: healPath });
+    // Veteran-aware retreat to nearest friendly city or fortress to heal
+    const retreatPct = getVeteranRetreatHpPct(unit.veteranLevel);
+    if (unit.hp < uDef.hitpoints * retreatPct && ownCities.length > 0) {
+      const healCoord = findNearestHealCoord(view, unit, ownCities);
+      if (healCoord) {
+        if (unit.col !== healCoord.col || unit.row !== healCoord.row) {
+          const healPath = pathLandToward(view, unit, healCoord, enemyUnits, zocOpts);
+          if (healPath && healPath.length > 0) {
+            draft.setUnitOrder({ unitId: unit.id, path: healPath });
+            ordered.add(unit.id);
+            continue;
+          }
+        } else {
+          draft.setUnitOrder({ unitId: unit.id, action: { kind: "fortify" } });
           ordered.add(unit.id);
           continue;
         }
-      } else {
-        draft.setUnitOrder({ unitId: unit.id, action: { kind: "fortify" } });
-        ordered.add(unit.id);
-        continue;
       }
     }
 
@@ -142,7 +156,8 @@ export function orderAssaultGroup(
           ordered.add(unit.id);
           continue;
         }
-        const requiredOdds = group.state === "regrouping" ? 0.55 : ASSAULT_MIN_ATTACK_ODDS;
+        const vetOddsMargin = unit.veteranLevel >= 2 ? 0.08 : 0;
+        const requiredOdds = (group.state === "regrouping" ? 0.55 : ASSAULT_MIN_ATTACK_ODDS) + vetOddsMargin;
         if (bestProb >= requiredOdds || bestEnemy.hp <= 4) {
           draft.setUnitOrder({
             unitId: unit.id,

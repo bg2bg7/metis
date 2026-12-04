@@ -242,19 +242,36 @@ export function planCivilianAndAutomationUnits(
 
     if (unit.movesLeft <= 0 || unit.workerTask) continue;
 
-    // 3. Settlers -> retreat from nearby animals/barbarians if unescorted, else found city at best scored site
+    // 3. Settlers -> enforce escort pairing outside friendly territory, move in lockstep with escort, never auto_explore
     if (def.canFoundCity) {
-      const hasEscort = ownUnits.some(
-        (o) =>
-          o.id !== unit.id &&
-          o.col === here.col &&
-          o.row === here.row &&
-          UNIT_TYPES[o.type].defense >= 1 &&
-          !UNIT_TYPES[o.type].canFoundCity,
-      );
+      const isEscortCandidate = (o: UnitView): boolean =>
+        o.id !== unit.id &&
+        o.col === here.col &&
+        o.row === here.row &&
+        o.transportId === null &&
+        isLandClass(UNIT_TYPES[o.type].unitClass) &&
+        UNIT_TYPES[o.type].defense >= 1 &&
+        UNIT_TYPES[o.type].bombardRate === 0 &&
+        !UNIT_TYPES[o.type].canFoundCity &&
+        !UNIT_TYPES[o.type].canWorkTiles;
+
+      const escortsHere = ownUnits.filter(isEscortCandidate);
+      const hasEscort = escortsHere.length > 0;
+      const freeEscort = escortsHere
+        .filter((o) => !orderedUnits.has(o.id) && o.movesLeft > 0)
+        .sort(
+          (a, b) =>
+            (a.homeCityId === null ? 0 : 1) - (b.homeCityId === null ? 0 : 1) ||
+            UNIT_TYPES[b.type].defense -
+              UNIT_TYPES[b.type].attack -
+              (UNIT_TYPES[a.type].defense - UNIT_TYPES[a.type].attack) ||
+            a.id - b.id,
+        )[0];
+
       const nearThreat = enemyUnits.some((e) => hexDistance(here, e, view.topology) <= 2);
       const hereTile = view.tiles[hexToIndex(here, view.topology)];
-      if (nearThreat && !hasEscort && hereTile?.ownerId !== view.self.id && ownCities.length > 0) {
+      const inOwnTerritory = hereTile?.ownerId === view.self.id;
+      if (nearThreat && !hasEscort && !inOwnTerritory && ownCities.length > 0) {
         const safeCity = [...ownCities].sort(
           (a, b) => hexDistance(here, a, view.topology) - hexDistance(here, b, view.topology),
         )[0];
@@ -268,12 +285,16 @@ export function planCivilianAndAutomationUnits(
         }
       }
       const hereScore = scoreCitySiteDynamic(view, here, plannedCitySites, siteCache);
-      const mustFoundCapital = ownCities.length === 0 && hereScore > 0;
+      const mustFoundCapital = ownCities.length === 0 && plannedCitySites.length === 0 && hereScore > 0;
       const threshold = ownCities.length < 4 ? 20 : 26;
       if ((mustFoundCapital || hereScore >= threshold) && !adjEnemy) {
         plannedCitySites.push(here);
         draft.setUnitOrder({ unitId: unit.id, action: { kind: "found_city" } });
         orderedUnits.add(unit.id);
+        if (freeEscort) {
+          draft.setUnitOrder({ unitId: freeEscort.id, action: { kind: "fortify" } });
+          orderedUnits.add(freeEscort.id);
+        }
         continue;
       }
       const best = findBestCitySiteDynamic(
@@ -312,18 +333,63 @@ export function planCivilianAndAutomationUnits(
           plannedCitySites.push(here);
           draft.setUnitOrder({ unitId: unit.id, action: { kind: "found_city" } });
           orderedUnits.add(unit.id);
+          if (freeEscort) {
+            draft.setUnitOrder({ unitId: freeEscort.id, action: { kind: "fortify" } });
+            orderedUnits.add(freeEscort.id);
+          }
           continue;
         }
         const path = pathSafe(unit, best.coord);
         if (path && path.length > 0) {
+          const nextTile = view.tiles[hexToIndex(path[0]!, view.topology)];
+          const destTile = view.tiles[hexToIndex(best.coord, view.topology)];
+          const leavingSafeTerritory = nextTile?.ownerId !== view.self.id;
+          const destOutsideBorders = destTile?.ownerId !== view.self.id;
+          const onOwnCity = ownCities.some((c) => c.col === here.col && c.row === here.row);
+          // Require an available travelling escort before stepping outside own borders
+          // (and if currently inside a city heading outside borders, wait in the city for the escort to link up)
+          const hasTravellingEscort = freeEscort !== undefined || (!inOwnTerritory && hasEscort);
+          if (
+            (leavingSafeTerritory || (onOwnCity && destOutsideBorders)) &&
+            !hasTravellingEscort &&
+            ownCities.length > 0
+          ) {
+            draft.setUnitOrder({ unitId: unit.id, action: { kind: "skip" } });
+            orderedUnits.add(unit.id);
+            continue;
+          }
+          // Move paired escort in lockstep on the exact same step(s)
+          const lockstepEscort =
+            freeEscort && (ownCities.length > 0 || escortsHere.length >= 2) ? freeEscort : undefined;
+          if (lockstepEscort) {
+            const escortPath = slicePathByMoveBudget(view, lockstepEscort, path, 0).steps;
+            const sharedSteps = escortPath.length > 0 ? escortPath : path.slice(0, 1);
+            draft.setUnitOrder({ unitId: unit.id, path: sharedSteps });
+            draft.setUnitOrder({ unitId: lockstepEscort.id, path: sharedSteps });
+            orderedUnits.add(unit.id);
+            orderedUnits.add(lockstepEscort.id);
+            continue;
+          }
           draft.setUnitOrder({ unitId: unit.id, path });
           orderedUnits.add(unit.id);
           continue;
         }
       }
-      if (unit.standingOrder?.autoMode !== "explore") {
-        draft.setUnitOrder({ unitId: unit.id, action: { kind: "auto_explore" } });
+      // Never auto_explore Settlers: hold in place (or return to nearest city if outside borders)
+      if (!inOwnTerritory && ownCities.length > 0) {
+        const nearestCity = [...ownCities].sort(
+          (a, b) => hexDistance(here, a, view.topology) - hexDistance(here, b, view.topology),
+        )[0];
+        if (nearestCity) {
+          const homePath = pathSafe(unit, { col: nearestCity.col, row: nearestCity.row });
+          if (homePath && homePath.length > 0) {
+            draft.setUnitOrder({ unitId: unit.id, path: homePath });
+            orderedUnits.add(unit.id);
+            continue;
+          }
+        }
       }
+      draft.setUnitOrder({ unitId: unit.id, action: { kind: "skip" } });
       orderedUnits.add(unit.id);
       continue;
     }

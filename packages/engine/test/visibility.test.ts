@@ -43,7 +43,7 @@ describe("fog of war & PlayerView isolation", () => {
       [{ id: 1, name: "Solo", isBot: false }],
     );
 
-    const scout = [...state.units.values()].find((u) => u.type === "warriors")!;
+    const scout = [...state.units.values()].find((u) => u.type === "phalanx")!;
     for (const u of [...state.units.values()]) {
       if (u.id !== scout.id) state.units.delete(u.id);
     }

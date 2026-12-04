@@ -76,6 +76,54 @@ export const NATION_LORE: Record<NationId, LoreEntry> = {
       "Born in revolution and expanded across a vast continent, the United States combined federal democracy, entrepreneurial finance, and massive manufacturing to lead the modern technological age.",
     tip: "Expansive + Industrious: rapid settler/worker expansion transitioning smoothly into late-game industrial dominance.",
   },
+  babylon: {
+    tagline: "Cradle of law, astronomy, and brick-built marvels between the rivers.",
+    history:
+      "Flourishing along the Euphrates, Babylon forged enduring legal codes, mathematical astronomy, and monumental glazed architecture that echoed across the ancient Near East.",
+    tip: "Industrious + Philosophical: pairs fast Science buildings with discounted Factories and Small Wonders.",
+  },
+  arabia: {
+    tagline: "Caravan crossroads, shining libraries, and golden-age scholarship.",
+    history:
+      "Stretching from Spain to Central Asia, the Islamic Golden Age linked trade networks with the House of Wisdom, advancing algebra, optics, medicine, and commerce.",
+    tip: "Philosophical + Financial: excels at high-commerce science cities and rapid economic snowballs.",
+  },
+  russia: {
+    tagline: "Vast steppes, resilient frontiers, and continental endurance.",
+    history:
+      "Expanding from Muscovy across Eurasia to the Pacific, Russia blended deep territorial defense with sweeping imperial reforms, literature, and industrial scale.",
+    tip: "Protective + Expansive: grows wide empires quickly while fortifying sprawling borders cheaply.",
+  },
+  mongols: {
+    tagline: "Thunder on the steppe—swift riders uniting an unprecedented empire.",
+    history:
+      "Forged on the Eurasian steppe, the Mongol Empire combined unmatched horse-archer mobility, psychological warfare, and continental postal roads linking East and West.",
+    tip: "Aggressive + Expansive: rapid early city growth backed by cheap offensive armies and Barracks.",
+  },
+  spain: {
+    tagline: "Stone citadels, devout crowns, and galleons crossing every ocean.",
+    history:
+      "Unified through centuries of frontier struggle, Spain built a transoceanic empire anchored by disciplined tercios, treasure fleets, and enduring civic cathedrals.",
+    tip: "Protective + Spiritual: resilient fortified cities with low-cost happiness and anti-corruption buildings.",
+  },
+  ottomans: {
+    tagline: "Great bombards, vibrant bazaars, and sovereignty across three continents.",
+    history:
+      "Rising from Anatolia to bridge Europe, Asia, and North Africa, the Ottoman Empire fused elite military corps, siege engineering, and thriving Mediterranean trade.",
+    tip: "Aggressive + Financial: funds large offensive campaigns through discounted markets, banks, and trade units.",
+  },
+  aztecs: {
+    tagline: "Island capital of stone causeways, obsidian blades, and fierce devotion.",
+    history:
+      "Centered on Lake Texcoco's jewel city of Tenochtitlan, the Aztec Triple Alliance mastered chinampa agriculture, sacred architecture, and relentless martial campaigns.",
+    tip: "Aggressive + Spiritual: sustains large early armies while keeping growing cities content with cheap temples.",
+  },
+  carthage: {
+    tagline: "Phoenician harbors, mercenary hosts, and mastery of Mediterranean trade.",
+    history:
+      "Founded by Tyrian colonists on the North African coast, Carthage built a commercial maritime republic whose wealth and daring generals challenged Rome itself.",
+    tip: "Protective + Financial: hard-to-crack commercial hubs backed by cheap defensive garrisons and walls.",
+  },
 };
 
 export const LEADER_LORE: Record<LeaderId, LoreEntry> = {
@@ -222,6 +270,102 @@ export const LEADER_LORE: Record<LeaderId, LoreEntry> = {
     history:
       "Guiding the United States through depression and global war, Franklin D. Roosevelt harnessed massive industrial production, naval reach, and international alliances.",
     tip: "Industrial powerhouse and Wonder builder favoring democracy and global naval projection.",
+  },
+  hammurabi: {
+    tagline: "Justice carved in basalt so the strong may not oppress the weak.",
+    history:
+      "Sixth king of Babylon's first dynasty, Hammurabi united Mesopotamia through shrewd diplomacy and promulgated one of history's most famous written legal codes.",
+    tip: "Methodical science-and-infrastructure ruler who balances diplomacy with steady development.",
+  },
+  nebuchadnezzar_ii: {
+    tagline: "Azure gates, terraced gardens, and imperial ambition on the Euphrates.",
+    history:
+      "Longest-reigning king of the Neo-Babylonian Empire, Nebuchadnezzar II rebuilt Babylon into a wonder of the ancient world while waging decisive campaigns across the Levant.",
+    tip: "Wonder-obsessed builder who backs monumental projects with assertive military expansion.",
+  },
+  saladin: {
+    tagline: "Steadfast shield and chivalrous foe remembered by friend and rival alike.",
+    history:
+      "Founder of the Ayyubid dynasty, Saladin unified Egypt and Syria, reclaimed Jerusalem, and earned enduring respect for disciplined strategy and diplomatic honor.",
+    tip: "Honorable, resilient strategist balancing strong defenses, science, and trustworthy treaties.",
+  },
+  harun_al_rashid: {
+    tagline: "Baghdad at its zenith—where caravans brought gold and scholars brought light.",
+    history:
+      "Fifth Abbasid Caliph, Harun al-Rashid presided over a legendary era of arts, diplomacy, and learning that made Baghdad the intellectual capital of the medieval world.",
+    tip: "Peaceful science-and-commerce powerhouse who prefers trade and research over early wars.",
+  },
+  peter: {
+    tagline: "Opening a window to the world through ships, reforms, and sheer will.",
+    history:
+      "Tsar Peter the Great modernized Russia's army, founded St. Petersburg, built its first ocean-going navy, and transformed his realm into a major European power.",
+    tip: "Energetic modernizer combining rapid expansion, strong science, and naval ambition.",
+  },
+  catherine: {
+    tagline: "Enlightened salon by day, ruthless imperial expansion by night.",
+    history:
+      "Reigning during Russia's Golden Age, Catherine the Great extended Russian borders to the Black Sea, patronized Enlightenment thinkers, and mastered European power politics.",
+    tip: "Ambitious expansionist and opportunist willing to wage decisive wars for territory.",
+  },
+  genghis_khan: {
+    tagline: "From scattered clans to the greatest contiguous empire in human history.",
+    history:
+      "Uniting the Mongol tribes under disciplined decimal armies and meritocratic command, Genghis Khan swept across Asia with unmatched mobility and strategic ruthlessness.",
+    tip: "Hyper-aggressive conqueror focused on relentless expansion and overwhelming cavalry offensives.",
+  },
+  kublai_khan: {
+    tagline: "Ruling from the saddle and the throne over a continental realm.",
+    history:
+      "Grandson of Genghis Khan and founder of the Yuan dynasty, Kublai Khan blended Mongol military strength with imperial administration, paper currency, and Eurasian trade.",
+    tip: "Balanced conqueror-administrator who pairs wide expansion with solid infrastructure.",
+  },
+  isabella: {
+    tagline: "Unwavering conviction that united crowns and launched oceanic voyages.",
+    history:
+      "Queen of Castile, Isabella completed the unification of Spain, centralized royal governance, and sponsored the voyages that opened the Atlantic world.",
+    tip: "Assertive, faith-driven ruler favoring expansion, naval reach, and decisive border campaigns.",
+  },
+  philip_ii: {
+    tagline: "Paperwork, silver fleets, and global reach from the halls of El Escorial.",
+    history:
+      "Ruling Spain at the height of its global empire, Philip II commanded vast Atlantic treasuries, European armies, and formidable fleets across multiple oceans.",
+    tip: "Cautious, naval-minded empire builder with strong infrastructure and defensive resolve.",
+  },
+  suleiman: {
+    tagline: "The Lawgiver—harmonizing legal reform, monumental domes, and siege campaigns.",
+    history:
+      "Ruling the Ottoman Empire at its cultural and territorial peak, Suleiman the Magnificent reformed imperial law, patronized Sinan's architecture, and expanded across Europe and Asia.",
+    tip: "Well-rounded imperial leader combining strong armies, Wonders, and commercial prosperity.",
+  },
+  mehmed_ii: {
+    tagline: "Breaker of ancient walls and master of gunpowder siegecraft.",
+    history:
+      "Conqueror of Constantinople at age twenty-one, Mehmed II harnessed massive bronze artillery and naval engineering to forge the Ottoman Empire into a premier power.",
+    tip: "Relentless siege-minded conqueror who pushes early military tech and aggressive campaigns.",
+  },
+  montezuma: {
+    tagline: "Obsidian fury and tireless campaigns radiating from the Valley of Mexico.",
+    history:
+      "Leading the Aztec Empire at its martial height, Montezuma projected power across Mesoamerica through tribute networks, disciplined warrior orders, and fierce expansion.",
+    tip: "Fierce, low-trust warlord who builds large armies early and strikes vulnerable neighbors.",
+  },
+  itzcoatl: {
+    tagline: "Architect of the Triple Alliance who turned vassals into masters.",
+    history:
+      "Fourth ruler of Tenochtitlan, Itzcoatl forged the alliance with Texcoco and Tlacopan that overthrew Azcapotzalco and laid the political foundations of the Aztec Empire.",
+    tip: "Shrewd warlord-diplomat who pairs aggressive campaigns with pragmatic alliances.",
+  },
+  hannibal: {
+    tagline: "Audacious maneuvers across impossible terrain to outthink larger foes.",
+    history:
+      "Carthage's greatest general led armies and war elephants over the Alps into Italy, winning classic tactical encirclements such as Cannae against superior Roman numbers.",
+    tip: "Aggressive, mobile tactician who thrives on bold offensives and strong naval logistics.",
+  },
+  dido: {
+    tagline: "Visionary founder who turned a coastal foothold into a maritime powerhouse.",
+    history:
+      "Legendary founder and first queen of Carthage, Dido led Phoenician settlers from Tyre to North Africa, establishing a prosperous trading city that bridged the Mediterranean.",
+    tip: "Expansive, sea-and-commerce ruler favoring coastal settlements, fleets, and trade treaties.",
   },
 };
 

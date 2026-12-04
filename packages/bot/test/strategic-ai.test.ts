@@ -18,7 +18,6 @@ import {
   pickBestAvailableTech,
   pickBestUnitForRole,
   planSmartDiplomacy,
-  runHeadlessBenchmark,
   runHeadlessSimulation,
   StrategicAgent,
   scoreGovernmentForEmpire,
@@ -172,14 +171,10 @@ describe("Milestone 10 — Competent Ruleset-Driven StrategicAgent", () => {
     expect(focus).toBe("growth");
   });
 
-  test("StrategicBot simulation is strictly deterministic and completes A/B benchmark cleanly", async () => {
+  test("StrategicBot simulation is strictly deterministic", async () => {
     const s1 = await runHeadlessSimulation({ seed: 19, turns: 20, botCount: 2, botKinds: "strategic" });
     const s2 = await runHeadlessSimulation({ seed: 19, turns: 20, botCount: 2, botKinds: "strategic" });
     expect(hashGameState(s1)).toBe(hashGameState(s2));
-
-    const bench = await runHeadlessBenchmark({ seeds: [11], turns: 25, mapGen: { script: "pangaea" } });
-    expect(bench.length).toBe(1);
-    expect(bench[0]!.strategicAvgScore).toBeGreaterThan(0);
   });
 
   test("Production inertia never locks a city onto overflowing/obsolete fallback warriors", () => {

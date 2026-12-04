@@ -37,8 +37,8 @@ describe("Attitude tiers & per-leader diplomatic dialogue (Milestone 12)", () =>
     }
   });
 
-  test("all 24 leaders have unique custom dialogue for all 12 diplomatic triggers", () => {
-    expect(LEADER_IDS.length).toBe(24);
+  test("all 40 leaders have unique custom dialogue for all 12 diplomatic triggers", () => {
+    expect(LEADER_IDS.length).toBe(40);
     const firstContacts = new Set<string>();
     for (const leaderId of LEADER_IDS) {
       const set = LEADER_DIALOGUE[leaderId];
@@ -51,7 +51,7 @@ describe("Attitude tiers & per-leader diplomatic dialogue (Milestone 12)", () =>
       firstContacts.add(set.first_contact!);
     }
     // Every leader has a distinct first contact line
-    expect(firstContacts.size).toBe(24);
+    expect(firstContacts.size).toBe(40);
   });
 
   test("fallback dialogue handles undefined leaderId and contrasting archetypes", () => {

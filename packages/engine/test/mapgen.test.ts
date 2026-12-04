@@ -62,7 +62,7 @@ describe("Milestone 9 — Modern 4-Stage Mapgen (Pangaea & Lakes)", () => {
     expect(p2Units.length).toBe(5);
     expect(p1Units.filter((u) => u.type === "settlers").length).toBe(2);
     expect(p1Units.filter((u) => u.type === "workers").length).toBe(1);
-    expect(p1Units.filter((u) => u.type === "warriors").length).toBe(2);
+    expect(p1Units.filter((u) => u.type === "phalanx").length).toBe(2);
     expect(p1Units.filter((u) => u.type === "explorer").length).toBe(0);
 
     const p1Start = p1Units[0]!;

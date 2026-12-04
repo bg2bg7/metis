@@ -36,7 +36,7 @@ describe("WeGo SDL3 Planning Overlay & Turn Controls", () => {
 
     const ownUnits = c1.view!.units.filter((u) => u.ownerId === c1.view!.self.id);
     const settler = ownUnits.find((u) => u.type === "settlers")!;
-    const warrior = ownUnits.find((u) => u.type === "warriors")!;
+    const warrior = ownUnits.find((u) => u.type === "phalanx")!;
     const neighbor = hexNeighbors(warrior, c1.view!.topology)[0]!;
 
     // Queue Found City on settler and Move on warrior (frozen GameState does not change!)

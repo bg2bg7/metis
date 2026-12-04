@@ -16,10 +16,10 @@ import {
 } from "../src";
 
 describe("Milestone 11 — Nations, Production Traits & Leaders", () => {
-  test("defines 8 traits, 12 nations with unique 2-trait combos, and 24 leaders (2 per nation)", () => {
+  test("defines 8 traits, 20 nations with unique 2-trait combos, 30 unique city names each, and 40 leaders (2 per nation)", () => {
     expect(TRAIT_IDS.length).toBe(8);
-    expect(NATION_IDS.length).toBe(12);
-    expect(LEADER_IDS.length).toBe(24);
+    expect(NATION_IDS.length).toBe(20);
+    expect(LEADER_IDS.length).toBe(40);
 
     const seenPairs = new Set<string>();
     for (const nId of NATION_IDS) {
@@ -28,7 +28,8 @@ describe("Milestone 11 — Nations, Production Traits & Leaders", () => {
       expect(n.traits[0]).not.toBe(n.traits[1]);
       expect(TRAITS[n.traits[0]]).toBeDefined();
       expect(TRAITS[n.traits[1]]).toBeDefined();
-      expect(n.cityNames.length).toBeGreaterThanOrEqual(10);
+      expect(n.cityNames.length).toBe(30);
+      expect(new Set(n.cityNames).size).toBe(30);
 
       const pairKey = [...n.traits].sort().join("+");
       expect(seenPairs.has(pairKey)).toBe(false);

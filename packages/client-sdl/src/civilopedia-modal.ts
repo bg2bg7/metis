@@ -1201,7 +1201,7 @@ export class CivilopediaModalRenderer {
     );
 
     addSectionHeader("HISTORICAL CITY NAMES");
-    addWrapped(n.cityNames.slice(0, 14).join(", "), 195, 212, 232);
+    addWrapped(n.cityNames.slice(0, 15).join(", "), 195, 212, 232);
   }
 
   private renderLeaderDetails(

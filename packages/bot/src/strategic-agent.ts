@@ -198,10 +198,19 @@ export class StrategicAgent implements PlayerAgent {
       }
     }
 
-    // 6. Dynamic Government Selection (empire simulation over GOVERNMENTS table)
-    const govSwitch = pickBestGovernmentSwitch(view, known, ownCities, ownUnits, warIntensity, personality);
+    // 6. Dynamic Government Selection (empire simulation over GOVERNMENTS table with 20-turn revolution cooldown)
+    const govSwitch = pickBestGovernmentSwitch(
+      view,
+      known,
+      ownCities,
+      ownUnits,
+      warIntensity,
+      personality,
+      this.memory.lastRevolutionTurn,
+    );
     if (govSwitch) {
       draft.patchEmpireOrder({ revolution: govSwitch });
+      this.memory.lastRevolutionTurn = view.turn;
     }
 
     // 7. Space Race Launch
@@ -402,6 +411,7 @@ export class StrategicAgent implements PlayerAgent {
       type: keyof typeof UNIT_TYPES;
       col: number;
       row: number;
+      homeCityId: number | null;
       transportId: number | null;
       standingOrder?: { autoMode?: string } | null;
     }[],
@@ -439,6 +449,9 @@ export class StrategicAgent implements PlayerAgent {
       const candidates = ownUnits
         .filter((u) => {
           if (result.has(u.id) || !isLandCombat(u)) return false;
+          // Preserve no-upkeep starting defensive units (e.g. Phalanxes) for garrison/escort duty
+          const uDef = UNIT_TYPES[u.type];
+          if (u.homeCityId === null && uDef.defense > uDef.attack) return false;
           if (
             enemyUnits.some((e) => {
               const dc = Math.abs(u.col - e.col);

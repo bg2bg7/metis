@@ -723,13 +723,15 @@ export function scoreBuildingForCity(
     value += sum.corruptionTrade * (def.corruptionReductionPct / 100) * 8 * infraFactor;
   }
 
-  // 7. Military veteran training
+  // 7. Military veteran training (derived from VETERAN_MULTIPLIERS[1] = 1.5x combat power & city shield output)
   if (def.producesVeteranLand) {
     const hasVetLand = details.buildings.some((b) => BUILDINGS[b].producesVeteranLand);
     if (hasVetLand) return 0;
+    const shieldScale = Math.min(1.65, Math.max(0.75, sum.shieldSurplus / 4));
+    const earlyExpandDamp = ownCities.length < 3 && ctx.posture === "expand" ? 0.65 : 1.0;
     const milWeight =
-      role === "frontier" || ctx.posture === "war" || ctx.posture === "mobilize" ? 36 : role === "core" ? 26 : 10;
-    value += milWeight * aggFactor;
+      role === "frontier" || ctx.posture === "war" || ctx.posture === "mobilize" ? 42 : role === "core" ? 30 : 12;
+    value += milWeight * shieldScale * earlyExpandDamp * aggFactor;
   }
   if (def.producesVeteranSea && role === "naval_hub") {
     value += 22 * navalFactor;
@@ -867,7 +869,14 @@ export function scoreGovernmentForEmpire(
       ? g.warUnhappyPerUnit * Math.max(0, milUnits - g.freeAggressiveUnits * cityCount) * (5.5 + warIntensity * 3.5)
       : 0;
   const revInstabilityPenalty = warIntensity > 0 && g.revolutionUnhappyTurns > 0 ? warIntensity * cityCount * 2.2 : 0;
-  const senatePenalty = warIntensity > 0 && g.hasSenate ? 16 * warIntensity : 0;
+  const agg = personality?.aggression ?? 50;
+  const senatePenalty = g.hasSenate
+    ? warIntensity > 0
+      ? 22 * warIntensity + (agg >= 65 ? 35 : 0)
+      : personality?.preferredGovStyle === "military" || agg >= 70
+        ? 45 * Math.max(1, cityCount * 0.25)
+        : 0
+    : 0;
   const martialLawValue = g.martialLawMax * g.martialLawEach * cityCount * (warIntensity > 0 ? 3.0 : 0.7);
 
   // 5. Empire size unhappiness
@@ -1296,13 +1305,21 @@ export function pickBestGovernmentSwitch(
   ownUnits: readonly UnitView[],
   warIntensity: number,
   personality?: LeaderPersonality | null,
+  lastRevolutionTurn = -99,
 ): Exclude<GovernmentId, "anarchy"> | null {
   if (view.self.government === "anarchy") return null;
   const curGov = view.self.government;
+  const isStarterGov = curGov === "despotism" || curGov === "tribal";
+  // Enforce a 20-turn revolution cooldown so bots don't ping-pong governments on short skirmishes
+  // (bypassed when upgrading out of a primitive starter government into a real government).
+  if (!isStarterGov && view.turn - lastRevolutionTurn < 20) return null;
+
   const curScore = scoreGovernmentForEmpire(curGov, view, ownCities, ownUnits, warIntensity, personality);
-  // Require a clear margin to justify 1–3 turns of Anarchy (higher during active war to prevent skirmish thrashing)
-  const baseMargin = Math.min(52, Math.max(18, ownCities.length * 4));
-  const switchMargin = warIntensity > 0 ? Math.round(baseMargin * 1.25) : baseMargin;
+  // Require BOTH a meaningful absolute margin AND a clear relative % gain over current government score
+  const absMargin = Math.min(60, Math.max(22, Math.round(ownCities.length * 4.5)));
+  const relGainPct = isStarterGov ? 0.1 : warIntensity > 0 ? 0.22 : 0.14;
+  const relMargin = Math.max(0, curScore) * relGainPct;
+  const switchMargin = Math.max(absMargin, relMargin);
 
   let bestGov: Exclude<GovernmentId, "anarchy"> | null = null;
   let bestScore = curScore + switchMargin;

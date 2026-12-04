@@ -50,7 +50,7 @@ describe("Milestone 18 — Hostile Early Game, Wild Animals & Barbarian Camps", 
     expect(p1Units.length).toBe(5);
     expect(p1Units.filter((u) => u.type === "settlers").length).toBe(2);
     expect(p1Units.filter((u) => u.type === "workers").length).toBe(1);
-    expect(p1Units.filter((u) => u.type === "warriors").length).toBe(2);
+    expect(p1Units.filter((u) => u.type === "phalanx").length).toBe(2);
     expect(p1Units.filter((u) => u.type === "explorer").length).toBe(0);
 
     // Zero huts anywhere on the map
@@ -182,7 +182,7 @@ describe("Milestone 18 — Hostile Early Game, Wild Animals & Barbarian Camps", 
     ];
     for (const t of techs) p1.knownTechs.add(t);
     const goldBefore = p1.gold;
-    const warrior = [...state.units.values()].find((u) => u.ownerId === 1 && u.type === "warriors")!;
+    const warrior = [...state.units.values()].find((u) => u.ownerId === 1 && u.type === "phalanx")!;
     warrior.col = campTile.col;
     warrior.row = campTile.row;
     const clearEvents: GameEvent[] = [];

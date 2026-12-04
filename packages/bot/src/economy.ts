@@ -271,7 +271,8 @@ export function planEconomySpending(
     if (cost <= 0) continue;
     const curPow = computeUnitCombatPower(unit.type);
     const nextPow = computeUnitCombatPower(upgTarget);
-    const powerGain = Math.max(1, nextPow - curPow);
+    const vetMult = [1.0, 1.5, 1.75, 2.0][Math.max(0, Math.min(3, unit.veteranLevel))] ?? 1.0;
+    const powerGain = Math.max(1, (nextPow - curPow) * vetMult);
     const powerRatio = nextPow / Math.max(1, curPow);
     const nearEnemy = enemyUnits.some((e) => hexDistance(unit, e, view.topology) <= 6);
     const frontMult = nearEnemy ? 1.6 : atWar ? 1.25 : 1.0;
@@ -461,12 +462,19 @@ export function planSurplusDefenderRecycling(
       continue;
     }
 
-    const minGarrison = 1;
+    const sum = city.ownDetails?.summary;
+    const rawUnhappy = sum ? sum.unhappyCitizens + sum.martialLawPacified : 0;
+    const mpNeed =
+      govDef.martialLawMax > 0 && govDef.martialLawEach > 0 && sum && (rawUnhappy > 0 || sum.inDisorder)
+        ? Math.min(govDef.martialLawMax, Math.ceil((rawUnhappy + (sum.inDisorder ? 1 : 0)) / govDef.martialLawEach))
+        : 0;
+    const minGarrison = Math.max(1, mpNeed);
     const defendersHere = ownUnits
       .filter(
         (u) =>
           !orderedUnits.has(u.id) &&
           !(explorerIds?.has(u.id) ?? false) &&
+          u.homeCityId !== null &&
           u.transportId === null &&
           u.col === city.col &&
           u.row === city.row &&

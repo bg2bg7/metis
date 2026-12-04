@@ -116,11 +116,13 @@ export function assessNeighbors(
       }
     }
 
-    // Blend score ratio and visible military power ratio
+    // Blend score ratio and military power ratio anchored on their score/cities (not our own army!)
     const scoreRatio = ourScore / Math.max(1, p.score);
-    const estTheirPower = Math.max(theirVisPower, (p.score / ourScore) * Math.max(15, ourMilitaryPower * 0.85));
+    const scorePowerEst = Math.max(12, p.score * 0.45);
+    const cityGarrisonEst = theirCities.length * 10;
+    const estTheirPower = Math.max(theirVisPower, scorePowerEst, cityGarrisonEst);
     const milRatio = Math.max(1, ourMilitaryPower) / Math.max(1, estTheirPower);
-    const powerRatio = scoreRatio * 0.45 + milRatio * 0.55;
+    const powerRatio = scoreRatio * 0.35 + milRatio * 0.65;
 
     results.push({
       playerId: rel.playerId,
@@ -292,7 +294,8 @@ export function updateWarPlan(
   const activeWars = neighbors.filter((n) => n.relation === "war");
   const allEnemyCities = view.cities.filter((c) => c.ownerId !== view.self.id);
   const allEnemyUnits = view.units.filter((u) => u.ownerId !== view.self.id);
-  const defaultAssaultSize = Math.max(3, Math.min(8, 3 + Math.floor(ownCities.length * 0.6)));
+  const aggScale = 0.75 + ((agg - 50) / 50) * 0.2;
+  const defaultAssaultSize = Math.max(3, Math.min(18, Math.floor(3 + ownCities.length * aggScale)));
   const prevStarted = (targetPlayerId: number, role: WarFrontRole): number =>
     findWarFront(currentPlan, targetPlayerId, role)?.startedTurn ?? view.turn;
 
@@ -402,11 +405,11 @@ export function updateWarPlan(
   }
 
   // Personality-scaled war thresholds (tighter for Conquest victory push)
-  const conquestBonus = victoryGoal === "conquest" ? 0.08 : 0;
-  const keepRatio = Math.max(0.9, 1.02 - ((agg - 50) / 50) * 0.12 - conquestBonus * 0.5);
-  const startRatio = Math.max(0.95, 1.18 - ((agg - 50) / 50) * 0.22 - conquestBonus);
+  const conquestBonus = victoryGoal === "conquest" ? 0.1 : 0;
+  const keepRatio = Math.max(0.88, 0.98 - ((agg - 50) / 50) * 0.12 - conquestBonus * 0.5);
+  const startRatio = Math.max(0.92, 1.12 - ((agg - 50) / 50) * 0.22 - conquestBonus);
   const minTurn = Math.max(6, 10 - Math.round(((agg - 50) / 50) * 4));
-  const minCities = agg >= 60 ? 2 : 3;
+  const minCities = agg >= 55 ? 2 : 3;
 
   const hasNonAllied = neighbors.some((n) => n.relation !== "alliance");
   const canTargetFinalAlly = victoryGoal === "conquest" && view.turn >= 80 && !hasNonAllied;
@@ -421,7 +424,7 @@ export function updateWarPlan(
       (target.relation !== "alliance" || canTargetFinalAlly) &&
       !blockedByFriendly &&
       target.powerRatio >= keepRatio &&
-      view.turn - mobilizeFront.startedTurn <= 20
+      view.turn - mobilizeFront.startedTurn <= 30
     ) {
       const obj = pickWarObjective(view, landmasses, ownCities, target.playerId, allEnemyCities, allEnemyUnits);
       if (obj) {

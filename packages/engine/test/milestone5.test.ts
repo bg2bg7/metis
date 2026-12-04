@@ -166,7 +166,7 @@ describe("Milestone 5 — Space Race & All 5 Victory Modes", () => {
         state.tiles[hexToIndex(h, state.topology)]!.terrain !== "deep_ocean" &&
         state.tiles[hexToIndex(h, state.topology)]!.terrain !== "lake",
     )!;
-    const p2Unit = [...state.units.values()].find((u) => u.ownerId === 2 && u.type === "warriors")!;
+    const p2Unit = [...state.units.values()].find((u) => u.ownerId === 2 && u.type === "phalanx")!;
     p2Unit.col = adjLand.col;
     p2Unit.row = adjLand.row;
     p2Unit.movesLeft = 3 * SINGLE_MOVE;
@@ -318,7 +318,7 @@ describe("Milestone 5 — Barbarian Camps, Barbarians & City Disasters", () => {
     const state = createTwoPlayerState({ barbarians: true });
     const p1 = state.players.get(1)!;
     const startGold = p1.gold;
-    const warrior = [...state.units.values()].find((u) => u.ownerId === 1 && u.type === "warriors")!;
+    const warrior = [...state.units.values()].find((u) => u.ownerId === 1 && u.type === "phalanx")!;
     const adjLand = hexNeighbors(warrior, state.topology).find(
       (h) => !["ocean", "deep_ocean", "lake"].includes(state.tiles[hexToIndex(h, state.topology)]!.terrain),
     )!;
@@ -350,7 +350,7 @@ describe("Milestone 5 — Barbarian Camps, Barbarians & City Disasters", () => {
 
     const p1 = state.players.get(1)!;
     const startGold = p1.gold;
-    const warrior = [...state.units.values()].find((u) => u.ownerId === 1 && u.type === "warriors")!;
+    const warrior = [...state.units.values()].find((u) => u.ownerId === 1 && u.type === "phalanx")!;
     const adjLand = hexNeighbors(warrior, state.topology).find(
       (h) => !["ocean", "deep_ocean", "lake"].includes(state.tiles[hexToIndex(h, state.topology)]!.terrain),
     )!;

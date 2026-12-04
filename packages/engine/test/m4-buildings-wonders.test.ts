@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { SINGLE_MOVE, UNIT_TYPES } from "@metis/shared";
+import { getEffectiveBuildingBuildCost, SINGLE_MOVE, UNIT_TYPES } from "@metis/shared";
 import {
   assignCityWorkers,
   createEmptyTurnOrders,
@@ -233,7 +233,7 @@ describe("Milestone 4 Buildings, Wonders, Rush-Buying & Unit Upgrades", () => {
     city.shieldStock = 5;
     stepTurn(state);
     expect(city.firstProductionTurn).toBe(false);
-    const remAfterTurn = 30 - city.shieldStock;
+    const remAfterTurn = getEffectiveBuildingBuildCost("barracks", p1.nationId) - city.shieldStock;
     const goldBeforeNormalBuy = p1.gold;
     expect(execBuyProduction(state, 1, city.id, []).ok).toBe(true);
     expect(p1.gold).toBe(goldBeforeNormalBuy - 2 * remAfterTurn);

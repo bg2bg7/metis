@@ -34,7 +34,7 @@ export function setDiploCooldown(
 /**
  * Fog-safe runaway leader detection over `PlayerView.players`.
  * Identifies a living non-self rival as a runaway when they have launched a spaceship
- * OR exceed 1.35× the median score of all living civilizations after Turn 40 (with >= 3 civs).
+ * OR exceed 1.55× the median score of all living civilizations after Turn 50 (with >= 3 civs).
  */
 export function detectRunawayLeader(view: PlayerView): number | null {
   const living = view.players.filter((p) => p.alive && !p.isBarbarian);
@@ -46,7 +46,7 @@ export function detectRunawayLeader(view: PlayerView): number | null {
     .sort((a, b) => b.score - a.score || a.id - b.id)[0];
   if (launchedRival) return launchedRival.id;
 
-  if (view.turn < 40) return null;
+  if (view.turn < 50) return null;
 
   const scores = living.map((p) => p.score).sort((a, b) => a - b);
   const mid = Math.floor(scores.length / 2);
@@ -55,7 +55,7 @@ export function detectRunawayLeader(view: PlayerView): number | null {
 
   const leader = [...living].sort((a, b) => b.score - a.score || a.id - b.id)[0];
   if (!leader || leader.id === view.self.id) return null;
-  if (leader.score >= median * 1.35 && leader.score > view.self.score * 1.15) {
+  if (leader.score >= median * 1.55 && leader.score > view.self.score * 1.25) {
     return leader.id;
   }
   return null;
@@ -101,6 +101,21 @@ export function planSmartDiplomacy(
   const ownThreatenedGlobal = ownCities.some((c) =>
     enemyUnits.some((e) => e.ownerId !== 0 && hexDistance(c, e, view.topology) <= 4),
   );
+  const ownSeriouslyThreatened = ownCities.some((c) => {
+    let nearEnemies = 0;
+    for (const e of enemyUnits) {
+      if (e.ownerId === 0) continue;
+      const eDef = UNIT_TYPES[e.type];
+      if (eDef.attack <= 0 || eDef.canFoundCity || eDef.canWorkTiles) continue;
+      if (hexDistance(c, e, view.topology) <= 3) nearEnemies++;
+    }
+    return nearEnemies >= 2;
+  });
+  const livingCivs = view.players
+    .filter((p) => p.alive && !p.isBarbarian)
+    .sort((a, b) => b.score - a.score || a.id - b.id);
+  const topTwoIds = new Set(livingCivs.length >= 3 ? livingCivs.slice(0, 2).map((p) => p.id) : []);
+  const spaceshipLaunchedRival = livingCivs.some((p) => p.id !== view.self.id && p.spaceship.launched);
 
   // 1. Evaluate incoming treaty proposals using ROI gold-equivalent accounting
   for (const treaty of view.treaties) {
@@ -187,17 +202,20 @@ export function planSmartDiplomacy(
 
     if (proposesAlliance) {
       const coalitionActive = runawayId !== null && !senderIsRunaway;
-      const maxAllies = victoryGoal === "allied" ? 99 : coalitionActive ? 2 : 1;
+      const maxAllies = victoryGoal === "allied" ? 99 : coalitionActive && spaceshipLaunchedRival ? 2 : 1;
       const allianceCapReached = currentAllies.length >= maxAllies;
+      const topTwoRivalBlock =
+        !spaceshipLaunchedRival && topTwoIds.has(view.self.id) && topTwoIds.has(treaty.fromPlayerId);
       const conquestRivalBlock =
         !coalitionActive && victoryGoal === "conquest" && nb !== undefined && nb.theirScore >= selfScore * 0.9;
+      const sharedActiveWar = activeWarPartners.length > 0 && (coalitionActive || nb?.attitudeTier === "pleased");
       const canAlly =
         !senderIsRunaway &&
         !allianceCapReached &&
+        !topTwoRivalBlock &&
         !conquestRivalBlock &&
-        (attTier === "friendly" ||
-          attTier === "pleased" ||
-          (attTier === "cautious" && (coalitionActive || (trust >= 75 && activeWarPartners.length > 0))));
+        ((attTier === "friendly" && (trust >= 55 || activeWarPartners.length > 0 || coalitionActive)) ||
+          (attTier === "pleased" && sharedActiveWar && trust >= 65));
       if (!canAlly) {
         draft.addRespondTreaty(treaty.id, false);
         traceOut?.push({
@@ -236,9 +254,9 @@ export function planSmartDiplomacy(
     const winningRefusal =
       proposesPeace &&
       nb !== undefined &&
-      nb.powerRatio >= (agg >= 70 ? 1.2 : 1.3) &&
+      nb.powerRatio >= (agg >= 65 ? 1.12 : 1.2) &&
       !multiFrontWar &&
-      !ownThreatenedGlobal &&
+      !ownSeriouslyThreatened &&
       !(runawayId !== null && !senderIsRunaway) &&
       goldOffered === 0;
 
@@ -306,8 +324,8 @@ export function planSmartDiplomacy(
       !isOnDiploCooldown(memory, nb.playerId, "peace", view.turn) &&
       (nb.powerRatio < retreatRatio ||
         (activeWarPartners.length >= 2 && ownThreatened) ||
-        (coalitionPeer && !besiegingNb && !isWarTarget) ||
-        (!besiegingNb && (trust >= 60 || agg <= 45) && (!isWarTarget || nb.powerRatio < 1.1)))
+        (coalitionPeer && !besiegingNb && !isWarTarget && nb.powerRatio < 1.15) ||
+        (!besiegingNb && trust >= 75 && agg <= 35 && nb.powerRatio < 1.05))
     ) {
       const kind = trust >= 75 || coalitionPeer ? "peace" : "cease_fire";
       draft.addProposeTreaty(nb.playerId, [{ kind }]);
@@ -329,21 +347,25 @@ export function planSmartDiplomacy(
       continue;
     }
 
-    // 2d. Propose alliance (relaxed to 2 allies when forming an anti-runaway coalition)
-    const maxAllies = victoryGoal === "allied" ? 99 : coalitionPeer ? 2 : 1;
+    // 2d. Propose alliance (strictly gated: never Cautious; requires Friendly or Pleased + shared active war + high trust)
+    const maxAllies = victoryGoal === "allied" ? 99 : coalitionPeer && spaceshipLaunchedRival ? 2 : 1;
     const allianceSlotOpen = currentAllies.length < maxAllies;
+    const topTwoRivalBlock = !spaceshipLaunchedRival && topTwoIds.has(view.self.id) && topTwoIds.has(nb.playerId);
     const conquestRivalBlock = !coalitionPeer && victoryGoal === "conquest" && nb.theirScore >= selfScore * 0.85;
     if (
       !isRunaway &&
       allianceSlotOpen &&
+      !topTwoRivalBlock &&
       !conquestRivalBlock &&
       rel.state === "peace" &&
       !isOnDiploCooldown(memory, nb.playerId, "alliance", view.turn) &&
-      ((coalitionPeer &&
-        (nb.attitudeTier === "cautious" || nb.attitudeTier === "pleased" || nb.attitudeTier === "friendly")) ||
-        ((nb.attitudeTier === "pleased" || nb.attitudeTier === "friendly") &&
-          (activeWarPartners.length >= 1 || (nb.attitudeTier === "friendly" && trust >= 65)) &&
-          nb.theirScore >= selfScore * 0.75))
+      ((nb.attitudeTier === "friendly" &&
+        (activeWarPartners.length >= 1 || coalitionPeer || trust >= 65) &&
+        nb.theirScore >= selfScore * 0.75) ||
+        (nb.attitudeTier === "pleased" &&
+          (activeWarPartners.length >= 1 || coalitionPeer) &&
+          trust >= 68 &&
+          nb.theirScore >= selfScore * 0.8))
     ) {
       draft.addProposeTreaty(nb.playerId, [{ kind: "alliance" }]);
       setDiploCooldown(memory, nb.playerId, "alliance", view.turn + 7);
@@ -400,7 +422,7 @@ export function planSmartDiplomacy(
       rel.state !== "war" &&
       (rel.state !== "alliance" || canBreakFinalAlliance) &&
       rel.turnsLeft === 0 &&
-      !ownThreatened
+      !ownSeriouslyThreatened
     ) {
       draft.addDeclareWar(nb.playerId);
       traceOut?.push({

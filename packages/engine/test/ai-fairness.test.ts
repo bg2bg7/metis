@@ -41,7 +41,7 @@ describe("AI fairness — one difficulty, no AI-only bonuses", () => {
         .map((u) => u.type)
         .sort();
     expect(unitTypes(2)).toEqual(unitTypes(1));
-    expect(unitTypes(2)).toEqual(["settlers", "settlers", "warriors", "warriors", "workers"]);
+    expect(unitTypes(2)).toEqual(["phalanx", "phalanx", "settlers", "settlers", "workers"]);
   });
 
   test("bot city production and research equal the evaluated summary (no AI scaling)", () => {

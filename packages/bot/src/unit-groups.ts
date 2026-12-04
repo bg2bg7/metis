@@ -1,5 +1,6 @@
 import type { CityView, OrderDraft, PlayerView, UnitView } from "@metis/engine";
 import {
+  GOVERNMENTS,
   type GovernmentId,
   getUpgradeTarget,
   type HexCoord,
@@ -14,8 +15,16 @@ import {
 import { findAirBase } from "./air-ops";
 import { orderAirWing, orderAssaultGroup } from "./assault-ops";
 import { computeUnitCombatPower, HIGH_LEVERAGE_UPGRADE_RATIO } from "./economy";
-import { buildEnemyZocSet, findMoveAndAttackApproach, pathLandToward, selectKeyTerrainOutposts } from "./land-tactics";
-import { computeMilitaryDeficit, type MilitaryRoleDeficit } from "./military-deficit";
+import {
+  buildEnemyZocSet,
+  findMoveAndAttackApproach,
+  findNearestHealCoord,
+  getVeteranRetreatHpPct,
+  pathLandToward,
+  pickCityScreenCoord,
+  selectKeyTerrainOutposts,
+} from "./land-tactics";
+import { computeCityMinGarrison, computeMilitaryDeficit, type MilitaryRoleDeficit } from "./military-deficit";
 import {
   estimateViewCombatWinProb,
   planNavalOperations,
@@ -97,8 +106,9 @@ export class UnitGroupManager {
     const unitMap = new Map(view.units.filter((u) => u.ownerId === view.self.id).map((u) => [u.id, u]));
     const readyMembers = assault.memberIds
       .map((id) => unitMap.get(id))
-      .filter((u): u is UnitView => u !== undefined && hexDistance(u, front.rallyCoord, view.topology) <= 5);
-    return readyMembers.length >= Math.max(3, Math.ceil(front.targetAssaultSize * 0.6));
+      .filter((u): u is UnitView => u !== undefined && hexDistance(u, front.rallyCoord, view.topology) <= 6);
+    const minStrikeForce = Math.min(6, Math.max(3, Math.ceil(front.targetAssaultSize * 0.5)));
+    return readyMembers.length >= minStrikeForce;
   }
 
   /**
@@ -151,35 +161,44 @@ export class UnitGroupManager {
     // 3. Air wing operations
     orderAirWing(draft, view, this.groups, ownCities, ownUnits, enemyUnits, enemyCities, ordered);
 
-    // 4. Garrison assignment: lock minimum defenders in each owned city & track deficits
+    // 4. Garrison assignment: lock minimum defenders (including Martial Law MP) & rotate wounded units inside to heal
+    const govDef = GOVERNMENTS[view.self.government];
     const garrisonUnitIds = new Set<number>();
     const cityNeedsGarrison: Array<{ city: CityView; deficit: number; threatened: boolean; curDefenders: number }> = [];
     for (const city of ownCities) {
       const role = cityRoles.get(city.id) ?? "core";
       const enemyNear = enemyUnits.some((e) => hexDistance(city, e, view.topology) <= 5);
-      const minGarrison = role === "frontier" || enemyNear ? 2 : 1;
+      const minGarrison = computeCityMinGarrison(city, role, govDef, enemyNear);
 
-      const defendersHere = ownUnits
-        .filter(
-          (u) =>
-            (!ordered.has(u.id) || (preOrderedUnits?.has(u.id) ?? false)) &&
-            !explorerIds.has(u.id) &&
-            u.transportId === null &&
-            u.col === city.col &&
-            u.row === city.row &&
-            isLandClass(UNIT_TYPES[u.type].unitClass) &&
-            UNIT_TYPES[u.type].defense >= 1 &&
-            UNIT_TYPES[u.type].bombardRate === 0 &&
-            !UNIT_TYPES[u.type].canFoundCity &&
-            !UNIT_TYPES[u.type].canWorkTiles,
-        )
-        // Prefer pure defenders (higher defense-to-attack ratio) for static garrison
-        .sort(
-          (a, b) =>
-            UNIT_TYPES[b.type].defense -
-              UNIT_TYPES[b.type].attack -
-              (UNIT_TYPES[a.type].defense - UNIT_TYPES[a.type].attack) || a.id - b.id,
+      const rawDefendersHere = ownUnits.filter(
+        (u) =>
+          (!ordered.has(u.id) || (preOrderedUnits?.has(u.id) ?? false)) &&
+          !explorerIds.has(u.id) &&
+          u.transportId === null &&
+          u.col === city.col &&
+          u.row === city.row &&
+          isLandClass(UNIT_TYPES[u.type].unitClass) &&
+          UNIT_TYPES[u.type].defense >= 1 &&
+          UNIT_TYPES[u.type].bombardRate === 0 &&
+          !UNIT_TYPES[u.type].canFoundCity &&
+          !UNIT_TYPES[u.type].canWorkTiles,
+      );
+      // When surplus defenders are present, lock damaged units in the city to heal so healthy units rotate out!
+      const hasSurplus = rawDefendersHere.length > minGarrison;
+      const defendersHere = rawDefendersHere.sort((a, b) => {
+        if (hasSurplus) {
+          const aDamaged = a.hp < UNIT_TYPES[a.type].hitpoints * 0.65 ? 0 : 1;
+          const bDamaged = b.hp < UNIT_TYPES[b.type].hitpoints * 0.65 ? 0 : 1;
+          if (aDamaged !== bDamaged) return aDamaged - bDamaged;
+        }
+        return (
+          UNIT_TYPES[b.type].defense -
+            UNIT_TYPES[b.type].attack -
+            (UNIT_TYPES[a.type].defense - UNIT_TYPES[a.type].attack) ||
+          b.veteranLevel - a.veteranLevel ||
+          a.id - b.id
         );
+      });
 
       const locked = Math.min(minGarrison, defendersHere.length);
       for (let i = 0; i < locked; i++) {
@@ -276,7 +295,54 @@ export class UnitGroupManager {
       }
     }
 
-    // 6. Homeland Defense Reserve: intercept enemies threatening cities (within 5 hexes) or civilians (within 3 hexes)
+    // 5c. Settler Escort Pairing: reserve same-hex escorts for lockstep movement in civilians.ts,
+    //     and dispatch nearby available defenders to link up with unescorted Settlers.
+    const escortReservedIds = new Set<number>();
+    if (ownCities.length > 0) {
+      const activeSettlers = ownUnits.filter((u) => UNIT_TYPES[u.type].canFoundCity && u.transportId === null);
+      for (const settler of activeSettlers) {
+        const sLm = landmasses[hexToIndex(settler, view.topology)] ?? 0;
+        let bestEscort: UnitView | null = null;
+        let bestScore = Infinity;
+        for (const u of mobileCombatUnits) {
+          if (ordered.has(u.id) || escortReservedIds.has(u.id) || u.movesLeft <= 0) continue;
+          const uDef = UNIT_TYPES[u.type];
+          if (uDef.bombardRate > 0 || uDef.defense < 1) continue;
+          const uLm = landmasses[hexToIndex(u, view.topology)] ?? 0;
+          if (sLm > 0 && uLm > 0 && sLm !== uLm) continue;
+          const d = hexDistance(u, settler, view.topology);
+          if (d > 12) continue;
+          // Prefer already-paired units, no-upkeep Phalanxes, and pure defenders
+          const score = d * 2.5 - (u.homeCityId === null ? 1.5 : 0) - (uDef.defense - uDef.attack) * 0.6;
+          if (score < bestScore) {
+            bestScore = score;
+            bestEscort = u;
+          }
+        }
+        if (!bestEscort) continue;
+        if (bestEscort.col === settler.col && bestEscort.row === settler.row) {
+          // Leave un-ordered so civilians.ts moves Settler + Escort in lockstep on the same turn
+          escortReservedIds.add(bestEscort.id);
+        } else {
+          const linkPath = pathLandToward(
+            view,
+            bestEscort,
+            { col: settler.col, row: settler.row },
+            enemyUnits,
+            zocOpts,
+          );
+          if (linkPath && linkPath.length > 0) {
+            draft.setUnitOrder({ unitId: bestEscort.id, path: linkPath });
+            ordered.add(bestEscort.id);
+          }
+        }
+      }
+    }
+
+    const fieldCombatUnits = mobileCombatUnits.filter((u) => !escortReservedIds.has(u.id));
+
+    // 6. Homeland Defense Reserve: intercept enemies threatening cities (within 5 hexes) or civilians (within 3 hexes),
+    //    screen approaches with ZoC on defensive terrain, and rotate damaged units to cities/fortresses to heal.
     const threatenedCities = ownCities.filter((c) => enemyUnits.some((e) => hexDistance(c, e, view.topology) <= 5));
     const threatenedCivilians = ownUnits.filter(
       (u) =>
@@ -284,39 +350,36 @@ export class UnitGroupManager {
         u.transportId === null &&
         enemyUnits.some((e) => hexDistance(u, e, view.topology) <= 3),
     );
+    const claimedScreenIdx = new Set<number>();
 
     if (threatenedCities.length > 0 || threatenedCivilians.length > 0) {
-      for (const unit of mobileCombatUnits) {
+      for (const unit of fieldCombatUnits) {
         if (ordered.has(unit.id) || unit.movesLeft <= 0) continue;
         const uDef = UNIT_TYPES[unit.type];
 
-        // Retreat severely wounded field units to nearest friendly city to heal
-        if (unit.hp < uDef.hitpoints * RETREAT_HP_PCT && ownCities.length > 0) {
-          const nearestOwn = [...ownCities].sort(
-            (a, b) => hexDistance(unit, a, view.topology) - hexDistance(unit, b, view.topology),
-          )[0]!;
-          if (unit.col !== nearestOwn.col || unit.row !== nearestOwn.row) {
-            const healPath = pathLandToward(
-              view,
-              unit,
-              { col: nearestOwn.col, row: nearestOwn.row },
-              enemyUnits,
-              zocOpts,
-            );
-            if (healPath && healPath.length > 0) {
-              draft.setUnitOrder({ unitId: unit.id, path: healPath });
+        // Veteran-aware damaged-unit rotation to nearest friendly city or fortress to heal
+        const retreatPct = getVeteranRetreatHpPct(unit.veteranLevel);
+        if (unit.hp < uDef.hitpoints * retreatPct && ownCities.length > 0) {
+          const healCoord = findNearestHealCoord(view, unit, ownCities, landmasses);
+          if (healCoord) {
+            if (unit.col !== healCoord.col || unit.row !== healCoord.row) {
+              const healPath = pathLandToward(view, unit, healCoord, enemyUnits, zocOpts);
+              if (healPath && healPath.length > 0) {
+                draft.setUnitOrder({ unitId: unit.id, path: healPath });
+                ordered.add(unit.id);
+                continue;
+              }
+            } else {
+              draft.setUnitOrder({ unitId: unit.id, action: { kind: "fortify" } });
               ordered.add(unit.id);
               continue;
             }
-          } else {
-            draft.setUnitOrder({ unitId: unit.id, action: { kind: "fortify" } });
-            ordered.add(unit.id);
-            continue;
           }
         }
 
         // Find nearest enemy threatening one of our cities or civilians
         let nearestThreat: UnitView | null = null;
+        let threatenedCityForThreat: CityView | null = null;
         let bestDist = Infinity;
         for (const tc of threatenedCities) {
           for (const e of enemyUnits) {
@@ -325,6 +388,7 @@ export class UnitGroupManager {
             if (d <= 7 && d < bestDist) {
               bestDist = d;
               nearestThreat = e;
+              threatenedCityForThreat = tc;
             }
           }
         }
@@ -343,6 +407,7 @@ export class UnitGroupManager {
         if (!nearestThreat) continue;
 
         const bestThreatDef = selectViewBestDefender(view, nearestThreat, unit, enemyUnits) ?? nearestThreat;
+        const vetOddsMargin = unit.veteranLevel >= 2 ? 0.08 : 0;
         if (bestDist === 1) {
           if (uDef.bombardRate > 0) {
             draft.setUnitOrder({
@@ -353,7 +418,7 @@ export class UnitGroupManager {
             continue;
           }
           const prob = estimateViewCombatWinProb(view, unit, bestThreatDef);
-          if (prob >= 0.48 || bestThreatDef.hp <= 4) {
+          if (prob >= 0.48 + vetOddsMargin || bestThreatDef.hp <= 4) {
             draft.setUnitOrder({
               unitId: unit.id,
               action: { kind: "attack", target: { col: nearestThreat.col, row: nearestThreat.row } },
@@ -367,16 +432,45 @@ export class UnitGroupManager {
           continue;
         }
         // Try same-turn Move + Attack when threat is reachable with remaining moves and favorable odds
-        if (uDef.bombardRate === 0) {
-          const prob = estimateViewCombatWinProb(view, unit, bestThreatDef);
-          if (prob >= 0.5 || bestThreatDef.hp <= 4) {
-            const approach = findMoveAndAttackApproach(view, unit, nearestThreat, enemyUnits, zocOpts);
-            if (approach && approach.length > 0) {
-              draft.setUnitOrder({
-                unitId: unit.id,
-                path: approach,
-                action: { kind: "attack", target: { col: nearestThreat.col, row: nearestThreat.row } },
-              });
+        const moveAttackProb = estimateViewCombatWinProb(view, unit, bestThreatDef);
+        if (uDef.bombardRate === 0 && (moveAttackProb >= 0.52 + vetOddsMargin || bestThreatDef.hp <= 4)) {
+          const approach = findMoveAndAttackApproach(view, unit, nearestThreat, enemyUnits, zocOpts);
+          if (approach && approach.length > 0) {
+            draft.setUnitOrder({
+              unitId: unit.id,
+              path: approach,
+              action: { kind: "attack", target: { col: nearestThreat.col, row: nearestThreat.row } },
+            });
+            ordered.add(unit.id);
+            continue;
+          }
+        }
+        // Perimeter ZoC Screening: when enemies approach a city and attack odds are poor (or unit is a defender),
+        // interpose on high-defense Ring 1-2 terrain to project ZoC and block enemy approaches.
+        if (
+          threatenedCityForThreat &&
+          uDef.bombardRate === 0 &&
+          (moveAttackProb < 0.52 || uDef.defense > uDef.attack)
+        ) {
+          const approaching = enemyUnits.filter((e) => hexDistance(threatenedCityForThreat!, e, view.topology) <= 5);
+          const screenCoord = pickCityScreenCoord(
+            view,
+            unit,
+            threatenedCityForThreat,
+            approaching,
+            ownUnits,
+            claimedScreenIdx,
+          );
+          if (screenCoord) {
+            claimedScreenIdx.add(hexToIndex(screenCoord, view.topology));
+            if (unit.col === screenCoord.col && unit.row === screenCoord.row) {
+              draft.setUnitOrder({ unitId: unit.id, action: { kind: unit.fortified ? "skip" : "fortify" } });
+              ordered.add(unit.id);
+              continue;
+            }
+            const screenPath = pathLandToward(view, unit, screenCoord, enemyUnits, zocOpts);
+            if (screenPath && screenPath.length > 0) {
+              draft.setUnitOrder({ unitId: unit.id, path: screenPath });
               ordered.add(unit.id);
               continue;
             }
@@ -397,7 +491,7 @@ export class UnitGroupManager {
     }
 
     // 7. One task force per WarFront: deterministic assignment + regroup/retreat state
-    this.assignFrontMembers(view, landmasses, warPlan, mobileCombatUnits, ordered);
+    this.assignFrontMembers(view, landmasses, warPlan, fieldCombatUnits, ordered);
     const frontGroups = this.groups
       .filter((g) => g.kind === "assault" || g.kind === "defense_reserve")
       .sort(
@@ -467,26 +561,27 @@ export class UnitGroupManager {
       .slice(0, 2)
       .map((op) => op.coord);
 
-    for (const u of mobileCombatUnits) {
+    for (const u of fieldCombatUnits) {
       if (ordered.has(u.id) || u.movesLeft <= 0) continue;
       const uDef = UNIT_TYPES[u.type];
 
-      // Retreat severely wounded units to nearest friendly city to heal
-      if (u.hp < uDef.hitpoints * RETREAT_HP_PCT && ownCities.length > 0) {
-        const nearestOwn = [...ownCities].sort(
-          (a, b) => hexDistance(u, a, view.topology) - hexDistance(u, b, view.topology),
-        )[0]!;
-        if (u.col !== nearestOwn.col || u.row !== nearestOwn.row) {
-          const healPath = pathLandToward(view, u, { col: nearestOwn.col, row: nearestOwn.row }, enemyUnits, zocOpts);
-          if (healPath && healPath.length > 0) {
-            draft.setUnitOrder({ unitId: u.id, path: healPath });
+      // Veteran-aware retreat to nearest friendly city or fortress to heal
+      const retreatPct = getVeteranRetreatHpPct(u.veteranLevel);
+      if (u.hp < uDef.hitpoints * retreatPct && ownCities.length > 0) {
+        const healCoord = findNearestHealCoord(view, u, ownCities, landmasses);
+        if (healCoord) {
+          if (u.col !== healCoord.col || u.row !== healCoord.row) {
+            const healPath = pathLandToward(view, u, healCoord, enemyUnits, zocOpts);
+            if (healPath && healPath.length > 0) {
+              draft.setUnitOrder({ unitId: u.id, path: healPath });
+              ordered.add(u.id);
+              continue;
+            }
+          } else {
+            draft.setUnitOrder({ unitId: u.id, action: { kind: u.fortified ? "skip" : "fortify" } });
             ordered.add(u.id);
             continue;
           }
-        } else {
-          draft.setUnitOrder({ unitId: u.id, action: { kind: u.fortified ? "skip" : "fortify" } });
-          ordered.add(u.id);
-          continue;
         }
       }
 
@@ -836,19 +931,27 @@ export class UnitGroupManager {
     }
     const avgHp = members.length > 0 ? hpSum / members.length : 0;
 
+    const regroupExitMin = Math.min(5, Math.max(3, Math.ceil(target * 0.5)));
+    const regroupTriggerMin = Math.min(4, Math.max(2, Math.ceil(target * 0.35)));
+    const activelyBesieging = members.some((u) => hexDistance(u, group.objective, view.topology) <= 2);
+
     if (group.state === "regrouping") {
       const gathered = members.every((u) => hexDistance(u, group.regroupCoord, view.topology) <= 4);
-      if (members.length >= Math.ceil(target * 0.6) && avgHp >= REGROUP_HP_PCT && gathered) {
+      if (members.length >= regroupExitMin && avgHp >= REGROUP_HP_PCT && gathered) {
         return front.phase === "mobilize" ? "forming" : "advancing";
       }
       return "regrouping";
     }
 
-    if (members.length < Math.max(2, Math.ceil(target * 0.4)) || avgHp < RETREAT_HP_PCT) {
+    // Do not abort an active siege if we still have >= 2 healthy attackers next to the target city
+    if (activelyBesieging && front.phase !== "mobilize" && members.length >= 2 && avgHp >= 0.45) {
+      return "besieging";
+    }
+    if (members.length < regroupTriggerMin || avgHp < RETREAT_HP_PCT) {
       return "regrouping";
     }
     if (front.phase === "mobilize") return "forming";
-    if (members.some((u) => hexDistance(u, group.objective, view.topology) <= 2)) return "besieging";
+    if (activelyBesieging) return "besieging";
     return "advancing";
   }
 }

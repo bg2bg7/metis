@@ -18,6 +18,8 @@ export interface StrategicMemory {
   cityRoles: Map<number, CityRole>;
   hostilityByPlayer: Map<number, number>;
   lastWarCheckTurn: number;
+  /** Turn when the bot last initiated a government revolution (for revolution cooldown hysteresis). */
+  lastRevolutionTurn: number;
   /** Per-partner diplomacy proposal cooldowns keyed by `${partnerId}:${category}` -> earliest turn. */
   diploCooldowns: Map<string, number>;
   /** Cross-turn landmass connectivity cache invalidated when new land tiles are revealed. */
@@ -30,6 +32,7 @@ export function createStrategicMemory(): StrategicMemory {
     cityRoles: new Map(),
     hostilityByPlayer: new Map(),
     lastWarCheckTurn: 0,
+    lastRevolutionTurn: -99,
     diploCooldowns: new Map(),
     landmassCache: null,
   };

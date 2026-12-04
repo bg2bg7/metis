@@ -1,5 +1,7 @@
 import type { CityView, UnitView } from "@metis/engine";
 import {
+  GOVERNMENTS,
+  type GovernmentDef,
   type GovernmentId,
   isAirClass,
   isLandClass,
@@ -11,6 +13,29 @@ import {
 import { computeUnitCombatPower } from "./economy";
 import { type CityRole, pickBestUnitForRole, type UnitRole } from "./valuation";
 import type { WarPlan } from "./war-planner";
+
+/**
+ * Computes the minimum garrison count for a city from its strategic role, immediate threat,
+ * and government Martial Law (Military Police) capacity to suppress unhappiness/disorder.
+ */
+export function computeCityMinGarrison(
+  city: CityView,
+  role: CityRole,
+  govDef: GovernmentDef,
+  enemyNear: boolean,
+): number {
+  const baseGarrison = role === "frontier" || enemyNear ? 2 : 1;
+  if (govDef.martialLawMax <= 0 || govDef.martialLawEach <= 0) return baseGarrison;
+  const sum = city.ownDetails?.summary;
+  if (!sum) return baseGarrison;
+  const rawUnhappy = sum.unhappyCitizens + sum.martialLawPacified;
+  const unhappyNeed = sum.inDisorder
+    ? Math.min(govDef.martialLawMax, Math.max(1, Math.ceil((rawUnhappy + 1) / govDef.martialLawEach)))
+    : rawUnhappy > 0
+      ? Math.min(govDef.martialLawMax, Math.ceil(rawUnhappy / govDef.martialLawEach))
+      : 0;
+  return Math.max(baseGarrison, unhappyNeed);
+}
 
 export interface MilitaryRoleDeficit {
   readonly defender: number;
@@ -43,12 +68,14 @@ export function computeMilitaryDeficit(
   government: GovernmentId = "despotism",
   nationId?: NationId,
 ): MilitaryRoleDeficit {
+  const govDef = GOVERNMENTS[government];
   let desiredDefenders = 0;
   for (const c of ownCities) {
     const role = cityRoles.get(c.id) ?? "core";
-    desiredDefenders += role === "frontier" ? 2 : 1;
+    desiredDefenders += computeCityMinGarrison(c, role, govDef, false);
   }
-  desiredDefenders += Math.max(1, Math.floor(ownCities.length / 3)); // Homeland reserve
+  const activeSettlers = ownUnits.filter((u) => UNIT_TYPES[u.type].canFoundCity && u.transportId === null).length;
+  desiredDefenders += Math.max(1, Math.floor(ownCities.length / 3)) + activeSettlers; // Homeland reserve + Settler escorts
 
   const landMil = ownUnits.filter(
     (u) =>
@@ -93,13 +120,13 @@ export function computeMilitaryDeficit(
 
   const assaultSize = warPlan
     ? Math.max(...warPlan.fronts.map((f) => f.targetAssaultSize), 0)
-    : Math.max(3, Math.floor(ownCities.length * 0.75));
+    : Math.max(3, Math.floor(ownCities.length * 0.85));
   const requiresNaval = warPlan?.fronts.some((f) => f.requiresNaval) ?? false;
   const desiredSiege = Math.max(
     warPlan ? Math.max(2, Math.round(assaultSize * 0.3)) : 1,
     Math.floor(ownCities.length * 0.45),
   );
-  const desiredAttackers = Math.max(2, Math.round(assaultSize * 0.4));
+  const desiredAttackers = Math.max(2, Math.round(assaultSize * 0.45), Math.floor(ownCities.length * 0.65));
   const desiredRaiders = Math.max(
     warPlan ? Math.max(2, Math.round(assaultSize * 0.35)) : 2,
     Math.floor(ownCities.length * 0.6),

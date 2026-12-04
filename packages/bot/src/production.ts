@@ -258,21 +258,71 @@ export function chooseCityProductionDynamic(
     }
   }
 
-  // Compute sustainable empire unit cap so cities don't bankrupt the economy with unit spam
+  // Compute sustainable empire unit cap so cities don't bankrupt the economy while still allowing real invasion forces
   const govDef = GOVERNMENTS[gov];
   const isGoldUpkeep = govDef.unitUpkeepType === "gold";
+  const agg = ctx.personality?.aggression ?? 50;
   const richTreasury = view.self.netGoldPerTurn >= ownCities.length * 2 && view.self.gold >= 150;
   const perCityUnitAllowance = isGoldUpkeep
     ? ctx.posture === "war" || ctx.posture === "mobilize"
-      ? govDef.freeUnits + (richTreasury ? 2 : 1)
-      : govDef.freeUnits + (richTreasury ? 1 : 0.5)
+      ? govDef.freeUnits + (richTreasury ? 4 : 2.5)
+      : govDef.freeUnits + (richTreasury ? 2 : 1)
     : ctx.posture === "war" || ctx.posture === "mobilize"
-      ? govDef.freeUnits + 3
+      ? govDef.freeUnits + (agg >= 65 ? 6 : 4.5)
       : ctx.victoryGoal === "conquest"
-        ? govDef.freeUnits + 2
-        : govDef.freeUnits + 1;
-  const maxSustainableUnits = Math.max(8, Math.floor(ownCities.length * perCityUnitAllowance));
+        ? govDef.freeUnits + 3.5
+        : govDef.freeUnits + 2;
+  const maxSustainableUnits = Math.max(10, Math.floor(ownCities.length * perCityUnitAllowance));
   const atUnitCap = ownUnits.length >= maxSustainableUnits;
+
+  // 2a. Martial Law (Military Police) emergency defender when city is in active disorder controllable by MP
+  if (
+    govDef.martialLawMax > 0 &&
+    govDef.martialLawEach > 0 &&
+    garrisonHere.length < govDef.martialLawMax &&
+    details.summary.inDisorder &&
+    !treasuryCrisis &&
+    !atUnitCap
+  ) {
+    const rawUnhappy = details.summary.unhappyCitizens + details.summary.martialLawPacified;
+    const mpTarget = Math.min(govDef.martialLawMax, Math.max(1, Math.ceil((rawUnhappy + 1) / govDef.martialLawEach)));
+    if (garrisonHere.length < mpTarget) {
+      traceCandidatesOut?.push({
+        id: bestDefender,
+        label: UNIT_TYPES[bestDefender].name,
+        score: 92,
+        reason: "martial_law_mp",
+      });
+      return { kind: "unit", id: bestDefender };
+    }
+  }
+
+  // 2a-bis. If an unescorted Settler is waiting at or just outside this city without a free escort nearby, build an escort
+  const waitingSettlerNear = ownUnits.some((u) => {
+    if (!UNIT_TYPES[u.type].canFoundCity || u.transportId !== null) return false;
+    if (hexDistance(u, city, view.topology) > 2) return false;
+    const freeCombatNear = ownUnits.filter(
+      (o) =>
+        o.id !== u.id &&
+        o.transportId === null &&
+        isLandClass(UNIT_TYPES[o.type].unitClass) &&
+        UNIT_TYPES[o.type].defense >= 1 &&
+        UNIT_TYPES[o.type].bombardRate === 0 &&
+        !UNIT_TYPES[o.type].canFoundCity &&
+        !UNIT_TYPES[o.type].canWorkTiles &&
+        hexDistance(o, u, view.topology) <= 3,
+    ).length;
+    return freeCombatNear <= 1;
+  });
+  if (waitingSettlerNear && !treasuryCrisis && !atUnitCap) {
+    traceCandidatesOut?.push({
+      id: bestDefender,
+      label: UNIT_TYPES[bestDefender].name,
+      score: 88,
+      reason: "settler_escort_needed",
+    });
+    return { kind: "unit", id: bestDefender };
+  }
 
   // 2b. Production commitment inertia
   const curProd = details.production;
@@ -364,7 +414,7 @@ export function chooseCityProductionDynamic(
         u.standingOrder?.autoMode === "explore" ||
         (UNIT_TYPES[u.type].igTer && !UNIT_TYPES[u.type].canFoundCity && !UNIT_TYPES[u.type].canWorkTiles),
     ).length + plannedExplorers;
-  if (curExplorers === 0 && unknownFraction > 0.5 && ownCities.length <= 3 && !immediateThreat && view.turn >= 8) {
+  if (curExplorers === 0 && unknownFraction > 0.5 && ownCities.length <= 3 && !immediateThreat && view.turn >= 4) {
     const expUnit = pickUnitCached("explorer");
     if (expUnit) {
       traceCandidatesOut?.push({ id: expUnit, label: UNIT_TYPES[expUnit].name, score: 75, reason: "early_explorer" });
@@ -430,25 +480,36 @@ export function chooseCityProductionDynamic(
     const uId = pickUnitCached(neededMilRole);
     if (uId) {
       milUnit = { kind: "unit", id: uId };
+      const isOffensiveRole =
+        neededMilRole === "attacker" ||
+        neededMilRole === "raider" ||
+        neededMilRole === "siege" ||
+        neededMilRole === "air_bomber";
       const urgency =
         ctx.posture === "war"
-          ? 28
+          ? isOffensiveRole
+            ? 54
+            : 36
           : ctx.posture === "mobilize"
-            ? 24
+            ? isOffensiveRole
+              ? 48
+              : 30
             : role === "frontier"
-              ? 22
-              : role === "naval_hub" &&
-                  (neededMilRole === "transport" || neededMilRole === "naval_escort" || neededMilRole === "carrier")
-                ? 20
-                : 12;
+              ? 28
+              : ctx.victoryGoal === "conquest" && isOffensiveRole
+                ? 30
+                : role === "naval_hub" &&
+                    (neededMilRole === "transport" || neededMilRole === "naval_escort" || neededMilRole === "carrier")
+                  ? 22
+                  : 14;
       const turns = getEffectiveUnitBuildCost(uId, view.self.nationId) / Math.max(1, details.summary.shieldSurplus);
       const isNavalRole =
         neededMilRole === "transport" || neededMilRole === "naval_escort" || neededMilRole === "carrier";
       const milPersonalityMult = isNavalRole
         ? personalityFactor(ctx.personality?.navalAffinity, 0.28)
         : neededMilRole === "air_fighter" || neededMilRole === "air_bomber"
-          ? personalityFactor(ctx.personality?.aggression, 0.2)
-          : personalityFactor(ctx.personality?.aggression, 0.25);
+          ? personalityFactor(ctx.personality?.aggression, 0.22)
+          : personalityFactor(ctx.personality?.aggression, 0.32);
       milScore = (urgency / Math.max(1, turns) ** 0.35) * milPersonalityMult;
       if (scoredPool) {
         scoredPool.push({
@@ -487,7 +548,22 @@ export function chooseCityProductionDynamic(
   }
 
   // Pick winner between top building/wonder and top military unit
-  if (bestBuilding && bestBuildingScore >= milScore && bestBuildingScore >= 7) {
+  // Prefer finishing a Barracks (producesVeteranLand) before pumping unvetted offensive waves in high-shield cities
+  let effectiveBuildingScore = bestBuildingScore;
+  if (
+    bestBuilding &&
+    BUILDINGS[bestBuilding].producesVeteranLand &&
+    milUnit &&
+    (neededMilRole === "attacker" || neededMilRole === "raider") &&
+    !immediateThreat &&
+    details.summary.shieldSurplus >= 4
+  ) {
+    const bTurns = getEffectiveBuildingBuildCost(bestBuilding, view.self.nationId) / details.summary.shieldSurplus;
+    if (bTurns <= 8) {
+      effectiveBuildingScore *= 1.35;
+    }
+  }
+  if (bestBuilding && effectiveBuildingScore >= milScore && effectiveBuildingScore >= 7) {
     flushTrace();
     return { kind: "building", id: bestBuilding };
   }

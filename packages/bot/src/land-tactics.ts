@@ -229,6 +229,133 @@ export interface OutpostCandidate {
   readonly score: number;
 }
 
+/**
+ * Veteran-aware retreat HP threshold: higher-veterancy units rotate out to heal earlier
+ * so hard-won combat multipliers (`VETERAN_MULTIPLIERS`) are preserved.
+ */
+export function getVeteranRetreatHpPct(veteranLevel: number): number {
+  if (veteranLevel >= 2) return 0.6;
+  if (veteranLevel >= 1) return 0.55;
+  return 0.4;
+}
+
+/**
+ * Finds the nearest friendly city or friendly fortress on the same landmass to rotate a damaged unit to heal.
+ */
+export function findNearestHealCoord(
+  view: PlayerView,
+  unit: UnitView,
+  ownCities: readonly CityView[],
+  landmasses?: Int32Array,
+): HexCoord | null {
+  const topo = view.topology;
+  const uLm = landmasses ? (landmasses[hexToIndex(unit, topo)] ?? 0) : 0;
+  let best: HexCoord | null = null;
+  let bestScore = Infinity;
+
+  for (const c of ownCities) {
+    const cLm = landmasses ? (landmasses[hexToIndex(c, topo)] ?? 0) : 0;
+    if (uLm > 0 && cLm > 0 && uLm !== cLm) continue;
+    const d = hexDistance(unit, c, topo);
+    if (d < bestScore) {
+      bestScore = d;
+      best = { col: c.col, row: c.row };
+    }
+  }
+
+  for (let idx = 0; idx < view.tiles.length; idx++) {
+    const t = view.tiles[idx]!;
+    if (!t.extras?.includes("fortress")) continue;
+    if (t.ownerId !== null && t.ownerId !== view.self.id) continue;
+    const tLm = landmasses ? (landmasses[idx] ?? 0) : 0;
+    if (uLm > 0 && tLm > 0 && uLm !== tLm) continue;
+    // Slight +0.5 tie-breaker penalty vs cities (cities also protect against capture & provide Barracks heal)
+    const d = hexDistance(unit, t, topo) + 0.5;
+    if (d < bestScore) {
+      bestScore = d;
+      best = { col: t.col, row: t.row };
+    }
+  }
+
+  return best;
+}
+
+/**
+ * Selects a defensive ZoC screening hex at distance 1..2 from `city` that interposes
+ * between `city` and `approachingEnemies`, prioritizing hills/forests/rivers/fortresses.
+ */
+export function pickCityScreenCoord(
+  view: PlayerView,
+  unit: UnitView,
+  city: CityView,
+  approachingEnemies: readonly UnitView[],
+  ownUnits: readonly UnitView[],
+  claimedScreenIdx: ReadonlySet<number>,
+): HexCoord | null {
+  if (approachingEnemies.length === 0) return null;
+  const topo = view.topology;
+  const cityIdx = hexToIndex(city, topo);
+  const enemySet = new Set(approachingEnemies.map((e) => hexToIndex(e, topo)));
+
+  const visited = new Set<number>([cityIdx]);
+  const candidates: HexCoord[] = [];
+  for (const h1 of hexNeighbors(city, topo)) {
+    const i1 = hexToIndex(h1, topo);
+    if (!visited.has(i1)) {
+      visited.add(i1);
+      candidates.push(h1);
+    }
+    for (const h2 of hexNeighbors(h1, topo)) {
+      const i2 = hexToIndex(h2, topo);
+      if (!visited.has(i2)) {
+        visited.add(i2);
+        candidates.push(h2);
+      }
+    }
+  }
+
+  let bestCoord: HexCoord | null = null;
+  let bestScore = -Infinity;
+
+  for (const coord of candidates) {
+    const idx = hexToIndex(coord, topo);
+    if (claimedScreenIdx.has(idx) || enemySet.has(idx)) continue;
+    const t = view.tiles[idx];
+    if (!t?.terrain) continue;
+    const tDef = TERRAINS[t.terrain];
+    if (tDef.isWater || tDef.isImpassable) continue;
+
+    // Must interpose between the city and at least one approaching enemy
+    let interposes = 0;
+    let zocCovers = 0;
+    for (const e of approachingEnemies) {
+      const dCityEnemy = hexDistance(city, e, topo);
+      const dTileEnemy = hexDistance(coord, e, topo);
+      if (dTileEnemy < dCityEnemy) interposes++;
+      if (dTileEnemy <= 2) zocCovers++;
+    }
+    if (interposes === 0) continue;
+
+    let score = tDef.defenseBonusPct * 0.25 + interposes * 14 + zocCovers * 8;
+    if (t.extras?.includes("river")) score += 10;
+    if (t.extras?.includes("fortress")) score += 24;
+    if (t.extras?.includes("road") || t.extras?.includes("railroad")) score += 5;
+
+    const friendlyOnTile = ownUnits.some(
+      (o) => o.id !== unit.id && o.col === coord.col && o.row === coord.row && UNIT_TYPES[o.type].defense >= 1,
+    );
+    if (friendlyOnTile) score -= 12;
+
+    score -= hexDistance(unit, coord, topo) * 3.0;
+    if (score > bestScore) {
+      bestScore = score;
+      bestCoord = coord;
+    }
+  }
+
+  return bestCoord;
+}
+
 export function selectKeyTerrainOutposts(
   view: PlayerView,
   landmasses: Int32Array,

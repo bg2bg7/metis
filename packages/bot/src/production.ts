@@ -196,6 +196,7 @@ export function chooseCityProductionDynamic(
   openSitesAvailable: boolean,
   turnCache?: CityProductionTurnCache,
   traceCandidatesOut?: ScoredCandidate[],
+  needsReconDiplomat = false,
 ): ProductionTarget {
   const details = city.ownDetails!;
   const gov = view.self.government;
@@ -535,6 +536,21 @@ export function chooseCityProductionDynamic(
       traceCandidatesOut.push(scoredPool[i]!);
     }
   };
+
+  // 7b. Recon Diplomat / Spy when mobilizing or at war against an uninvestigated city
+  if (needsReconDiplomat && role === "core" && !immediateThreat && !atUnitCap && !treasuryCrisis) {
+    const dipUnit = pickUnitCached("diplomat");
+    if (dipUnit) {
+      const dipTurns =
+        getEffectiveUnitBuildCost(dipUnit, view.self.nationId) / Math.max(1, details.summary.shieldSurplus);
+      const dipScore = 34 / Math.max(1, dipTurns) ** 0.3;
+      scoredPool?.push({ id: dipUnit, label: UNIT_TYPES[dipUnit].name, score: dipScore, reason: "war_recon" });
+      if (dipScore > milScore && dipScore > bestBuildingScore) {
+        flushTrace();
+        return { kind: "unit", id: dipUnit };
+      }
+    }
+  }
 
   // 8. Consider Trade Caravan / Freight if peaceful foreign partners exist and city has free trade route slots
   const hasPeacefulForeign = view.diplomacy.some((d) => d.state === "peace" || d.state === "alliance");

@@ -11,9 +11,20 @@ import {
   type MapGenParams,
   NATIONS,
   type NationId,
+  TECHS,
 } from "@metis/shared";
 import type { DrawTextFn } from "./city-modal";
-import type { EventFeedRenderer, EventLogEntry } from "./event-feed";
+import {
+  createDefaultEventFilters,
+  createEmptyEventFilters,
+  createMajorEventFilters,
+  type EventFeedRenderer,
+  type EventFilterKey,
+  type EventFilterState,
+  type EventLogEntry,
+  type EventLogModalRenderer,
+  filterEventEntries,
+} from "./event-feed";
 import type { Camera } from "./hex-projection";
 import { getMinimapRect, minimapPixelToHex } from "./minimap";
 import { buildMovementTrails, type UnitMovementTrail } from "./movement-trails";
@@ -116,6 +127,7 @@ export function formatSpectatorImportantEvent(
         id,
         turn,
         category: "city",
+        filterKey: "city",
         text: `${spectatorCivLabel(view, ev.ownerId)} founded ${ev.name}`,
         coord: ev.coord,
       };
@@ -126,6 +138,7 @@ export function formatSpectatorImportantEvent(
         id,
         turn,
         category: "combat",
+        filterKey: "city_conquest",
         text: `${spectatorCivLabel(view, ev.newOwnerId)} captured ${cName} from ${spectatorCivLabel(view, ev.oldOwnerId)}!`,
         ...(city ? { coord: { col: city.col, row: city.row } } : {}),
       };
@@ -136,15 +149,25 @@ export function formatSpectatorImportantEvent(
         id,
         turn,
         category: "city",
+        filterKey: "wonder",
         text: `${spectatorCivLabel(view, ev.ownerId)} built ${BUILDINGS[ev.buildingId].name}!`,
         ...(city ? { coord: { col: city.col, row: city.row } } : {}),
       };
     }
+    case "tech_researched":
+      return {
+        id,
+        turn,
+        category: "tech",
+        filterKey: "tech",
+        text: `${spectatorCivLabel(view, ev.playerId)} discovered ${TECHS[ev.techId].name}`,
+      };
     case "first_contact":
       return {
         id,
         turn,
         category: "diplo",
+        filterKey: "diplomacy",
         text: `${spectatorCivLabel(view, ev.playerA)} met ${spectatorCivLabel(view, ev.playerB)}`,
       };
     case "diplomacy_changed": {
@@ -155,6 +178,7 @@ export function formatSpectatorImportantEvent(
         id,
         turn,
         category: ev.state === "war" ? "combat" : "diplo",
+        filterKey: ev.state === "war" ? "war_dec" : "diplomacy",
         text: `${a} & ${b}: ${label}`,
       };
     }
@@ -163,6 +187,7 @@ export function formatSpectatorImportantEvent(
         id,
         turn,
         category: "info",
+        filterKey: "world",
         text: `${spectatorCivLabel(view, ev.playerId)} adopted ${GOVERNMENTS[ev.government].name}`,
       };
     case "nuke_detonated":
@@ -170,6 +195,7 @@ export function formatSpectatorImportantEvent(
         id,
         turn,
         category: "combat",
+        filterKey: "combat",
         text: ev.interceptedBySdi
           ? "Nuclear missile intercepted by SDI!"
           : `Nuclear strike! ${ev.destroyedUnitIds.length} units destroyed`,
@@ -180,6 +206,7 @@ export function formatSpectatorImportantEvent(
         id,
         turn,
         category: "world",
+        filterKey: "world",
         text: `${spectatorCivLabel(view, ev.playerId)} launched spaceship (ETA T${ev.arrivalTurn})!`,
       };
     case "player_eliminated":
@@ -187,6 +214,7 @@ export function formatSpectatorImportantEvent(
         id,
         turn,
         category: "world",
+        filterKey: "world",
         text: `${spectatorCivLabel(view, ev.playerId)} has been eliminated!`,
       };
     case "global_warming":
@@ -194,6 +222,7 @@ export function formatSpectatorImportantEvent(
         id,
         turn,
         category: "world",
+        filterKey: "world",
         text: `Global Warming! ${ev.changedTiles} tiles degraded`,
       };
     case "nuclear_winter":
@@ -201,6 +230,7 @@ export function formatSpectatorImportantEvent(
         id,
         turn,
         category: "world",
+        filterKey: "world",
         text: `Nuclear Winter! ${ev.changedTiles} tiles cooled`,
       };
     case "barbarian_camp_cleared":
@@ -208,6 +238,7 @@ export function formatSpectatorImportantEvent(
         id,
         turn,
         category: "world",
+        filterKey: "world",
         text: `${spectatorCivLabel(view, ev.playerId)} cleared Barbarian Camp (+${ev.gold}g)`,
         coord: ev.coord,
       };
@@ -258,6 +289,9 @@ export class TournamentController {
   eventLog: EventLogEntry[] = [];
   eventFeedExpanded = true;
   eventFeedScroll = 0;
+  eventFilters: EventFilterState = createDefaultEventFilters();
+  eventLogModalOpen = false;
+  eventLogModalScroll = 0;
   standingsExpanded = true;
   standingsScroll = 0;
 
@@ -494,6 +528,10 @@ export class TournamentController {
     return this.speed === 0 ? "Max" : `${this.speed}x`;
   }
 
+  getFilteredEventLog(): EventLogEntry[] {
+    return filterEventEntries(this.eventLog, this.eventFilters);
+  }
+
   toggleEventFeed(): void {
     this.eventFeedExpanded = !this.eventFeedExpanded;
     if (this.eventFeedExpanded) {
@@ -502,8 +540,38 @@ export class TournamentController {
   }
 
   scrollEventFeed(delta: number): void {
-    const maxScroll = Math.max(0, this.eventLog.length - 1);
+    const maxScroll = Math.max(0, this.getFilteredEventLog().length - 1);
     this.eventFeedScroll = Math.max(0, Math.min(maxScroll, this.eventFeedScroll + delta));
+  }
+
+  openEventLogModal(): void {
+    this.eventLogModalOpen = true;
+    this.eventLogModalScroll = 0;
+  }
+
+  closeEventLogModal(): void {
+    this.eventLogModalOpen = false;
+  }
+
+  toggleEventFilter(key: EventFilterKey): void {
+    this.eventFilters = { ...this.eventFilters, [key]: !this.eventFilters[key] };
+    this.eventFeedScroll = 0;
+    this.eventLogModalScroll = 0;
+  }
+
+  applyEventFilterPreset(preset: "all" | "major" | "none"): void {
+    this.eventFilters =
+      preset === "all"
+        ? createDefaultEventFilters()
+        : preset === "major"
+          ? createMajorEventFilters()
+          : createEmptyEventFilters();
+    this.eventFeedScroll = 0;
+    this.eventLogModalScroll = 0;
+  }
+
+  scrollEventLogModal(delta: number, maxScroll: number): void {
+    this.eventLogModalScroll = Math.max(0, Math.min(maxScroll, this.eventLogModalScroll + delta));
   }
 
   toggleStandings(): void {
@@ -617,6 +685,7 @@ export class TournamentController {
     uiScale = 1.0,
     eventFeed?: EventFeedRenderer,
     standingsRenderer?: TournamentStandingsRenderer,
+    eventLogModal?: EventLogModalRenderer,
   ): { quit: boolean; exitTournament: boolean } {
     const view = this.getCurrentView();
     const miniRect = getMinimapRect(uiW, uiH, TOURNAMENT_BOTTOM_BAR_H);
@@ -625,6 +694,27 @@ export class TournamentController {
       if (ev.type === "quit") return { quit: true, exitTournament: false };
       if (ev.type === "window_resized") {
         camera.resize(ev.width, ev.height);
+        continue;
+      }
+
+      if (this.eventLogModalOpen) {
+        if (ev.type === "key_down" && !ev.repeat && ev.key === SDLK_ESCAPE) {
+          this.closeEventLogModal();
+        } else if (ev.type === "mouse_wheel" && eventLogModal) {
+          this.scrollEventLogModal(ev.y > 0 ? -1 : 1, eventLogModal.maxScroll);
+        } else if (ev.type === "mouse_down" && ev.button === 1 && eventLogModal) {
+          const hit = eventLogModal.hitTest(ev.x, ev.y);
+          if (!hit || hit.kind === "close") {
+            this.closeEventLogModal();
+          } else if (hit.kind === "toggle_filter") {
+            this.toggleEventFilter(hit.key);
+          } else if (hit.kind === "preset") {
+            this.applyEventFilterPreset(hit.preset);
+          } else if (hit.kind === "center") {
+            camera.centerOn(hit.coord, view.topology);
+            this.closeEventLogModal();
+          }
+        }
         continue;
       }
 
@@ -775,6 +865,7 @@ export class TournamentController {
           const feedHit = eventFeed.hitTest(ev.x, ev.y);
           if (feedHit) {
             if (feedHit.kind === "toggle") this.toggleEventFeed();
+            else if (feedHit.kind === "expand") this.openEventLogModal();
             else if (feedHit.kind === "center") camera.centerOn(feedHit.coord, view.topology);
             continue;
           }

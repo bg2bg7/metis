@@ -43,7 +43,7 @@ import {
 } from "./client-state";
 import { DiploModalRenderer } from "./diplo-modal";
 import { EmpireModalRenderer } from "./empire-modal";
-import { EventFeedRenderer } from "./event-feed";
+import { EventFeedRenderer, EventLogModalRenderer } from "./event-feed";
 import { GovModalRenderer } from "./gov-modal";
 import { getTileBorderEdges } from "./hex-ownership";
 import { drawHexOutline, strokeHexEdge } from "./hex-polygon";
@@ -529,6 +529,7 @@ export class ClientRenderer {
   readonly civilopediaModal: CivilopediaModalRenderer;
   readonly minimap: MinimapRenderer;
   readonly eventFeed: EventFeedRenderer;
+  readonly eventLogModal: EventLogModalRenderer;
   readonly stackPanel: StackPanelRenderer;
   readonly lobbyRenderer: LobbyRenderer;
   readonly waitingRoomRenderer: WaitingRoomRenderer;
@@ -555,6 +556,7 @@ export class ClientRenderer {
     this.civilopediaModal = new CivilopediaModalRenderer(sdl, atlas);
     this.minimap = new MinimapRenderer(sdl);
     this.eventFeed = new EventFeedRenderer(sdl);
+    this.eventLogModal = new EventLogModalRenderer(sdl);
     this.stackPanel = new StackPanelRenderer(sdl);
     this.lobbyRenderer = new LobbyRenderer(sdl);
     this.waitingRoomRenderer = new WaitingRoomRenderer(sdl);
@@ -573,6 +575,7 @@ export class ClientRenderer {
       spaceModal: this.spaceModal,
       empireModal: this.empireModal,
       keybindsModal: this.keybindsModal,
+      eventLogModal: this.eventLogModal,
     });
   }
 
@@ -829,13 +832,14 @@ export class ClientRenderer {
       tournament.deltaTracker,
     );
     this.eventFeed.render(
-      tournament.eventLog,
+      tournament.getFilteredEventLog(),
       tournament.eventFeedExpanded,
       tournament.eventFeedScroll,
       uiW,
       TOURNAMENT_TOP_BAR_H,
       this.drawText,
       "Important Events",
+      tournament.eventLog.length,
     );
     if (tournament.inspector.open) {
       this.spectatorInspector.render(
@@ -851,6 +855,17 @@ export class ClientRenderer {
           povLabel: tournament.pov === "observer" ? "Omniscient" : `Civ ${tournament.pov}`,
         },
         tournament.getAllDecisionTraces(),
+      );
+    }
+    if (tournament.eventLogModalOpen) {
+      this.eventLogModal.render(
+        tournament.eventLog,
+        tournament.eventFilters,
+        tournament.eventLogModalScroll,
+        uiW,
+        uiH,
+        this.drawText,
+        "Tournament Events & Filters",
       );
     }
     sdl.setRenderScale(1.0);
@@ -1007,12 +1022,14 @@ export class ClientRenderer {
       this.minimap.lastRect = null;
     }
     this.eventFeed.render(
-      controller.eventLog,
+      controller.getFilteredEventLog(),
       controller.eventFeedExpanded,
       controller.eventFeedScroll,
       uiW,
       TOP_BAR_H,
       this.drawText,
+      "Turn Events",
+      controller.eventLog.length,
     );
     this.stackPanel.render(
       controller.getUnitsAtSelectedHex(),

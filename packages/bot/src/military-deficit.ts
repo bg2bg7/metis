@@ -122,10 +122,11 @@ export function computeMilitaryDeficit(
     ? Math.max(...warPlan.fronts.map((f) => f.targetAssaultSize), 0)
     : Math.max(3, Math.floor(ownCities.length * 0.85));
   const requiresNaval = warPlan?.fronts.some((f) => f.requiresNaval) ?? false;
-  const desiredSiege = Math.max(
-    warPlan ? Math.max(2, Math.round(assaultSize * 0.3)) : 1,
-    Math.floor(ownCities.length * 0.45),
-  );
+  const attackingWalledCity = warPlan?.fronts.some((f) => f.role === "offensive" && f.targetHasWalls) ?? false;
+  const wallSiegeBonus = attackingWalledCity && bestSiegeId !== null ? (assaultSize >= 6 ? 2 : 1) : 0;
+  const desiredSiege =
+    Math.max(warPlan ? Math.max(2, Math.round(assaultSize * 0.3)) : 1, Math.floor(ownCities.length * 0.45)) +
+    wallSiegeBonus;
   const desiredAttackers = Math.max(2, Math.round(assaultSize * 0.45), Math.floor(ownCities.length * 0.65));
   const desiredRaiders = Math.max(
     warPlan ? Math.max(2, Math.round(assaultSize * 0.35)) : 2,

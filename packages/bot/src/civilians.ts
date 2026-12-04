@@ -19,6 +19,9 @@ import {
 import { type CitySiteTurnCache, findBestCitySiteDynamic, scoreCitySiteDynamic } from "./expansion";
 import { countUnimprovedWorkedTiles } from "./production";
 import { slicePathByMoveBudget } from "./tactics";
+import type { CityIntelEntry, WarPlan } from "./war-planner";
+
+const RECON_STALE_TURNS = 6;
 
 /**
  * Delegates Workers to engine `auto_worker`, Explorers to engine `auto_explore`,
@@ -37,6 +40,8 @@ export function planCivilianAndAutomationUnits(
   landmasses?: Int32Array,
   canSettleOverseas = false,
   siteCache?: CitySiteTurnCache,
+  warPlan?: WarPlan | null,
+  cityIntel?: ReadonlyMap<number, CityIntelEntry>,
 ): void {
   const plannedCitySites: HexCoord[] = view.cities.map((c) => ({ col: c.col, row: c.row }));
   const enemySet = new Set(enemyUnits.map((e) => hexToIndex(e, view.topology)));
@@ -431,8 +436,48 @@ export function planCivilianAndAutomationUnits(
       continue;
     }
 
-    // 5. Diplomats / Spies -> establish embassies or steal tech / investigate war targets
+    // 5. Diplomats / Spies -> investigate war/mobilization target cities, establish embassies, or steal tech
     if (def.isDiplomat || def.isSpy) {
+      // 5a. Priority recon: investigate offensive WarPlan target cities with missing or stale intel
+      const reconTargetCity = (() => {
+        if (!warPlan) return undefined;
+        const candidates: CityView[] = [];
+        for (const front of warPlan.fronts) {
+          if (front.role !== "offensive" || front.objective.targetCityId === null) continue;
+          const intel = cityIntel?.get(front.objective.targetCityId);
+          const needsRecon =
+            !intel ||
+            intel.ownerId !== front.targetPlayerId ||
+            view.turn - intel.observedTurn >= RECON_STALE_TURNS ||
+            (intel.source !== "investigate" && view.turn - intel.observedTurn >= 3);
+          if (!needsRecon) continue;
+          const city = view.cities.find(
+            (c) => c.id === front.objective.targetCityId && c.ownerId === front.targetPlayerId,
+          );
+          if (city) candidates.push(city);
+        }
+        return candidates.sort(
+          (a, b) => hexDistance(here, a, view.topology) - hexDistance(here, b, view.topology) || a.id - b.id,
+        )[0];
+      })();
+
+      if (reconTargetCity) {
+        if (hexDistance(here, reconTargetCity, view.topology) <= 1) {
+          draft.setUnitOrder({
+            unitId: unit.id,
+            action: { kind: "diplomat_action", action: "investigate_city", targetCityId: reconTargetCity.id },
+          });
+          orderedUnits.add(unit.id);
+          continue;
+        }
+        const reconPath = pathSafe(unit, { col: reconTargetCity.col, row: reconTargetCity.row });
+        if (reconPath && reconPath.length > 0) {
+          draft.setUnitOrder({ unitId: unit.id, path: reconPath });
+          orderedUnits.add(unit.id);
+          continue;
+        }
+      }
+
       const needsEmbassy = new Set(
         view.diplomacy.filter((d) => d.state !== "no_contact" && !d.hasEmbassy).map((d) => d.playerId),
       );

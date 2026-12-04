@@ -21,6 +21,7 @@ import {
 import { SpectatorDeltaTracker } from "../src/spectator-deltas";
 import { SpectatorInspectorState, type SpectatorTab } from "../src/spectator-inspector";
 import { TournamentController } from "../src/tournament-mode";
+import { TournamentStandingsRenderer } from "../src/tournament-standings";
 
 function createHeadlessSdl(): Sdl3Context {
   setSdlHint("SDL_VIDEO_DRIVER", "dummy");
@@ -199,6 +200,41 @@ describe("SpectatorDeltaTracker & SpectatorInspector", () => {
     } finally {
       renderer.destroy();
       atlas.destroy();
+      sdl.destroy();
+    }
+  });
+
+  test("TournamentStandingsRenderer displays both War and Alliance pills simultaneously when a civ has both", () => {
+    const state = createGameState(
+      { seed: 77, hexRadius: 8, turnMode: "wego", maxTurns: 50, mapGen: DEFAULT_MAPGEN_PARAMS },
+      [
+        { id: 1, name: "Civ1", isBot: true },
+        { id: 2, name: "Civ2", isBot: true },
+        { id: 3, name: "Civ3", isBot: true },
+      ],
+    );
+    // Civ 1 is allied with Civ 2 AND at war with Civ 3
+    setDiplomaticRelation(state, 1, 2, "alliance", 0);
+    setDiplomaticRelation(state, 1, 3, "war", 0);
+    const obsView = buildObserverView(state);
+
+    const sdl = createHeadlessSdl();
+    try {
+      const standings = new TournamentStandingsRenderer(sdl);
+      const drawn: Array<{ text: string; x: number; y: number }> = [];
+      standings.render(obsView, true, 0, "observer", 36, 36, 720, (text, x, y) => {
+        drawn.push({ text, x, y });
+      });
+
+      const warPills = drawn.filter((d) => d.text === "W:1");
+      const allyPills = drawn.filter((d) => d.text === "A:1");
+      expect(warPills.length).toBeGreaterThanOrEqual(1);
+      expect(allyPills.length).toBeGreaterThanOrEqual(1);
+
+      // Civ 1's row must have both W:1 and A:1 on the same y line at distinct non-overlapping x positions
+      const sharedRow = warPills.find((w) => allyPills.some((a) => a.y === w.y && a.x !== w.x));
+      expect(sharedRow).toBeDefined();
+    } finally {
       sdl.destroy();
     }
   });

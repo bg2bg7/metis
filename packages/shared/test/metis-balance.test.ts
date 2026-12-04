@@ -73,17 +73,18 @@ describe("Milestone 8 — Metis Canonical Ruleset & Balance Pass", () => {
     expect(BUILDINGS.harbor.buildCost).toBe(35);
     expect(BUILDINGS.offshore_platform.buildCost).toBe(100);
 
-    // Early root tech is smoothed (18 base), while deep Modern techs scale smoothly on the hybrid curve
-    expect(getTechBulbCost("alphabet", 0)).toBe(18);
-    expect(getTechBulbCost("space_flight", 40)).toBeGreaterThan(getTechBulbCost("alphabet", 40) * 10);
-    // Cumulative 87-tech tree bulbs (in depth order) stay in the softened [30k, 85k] pacing band (vs. legacy 265k wall)
+    // Early root tech has front-loaded bump (25 base) tapering off by depth 7 so late-game pacing stays intact
+    expect(getTechBulbCost("alphabet", 0)).toBe(25);
+    expect(getTechBulbCost("iron_working", 3)).toBeGreaterThan(getTechBulbCost("alphabet", 0));
+    expect(getTechBulbCost("space_flight", 40)).toBeGreaterThan(getTechBulbCost("alphabet", 40) * 8);
+    // Cumulative 87-tech tree bulbs (in depth order) stay in the softened [30k, 90k] pacing band (vs. legacy 265k wall)
     const byDepth = [...ALL_TECH_IDS].sort((a, b) => getTechDepth(a) - getTechDepth(b));
     let cumBulbs = 0;
     byDepth.forEach((id, idx) => {
       cumBulbs += getTechBulbCost(id, idx);
     });
     expect(cumBulbs).toBeGreaterThan(30000);
-    expect(cumBulbs).toBeLessThan(85000);
+    expect(cumBulbs).toBeLessThan(90000);
   });
 
   test("applies Pillar 4 (Victory Conditions & World Systems) balance tweaks", () => {

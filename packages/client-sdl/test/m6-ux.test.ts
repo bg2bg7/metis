@@ -187,7 +187,7 @@ describe("Milestone 6 — Client UX & Modernization", () => {
 
     // Click second unit in Stack Panel -> switches selection
     const secondUnit = ownUnits[1]!;
-    const stackY = camera.viewportH - BOTTOM_BAR_H - (22 + ownUnits.length * 26 + 6) - 10 + 22 + 26 + 8;
+    const stackY = camera.viewportH - BOTTOM_BAR_H - (22 + Math.min(ownUnits.length, 7) * 26 + 6) - 10 + 22 + 26 + 8;
     const stackHit = renderer.stackPanel.hitTest(30, stackY);
     expect(stackHit?.unitId).toBe(secondUnit.id);
 

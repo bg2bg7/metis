@@ -360,6 +360,7 @@ export class InputHandler {
                 const feedHit = ui.eventFeed.hitTest(ev.x, ev.y);
                 if (feedHit) {
                   if (feedHit.kind === "toggle") controller.toggleEventFeed();
+                  else if (feedHit.kind === "expand") controller.openEventLogModal();
                   else if (feedHit.kind === "center" && view) camera.centerOn(feedHit.coord, view.topology);
                   break;
                 }

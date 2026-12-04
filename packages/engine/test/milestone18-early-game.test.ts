@@ -47,10 +47,10 @@ describe("Milestone 18 — Hostile Early Game, Wild Animals & Barbarian Camps", 
   test("Turn-1 roster omits starting Explorer and seeds zero Goody Huts", () => {
     const state = createEarlyGameState(42);
     const p1Units = [...state.units.values()].filter((u) => u.ownerId === 1);
-    expect(p1Units.length).toBe(5);
-    expect(p1Units.filter((u) => u.type === "settlers").length).toBe(2);
-    expect(p1Units.filter((u) => u.type === "workers").length).toBe(1);
-    expect(p1Units.filter((u) => u.type === "phalanx").length).toBe(2);
+    expect(p1Units.length).toBe(8);
+    expect(p1Units.filter((u) => u.type === "settlers").length).toBe(3);
+    expect(p1Units.filter((u) => u.type === "workers").length).toBe(2);
+    expect(p1Units.filter((u) => u.type === "phalanx").length).toBe(3);
     expect(p1Units.filter((u) => u.type === "explorer").length).toBe(0);
 
     // Zero huts anywhere on the map

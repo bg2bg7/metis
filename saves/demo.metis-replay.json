@@ -2,7 +2,7 @@
   "format": "metis-replay",
   "version": 6,
   "rulesetHash": "8428da2eec044285",
-  "createdAt": "2026-12-04T06:21:30.256Z",
+  "createdAt": "2026-12-04T08:35:37.943Z",
   "config": {
     "seed": 42,
     "hexRadius": 14,
@@ -34,7 +34,7 @@
       "isBot": true
     }
   ],
-  "initialStateHash": "76c0261a",
+  "initialStateHash": "3de4fab0",
   "turns": [
     {
       "turn": 1,
@@ -60,13 +60,25 @@
               {
                 "unitId": 3,
                 "action": {
-                  "kind": "auto_worker"
+                  "kind": "skip"
                 }
               },
               {
                 "unitId": 4,
                 "action": {
                   "kind": "fortify"
+                }
+              },
+              {
+                "unitId": 7,
+                "action": {
+                  "kind": "auto_worker"
+                }
+              },
+              {
+                "unitId": 8,
+                "action": {
+                  "kind": "auto_worker"
                 }
               }
             ],
@@ -88,27 +100,39 @@
             "turn": 1,
             "units": [
               {
-                "unitId": 6,
+                "unitId": 9,
                 "action": {
                   "kind": "found_city"
                 }
               },
               {
-                "unitId": 7,
+                "unitId": 10,
                 "action": {
                   "kind": "skip"
                 }
               },
               {
-                "unitId": 8,
+                "unitId": 11,
+                "action": {
+                  "kind": "skip"
+                }
+              },
+              {
+                "unitId": 12,
+                "action": {
+                  "kind": "fortify"
+                }
+              },
+              {
+                "unitId": 15,
                 "action": {
                   "kind": "auto_worker"
                 }
               },
               {
-                "unitId": 9,
+                "unitId": 16,
                 "action": {
-                  "kind": "fortify"
+                  "kind": "auto_worker"
                 }
               }
             ],
@@ -130,27 +154,39 @@
             "turn": 1,
             "units": [
               {
-                "unitId": 11,
+                "unitId": 17,
                 "action": {
                   "kind": "found_city"
                 }
               },
               {
-                "unitId": 12,
+                "unitId": 18,
                 "action": {
                   "kind": "skip"
                 }
               },
               {
-                "unitId": 13,
+                "unitId": 19,
+                "action": {
+                  "kind": "skip"
+                }
+              },
+              {
+                "unitId": 20,
+                "action": {
+                  "kind": "fortify"
+                }
+              },
+              {
+                "unitId": 23,
                 "action": {
                   "kind": "auto_worker"
                 }
               },
               {
-                "unitId": 14,
+                "unitId": 24,
                 "action": {
-                  "kind": "fortify"
+                  "kind": "auto_worker"
                 }
               }
             ],
@@ -172,27 +208,39 @@
             "turn": 1,
             "units": [
               {
-                "unitId": 16,
+                "unitId": 25,
                 "action": {
                   "kind": "found_city"
                 }
               },
               {
-                "unitId": 17,
+                "unitId": 26,
                 "action": {
                   "kind": "skip"
                 }
               },
               {
-                "unitId": 18,
+                "unitId": 27,
+                "action": {
+                  "kind": "skip"
+                }
+              },
+              {
+                "unitId": 28,
+                "action": {
+                  "kind": "fortify"
+                }
+              },
+              {
+                "unitId": 31,
                 "action": {
                   "kind": "auto_worker"
                 }
               },
               {
-                "unitId": 19,
+                "unitId": 32,
                 "action": {
-                  "kind": "fortify"
+                  "kind": "auto_worker"
                 }
               }
             ],
@@ -208,7 +256,7 @@
           }
         ]
       ],
-      "stateHashAfter": "8359f570"
+      "stateHashAfter": "528aceac"
     },
     {
       "turn": 2,
@@ -228,6 +276,52 @@
               {
                 "unitId": 3,
                 "action": {
+                  "kind": "skip"
+                }
+              },
+              {
+                "unitId": 5,
+                "path": [
+                  {
+                    "col": 18,
+                    "row": 26
+                  },
+                  {
+                    "col": 17,
+                    "row": 26
+                  },
+                  {
+                    "col": 3,
+                    "row": 5
+                  }
+                ]
+              },
+              {
+                "unitId": 6,
+                "path": [
+                  {
+                    "col": 18,
+                    "row": 26
+                  },
+                  {
+                    "col": 17,
+                    "row": 26
+                  },
+                  {
+                    "col": 3,
+                    "row": 5
+                  }
+                ]
+              },
+              {
+                "unitId": 7,
+                "action": {
+                  "kind": "auto_worker"
+                }
+              },
+              {
+                "unitId": 8,
+                "action": {
                   "kind": "auto_worker"
                 }
               }
@@ -259,13 +353,43 @@
             "turn": 2,
             "units": [
               {
-                "unitId": 7,
+                "unitId": 10,
                 "action": {
                   "kind": "skip"
                 }
               },
               {
-                "unitId": 8,
+                "unitId": 11,
+                "action": {
+                  "kind": "skip"
+                }
+              },
+              {
+                "unitId": 13,
+                "path": [
+                  {
+                    "col": 6,
+                    "row": 16
+                  }
+                ]
+              },
+              {
+                "unitId": 14,
+                "path": [
+                  {
+                    "col": 6,
+                    "row": 16
+                  }
+                ]
+              },
+              {
+                "unitId": 15,
+                "action": {
+                  "kind": "disband"
+                }
+              },
+              {
+                "unitId": 16,
                 "action": {
                   "kind": "auto_worker"
                 }
@@ -291,13 +415,59 @@
             "turn": 2,
             "units": [
               {
-                "unitId": 12,
+                "unitId": 18,
                 "action": {
                   "kind": "skip"
                 }
               },
               {
-                "unitId": 13,
+                "unitId": 19,
+                "action": {
+                  "kind": "skip"
+                }
+              },
+              {
+                "unitId": 21,
+                "path": [
+                  {
+                    "col": 11,
+                    "row": 26
+                  },
+                  {
+                    "col": 11,
+                    "row": 25
+                  },
+                  {
+                    "col": 12,
+                    "row": 25
+                  }
+                ]
+              },
+              {
+                "unitId": 22,
+                "path": [
+                  {
+                    "col": 11,
+                    "row": 26
+                  },
+                  {
+                    "col": 11,
+                    "row": 25
+                  },
+                  {
+                    "col": 12,
+                    "row": 25
+                  }
+                ]
+              },
+              {
+                "unitId": 23,
+                "action": {
+                  "kind": "auto_worker"
+                }
+              },
+              {
+                "unitId": 24,
                 "action": {
                   "kind": "auto_worker"
                 }
@@ -323,13 +493,51 @@
             "turn": 2,
             "units": [
               {
-                "unitId": 17,
+                "unitId": 26,
                 "action": {
                   "kind": "skip"
                 }
               },
               {
-                "unitId": 18,
+                "unitId": 27,
+                "action": {
+                  "kind": "skip"
+                }
+              },
+              {
+                "unitId": 29,
+                "path": [
+                  {
+                    "col": 19,
+                    "row": 12
+                  },
+                  {
+                    "col": 18,
+                    "row": 13
+                  }
+                ]
+              },
+              {
+                "unitId": 30,
+                "path": [
+                  {
+                    "col": 19,
+                    "row": 12
+                  },
+                  {
+                    "col": 18,
+                    "row": 13
+                  }
+                ]
+              },
+              {
+                "unitId": 31,
+                "action": {
+                  "kind": "disband"
+                }
+              },
+              {
+                "unitId": 32,
                 "action": {
                   "kind": "auto_worker"
                 }
@@ -349,7 +557,7 @@
           }
         ]
       ],
-      "stateHashAfter": "667647b4"
+      "stateHashAfter": "2764f6c2"
     },
     {
       "turn": 3,
@@ -365,6 +573,46 @@
                 "action": {
                   "kind": "skip"
                 }
+              },
+              {
+                "unitId": 3,
+                "action": {
+                  "kind": "skip"
+                }
+              },
+              {
+                "unitId": 5,
+                "path": [
+                  {
+                    "col": 17,
+                    "row": 26
+                  },
+                  {
+                    "col": 18,
+                    "row": 26
+                  },
+                  {
+                    "col": 5,
+                    "row": 4
+                  }
+                ]
+              },
+              {
+                "unitId": 6,
+                "path": [
+                  {
+                    "col": 17,
+                    "row": 26
+                  },
+                  {
+                    "col": 18,
+                    "row": 26
+                  },
+                  {
+                    "col": 5,
+                    "row": 4
+                  }
+                ]
               }
             ],
             "cities": []
@@ -377,10 +625,34 @@
             "turn": 3,
             "units": [
               {
-                "unitId": 7,
+                "unitId": 10,
                 "action": {
                   "kind": "skip"
                 }
+              },
+              {
+                "unitId": 11,
+                "action": {
+                  "kind": "skip"
+                }
+              },
+              {
+                "unitId": 13,
+                "path": [
+                  {
+                    "col": 5,
+                    "row": 16
+                  }
+                ]
+              },
+              {
+                "unitId": 14,
+                "path": [
+                  {
+                    "col": 5,
+                    "row": 16
+                  }
+                ]
               }
             ],
             "cities": []
@@ -393,13 +665,61 @@
             "turn": 3,
             "units": [
               {
-                "unitId": 12,
+                "unitId": 18,
                 "action": {
                   "kind": "skip"
                 }
+              },
+              {
+                "unitId": 19,
+                "action": {
+                  "kind": "skip"
+                }
+              },
+              {
+                "unitId": 21,
+                "path": [
+                  {
+                    "col": 11,
+                    "row": 24
+                  },
+                  {
+                    "col": 11,
+                    "row": 25
+                  },
+                  {
+                    "col": 10,
+                    "row": 26
+                  }
+                ]
+              },
+              {
+                "unitId": 22,
+                "path": [
+                  {
+                    "col": 11,
+                    "row": 24
+                  },
+                  {
+                    "col": 11,
+                    "row": 25
+                  },
+                  {
+                    "col": 10,
+                    "row": 26
+                  }
+                ]
               }
             ],
-            "cities": [],
+            "cities": [
+              {
+                "cityId": 1,
+                "production": {
+                  "kind": "building",
+                  "id": "capitalization"
+                }
+              }
+            ],
             "empire": {
               "taxRates": {
                 "tax": 60,
@@ -416,17 +736,41 @@
             "turn": 3,
             "units": [
               {
-                "unitId": 17,
+                "unitId": 26,
                 "action": {
                   "kind": "skip"
                 }
+              },
+              {
+                "unitId": 27,
+                "action": {
+                  "kind": "skip"
+                }
+              },
+              {
+                "unitId": 29,
+                "path": [
+                  {
+                    "col": 19,
+                    "row": 12
+                  }
+                ]
+              },
+              {
+                "unitId": 30,
+                "path": [
+                  {
+                    "col": 19,
+                    "row": 12
+                  }
+                ]
               }
             ],
             "cities": []
           }
         ]
       ],
-      "stateHashAfter": "55c1cb49"
+      "stateHashAfter": "e06a40d0"
     },
     {
       "turn": 4,
@@ -439,9 +783,87 @@
             "units": [
               {
                 "unitId": 2,
-                "action": {
-                  "kind": "skip"
-                }
+                "path": [
+                  {
+                    "col": 18,
+                    "row": 26
+                  },
+                  {
+                    "col": 17,
+                    "row": 26
+                  },
+                  {
+                    "col": 3,
+                    "row": 5
+                  },
+                  {
+                    "col": 2,
+                    "row": 6
+                  }
+                ]
+              },
+              {
+                "unitId": 3,
+                "path": [
+                  {
+                    "col": 18,
+                    "row": 26
+                  },
+                  {
+                    "col": 17,
+                    "row": 26
+                  },
+                  {
+                    "col": 3,
+                    "row": 5
+                  },
+                  {
+                    "col": 2,
+                    "row": 6
+                  }
+                ]
+              },
+              {
+                "unitId": 5,
+                "path": [
+                  {
+                    "col": 18,
+                    "row": 26
+                  },
+                  {
+                    "col": 17,
+                    "row": 26
+                  },
+                  {
+                    "col": 3,
+                    "row": 5
+                  },
+                  {
+                    "col": 2,
+                    "row": 6
+                  }
+                ]
+              },
+              {
+                "unitId": 6,
+                "path": [
+                  {
+                    "col": 18,
+                    "row": 26
+                  },
+                  {
+                    "col": 17,
+                    "row": 26
+                  },
+                  {
+                    "col": 3,
+                    "row": 5
+                  },
+                  {
+                    "col": 2,
+                    "row": 6
+                  }
+                ]
               }
             ],
             "cities": [
@@ -462,21 +884,37 @@
             "turn": 4,
             "units": [
               {
-                "unitId": 7,
+                "unitId": 10,
                 "action": {
                   "kind": "skip"
                 }
+              },
+              {
+                "unitId": 11,
+                "action": {
+                  "kind": "skip"
+                }
+              },
+              {
+                "unitId": 13,
+                "path": [
+                  {
+                    "col": 6,
+                    "row": 16
+                  }
+                ]
+              },
+              {
+                "unitId": 14,
+                "path": [
+                  {
+                    "col": 6,
+                    "row": 16
+                  }
+                ]
               }
             ],
-            "cities": [
-              {
-                "cityId": 3,
-                "production": {
-                  "kind": "unit",
-                  "id": "warriors"
-                }
-              }
-            ]
+            "cities": []
           }
         ],
         [
@@ -486,10 +924,88 @@
             "turn": 4,
             "units": [
               {
-                "unitId": 12,
-                "action": {
-                  "kind": "skip"
-                }
+                "unitId": 18,
+                "path": [
+                  {
+                    "col": 11,
+                    "row": 26
+                  },
+                  {
+                    "col": 26,
+                    "row": 6
+                  },
+                  {
+                    "col": 27,
+                    "row": 6
+                  },
+                  {
+                    "col": 27,
+                    "row": 7
+                  }
+                ]
+              },
+              {
+                "unitId": 19,
+                "path": [
+                  {
+                    "col": 11,
+                    "row": 26
+                  },
+                  {
+                    "col": 26,
+                    "row": 6
+                  },
+                  {
+                    "col": 27,
+                    "row": 6
+                  },
+                  {
+                    "col": 27,
+                    "row": 7
+                  }
+                ]
+              },
+              {
+                "unitId": 21,
+                "path": [
+                  {
+                    "col": 11,
+                    "row": 26
+                  },
+                  {
+                    "col": 26,
+                    "row": 6
+                  },
+                  {
+                    "col": 27,
+                    "row": 6
+                  },
+                  {
+                    "col": 27,
+                    "row": 7
+                  }
+                ]
+              },
+              {
+                "unitId": 22,
+                "path": [
+                  {
+                    "col": 11,
+                    "row": 26
+                  },
+                  {
+                    "col": 26,
+                    "row": 6
+                  },
+                  {
+                    "col": 27,
+                    "row": 6
+                  },
+                  {
+                    "col": 27,
+                    "row": 7
+                  }
+                ]
               }
             ],
             "cities": [
@@ -510,17 +1026,65 @@
             "turn": 4,
             "units": [
               {
-                "unitId": 17,
+                "unitId": 26,
                 "action": {
                   "kind": "skip"
                 }
+              },
+              {
+                "unitId": 27,
+                "action": {
+                  "kind": "skip"
+                }
+              },
+              {
+                "unitId": 29,
+                "path": [
+                  {
+                    "col": 20,
+                    "row": 12
+                  },
+                  {
+                    "col": 20,
+                    "row": 11
+                  },
+                  {
+                    "col": 20,
+                    "row": 10
+                  },
+                  {
+                    "col": 21,
+                    "row": 9
+                  }
+                ]
+              },
+              {
+                "unitId": 30,
+                "path": [
+                  {
+                    "col": 20,
+                    "row": 12
+                  },
+                  {
+                    "col": 20,
+                    "row": 11
+                  },
+                  {
+                    "col": 20,
+                    "row": 10
+                  },
+                  {
+                    "col": 21,
+                    "row": 9
+                  }
+                ]
               }
             ],
             "cities": []
           }
         ]
       ],
-      "stateHashAfter": "116270a7"
+      "stateHashAfter": "da29005d"
     },
     {
       "turn": 5,
@@ -533,9 +1097,39 @@
             "units": [
               {
                 "unitId": 2,
-                "action": {
-                  "kind": "skip"
-                }
+                "path": [
+                  {
+                    "col": 1,
+                    "row": 6
+                  }
+                ]
+              },
+              {
+                "unitId": 3,
+                "path": [
+                  {
+                    "col": 1,
+                    "row": 6
+                  }
+                ]
+              },
+              {
+                "unitId": 5,
+                "path": [
+                  {
+                    "col": 1,
+                    "row": 6
+                  }
+                ]
+              },
+              {
+                "unitId": 6,
+                "path": [
+                  {
+                    "col": 1,
+                    "row": 6
+                  }
+                ]
               }
             ],
             "cities": []
@@ -548,36 +1142,32 @@
             "turn": 5,
             "units": [
               {
-                "unitId": 7,
+                "unitId": 10,
+                "action": {
+                  "kind": "skip"
+                }
+              },
+              {
+                "unitId": 11,
+                "action": {
+                  "kind": "skip"
+                }
+              },
+              {
+                "unitId": 13,
                 "path": [
                   {
                     "col": 7,
-                    "row": 14
-                  },
-                  {
-                    "col": 6,
-                    "row": 14
-                  },
-                  {
-                    "col": 6,
-                    "row": 13
+                    "row": 15
                   }
                 ]
               },
               {
-                "unitId": 10,
+                "unitId": 14,
                 "path": [
                   {
                     "col": 7,
-                    "row": 14
-                  },
-                  {
-                    "col": 6,
-                    "row": 14
-                  },
-                  {
-                    "col": 6,
-                    "row": 13
+                    "row": 15
                   }
                 ]
               }
@@ -592,27 +1182,77 @@
             "turn": 5,
             "units": [
               {
-                "unitId": 12,
+                "unitId": 18,
                 "action": {
-                  "kind": "skip"
+                  "kind": "found_city"
                 }
               },
               {
-                "unitId": 15,
+                "unitId": 19,
+                "path": [
+                  {
+                    "col": 27,
+                    "row": 6
+                  },
+                  {
+                    "col": 26,
+                    "row": 6
+                  },
+                  {
+                    "col": 11,
+                    "row": 26
+                  },
+                  {
+                    "col": 11,
+                    "row": 25
+                  },
+                  {
+                    "col": 11,
+                    "row": 24
+                  },
+                  {
+                    "col": 12,
+                    "row": 24
+                  }
+                ]
+              },
+              {
+                "unitId": 21,
                 "action": {
                   "kind": "fortify"
                 }
+              },
+              {
+                "unitId": 22,
+                "path": [
+                  {
+                    "col": 27,
+                    "row": 6
+                  },
+                  {
+                    "col": 26,
+                    "row": 6
+                  },
+                  {
+                    "col": 11,
+                    "row": 26
+                  },
+                  {
+                    "col": 11,
+                    "row": 25
+                  },
+                  {
+                    "col": 11,
+                    "row": 24
+                  },
+                  {
+                    "col": 12,
+                    "row": 24
+                  }
+                ]
               }
             ],
-            "cities": [
-              {
-                "cityId": 1,
-                "production": {
-                  "kind": "building",
-                  "id": "capitalization"
-                }
-              }
-            ]
+            "cities": []
           }
         ],
         [
@@ -622,17 +1262,54 @@
             "turn": 5,
             "units": [
               {
-                "unitId": 17,
+                "unitId": 26,
                 "action": {
                   "kind": "skip"
                 }
+              },
+              {
+                "unitId": 27,
+                "action": {
+                  "kind": "skip"
+                }
+              },
+              {
+                "unitId": 29,
+                "path": [
+                  {
+                    "col": 20,
+                    "row": 10
+                  },
+                  {
+                    "col": 20,
+                    "row": 11
+                  }
+                ]
+              },
+              {
+                "unitId": 30,
+                "path": [
+                  {
+                    "col": 20,
+                    "row": 10
+                  },
+                  {
+                    "col": 20,
+                    "row": 11
+                  }
+                ]
               }
             ],
-            "cities": []
+            "cities": [
+              {
+                "cityId": 4,
+                "buyProduction": true
+              }
+            ]
           }
         ]
       ],
-      "stateHashAfter": "a1c41ccb"
+      "stateHashAfter": "4947251c"
     },
     {
       "turn": 6,
@@ -646,8 +1323,40 @@
               {
                 "unitId": 2,
                 "action": {
-                  "kind": "skip"
+                  "kind": "found_city"
                 }
+              },
+              {
+                "unitId": 3,
+                "path": [
+                  {
+                    "col": 2,
+                    "row": 7
+                  },
+                  {
+                    "col": 2,
+                    "row": 8
+                  }
+                ]
+              },
+              {
+                "unitId": 5,
+                "action": {
+                  "kind": "fortify"
+                }
+              },
+              {
+                "unitId": 6,
+                "path": [
+                  {
+                    "col": 2,
+                    "row": 7
+                  },
+                  {
+                    "col": 2,
+                    "row": 8
+                  }
+                ]
               }
             ],
             "cities": []
@@ -660,25 +1369,64 @@
             "turn": 6,
             "units": [
               {
-                "unitId": 7,
+                "unitId": 10,
                 "path": [
                   {
+                    "col": 6,
+                    "row": 15
+                  },
+                  {
                     "col": 5,
-                    "row": 12
+                    "row": 15
                   }
                 ]
               },
               {
-                "unitId": 10,
+                "unitId": 11,
                 "path": [
                   {
+                    "col": 6,
+                    "row": 15
+                  },
+                  {
                     "col": 5,
-                    "row": 12
+                    "row": 15
+                  }
+                ]
+              },
+              {
+                "unitId": 13,
+                "path": [
+                  {
+                    "col": 6,
+                    "row": 15
+                  },
+                  {
+                    "col": 5,
+                    "row": 15
+                  }
+                ]
+              },
+              {
+                "unitId": 14,
+                "path": [
+                  {
+                    "col": 6,
+                    "row": 15
+                  },
+                  {
+                    "col": 5,
+                    "row": 15
                   }
                 ]
               }
             ],
-            "cities": []
+            "cities": [
+              {
+                "cityId": 3,
+                "buyProduction": true
+              }
+            ]
           }
         ],
         [
@@ -688,13 +1436,37 @@
             "turn": 6,
             "units": [
               {
-                "unitId": 12,
+                "unitId": 19,
+                "path": [
+                  {
+                    "col": 12,
+                    "row": 25
+                  }
+                ]
+              },
+              {
+                "unitId": 22,
+                "path": [
+                  {
+                    "col": 12,
+                    "row": 25
+                  }
+                ]
+              },
+              {
+                "unitId": 24,
                 "action": {
-                  "kind": "skip"
+                  "kind": "auto_connect"
                 }
               }
             ],
-            "cities": []
+            "cities": [
+              {
+                "cityId": 5,
+                "workedTileIndices": null,
+                "governorFocus": "growth"
+              }
+            ]
           }
         ],
         [
@@ -704,22 +1476,41 @@
             "turn": 6,
             "units": [
               {
-                "unitId": 17,
+                "unitId": 26,
                 "action": {
                   "kind": "skip"
                 }
+              },
+              {
+                "unitId": 27,
+                "action": {
+                  "kind": "skip"
+                }
+              },
+              {
+                "unitId": 29,
+                "path": [
+                  {
+                    "col": 20,
+                    "row": 12
+                  }
+                ]
+              },
+              {
+                "unitId": 30,
+                "path": [
+                  {
+                    "col": 20,
+                    "row": 12
+                  }
+                ]
               }
             ],
-            "cities": [
-              {
-                "cityId": 4,
-                "buyProduction": true
-              }
-            ]
+            "cities": []
           }
         ]
       ],
-      "stateHashAfter": "74ce08d5"
+      "stateHashAfter": "9aa6fe6b"
     },
     {
       "turn": 7,
@@ -732,35 +1523,31 @@
             "units": [
               {
                 "unitId": 2,
+                "action": {
+                  "kind": "found_city"
+                }
+              },
+              {
+                "unitId": 3,
                 "path": [
                   {
-                    "col": 5,
-                    "row": 5
-                  },
-                  {
-                    "col": 6,
-                    "row": 6
-                  },
-                  {
-                    "col": 7,
-                    "row": 6
+                    "col": 3,
+                    "row": 8
                   }
                 ]
               },
               {
                 "unitId": 5,
+                "action": {
+                  "kind": "fortify"
+                }
+              },
+              {
+                "unitId": 6,
                 "path": [
                   {
-                    "col": 5,
-                    "row": 5
-                  },
-                  {
-                    "col": 6,
-                    "row": 6
-                  },
-                  {
-                    "col": 7,
-                    "row": 6
+                    "col": 3,
+                    "row": 8
                   }
                 ]
               }
@@ -775,22 +1562,56 @@
             "turn": 7,
             "units": [
               {
-                "unitId": 7,
-                "action": {
-                  "kind": "found_city"
-                }
-              },
-              {
                 "unitId": 10,
-                "action": {
-                  "kind": "fortify"
-                }
+                "path": [
+                  {
+                    "col": 4,
+                    "row": 16
+                  },
+                  {
+                    "col": 3,
+                    "row": 15
+                  }
+                ]
               },
               {
-                "unitId": 27,
-                "action": {
-                  "kind": "auto_explore"
-                }
+                "unitId": 11,
+                "path": [
+                  {
+                    "col": 4,
+                    "row": 16
+                  },
+                  {
+                    "col": 3,
+                    "row": 15
+                  }
+                ]
+              },
+              {
+                "unitId": 13,
+                "path": [
+                  {
+                    "col": 4,
+                    "row": 16
+                  },
+                  {
+                    "col": 3,
+                    "row": 15
+                  }
+                ]
+              },
+              {
+                "unitId": 14,
+                "path": [
+                  {
+                    "col": 4,
+                    "row": 16
+                  },
+                  {
+                    "col": 3,
+                    "row": 15
+                  }
+                ]
               }
             ],
             "cities": []
@@ -803,57 +1624,33 @@
             "turn": 7,
             "units": [
               {
-                "unitId": 12,
+                "unitId": 19,
                 "path": [
                   {
-                    "col": 11,
-                    "row": 26
+                    "col": 12,
+                    "row": 24
                   },
                   {
-                    "col": 26,
-                    "row": 6
-                  },
-                  {
-                    "col": 27,
-                    "row": 6
-                  },
-                  {
-                    "col": 27,
-                    "row": 7
+                    "col": 13,
+                    "row": 23
                   }
                 ]
               },
               {
-                "unitId": 15,
+                "unitId": 22,
                 "path": [
                   {
-                    "col": 11,
-                    "row": 26
+                    "col": 12,
+                    "row": 24
                   },
                   {
-                    "col": 26,
-                    "row": 6
-                  },
-                  {
-                    "col": 27,
-                    "row": 6
-                  },
-                  {
-                    "col": 27,
-                    "row": 7
+                    "col": 13,
+                    "row": 23
                   }
                 ]
               }
             ],
-            "cities": [
-              {
-                "cityId": 1,
-                "production": {
-                  "kind": "unit",
-                  "id": "warriors"
-                }
-              }
-            ]
+            "cities": []
           }
         ],
         [
@@ -863,17 +1660,79 @@
             "turn": 7,
             "units": [
               {
-                "unitId": 17,
-                "action": {
-                  "kind": "skip"
-                }
+                "unitId": 26,
+                "path": [
+                  {
+                    "col": 20,
+                    "row": 11
+                  },
+                  {
+                    "col": 20,
+                    "row": 10
+                  },
+                  {
+                    "col": 20,
+                    "row": 9
+                  }
+                ]
+              },
+              {
+                "unitId": 27,
+                "path": [
+                  {
+                    "col": 20,
+                    "row": 11
+                  },
+                  {
+                    "col": 20,
+                    "row": 10
+                  },
+                  {
+                    "col": 20,
+                    "row": 9
+                  }
+                ]
+              },
+              {
+                "unitId": 29,
+                "path": [
+                  {
+                    "col": 20,
+                    "row": 11
+                  },
+                  {
+                    "col": 20,
+                    "row": 10
+                  },
+                  {
+                    "col": 20,
+                    "row": 9
+                  }
+                ]
+              },
+              {
+                "unitId": 30,
+                "path": [
+                  {
+                    "col": 20,
+                    "row": 11
+                  },
+                  {
+                    "col": 20,
+                    "row": 10
+                  },
+                  {
+                    "col": 20,
+                    "row": 9
+                  }
+                ]
               }
             ],
             "cities": []
           }
         ]
       ],
-      "stateHashAfter": "5aadecb1"
+      "stateHashAfter": "c61c457d"
     },
     {
       "turn": 8,
@@ -886,24 +1745,36 @@
             "units": [
               {
                 "unitId": 2,
+                "action": {
+                  "kind": "found_city"
+                }
+              },
+              {
+                "unitId": 3,
                 "path": [
                   {
-                    "col": 7,
-                    "row": 7
+                    "col": 3,
+                    "row": 9
                   }
                 ]
               },
               {
                 "unitId": 5,
+                "action": {
+                  "kind": "fortify"
+                }
+              },
+              {
+                "unitId": 6,
                 "path": [
                   {
-                    "col": 7,
-                    "row": 7
+                    "col": 3,
+                    "row": 9
                   }
                 ]
               },
               {
-                "unitId": 29,
+                "unitId": 41,
                 "action": {
                   "kind": "auto_explore"
                 }
@@ -919,43 +1790,45 @@
             "turn": 8,
             "units": [
               {
-                "unitId": 8,
+                "unitId": 10,
                 "action": {
-                  "kind": "auto_connect"
+                  "kind": "found_city"
                 }
               },
               {
-                "unitId": 27,
+                "unitId": 11,
                 "path": [
                   {
-                    "col": 9,
-                    "row": 13
+                    "col": 4,
+                    "row": 15
                   },
                   {
-                    "col": 9,
-                    "row": 12
+                    "col": 4,
+                    "row": 14
+                  }
+                ]
+              },
+              {
+                "unitId": 13,
+                "action": {
+                  "kind": "fortify"
+                }
+              },
+              {
+                "unitId": 14,
+                "path": [
+                  {
+                    "col": 4,
+                    "row": 15
+                  },
+                  {
+                    "col": 4,
+                    "row": 14
                   }
                 ]
               }
             ],
-            "cities": [
-              {
-                "cityId": 3,
-                "production": {
-                  "kind": "building",
-                  "id": "capitalization"
-                }
-              },
-              {
-                "cityId": 5,
-                "production": {
-                  "kind": "building",
-                  "id": "capitalization"
-                },
-                "workedTileIndices": null,
-                "governorFocus": "growth"
-              }
-            ]
+            "cities": []
           }
         ],
         [
@@ -965,13 +1838,13 @@
             "turn": 8,
             "units": [
               {
-                "unitId": 12,
+                "unitId": 19,
                 "action": {
                   "kind": "found_city"
                 }
               },
               {
-                "unitId": 15,
+                "unitId": 22,
                 "action": {
                   "kind": "fortify"
                 }
@@ -987,9 +1860,45 @@
             "turn": 8,
             "units": [
               {
-                "unitId": 17,
+                "unitId": 26,
+                "path": [
+                  {
+                    "col": 21,
+                    "row": 8
+                  }
+                ]
+              },
+              {
+                "unitId": 27,
+                "path": [
+                  {
+                    "col": 21,
+                    "row": 8
+                  }
+                ]
+              },
+              {
+                "unitId": 29,
+                "path": [
+                  {
+                    "col": 21,
+                    "row": 8
+                  }
+                ]
+              },
+              {
+                "unitId": 30,
+                "path": [
+                  {
+                    "col": 21,
+                    "row": 8
+                  }
+                ]
+              },
+              {
+                "unitId": 40,
                 "action": {
-                  "kind": "skip"
+                  "kind": "auto_explore"
                 }
               }
             ],
@@ -997,7 +1906,7 @@
           }
         ]
       ],
-      "stateHashAfter": "d5a8b7d4"
+      "stateHashAfter": "316fafae"
     },
     {
       "turn": 9,
@@ -1015,7 +1924,19 @@
                 }
               },
               {
+                "unitId": 3,
+                "action": {
+                  "kind": "found_city"
+                }
+              },
+              {
                 "unitId": 5,
+                "action": {
+                  "kind": "fortify"
+                }
+              },
+              {
+                "unitId": 6,
                 "action": {
                   "kind": "fortify"
                 }
@@ -1039,14 +1960,27 @@
             "turn": 9,
             "units": [
               {
-                "unitId": 27,
+                "unitId": 11,
                 "path": [
                   {
-                    "col": 10,
-                    "row": 12
+                    "col": 4,
+                    "row": 13
                   },
                   {
-                    "col": 11,
+                    "col": 5,
+                    "row": 12
+                  }
+                ]
+              },
+              {
+                "unitId": 14,
+                "path": [
+                  {
+                    "col": 4,
+                    "row": 13
+                  },
+                  {
+                    "col": 5,
                     "row": 12
                   }
                 ]
@@ -1054,18 +1988,9 @@
             ],
             "cities": [
               {
-                "cityId": 3,
-                "production": {
-                  "kind": "unit",
-                  "id": "warriors"
-                }
-              },
-              {
-                "cityId": 5,
-                "production": {
-                  "kind": "unit",
-                  "id": "warriors"
-                }
+                "cityId": 7,
+                "workedTileIndices": null,
+                "governorFocus": "growth"
               }
             ]
           }
@@ -1092,23 +2017,49 @@
             "turn": 9,
             "units": [
               {
-                "unitId": 17,
+                "unitId": 26,
                 "action": {
-                  "kind": "skip"
+                  "kind": "found_city"
                 }
               },
               {
-                "unitId": 31,
+                "unitId": 27,
+                "path": [
+                  {
+                    "col": 21,
+                    "row": 9
+                  }
+                ]
+              },
+              {
+                "unitId": 29,
                 "action": {
-                  "kind": "auto_explore"
+                  "kind": "fortify"
                 }
+              },
+              {
+                "unitId": 30,
+                "path": [
+                  {
+                    "col": 21,
+                    "row": 9
+                  }
+                ]
               }
             ],
-            "cities": []
+            "cities": [
+              {
+                "cityId": 4,
+                "production": {
+                  "kind": "building",
+                  "id": "capitalization"
+                }
+              }
+            ]
           }
         ]
       ],
-      "stateHashAfter": "6ad1e9b8"
+      "stateHashAfter": "defe23f5"
     },
     {
       "turn": 10,
@@ -1120,32 +2071,21 @@
             "turn": 10,
             "units": [
               {
-                "unitId": 3,
-                "path": [
-                  {
-                    "col": 6,
-                    "row": 6
-                  },
-                  {
-                    "col": 5,
-                    "row": 5
-                  },
-                  {
-                    "col": 5,
-                    "row": 4
-                  }
-                ]
+                "unitId": 2,
+                "action": {
+                  "kind": "found_city"
+                }
               },
               {
-                "unitId": 29,
+                "unitId": 5,
                 "path": [
                   {
-                    "col": 16,
-                    "row": 27
+                    "col": 2,
+                    "row": 7
                   },
                   {
-                    "col": 17,
-                    "row": 26
+                    "col": 2,
+                    "row": 8
                   }
                 ]
               }
@@ -1154,12 +2094,12 @@
               {
                 "cityId": 2,
                 "production": {
-                  "kind": "unit",
-                  "id": "warriors"
+                  "kind": "building",
+                  "id": "barracks"
                 }
               },
               {
-                "cityId": 7,
+                "cityId": 9,
                 "workedTileIndices": null,
                 "governorFocus": "growth"
               }
@@ -1173,17 +2113,35 @@
             "turn": 10,
             "units": [
               {
-                "unitId": 27,
+                "unitId": 11,
+                "action": {
+                  "kind": "found_city"
+                }
+              },
+              {
+                "unitId": 14,
                 "path": [
                   {
-                    "col": 10,
-                    "row": 12
+                    "col": 6,
+                    "row": 13
                   },
                   {
-                    "col": 9,
-                    "row": 12
+                    "col": 6,
+                    "row": 14
                   }
                 ]
+              },
+              {
+                "unitId": 16,
+                "action": {
+                  "kind": "auto_connect"
+                }
+              },
+              {
+                "unitId": 44,
+                "action": {
+                  "kind": "auto_explore"
+                }
               }
             ],
             "cities": []
@@ -1194,7 +2152,33 @@
           {
             "version": 1,
             "turn": 10,
-            "units": [],
+            "units": [
+              {
+                "unitId": 23,
+                "action": {
+                  "kind": "auto_connect"
+                }
+              },
+              {
+                "unitId": 24,
+                "path": [
+                  {
+                    "col": 27,
+                    "row": 6
+                  },
+                  {
+                    "col": 27,
+                    "row": 7
+                  }
+                ]
+              },
+              {
+                "unitId": 43,
+                "action": {
+                  "kind": "fortify"
+                }
+              }
+            ],
             "cities": []
           }
         ],
@@ -1205,53 +2189,66 @@
             "turn": 10,
             "units": [
               {
-                "unitId": 17,
+                "unitId": 27,
+                "action": {
+                  "kind": "skip"
+                }
+              },
+              {
+                "unitId": 30,
                 "path": [
                   {
-                    "col": 21,
+                    "col": 20,
+                    "row": 10
+                  },
+                  {
+                    "col": 20,
+                    "row": 11
+                  },
+                  {
+                    "col": 20,
                     "row": 12
-                  },
-                  {
-                    "col": 22,
-                    "row": 13
-                  },
-                  {
-                    "col": 23,
-                    "row": 13
                   }
                 ]
               },
               {
-                "unitId": 20,
+                "unitId": 32,
                 "path": [
                   {
                     "col": 21,
                     "row": 12
                   },
                   {
-                    "col": 22,
-                    "row": 13
-                  },
+                    "col": 20,
+                    "row": 12
+                  }
+                ]
+              },
+              {
+                "unitId": 40,
+                "path": [
                   {
                     "col": 23,
-                    "row": 13
+                    "row": 14
                   }
                 ]
               }
             ],
             "cities": [
               {
-                "cityId": 4,
+                "cityId": 8,
                 "production": {
                   "kind": "building",
                   "id": "capitalization"
-                }
+                },
+                "workedTileIndices": null,
+                "governorFocus": "growth"
               }
             ]
           }
         ]
       ],
-      "stateHashAfter": "8198894c"
+      "stateHashAfter": "98683f2e"
     },
     {
       "turn": 11,
@@ -1263,34 +2260,53 @@
             "turn": 11,
             "units": [
               {
-                "unitId": 3,
+                "unitId": 2,
+                "action": {
+                  "kind": "found_city"
+                }
+              },
+              {
+                "unitId": 5,
+                "path": [
+                  {
+                    "col": 3,
+                    "row": 8
+                  }
+                ]
+              },
+              {
+                "unitId": 7,
                 "action": {
                   "kind": "auto_connect"
                 }
               },
               {
-                "unitId": 29,
+                "unitId": 41,
                 "path": [
                   {
-                    "col": 18,
-                    "row": 26
+                    "col": 8,
+                    "row": 10
                   },
                   {
-                    "col": 5,
-                    "row": 4
-                  },
-                  {
-                    "col": 5,
-                    "row": 5
+                    "col": 7,
+                    "row": 10
                   },
                   {
                     "col": 6,
-                    "row": 6
+                    "row": 10
                   }
                 ]
               }
             ],
-            "cities": []
+            "cities": [
+              {
+                "cityId": 2,
+                "production": {
+                  "kind": "unit",
+                  "id": "workers"
+                }
+              }
+            ]
           }
         ],
         [
@@ -1300,7 +2316,570 @@
             "turn": 11,
             "units": [
               {
+                "unitId": 14,
+                "path": [
+                  {
+                    "col": 6,
+                    "row": 13
+                  },
+                  {
+                    "col": 5,
+                    "row": 12
+                  }
+                ]
+              },
+              {
+                "unitId": 44,
+                "path": [
+                  {
+                    "col": 8,
+                    "row": 13
+                  },
+                  {
+                    "col": 7,
+                    "row": 13
+                  }
+                ]
+              }
+            ],
+            "cities": [
+              {
+                "cityId": 7,
+                "production": {
+                  "kind": "building",
+                  "id": "capitalization"
+                }
+              },
+              {
+                "cityId": 10,
+                "workedTileIndices": null,
+                "governorFocus": "growth",
+                "buyProduction": true
+              }
+            ]
+          }
+        ],
+        [
+          3,
+          {
+            "version": 1,
+            "turn": 11,
+            "units": [
+              {
+                "unitId": 24,
+                "action": {
+                  "kind": "auto_worker"
+                }
+              },
+              {
+                "unitId": 43,
+                "path": [
+                  {
+                    "col": 27,
+                    "row": 8
+                  },
+                  {
+                    "col": 27,
+                    "row": 9
+                  }
+                ]
+              }
+            ],
+            "cities": []
+          }
+        ],
+        [
+          4,
+          {
+            "version": 1,
+            "turn": 11,
+            "units": [
+              {
                 "unitId": 27,
+                "action": {
+                  "kind": "skip"
+                }
+              },
+              {
+                "unitId": 30,
+                "action": {
+                  "kind": "fortify"
+                }
+              },
+              {
+                "unitId": 32,
+                "action": {
+                  "kind": "auto_connect"
+                }
+              },
+              {
+                "unitId": 40,
+                "path": [
+                  {
+                    "col": 23,
+                    "row": 13
+                  },
+                  {
+                    "col": 23,
+                    "row": 12
+                  },
+                  {
+                    "col": 22,
+                    "row": 12
+                  }
+                ]
+              }
+            ],
+            "cities": [
+              {
+                "cityId": 8,
+                "production": {
+                  "kind": "unit",
+                  "id": "warriors"
+                }
+              }
+            ]
+          }
+        ]
+      ],
+      "stateHashAfter": "239f4c16"
+    },
+    {
+      "turn": 12,
+      "orders": [
+        [
+          1,
+          {
+            "version": 1,
+            "turn": 12,
+            "units": [
+              {
+                "unitId": 2,
+                "action": {
+                  "kind": "found_city"
+                }
+              },
+              {
+                "unitId": 5,
+                "path": [
+                  {
+                    "col": 2,
+                    "row": 8
+                  },
+                  {
+                    "col": 2,
+                    "row": 7
+                  }
+                ]
+              },
+              {
+                "unitId": 41,
+                "action": {
+                  "kind": "auto_explore"
+                }
+              }
+            ],
+            "cities": [
+              {
+                "cityId": 2,
+                "production": {
+                  "kind": "unit",
+                  "id": "warriors"
+                }
+              }
+            ]
+          }
+        ],
+        [
+          2,
+          {
+            "version": 1,
+            "turn": 12,
+            "units": [
+              {
+                "unitId": 14,
+                "action": {
+                  "kind": "fortify"
+                }
+              },
+              {
+                "unitId": 44,
+                "action": {
+                  "kind": "auto_explore"
+                }
+              },
+              {
+                "unitId": 45,
+                "action": {
+                  "kind": "fortify"
+                }
+              }
+            ],
+            "cities": [
+              {
+                "cityId": 7,
+                "production": {
+                  "kind": "unit",
+                  "id": "warriors"
+                }
+              }
+            ]
+          }
+        ],
+        [
+          3,
+          {
+            "version": 1,
+            "turn": 12,
+            "units": [
+              {
+                "unitId": 43,
+                "path": [
+                  {
+                    "col": 28,
+                    "row": 10
+                  }
+                ]
+              }
+            ],
+            "cities": []
+          }
+        ],
+        [
+          4,
+          {
+            "version": 1,
+            "turn": 12,
+            "units": [
+              {
+                "unitId": 27,
+                "action": {
+                  "kind": "skip"
+                }
+              },
+              {
+                "unitId": 30,
+                "path": [
+                  {
+                    "col": 20,
+                    "row": 11
+                  },
+                  {
+                    "col": 20,
+                    "row": 10
+                  },
+                  {
+                    "col": 21,
+                    "row": 9
+                  }
+                ]
+              },
+              {
+                "unitId": 40,
+                "action": {
+                  "kind": "auto_explore"
+                }
+              }
+            ],
+            "cities": [
+              {
+                "cityId": 4,
+                "production": {
+                  "kind": "unit",
+                  "id": "warriors"
+                }
+              }
+            ]
+          }
+        ]
+      ],
+      "stateHashAfter": "fbdad935"
+    },
+    {
+      "turn": 13,
+      "orders": [
+        [
+          1,
+          {
+            "version": 1,
+            "turn": 13,
+            "units": [
+              {
+                "unitId": 2,
+                "action": {
+                  "kind": "found_city"
+                }
+              },
+              {
+                "unitId": 5,
+                "path": [
+                  {
+                    "col": 1,
+                    "row": 6
+                  }
+                ]
+              },
+              {
+                "unitId": 47,
+                "action": {
+                  "kind": "auto_explore"
+                }
+              }
+            ],
+            "cities": []
+          }
+        ],
+        [
+          2,
+          {
+            "version": 1,
+            "turn": 13,
+            "units": [
+              {
+                "unitId": 44,
+                "action": {
+                  "kind": "auto_explore"
+                }
+              },
+              {
+                "unitId": 45,
+                "path": [
+                  {
+                    "col": 5,
+                    "row": 11
+                  }
+                ]
+              },
+              {
+                "unitId": 46,
+                "path": [
+                  {
+                    "col": 8,
+                    "row": 15
+                  },
+                  {
+                    "col": 9,
+                    "row": 14
+                  },
+                  {
+                    "col": 9,
+                    "row": 13
+                  },
+                  {
+                    "col": 9,
+                    "row": 12
+                  }
+                ]
+              }
+            ],
+            "cities": []
+          }
+        ],
+        [
+          3,
+          {
+            "version": 1,
+            "turn": 13,
+            "units": [
+              {
+                "unitId": 43,
+                "action": {
+                  "kind": "auto_explore"
+                }
+              },
+              {
+                "unitId": 48,
+                "path": [
+                  {
+                    "col": 25,
+                    "row": 5
+                  },
+                  {
+                    "col": 25,
+                    "row": 6
+                  },
+                  {
+                    "col": 26,
+                    "row": 7
+                  },
+                  {
+                    "col": 27,
+                    "row": 7
+                  },
+                  {
+                    "col": 27,
+                    "row": 6
+                  },
+                  {
+                    "col": 13,
+                    "row": 27
+                  }
+                ]
+              },
+              {
+                "unitId": 49,
+                "path": [
+                  {
+                    "col": 12,
+                    "row": 24
+                  },
+                  {
+                    "col": 11,
+                    "row": 24
+                  }
+                ]
+              }
+            ],
+            "cities": []
+          }
+        ],
+        [
+          4,
+          {
+            "version": 1,
+            "turn": 13,
+            "units": [
+              {
+                "unitId": 27,
+                "path": [
+                  {
+                    "col": 20,
+                    "row": 10
+                  },
+                  {
+                    "col": 20,
+                    "row": 11
+                  },
+                  {
+                    "col": 20,
+                    "row": 12
+                  },
+                  {
+                    "col": 21,
+                    "row": 12
+                  }
+                ]
+              },
+              {
+                "unitId": 30,
+                "path": [
+                  {
+                    "col": 20,
+                    "row": 10
+                  },
+                  {
+                    "col": 20,
+                    "row": 11
+                  },
+                  {
+                    "col": 20,
+                    "row": 12
+                  },
+                  {
+                    "col": 21,
+                    "row": 12
+                  }
+                ]
+              }
+            ],
+            "cities": [
+              {
+                "cityId": 4,
+                "production": {
+                  "kind": "building",
+                  "id": "capitalization"
+                }
+              },
+              {
+                "cityId": 8,
+                "production": {
+                  "kind": "building",
+                  "id": "capitalization"
+                }
+              }
+            ]
+          }
+        ]
+      ],
+      "stateHashAfter": "f2a33056"
+    },
+    {
+      "turn": 14,
+      "orders": [
+        [
+          1,
+          {
+            "version": 1,
+            "turn": 14,
+            "units": [
+              {
+                "unitId": 2,
+                "action": {
+                  "kind": "found_city"
+                }
+              },
+              {
+                "unitId": 5,
+                "path": [
+                  {
+                    "col": 2,
+                    "row": 7
+                  },
+                  {
+                    "col": 2,
+                    "row": 8
+                  }
+                ]
+              }
+            ],
+            "cities": [
+              {
+                "cityId": 2,
+                "production": {
+                  "kind": "unit",
+                  "id": "workers"
+                }
+              }
+            ],
+            "diplomacy": {
+              "proposeTreaties": [
+                {
+                  "toPlayerId": 3,
+                  "clauses": [
+                    {
+                      "kind": "peace"
+                    }
+                  ]
+                },
+                {
+                  "toPlayerId": 2,
+                  "clauses": [
+                    {
+                      "kind": "peace"
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        [
+          2,
+          {
+            "version": 1,
+            "turn": 14,
+            "units": [
+              {
+                "unitId": 45,
+                "path": [
+                  {
+                    "col": 5,
+                    "row": 12
+                  }
+                ]
+              },
+              {
+                "unitId": 46,
                 "path": [
                   {
                     "col": 9,
@@ -1313,225 +2892,6 @@
                 ]
               }
             ],
-            "cities": []
-          }
-        ],
-        [
-          3,
-          {
-            "version": 1,
-            "turn": 11,
-            "units": [],
-            "cities": []
-          }
-        ],
-        [
-          4,
-          {
-            "version": 1,
-            "turn": 11,
-            "units": [
-              {
-                "unitId": 17,
-                "path": [
-                  {
-                    "col": 23,
-                    "row": 14
-                  }
-                ]
-              },
-              {
-                "unitId": 20,
-                "path": [
-                  {
-                    "col": 23,
-                    "row": 14
-                  }
-                ]
-              }
-            ],
-            "cities": []
-          }
-        ]
-      ],
-      "stateHashAfter": "9b5cd6ee"
-    },
-    {
-      "turn": 12,
-      "orders": [
-        [
-          1,
-          {
-            "version": 1,
-            "turn": 12,
-            "units": [
-              {
-                "unitId": 29,
-                "path": [
-                  {
-                    "col": 5,
-                    "row": 5
-                  },
-                  {
-                    "col": 5,
-                    "row": 4
-                  }
-                ]
-              }
-            ],
-            "cities": []
-          }
-        ],
-        [
-          2,
-          {
-            "version": 1,
-            "turn": 12,
-            "units": [
-              {
-                "unitId": 8,
-                "action": {
-                  "kind": "auto_connect"
-                }
-              },
-              {
-                "unitId": 27,
-                "action": {
-                  "kind": "auto_explore"
-                }
-              },
-              {
-                "unitId": 32,
-                "path": [
-                  {
-                    "col": 6,
-                    "row": 16
-                  }
-                ]
-              }
-            ],
-            "cities": []
-          }
-        ],
-        [
-          3,
-          {
-            "version": 1,
-            "turn": 12,
-            "units": [],
-            "cities": []
-          }
-        ],
-        [
-          4,
-          {
-            "version": 1,
-            "turn": 12,
-            "units": [
-              {
-                "unitId": 17,
-                "action": {
-                  "kind": "found_city"
-                }
-              },
-              {
-                "unitId": 20,
-                "action": {
-                  "kind": "fortify"
-                }
-              },
-              {
-                "unitId": 31,
-                "action": {
-                  "kind": "fortify"
-                }
-              }
-            ],
-            "cities": []
-          }
-        ]
-      ],
-      "stateHashAfter": "b450c9d4"
-    },
-    {
-      "turn": 13,
-      "orders": [
-        [
-          1,
-          {
-            "version": 1,
-            "turn": 13,
-            "units": [
-              {
-                "unitId": 3,
-                "path": [
-                  {
-                    "col": 7,
-                    "row": 7
-                  }
-                ]
-              },
-              {
-                "unitId": 29,
-                "action": {
-                  "kind": "fortify"
-                }
-              },
-              {
-                "unitId": 34,
-                "path": [
-                  {
-                    "col": 5,
-                    "row": 5
-                  },
-                  {
-                    "col": 6,
-                    "row": 6
-                  },
-                  {
-                    "col": 7,
-                    "row": 6
-                  },
-                  {
-                    "col": 7,
-                    "row": 7
-                  }
-                ]
-              }
-            ],
-            "cities": [
-              {
-                "cityId": 2,
-                "production": {
-                  "kind": "building",
-                  "id": "capitalization"
-                }
-              }
-            ]
-          }
-        ],
-        [
-          2,
-          {
-            "version": 1,
-            "turn": 13,
-            "units": [
-              {
-                "unitId": 8,
-                "action": {
-                  "kind": "auto_connect"
-                }
-              },
-              {
-                "unitId": 32,
-                "path": [
-                  {
-                    "col": 5,
-                    "row": 16
-                  }
-                ]
-              }
-            ],
             "cities": [
               {
                 "cityId": 3,
@@ -1539,13 +2899,6 @@
                   "kind": "unit",
                   "id": "workers"
                 }
-              },
-              {
-                "cityId": 5,
-                "production": {
-                  "kind": "building",
-                  "id": "capitalization"
-                }
               }
             ]
           }
@@ -1554,144 +2907,54 @@
           3,
           {
             "version": 1,
-            "turn": 13,
-            "units": [
-              {
-                "unitId": 33,
-                "path": [
-                  {
-                    "col": 27,
-                    "row": 8
-                  },
-                  {
-                    "col": 27,
-                    "row": 9
-                  }
-                ]
-              }
-            ],
-            "cities": []
-          }
-        ],
-        [
-          4,
-          {
-            "version": 1,
-            "turn": 13,
-            "units": [],
-            "cities": [
-              {
-                "cityId": 4,
-                "production": {
-                  "kind": "unit",
-                  "id": "warriors"
-                }
-              },
-              {
-                "cityId": 8,
-                "workedTileIndices": null,
-                "governorFocus": "growth"
-              }
-            ]
-          }
-        ]
-      ],
-      "stateHashAfter": "a247c9e5"
-    },
-    {
-      "turn": 14,
-      "orders": [
-        [
-          1,
-          {
-            "version": 1,
             "turn": 14,
             "units": [
               {
-                "unitId": 3,
-                "action": {
-                  "kind": "auto_connect"
-                }
+                "unitId": 43,
+                "path": [
+                  {
+                    "col": 1,
+                    "row": 8
+                  },
+                  {
+                    "col": 0,
+                    "row": 8
+                  }
+                ]
               },
               {
-                "unitId": 29,
+                "unitId": 48,
                 "action": {
                   "kind": "auto_explore"
                 }
               },
               {
-                "unitId": 34,
+                "unitId": 49,
                 "path": [
                   {
-                    "col": 8,
-                    "row": 8
+                    "col": 11,
+                    "row": 25
                   },
                   {
-                    "col": 9,
-                    "row": 7
+                    "col": 10,
+                    "row": 26
                   }
                 ]
               }
             ],
             "cities": [
               {
-                "cityId": 2,
+                "cityId": 1,
                 "production": {
                   "kind": "unit",
-                  "id": "warriors"
-                }
-              }
-            ]
-          }
-        ],
-        [
-          2,
-          {
-            "version": 1,
-            "turn": 14,
-            "units": [
-              {
-                "unitId": 8,
-                "action": {
-                  "kind": "auto_connect"
+                  "id": "workers"
                 }
               },
               {
-                "unitId": 32,
-                "path": [
-                  {
-                    "col": 5,
-                    "row": 17
-                  }
-                ]
+                "cityId": 5,
+                "buyProduction": true
               }
-            ],
-            "cities": [],
-            "empire": {
-              "research": "bronze_working"
-            }
-          }
-        ],
-        [
-          3,
-          {
-            "version": 1,
-            "turn": 14,
-            "units": [
-              {
-                "unitId": 33,
-                "path": [
-                  {
-                    "col": 28,
-                    "row": 10
-                  }
-                ]
-              }
-            ],
-            "cities": [],
-            "empire": {
-              "research": "bronze_working"
-            }
+            ]
           }
         ],
         [
@@ -1701,20 +2964,45 @@
             "turn": 14,
             "units": [
               {
-                "unitId": 18,
-                "action": {
-                  "kind": "auto_connect"
-                }
+                "unitId": 27,
+                "path": [
+                  {
+                    "col": 22,
+                    "row": 13
+                  },
+                  {
+                    "col": 23,
+                    "row": 13
+                  }
+                ]
+              },
+              {
+                "unitId": 30,
+                "path": [
+                  {
+                    "col": 22,
+                    "row": 13
+                  },
+                  {
+                    "col": 23,
+                    "row": 13
+                  }
+                ]
               }
             ],
-            "cities": [],
-            "empire": {
-              "research": "bronze_working"
-            }
+            "cities": [
+              {
+                "cityId": 8,
+                "production": {
+                  "kind": "building",
+                  "id": "barracks"
+                }
+              }
+            ]
           }
         ]
       ],
-      "stateHashAfter": "9d3b06a3"
+      "stateHashAfter": "83b619af"
     },
     {
       "turn": 15,
@@ -1726,26 +3014,41 @@
             "turn": 15,
             "units": [
               {
-                "unitId": 29,
-                "action": {
-                  "kind": "auto_explore"
-                }
-              },
-              {
-                "unitId": 34,
+                "unitId": 2,
                 "path": [
                   {
-                    "col": 8,
-                    "row": 8
+                    "col": 2,
+                    "row": 6
+                  }
+                ]
+              },
+              {
+                "unitId": 5,
+                "path": [
+                  {
+                    "col": 2,
+                    "row": 7
                   },
                   {
-                    "col": 7,
-                    "row": 7
+                    "col": 2,
+                    "row": 6
                   }
                 ]
               }
             ],
-            "cities": []
+            "cities": [
+              {
+                "cityId": 2,
+                "production": {
+                  "kind": "unit",
+                  "id": "warriors"
+                }
+              },
+              {
+                "cityId": 9,
+                "buyProduction": true
+              }
+            ]
           }
         ],
         [
@@ -1755,22 +3058,56 @@
             "turn": 15,
             "units": [
               {
-                "unitId": 8,
+                "unitId": 16,
+                "path": [
+                  {
+                    "col": 6,
+                    "row": 15
+                  },
+                  {
+                    "col": 7,
+                    "row": 15
+                  }
+                ]
+              },
+              {
+                "unitId": 44,
+                "path": [
+                  {
+                    "col": 6,
+                    "row": 9
+                  },
+                  {
+                    "col": 6,
+                    "row": 10
+                  }
+                ]
+              },
+              {
+                "unitId": 45,
                 "action": {
-                  "kind": "auto_connect"
+                  "kind": "fortify"
                 }
               },
               {
-                "unitId": 32,
-                "path": [
-                  {
-                    "col": 5,
-                    "row": 16
-                  }
-                ]
+                "unitId": 46,
+                "action": {
+                  "kind": "auto_explore"
+                }
               }
             ],
-            "cities": []
+            "cities": [],
+            "empire": {
+              "research": "horseback_riding"
+            },
+            "diplomacy": {
+              "respondTreaties": [
+                {
+                  "treatyId": 2,
+                  "accept": false
+                }
+              ]
+            }
           }
         ],
         [
@@ -1780,16 +3117,46 @@
             "turn": 15,
             "units": [
               {
-                "unitId": 33,
+                "unitId": 24,
+                "action": {
+                  "kind": "auto_connect"
+                }
+              },
+              {
+                "unitId": 43,
                 "path": [
                   {
                     "col": 28,
-                    "row": 9
+                    "row": 8
+                  },
+                  {
+                    "col": 27,
+                    "row": 7
                   }
                 ]
+              },
+              {
+                "unitId": 49,
+                "action": {
+                  "kind": "fortify"
+                }
+              },
+              {
+                "unitId": 50,
+                "action": {
+                  "kind": "fortify"
+                }
               }
             ],
-            "cities": []
+            "cities": [],
+            "diplomacy": {
+              "respondTreaties": [
+                {
+                  "treatyId": 1,
+                  "accept": false
+                }
+              ]
+            }
           }
         ],
         [
@@ -1799,17 +3166,29 @@
             "turn": 15,
             "units": [
               {
-                "unitId": 18,
-                "action": {
-                  "kind": "auto_connect"
-                }
+                "unitId": 27,
+                "path": [
+                  {
+                    "col": 23,
+                    "row": 14
+                  }
+                ]
+              },
+              {
+                "unitId": 30,
+                "path": [
+                  {
+                    "col": 23,
+                    "row": 14
+                  }
+                ]
               }
             ],
             "cities": []
           }
         ]
       ],
-      "stateHashAfter": "a3449940"
+      "stateHashAfter": "b7623c87"
     }
   ]
 }

@@ -60,7 +60,16 @@ import {
 import type { SoundEffectId } from "./audio";
 import { CivilopediaState } from "./civilopedia-modal";
 import { EmpireModalState, type EmpireModalTab } from "./empire-modal";
-import { type EventLogEntry, formatGameEvent } from "./event-feed";
+import {
+  createDefaultEventFilters,
+  createEmptyEventFilters,
+  createMajorEventFilters,
+  type EventFilterKey,
+  type EventFilterState,
+  type EventLogEntry,
+  filterEventEntries,
+  formatGameEvent,
+} from "./event-feed";
 import { buildMovementTrails, type UnitMovementTrail } from "./movement-trails";
 import { TurnResolutionAnimator } from "./turn-animation";
 
@@ -83,6 +92,7 @@ export type ActiveModal =
   | { readonly kind: "empire" }
   | { readonly kind: "options" }
   | { readonly kind: "keybinds" }
+  | { readonly kind: "events" }
   | { readonly kind: "spy"; readonly target: SpyModalTarget }
   | { readonly kind: "investigation"; readonly report: InvestigatedCityReport };
 
@@ -207,6 +217,8 @@ export class ClientController {
   private nextEventLogId = 1;
   eventFeedExpanded = false;
   eventFeedScroll = 0;
+  eventFilters: EventFilterState = createDefaultEventFilters();
+  eventLogModalScroll = 0;
   onSoundEffect?: (sfx: SoundEffectId) => void;
   onSoundEnabledChange?: (enabled: boolean) => void;
   onSoundVolumeChange?: (volume: number) => void;
@@ -1412,6 +1424,10 @@ export class ClientController {
     return ownUnit ? { col: ownUnit.col, row: ownUnit.row } : null;
   }
 
+  getFilteredEventLog(): EventLogEntry[] {
+    return filterEventEntries(this.eventLog, this.eventFilters);
+  }
+
   toggleEventFeed(): void {
     this.eventFeedExpanded = !this.eventFeedExpanded;
     if (this.eventFeedExpanded) {
@@ -1420,8 +1436,40 @@ export class ClientController {
   }
 
   scrollEventFeed(deltaRows: number): void {
-    const maxScroll = Math.max(0, this.eventLog.length - 8);
+    const maxScroll = Math.max(0, this.getFilteredEventLog().length - 8);
     this.eventFeedScroll = Math.max(0, Math.min(maxScroll, this.eventFeedScroll + deltaRows));
+  }
+
+  openEventLogModal(): void {
+    this.eventLogModalScroll = 0;
+    this.setActiveModal({ kind: "events" });
+  }
+
+  closeEventLogModal(): void {
+    if (this.activeModal?.kind === "events") {
+      this.setActiveModal(null);
+    }
+  }
+
+  toggleEventFilter(key: EventFilterKey): void {
+    this.eventFilters = { ...this.eventFilters, [key]: !this.eventFilters[key] };
+    this.eventFeedScroll = 0;
+    this.eventLogModalScroll = 0;
+  }
+
+  applyEventFilterPreset(preset: "all" | "major" | "none"): void {
+    this.eventFilters =
+      preset === "all"
+        ? createDefaultEventFilters()
+        : preset === "major"
+          ? createMajorEventFilters()
+          : createEmptyEventFilters();
+    this.eventFeedScroll = 0;
+    this.eventLogModalScroll = 0;
+  }
+
+  scrollEventLogModal(deltaRows: number, maxScroll: number): void {
+    this.eventLogModalScroll = Math.max(0, Math.min(maxScroll, this.eventLogModalScroll + deltaRows));
   }
 
   selectUnitById(unitId: number): void {

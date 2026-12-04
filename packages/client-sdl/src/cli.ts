@@ -574,6 +574,7 @@ async function main(): Promise<void> {
           scale,
           renderer.eventFeed,
           renderer.tournamentStandings,
+          renderer.eventLogModal,
         );
         if (tres.quit) {
           cleanupAndExit(0);

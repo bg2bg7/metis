@@ -120,12 +120,15 @@ export function createGameState(config: GameConfig, playerSetups: readonly Playe
     players.set(player.id, player);
     playerOrder.push(player.id);
 
-    // Default start: 2 Settlers + 1 Worker + 2 Phalanxes (all no-upkeep)
+    // Default start: 3 Settlers + 3 Phalanxes + 2 Workers (all no-upkeep)
     spawnUnit(player.id, "settlers", start);
     spawnUnit(player.id, "settlers", start);
+    spawnUnit(player.id, "settlers", start);
+    spawnUnit(player.id, "phalanx", start);
+    spawnUnit(player.id, "phalanx", start);
+    spawnUnit(player.id, "phalanx", start);
     spawnUnit(player.id, "workers", start);
-    spawnUnit(player.id, "phalanx", start);
-    spawnUnit(player.id, "phalanx", start);
+    spawnUnit(player.id, "workers", start);
   }
 
   const state: GameState = {

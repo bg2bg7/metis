@@ -365,21 +365,23 @@ export function getTechDepth(techId: TechId): number {
 export const MAX_KNOWN_TECH_DISCOUNT_PCT = 40;
 
 /**
- * Metis canonical research cost in bulbs (softened hybrid curve):
- * - Root Ancient techs stay at 18 bulbs so Turn-1 opening cadence is unchanged.
- * - Sub-linear prerequisite scaling (`prereqs^0.78`) + gentle known-tech tax (`0.045/tech`)
- *   with smooth Industrial/Modern era scaling brings total 87-tech bulbs from ~265k to ~84k,
- *   letting Prince-level empires reach Industrial/early Modern by Turn 200 and Space Race ~Turn 240-300
- *   while preserving Freeciv's anti-cherry-picking curve.
+ * Metis canonical research cost in bulbs (softened hybrid curve with front-loaded early-era pacing):
+ * - Root Ancient techs start at 25 bulbs (+38.9%) and taper smoothly back to 1.0x by depth 7
+ *   (Renaissance/Industrial) so the accelerated 3-Settler start does not rush past early units
+ *   while preserving late-game Space Race pacing (~Turn 240-300).
+ * - Sub-linear prerequisite scaling (`prereqs^0.74`) + gentle known-tech tax (`0.038/tech`)
+ *   with smooth Industrial/Modern era scaling keeps the 87-tech tree balanced while preserving
+ *   Freeciv's anti-cherry-picking curve.
  * - Optional tech discount (0..50%) from known-civ catch-up (up to 40%) or Embassy Tech Leakage.
  */
 export function getTechBulbCost(techId: TechId, techsKnownCount: number, techDiscountPct = 0): number {
   const prereqs = getTechPrereqCount(techId);
   const depth = getTechDepth(techId);
+  const earlyEraScale = depth < 7 ? 1 + (7 - depth) * 0.056 : 1.0;
   const eraScale = depth >= 10 ? 1.12 : depth >= 6 ? 1.05 : 1.0;
   const prereqFactor = 1 + prereqs ** 0.74 * 0.54;
   const knownFactor = 1 + techsKnownCount * 0.038;
-  const raw = Math.floor(18 * prereqFactor * knownFactor * eraScale);
+  const raw = Math.floor(18 * prereqFactor * knownFactor * eraScale * earlyEraScale);
   const clampedDisc = Math.max(0, Math.min(50, techDiscountPct));
   return Math.max(10, Math.floor((raw * (100 - clampedDisc)) / 100));
 }

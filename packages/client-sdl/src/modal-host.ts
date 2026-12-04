@@ -5,7 +5,7 @@ import type { CivilopediaModalRenderer } from "./civilopedia-modal";
 import type { ActiveModal, ClientController } from "./client-state";
 import type { DiploModalRenderer } from "./diplo-modal";
 import type { EmpireModalRenderer } from "./empire-modal";
-import type { EventFeedRenderer } from "./event-feed";
+import type { EventFeedRenderer, EventLogModalRenderer } from "./event-feed";
 import type { GovModalRenderer } from "./gov-modal";
 import type { Camera } from "./hex-projection";
 import type { KeybindsModalRenderer } from "./keybinds-modal";
@@ -78,6 +78,7 @@ export interface ModalRendererBundle {
   readonly spaceModal?: SpaceModalRenderer;
   readonly empireModal?: EmpireModalRenderer;
   readonly keybindsModal?: KeybindsModalRenderer;
+  readonly eventLogModal?: EventLogModalRenderer;
 }
 
 export interface InputUiContext {
@@ -706,6 +707,41 @@ export function createModalHosts(renderers: ModalRendererBundle): Map<ActiveModa
       } else if (ev.type === "mouse_down" && ev.button === 1 && spyModal) {
         const hit = spyModal.hitTest(ev.x, ev.y);
         if (hit?.kind === "close") controller.closeInvestigatedCity();
+      }
+    },
+  });
+
+  // 11. Expanded Events Log & Filter Options Modal
+  registerHost<Extract<ActiveModal, { readonly kind: "events" }>>(hosts, {
+    kind: "events",
+    render(_modal, _view, controller, uiW, uiH, drawText) {
+      renderers.eventLogModal?.render(
+        controller.eventLog,
+        controller.eventFilters,
+        controller.eventLogModalScroll,
+        uiW,
+        uiH,
+        drawText,
+      );
+    },
+    handleEvent(_modal, ev, { controller, camera, view }) {
+      const eventLogModal = renderers.eventLogModal;
+      if (ev.type === "key_down" && !ev.repeat && ev.key === SDLK_ESCAPE) {
+        controller.closeEventLogModal();
+      } else if (ev.type === "mouse_wheel" && eventLogModal) {
+        controller.scrollEventLogModal(ev.y > 0 ? -1 : 1, eventLogModal.maxScroll);
+      } else if (ev.type === "mouse_down" && ev.button === 1 && eventLogModal) {
+        const hit = eventLogModal.hitTest(ev.x, ev.y);
+        if (!hit || hit.kind === "close") {
+          controller.closeEventLogModal();
+        } else if (hit.kind === "toggle_filter") {
+          controller.toggleEventFilter(hit.key);
+        } else if (hit.kind === "preset") {
+          controller.applyEventFilterPreset(hit.preset);
+        } else if (hit.kind === "center" && view) {
+          camera.centerOn(hit.coord, view.topology);
+          controller.closeEventLogModal();
+        }
       }
     },
   });

@@ -197,8 +197,8 @@ describe("Phase 3B Diplomacy, Treaties, Embassies & Trade Routes", () => {
     // Verify resolveTurn applies the 40% catch-up discount even with zero embassies
     const p1 = state.players.get(1)!;
     p1.currentResearch = "alphabet";
-    // Base cost for alphabet with 0 known techs is 18; with 40% discount -> floor(18 * 60 / 100) = 10
-    p1.researchBulbs = 10;
+    // Base cost for alphabet with 0 known techs is 25; with 40% discount -> floor(25 * 60 / 100) = 15
+    p1.researchBulbs = 15;
     resolveTurn(state, new Map());
     expect(p1.knownTechs.has("alphabet")).toBe(true);
   });

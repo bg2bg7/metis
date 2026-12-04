@@ -112,7 +112,7 @@ describe("Milestone 17 — Player Convenience, Audio Controls & Hotkey Architect
     const { c1 } = await createHeadlessSession();
     const view = c1.view!;
     const ownUnits = view.units.filter((u) => u.ownerId === view.self.id);
-    expect(ownUnits.length).toBe(5);
+    expect(ownUnits.length).toBe(8);
 
     // Spread two units across the map in view to test camera re-centering
     const u0 = ownUnits[0]!;

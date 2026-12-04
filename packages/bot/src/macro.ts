@@ -1,14 +1,18 @@
 import type { CityView, GameEvent, PlayerView, UnitView } from "@metis/engine";
-import { hexDistance, type LeaderPersonality } from "@metis/shared";
+import { BUILDINGS, hexDistance, hexToIndex, type LeaderPersonality } from "@metis/shared";
 import type { LandmassCache } from "./tactics";
 import { type CityRole, type EmpirePosture, getCityWaterProfile, type VictoryGoal } from "./valuation";
-import type { NeighborAssessment, WarPlan } from "./war-planner";
+import { type CityIntelEntry, estimateUnitPower, type NeighborAssessment, type WarPlan } from "./war-planner";
 
 export * from "./civilians";
 export * from "./diplomacy";
 export * from "./economy";
 export * from "./expansion";
 export * from "./production";
+export type { CityIntelEntry } from "./war-planner";
+
+export const CITY_INTEL_MAX_AGE = 15;
+const RECENT_CONQUEST_WINDOW = 20;
 
 /**
  * Persistent fog-safe memory maintained per `StrategicAgent` across turns.
@@ -24,6 +28,12 @@ export interface StrategicMemory {
   diploCooldowns: Map<string, number>;
   /** Cross-turn landmass connectivity cache invalidated when new land tiles are revealed. */
   landmassCache: LandmassCache | null;
+  /** Fog-safe cached enemy city reconnaissance from live vision and `city_investigated` events. */
+  cityIntel: Map<number, CityIntelEntry>;
+  /** Turn numbers when each rival captured a visible city (rolling window for snowball detection). */
+  recentConquestsByPlayer: Map<number, number[]>;
+  /** Fog-safe set of observed active wars between players keyed by `${minId}:${maxId}`. */
+  knownActiveWars: Set<string>;
 }
 
 export function createStrategicMemory(): StrategicMemory {
@@ -35,24 +45,120 @@ export function createStrategicMemory(): StrategicMemory {
     lastRevolutionTurn: -99,
     diploCooldowns: new Map(),
     landmassCache: null,
+    cityIntel: new Map(),
+    recentConquestsByPlayer: new Map(),
+    knownActiveWars: new Set(),
   };
 }
 
 /**
- * Updates persistent memory from visible `GameEvent[]` (strictly fog-safe).
+ * Updates persistent memory from visible `GameEvent[]` and current `PlayerView` vision (strictly fog-safe).
  */
 export function updateMemoryFromEvents(memory: StrategicMemory, view: PlayerView, events: readonly GameEvent[]): void {
   const selfId = view.self.id;
   for (const ev of events) {
-    if (ev.type === "city_captured" && ev.oldOwnerId === selfId) {
-      const prev = memory.hostilityByPlayer.get(ev.newOwnerId) ?? 0;
-      memory.hostilityByPlayer.set(ev.newOwnerId, prev + 3);
-    } else if (ev.type === "diplomacy_changed" && ev.state === "war") {
-      const other = ev.playerA === selfId ? ev.playerB : ev.playerB === selfId ? ev.playerA : null;
-      if (other !== null) {
-        const prev = memory.hostilityByPlayer.get(other) ?? 0;
-        memory.hostilityByPlayer.set(other, prev + 1);
+    if (ev.type === "city_captured") {
+      if (ev.oldOwnerId === selfId) {
+        const prev = memory.hostilityByPlayer.get(ev.newOwnerId) ?? 0;
+        memory.hostilityByPlayer.set(ev.newOwnerId, prev + 3);
       }
+      if (ev.newOwnerId !== selfId && ev.newOwnerId !== 0) {
+        const turns = memory.recentConquestsByPlayer.get(ev.newOwnerId) ?? [];
+        turns.push(view.turn);
+        memory.recentConquestsByPlayer.set(ev.newOwnerId, turns);
+      }
+      // Invalidate stale city intel on ownership change
+      memory.cityIntel.delete(ev.cityId);
+    } else if (ev.type === "diplomacy_changed") {
+      const warKey = `${Math.min(ev.playerA, ev.playerB)}:${Math.max(ev.playerA, ev.playerB)}`;
+      if (ev.state === "war") {
+        memory.knownActiveWars.add(warKey);
+        const other = ev.playerA === selfId ? ev.playerB : ev.playerB === selfId ? ev.playerA : null;
+        if (other !== null) {
+          const prev = memory.hostilityByPlayer.get(other) ?? 0;
+          memory.hostilityByPlayer.set(other, prev + 1);
+        }
+      } else {
+        memory.knownActiveWars.delete(warKey);
+      }
+    } else if (ev.type === "city_investigated" && ev.viewerId === selfId) {
+      const rep = ev.report;
+      const visibleDefenders = view.units.filter(
+        (u) => u.ownerId === rep.ownerId && u.col === rep.col && u.row === rep.row,
+      );
+      const visPower = visibleDefenders.reduce((acc, u) => acc + estimateUnitPower(u), 0);
+      // Estimate per-unit garrison power if the city tile itself is currently fogged
+      const estPowerPerUnit = 10 + Math.min(20, view.turn * 0.12);
+      const garrisonPower =
+        visibleDefenders.length >= rep.garrisonCount ? visPower : rep.garrisonCount * estPowerPerUnit;
+      const hasWalls = rep.buildings.some((b) => (BUILDINGS[b].landDefenseBonusPct ?? 0) > 0);
+      const hasCoastalDefense = rep.buildings.some((b) => (BUILDINGS[b].seaDefenseBonusPct ?? 0) > 0);
+      const hasSamBattery = rep.buildings.some((b) => (BUILDINGS[b].airDefenseBonusPct ?? 0) > 0);
+      memory.cityIntel.set(rep.cityId, {
+        cityId: rep.cityId,
+        ownerId: rep.ownerId,
+        coord: { col: rep.col, row: rep.row },
+        observedTurn: view.turn,
+        source: "investigate",
+        garrisonCount: rep.garrisonCount,
+        garrisonPower,
+        hasWalls,
+        hasCoastalDefense,
+        hasSamBattery,
+      });
+    }
+  }
+
+  // Prune old conquest records outside rolling window
+  for (const [pid, turns] of memory.recentConquestsByPlayer) {
+    const recent = turns.filter((t) => view.turn - t <= RECENT_CONQUEST_WINDOW);
+    if (recent.length > 0) {
+      memory.recentConquestsByPlayer.set(pid, recent);
+    } else {
+      memory.recentConquestsByPlayer.delete(pid);
+    }
+  }
+
+  // Refresh city intel for currently visible enemy cities from PlayerView
+  const visibleCityById = new Map<number, CityView>();
+  for (const city of view.cities) {
+    visibleCityById.set(city.id, city);
+    if (city.ownerId === selfId) {
+      memory.cityIntel.delete(city.id);
+      continue;
+    }
+    const tile = view.tiles[hexToIndex(city, view.topology)];
+    if (tile?.visibility !== "visible") continue;
+
+    const defenders = view.units.filter((u) => u.ownerId === city.ownerId && u.col === city.col && u.row === city.row);
+    const garrisonPower = defenders.reduce((acc, u) => acc + estimateUnitPower(u), 0);
+    const prev = memory.cityIntel.get(city.id);
+    const sameOwnerPrev = prev && prev.ownerId === city.ownerId ? prev : undefined;
+    // Keep "investigate" source tag if investigated this turn so recon cooldown knows it was inspected
+    const source =
+      sameOwnerPrev?.source === "investigate" && sameOwnerPrev.observedTurn === view.turn ? "investigate" : "vision";
+    memory.cityIntel.set(city.id, {
+      cityId: city.id,
+      ownerId: city.ownerId,
+      coord: { col: city.col, row: city.row },
+      observedTurn: view.turn,
+      source,
+      garrisonCount: defenders.length,
+      garrisonPower,
+      hasWalls: Boolean(city.hasWalls),
+      hasCoastalDefense: sameOwnerPrev?.hasCoastalDefense ?? false,
+      hasSamBattery: sameOwnerPrev?.hasSamBattery ?? false,
+    });
+  }
+
+  // Prune stale or owner-changed intel entries
+  for (const [cityId, entry] of memory.cityIntel) {
+    const current = visibleCityById.get(cityId);
+    if (
+      view.turn - entry.observedTurn > CITY_INTEL_MAX_AGE ||
+      (current !== undefined && current.ownerId !== entry.ownerId)
+    ) {
+      memory.cityIntel.delete(cityId);
     }
   }
 }

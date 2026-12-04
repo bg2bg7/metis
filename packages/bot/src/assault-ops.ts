@@ -11,8 +11,11 @@ import {
 } from "./land-tactics";
 import { estimateViewCombatWinProb, selectViewBestDefender, shouldHoldForSiegeSupport } from "./tactics";
 import type { UnitGroup } from "./unit-groups";
+import { type CityIntelEntry, estimateUnitPower } from "./war-planner";
 
 const ASSAULT_MIN_ATTACK_ODDS = 0.35;
+const COORDINATED_WAVE_ATTRITION_ODDS = 0.22;
+const COORDINATED_WAVE_FINISHER_ODDS = 0.32;
 
 function getPillageTileValue(
   view: PlayerView,
@@ -107,6 +110,285 @@ export function tryOrderUnitPillage(
   return true;
 }
 
+/**
+ * Dedicated City Assault Coordinator for active offensive groups targeting a specific enemy city.
+ * Coordinates:
+ *  1. Immediate empty-city capture
+ *  2. Siege-first bombardment (bombardRate > 0)
+ *  3. Combined-arms force-sufficiency check vs. visible/scouted garrison (accounting for Walls)
+ *  4. Coordinated multi-unit wave attacks (non-vet attrition -> high-odds finishers) when force is sufficient
+ *  5. Forward siege holding (fortify/screen around the city while reinforcements march in) when temporarily understrength
+ */
+export function coordinateCityAssault(
+  draft: OrderDraft,
+  view: PlayerView,
+  group: UnitGroup,
+  members: readonly UnitView[],
+  ownCities: readonly CityView[],
+  ownUnits: readonly UnitView[],
+  enemyUnits: readonly UnitView[],
+  enemyCities: readonly CityView[],
+  bombardedTiles: ReadonlySet<number>,
+  ordered: Set<number>,
+  zocOpts?: LandZocOptions,
+  cityIntel?: ReadonlyMap<number, CityIntelEntry>,
+): boolean {
+  if (group.targetCityId === null || group.state === "forming" || group.state === "regrouping") {
+    return false;
+  }
+  const targetCity = enemyCities.find((c) => c.id === group.targetCityId);
+  if (!targetCity) return false;
+
+  const targetCoord: HexCoord = { col: targetCity.col, row: targetCity.row };
+  const targetIdx = hexToIndex(targetCoord, view.topology);
+  const targetTile = view.tiles[targetIdx];
+  const targetVisible = targetTile?.visibility === "visible";
+
+  const warEnemyIds = new Set(view.diplomacy.filter((d) => d.state === "war").map((d) => d.playerId));
+  const cityDefenders = enemyUnits.filter((e) => e.col === targetCoord.col && e.row === targetCoord.row);
+  const intel = cityIntel?.get(targetCity.id);
+  const sameOwnerIntel = intel && intel.ownerId === targetCity.ownerId ? intel : undefined;
+  const hasWalls = targetCity.hasWalls || Boolean(sameOwnerIntel?.hasWalls);
+
+  // 1. Immediate empty-city capture if target city is visible and undefended
+  if (targetVisible && cityDefenders.length === 0) {
+    const capturers = [...members]
+      .filter((u) => {
+        if (ordered.has(u.id) || u.movesLeft <= 0) return false;
+        const d = UNIT_TYPES[u.type];
+        return d.attack > 0 && !d.noCityCapture && d.bombardRate === 0;
+      })
+      .sort(
+        (a, b) =>
+          hexDistance(a, targetCoord, view.topology) - hexDistance(b, targetCoord, view.topology) || a.id - b.id,
+      );
+
+    const adjCap = capturers.find((u) => hexDistance(u, targetCoord, view.topology) === 1);
+    if (adjCap) {
+      draft.setUnitOrder({ unitId: adjCap.id, path: [targetCoord] });
+      ordered.add(adjCap.id);
+      // Remaining members march forward to consolidate the captured city
+      for (const u of members) {
+        if (ordered.has(u.id) || u.movesLeft <= 0) continue;
+        const path = pathLandToward(view, u, targetCoord, enemyUnits, zocOpts);
+        if (path && path.length > 0) {
+          draft.setUnitOrder({ unitId: u.id, path });
+          ordered.add(u.id);
+        }
+      }
+      return true;
+    }
+  }
+
+  // 2. Phase A — Adjacent siege units bombard the target city first
+  let siegeFiringOnCity = bombardedTiles.has(targetIdx);
+  for (const u of members) {
+    if (ordered.has(u.id) || u.movesLeft <= 0) continue;
+    const uDef = UNIT_TYPES[u.type];
+    if (uDef.bombardRate <= 0) continue;
+    if (hexDistance(u, targetCoord, view.topology) === 1 && cityDefenders.length > 0) {
+      draft.setUnitOrder({
+        unitId: u.id,
+        action: { kind: "bombard", target: targetCoord },
+      });
+      ordered.add(u.id);
+      siegeFiringOnCity = true;
+    }
+  }
+
+  // 3. Phase B — Assess combined ready attacker power vs. known/visible garrison power
+  const readyAttackers = members.filter((u) => {
+    if (ordered.has(u.id) || u.movesLeft <= 0) return false;
+    const uDef = UNIT_TYPES[u.type];
+    if (uDef.attack <= 0 || uDef.bombardRate > 0) return false;
+    const maxStrikeDist = Math.min(4, uDef.moveRate + 1);
+    return hexDistance(u, targetCoord, view.topology) <= maxStrikeDist && u.hp >= uDef.hitpoints * 0.35;
+  });
+
+  const adjAttackers = readyAttackers.filter((u) => hexDistance(u, targetCoord, view.topology) === 1);
+  const groupAttackPower =
+    readyAttackers.reduce((acc, u) => acc + estimateUnitPower(u), 0) * (siegeFiringOnCity ? 1.25 : 1.0);
+
+  let garrisonPower = 0;
+  if (cityDefenders.length > 0) {
+    for (const def of cityDefenders) {
+      const wallMult = hasWalls ? 1.5 : 1.0;
+      const fortMult = def.fortified ? 1.25 : 1.0;
+      garrisonPower += estimateUnitPower(def) * wallMult * fortMult;
+    }
+  } else if (!targetVisible && sameOwnerIntel) {
+    garrisonPower = sameOwnerIntel.garrisonPower * (hasWalls ? 1.5 : 1.0);
+  }
+
+  const weakDefenderPresent = cityDefenders.some((e) => e.hp <= 4);
+  const canCrackCity =
+    cityDefenders.length === 0 ||
+    weakDefenderPresent ||
+    groupAttackPower >= garrisonPower * 0.85 ||
+    (adjAttackers.length >= 3 && groupAttackPower >= garrisonPower * 0.65);
+
+  // Order wave: when cracking a defended city with multiple attackers, send lower-vet attrition
+  // attackers before prized veterans so veterans finish off weakened defenders and capture the city.
+  const waveOrdered = [...members].sort((a, b) => {
+    const aDist = hexDistance(a, targetCoord, view.topology);
+    const bDist = hexDistance(b, targetCoord, view.topology);
+    if (canCrackCity && adjAttackers.length >= 2 && aDist === 1 && bDist === 1) {
+      return (
+        a.veteranLevel - b.veteranLevel ||
+        b.hp / Math.max(1, UNIT_TYPES[b.type].hitpoints) - a.hp / Math.max(1, UNIT_TYPES[a.type].hitpoints) ||
+        a.id - b.id
+      );
+    }
+    return aDist - bDist || b.veteranLevel - a.veteranLevel || a.id - b.id;
+  });
+
+  for (const unit of waveOrdered) {
+    if (ordered.has(unit.id) || unit.movesLeft <= 0) continue;
+    const uDef = UNIT_TYPES[unit.type];
+    const distToCity = hexDistance(unit, targetCoord, view.topology);
+
+    // Only retreat critically wounded units if the city isn't about to fall this turn
+    const retreatPct = getVeteranRetreatHpPct(unit.veteranLevel);
+    const skipRetreatForKill = distToCity === 1 && (cityDefenders.length === 0 || weakDefenderPresent);
+    if (!skipRetreatForKill && unit.hp < uDef.hitpoints * retreatPct && ownCities.length > 0) {
+      const healCoord = findNearestHealCoord(view, unit, ownCities);
+      if (healCoord) {
+        if (unit.col !== healCoord.col || unit.row !== healCoord.row) {
+          const healPath = pathLandToward(view, unit, healCoord, enemyUnits, zocOpts);
+          if (healPath && healPath.length > 0) {
+            draft.setUnitOrder({ unitId: unit.id, path: healPath });
+            ordered.add(unit.id);
+            continue;
+          }
+        } else {
+          draft.setUnitOrder({ unitId: unit.id, action: { kind: "fortify" } });
+          ordered.add(unit.id);
+          continue;
+        }
+      }
+    }
+
+    // Adjacent to the target city
+    if (distToCity === 1) {
+      if (
+        cityDefenders.length === 0 &&
+        targetVisible &&
+        !uDef.noCityCapture &&
+        uDef.attack > 0 &&
+        uDef.bombardRate === 0
+      ) {
+        draft.setUnitOrder({ unitId: unit.id, path: [targetCoord] });
+        ordered.add(unit.id);
+        continue;
+      }
+
+      if (cityDefenders.length > 0 && uDef.attack > 0 && uDef.bombardRate === 0) {
+        const bestDef = selectViewBestDefender(view, targetCoord, unit, enemyUnits) ?? cityDefenders[0]!;
+        const prob = estimateViewCombatWinProb(view, unit, bestDef);
+        const holdForSiege =
+          !siegeFiringOnCity && shouldHoldForSiegeSupport(view, unit, bestDef, ownUnits, bombardedTiles);
+        if (holdForSiege) {
+          draft.setUnitOrder({ unitId: unit.id, action: { kind: unit.fortified ? "skip" : "fortify" } });
+          ordered.add(unit.id);
+          continue;
+        }
+
+        const waveFloor =
+          canCrackCity && adjAttackers.length >= 2
+            ? unit.veteranLevel >= 2
+              ? COORDINATED_WAVE_FINISHER_ODDS
+              : siegeFiringOnCity
+                ? 0.14
+                : COORDINATED_WAVE_ATTRITION_ODDS
+            : 0.52;
+
+        if (prob >= waveFloor || bestDef.hp <= 4) {
+          draft.setUnitOrder({
+            unitId: unit.id,
+            action: { kind: "attack", target: targetCoord },
+          });
+          ordered.add(unit.id);
+          continue;
+        }
+
+        // Understrength right now: pillage underfoot if standing on an enemy improvement (staying in the siege ring),
+        // otherwise hold forward siege in place (fortify) while reinforcements arrive.
+        if (getPillageTileValue(view, unit, warEnemyIds, enemyCities) > 0) {
+          draft.setUnitOrder({ unitId: unit.id, action: { kind: "pillage" } });
+          ordered.add(unit.id);
+          continue;
+        }
+        draft.setUnitOrder({ unitId: unit.id, action: { kind: unit.fortified ? "skip" : "fortify" } });
+        ordered.add(unit.id);
+        continue;
+      }
+    }
+
+    // Distance >= 2: engage any blocking adjacent enemy unit if favorable, else march straight onto the target city
+    const adjBlocking = enemyUnits.find((e) => hexDistance(unit, e, view.topology) === 1);
+    if (adjBlocking && uDef.attack > 0) {
+      if (uDef.bombardRate > 0) {
+        draft.setUnitOrder({
+          unitId: unit.id,
+          action: { kind: "bombard", target: { col: adjBlocking.col, row: adjBlocking.row } },
+        });
+        ordered.add(unit.id);
+        continue;
+      }
+      const tileBest = selectViewBestDefender(view, adjBlocking, unit, enemyUnits) ?? adjBlocking;
+      const p = estimateViewCombatWinProb(view, unit, tileBest);
+      if (p >= ASSAULT_MIN_ATTACK_ODDS || tileBest.hp <= 4) {
+        draft.setUnitOrder({
+          unitId: unit.id,
+          action: { kind: "attack", target: { col: tileBest.col, row: tileBest.row } },
+        });
+        ordered.add(unit.id);
+        continue;
+      }
+    }
+
+    // Move+Attack directly onto the target city if within strike range and wave can crack it
+    if (
+      canCrackCity &&
+      cityDefenders.length > 0 &&
+      uDef.attack > 0 &&
+      uDef.bombardRate === 0 &&
+      distToCity >= 2 &&
+      distToCity <= Math.min(5, uDef.moveRate + 1)
+    ) {
+      const bestDef = selectViewBestDefender(view, targetCoord, unit, enemyUnits) ?? cityDefenders[0]!;
+      const p = estimateViewCombatWinProb(view, unit, bestDef);
+      if (p >= COORDINATED_WAVE_FINISHER_ODDS || bestDef.hp <= 4) {
+        const approach = findMoveAndAttackApproach(view, unit, targetCoord, enemyUnits, zocOpts);
+        if (approach && approach.length > 0) {
+          draft.setUnitOrder({
+            unitId: unit.id,
+            path: approach,
+            action: { kind: "attack", target: targetCoord },
+          });
+          ordered.add(unit.id);
+          continue;
+        }
+      }
+    }
+
+    // March steadily toward the target city
+    const marchPath = pathLandToward(view, unit, targetCoord, enemyUnits, zocOpts);
+    if (marchPath && marchPath.length > 0) {
+      draft.setUnitOrder({ unitId: unit.id, path: marchPath });
+      ordered.add(unit.id);
+      continue;
+    }
+
+    if (!unit.fortified) {
+      draft.setUnitOrder({ unitId: unit.id, action: { kind: "fortify" } });
+      ordered.add(unit.id);
+    }
+  }
+
+  return true;
+}
+
 export function orderAssaultGroup(
   draft: OrderDraft,
   view: PlayerView,
@@ -119,7 +401,28 @@ export function orderAssaultGroup(
   bombardedTiles: ReadonlySet<number>,
   ordered: Set<number>,
   zocOpts?: LandZocOptions,
+  cityIntel?: ReadonlyMap<number, CityIntelEntry>,
 ): void {
+  // Delegate active city assaults to the dedicated City Assault Coordinator
+  if (
+    group.kind === "assault" &&
+    coordinateCityAssault(
+      draft,
+      view,
+      group,
+      members,
+      ownCities,
+      ownUnits,
+      enemyUnits,
+      enemyCities,
+      bombardedTiles,
+      ordered,
+      zocOpts,
+      cityIntel,
+    )
+  ) {
+    return;
+  }
   const dest =
     group.state === "forming" ? group.rallyCoord : group.state === "regrouping" ? group.regroupCoord : group.objective;
   const warEnemyIds = new Set(view.diplomacy.filter((d) => d.state === "war").map((d) => d.playerId));

@@ -32,15 +32,15 @@ import {
   selectViewBestDefender,
 } from "./tactics";
 import type { CityRole } from "./valuation";
-import { findWarFront, type WarFront, type WarPlan } from "./war-planner";
+import { type CityIntelEntry, estimateUnitPower, findWarFront, type WarFront, type WarPlan } from "./war-planner";
 
 export { computeMilitaryDeficit, type MilitaryRoleDeficit, pickDeficitMilitaryRole } from "./military-deficit";
 
 export type UnitGroupKind = "garrison" | "defense_reserve" | "assault" | "air_wing";
 export type UnitGroupState = "forming" | "advancing" | "besieging" | "regrouping";
 
-const RETREAT_HP_PCT = 0.4;
-const REGROUP_HP_PCT = 0.6;
+const RETREAT_HP_PCT = 0.3;
+const REGROUP_HP_PCT = 0.55;
 
 export interface UnitGroup {
   readonly id: number;
@@ -128,6 +128,7 @@ export class UnitGroupManager {
     explorerIds: ReadonlySet<number>,
     preOrderedUnits?: ReadonlySet<number>,
     openSitesAvailable = true,
+    cityIntel?: ReadonlyMap<number, CityIntelEntry>,
   ): Set<number> {
     const ordered = new Set<number>(preOrderedUnits);
     const knownTechs = new Set<TechId>(view.self.knownTechs);
@@ -252,6 +253,15 @@ export class UnitGroupManager {
         !UNIT_TYPES[u.type].canWorkTiles,
     );
 
+    // Track units already committed to an active offensive city assault so non-critical recalls,
+    // settler escorts, and routine homeland defense do not abort an ongoing siege.
+    const committedAssaultIds = new Set<number>();
+    for (const g of this.groups) {
+      if (g.kind === "assault" && (g.state === "advancing" || g.state === "besieging")) {
+        for (const id of g.memberIds) committedAssaultIds.add(id);
+      }
+    }
+
     // 5b. Urgent Garrison Reinforcement (BEFORE Assault Group):
     //     Pull nearest available defenders to undefended or threatened under-garrisoned cities first.
     if (cityNeedsGarrison.length > 0) {
@@ -262,6 +272,8 @@ export class UnitGroupManager {
           a.city.id - b.city.id,
       );
       for (const need of cityNeedsGarrison) {
+        const isCriticalEmergency =
+          need.curDefenders === 0 && enemyUnits.some((e) => hexDistance(need.city, e, view.topology) <= 3);
         const cLm = landmasses[hexToIndex(need.city, view.topology)] ?? 0;
         let rem = need.deficit;
         while (rem > 0) {
@@ -269,6 +281,7 @@ export class UnitGroupManager {
           let bestScore = Infinity;
           for (const u of mobileCombatUnits) {
             if (ordered.has(u.id) || u.movesLeft <= 0) continue;
+            if (committedAssaultIds.has(u.id) && !isCriticalEmergency) continue;
             const uDef = UNIT_TYPES[u.type];
             if (uDef.bombardRate > 0) continue;
             const uLm = landmasses[hexToIndex(u, view.topology)] ?? 0;
@@ -306,7 +319,9 @@ export class UnitGroupManager {
         let bestEscort: UnitView | null = null;
         let bestScore = Infinity;
         for (const u of mobileCombatUnits) {
-          if (ordered.has(u.id) || escortReservedIds.has(u.id) || u.movesLeft <= 0) continue;
+          if (ordered.has(u.id) || escortReservedIds.has(u.id) || committedAssaultIds.has(u.id) || u.movesLeft <= 0) {
+            continue;
+          }
           const uDef = UNIT_TYPES[u.type];
           if (uDef.bombardRate > 0 || uDef.defense < 1) continue;
           const uLm = landmasses[hexToIndex(u, view.topology)] ?? 0;
@@ -355,7 +370,7 @@ export class UnitGroupManager {
 
     if (threatenedCities.length > 0 || threatenedCivilians.length > 0) {
       for (const unit of fieldCombatUnits) {
-        if (ordered.has(unit.id) || unit.movesLeft <= 0) continue;
+        if (ordered.has(unit.id) || committedAssaultIds.has(unit.id) || unit.movesLeft <= 0) continue;
         const uDef = UNIT_TYPES[unit.type];
 
         // Veteran-aware damaged-unit rotation to nearest friendly city or fortress to heal
@@ -510,7 +525,7 @@ export class UnitGroupManager {
       const members = group.memberIds
         .map((id) => ownUnitMap.get(id))
         .filter((u): u is UnitView => u !== undefined && !ordered.has(u.id) && u.transportId === null);
-      group.state = this.nextGroupState(view, group, members, front);
+      group.state = this.nextGroupState(view, group, members, front, enemyUnits, enemyCities, cityIntel);
       orderAssaultGroup(
         draft,
         view,
@@ -523,6 +538,7 @@ export class UnitGroupManager {
         bombardedTiles,
         ordered,
         zocOpts,
+        cityIntel,
       );
     }
 
@@ -900,8 +916,8 @@ export class UnitGroupManager {
   }
 
   /**
-   * Deterministically rebuilds front group membership each turn. Units join the nearest group
-   * with spare capacity on their own landmass (unless the front is amphibious).
+   * Deterministically assigns front group membership each turn while retaining committed
+   * members of active advancing/besieging assault groups so ongoing sieges do not churn.
    */
   private assignFrontMembers(
     view: PlayerView,
@@ -918,11 +934,36 @@ export class UnitGroupManager {
           (a.targetPlayerId ?? 0) - (b.targetPlayerId ?? 0) ||
           a.id - b.id,
       );
-    for (const g of groups) g.memberIds = [];
-    if (!warPlan) return;
+    if (!warPlan) {
+      for (const g of groups) g.memberIds = [];
+      return;
+    }
 
+    const availableById = new Map<number, UnitView>();
+    for (const u of mobileCombatUnits) {
+      if (!ordered.has(u.id)) availableById.set(u.id, u);
+    }
+
+    // 1. Retain existing live members of active assault groups first (up to targetAssaultSize)
+    const claimed = new Set<number>();
+    for (const g of groups) {
+      if (g.kind === "assault" && (g.state === "advancing" || g.state === "besieging")) {
+        const retained: number[] = [];
+        for (const id of g.memberIds) {
+          if (retained.length >= g.targetAssaultSize) break;
+          if (!availableById.has(id) || claimed.has(id)) continue;
+          retained.push(id);
+          claimed.add(id);
+        }
+        g.memberIds = retained;
+      } else {
+        g.memberIds = [];
+      }
+    }
+
+    // 2. Fill remaining capacity with nearest unassigned mobile combat units
     for (const unit of [...mobileCombatUnits].sort((a, b) => a.id - b.id)) {
-      if (ordered.has(unit.id)) continue;
+      if (ordered.has(unit.id) || claimed.has(unit.id)) continue;
       const uLm = landmasses[hexToIndex(unit, view.topology)] ?? 0;
       let best: UnitGroup | null = null;
       let bestDist = Infinity;
@@ -935,34 +976,62 @@ export class UnitGroupManager {
           const gLm = landmasses[hexToIndex(g.rallyCoord, view.topology)] ?? 0;
           if (gLm > 0 && gLm !== uLm) continue;
         }
-        const d = hexDistance(unit, g.rallyCoord, view.topology);
+        const anchor = g.state === "advancing" || g.state === "besieging" ? g.objective : g.rallyCoord;
+        const d = hexDistance(unit, anchor, view.topology);
         if (!Number.isFinite(d)) continue;
         if (d < bestDist) {
           bestDist = d;
           best = g;
         }
       }
-      if (best) best.memberIds.push(unit.id);
+      if (best) {
+        best.memberIds.push(unit.id);
+        claimed.add(unit.id);
+      }
     }
   }
 
-  /** Regroup/retreat state machine for a front group. */
+  /** Regroup/retreat state machine for a front group (anti-pullback commitment for active city sieges). */
   private nextGroupState(
     view: PlayerView,
     group: UnitGroup,
     members: readonly UnitView[],
     front: WarFront,
+    enemyUnits: readonly UnitView[],
+    enemyCities: readonly CityView[],
+    cityIntel?: ReadonlyMap<number, CityIntelEntry>,
   ): UnitGroupState {
     const target = Math.max(1, group.targetAssaultSize);
     let hpSum = 0;
+    let groupPower = 0;
+    let hasSiege = false;
     for (const u of members) {
       hpSum += u.hp / Math.max(1, UNIT_TYPES[u.type].hitpoints);
+      groupPower += estimateUnitPower(u);
+      if (UNIT_TYPES[u.type].bombardRate > 0) hasSiege = true;
     }
     const avgHp = members.length > 0 ? hpSum / members.length : 0;
 
-    const regroupExitMin = Math.min(5, Math.max(3, Math.ceil(target * 0.5)));
-    const regroupTriggerMin = Math.min(4, Math.max(2, Math.ceil(target * 0.35)));
+    const regroupExitMin = Math.min(5, Math.max(2, Math.ceil(target * 0.45)));
+    const regroupTriggerMin = Math.min(3, Math.max(2, Math.ceil(target * 0.3)));
     const activelyBesieging = members.some((u) => hexDistance(u, group.objective, view.topology) <= 2);
+    const nearTargetCount = members.filter((u) => hexDistance(u, group.objective, view.topology) <= 4).length;
+
+    // Estimate known garrison power at target city (live vision first, then cached cityIntel)
+    let knownGarrisonPower = 0;
+    if (group.targetCityId !== null) {
+      const targetCity = enemyCities.find((c) => c.id === group.targetCityId);
+      const visDefs = targetCity ? enemyUnits.filter((e) => e.col === targetCity.col && e.row === targetCity.row) : [];
+      if (visDefs.length > 0) {
+        const wallMult = targetCity?.hasWalls ? 1.5 : 1.0;
+        knownGarrisonPower = visDefs.reduce((acc, e) => acc + estimateUnitPower(e), 0) * wallMult;
+      } else {
+        const intel = cityIntel?.get(group.targetCityId);
+        if (intel && intel.ownerId === group.targetPlayerId) {
+          knownGarrisonPower = intel.garrisonPower * (intel.hasWalls ? 1.5 : 1.0);
+        }
+      }
+    }
 
     if (group.state === "regrouping") {
       const gathered = members.every((u) => hexDistance(u, group.regroupCoord, view.topology) <= 4);
@@ -972,14 +1041,27 @@ export class UnitGroupManager {
       return "regrouping";
     }
 
-    // Do not abort an active siege if we still have >= 2 healthy attackers next to the target city
-    if (activelyBesieging && front.phase !== "mobilize" && members.length >= 2 && avgHp >= 0.45) {
-      return "besieging";
-    }
-    if (members.length < regroupTriggerMin || avgHp < RETREAT_HP_PCT) {
+    if (front.phase === "mobilize") return "forming";
+
+    // Only retreat home if the assault force is genuinely broken or massively outmatched with no siege
+    const massivelyOutmatched = !hasSiege && knownGarrisonPower > 0 && knownGarrisonPower > groupPower * 2.2;
+    if (
+      members.length === 0 ||
+      avgHp < RETREAT_HP_PCT ||
+      (members.length === 1 && knownGarrisonPower > 0) ||
+      massivelyOutmatched
+    ) {
       return "regrouping";
     }
-    if (front.phase === "mobilize") return "forming";
+
+    // Stay committed to active city advances/sieges instead of prematurely retreating home
+    if (group.kind === "assault" && members.length >= 2 && (nearTargetCount >= 2 || activelyBesieging)) {
+      return activelyBesieging ? "besieging" : "advancing";
+    }
+
+    if (members.length < regroupTriggerMin) {
+      return "regrouping";
+    }
     if (activelyBesieging) return "besieging";
     return "advancing";
   }

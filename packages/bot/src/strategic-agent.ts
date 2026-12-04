@@ -120,9 +120,9 @@ export class StrategicAgent implements PlayerAgent {
     const unknownFraction = computeUnknownFraction(view);
     const neighbors = assessNeighbors(view, landmasses, ownCities, ownUnits);
     const victoryGoal = chooseVictoryGoal(view, neighbors, personality);
-    const runawayPlayerId = detectRunawayLeader(view);
+    const runawayPlayerId = detectRunawayLeader(view, this.memory.recentConquestsByPlayer);
 
-    // 2. Update persistent WarPlan (with anti-runaway priority boost)
+    // 2. Update persistent WarPlan (with anti-runaway priority boost, city intel & coalition power)
     const warTargetScores: ScoredCandidate[] | undefined = traceActive ? [] : undefined;
     this.memory.warPlan = updateWarPlan(
       this.memory.warPlan,
@@ -135,6 +135,8 @@ export class StrategicAgent implements PlayerAgent {
       victoryGoal,
       runawayPlayerId,
       warTargetScores,
+      this.memory.cityIntel,
+      this.memory.knownActiveWars,
     );
     const warPlan = this.memory.warPlan;
     const activeWars = view.diplomacy.filter((d) => d.state === "war").length;
@@ -240,6 +242,7 @@ export class StrategicAgent implements PlayerAgent {
       this.memory,
       runawayPlayerId,
       diploTraces,
+      this.memory.knownActiveWars,
     );
 
     // 10. City Governor Focus & Dynamic Production across Core / Fringe / Frontier / Naval cities
@@ -263,6 +266,12 @@ export class StrategicAgent implements PlayerAgent {
     let plannedSettlers = 0;
     let plannedWorkers = 0;
     let plannedExplorers = 0;
+    let plannedDiplomats = ownUnits.filter((u) => UNIT_TYPES[u.type].isDiplomat || UNIT_TYPES[u.type].isSpy).length;
+    const hasUninvestigatedWarTarget = (warPlan?.fronts ?? []).some((f) => {
+      if (f.role !== "offensive" || f.objective.targetCityId === null) return false;
+      const intel = this.memory.cityIntel.get(f.objective.targetCityId);
+      return !intel || intel.ownerId !== f.targetPlayerId || view.turn - intel.observedTurn >= 6;
+    });
 
     for (const city of ownCities) {
       if (!city.ownDetails) continue;
@@ -300,6 +309,7 @@ export class StrategicAgent implements PlayerAgent {
         openSitesAvailable,
         prodTurnCache,
         prodCandidates,
+        hasUninvestigatedWarTarget && plannedDiplomats === 0,
       );
 
       if (productionTraces && prodCandidates) {
@@ -322,6 +332,7 @@ export class StrategicAgent implements PlayerAgent {
         if (uDef.canFoundCity) plannedSettlers++;
         else if (uDef.canWorkTiles) plannedWorkers++;
         else if (uDef.igTer) plannedExplorers++;
+        else if (uDef.isDiplomat || uDef.isSpy) plannedDiplomats++;
       }
 
       if (city.ownDetails.production.kind !== desiredProd.kind || city.ownDetails.production.id !== desiredProd.id) {
@@ -354,6 +365,7 @@ export class StrategicAgent implements PlayerAgent {
       explorerIds,
       orderedUnits,
       openSitesAvailable,
+      this.memory.cityIntel,
     );
     for (const id of milOrdered) orderedUnits.add(id);
 
@@ -371,6 +383,8 @@ export class StrategicAgent implements PlayerAgent {
       landmasses,
       canSettleOverseas,
       siteCache,
+      warPlan,
+      this.memory.cityIntel,
     );
 
     if (this.traceBuffer) {

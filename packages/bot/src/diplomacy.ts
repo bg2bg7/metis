@@ -32,11 +32,17 @@ export function setDiploCooldown(
 }
 
 /**
- * Fog-safe runaway leader detection over `PlayerView.players`.
- * Identifies a living non-self rival as a runaway when they have launched a spaceship
- * OR exceed 1.55× the median score of all living civilizations after Turn 50 (with >= 3 civs).
+ * Fog-safe runaway / military snowball leader detection over `PlayerView.players`.
+ * Identifies a living non-self rival as a runaway/snowballer when they have:
+ * - launched a spaceship (any turn), OR
+ * - exceeded 1.45× the median score of all living civilizations after Turn 35, OR
+ * - snowballed militarily/territorially after Turn 15 (>= 2 recent visible conquests within 20 turns,
+ *   OR visible city count >= max(median + 2, 1.6× median)) while ahead of us in score.
  */
-export function detectRunawayLeader(view: PlayerView): number | null {
+export function detectRunawayLeader(
+  view: PlayerView,
+  recentConquestsByPlayer?: ReadonlyMap<number, readonly number[]>,
+): number | null {
   const living = view.players.filter((p) => p.alive && !p.isBarbarian);
   if (living.length < 3) return null;
 
@@ -46,19 +52,45 @@ export function detectRunawayLeader(view: PlayerView): number | null {
     .sort((a, b) => b.score - a.score || a.id - b.id)[0];
   if (launchedRival) return launchedRival.id;
 
-  if (view.turn < 50) return null;
+  if (view.turn < 15) return null;
 
   const scores = living.map((p) => p.score).sort((a, b) => a - b);
   const mid = Math.floor(scores.length / 2);
   const median = scores.length % 2 === 1 ? scores[mid]! : (scores[mid - 1]! + scores[mid]!) / 2;
-  if (median <= 0) return null;
 
-  const leader = [...living].sort((a, b) => b.score - a.score || a.id - b.id)[0];
-  if (!leader || leader.id === view.self.id) return null;
-  if (leader.score >= median * 1.55 && leader.score > view.self.score * 1.25) {
-    return leader.id;
+  // Score-based runaway (Turn 35+)
+  if (view.turn >= 35 && median > 0) {
+    const leader = [...living].sort((a, b) => b.score - a.score || a.id - b.id)[0];
+    if (leader && leader.id !== view.self.id && leader.score >= median * 1.45 && leader.score > view.self.score * 1.2) {
+      return leader.id;
+    }
   }
-  return null;
+
+  // Early/mid military & conquest snowball detection (Turn 15+)
+  const cityCounts = living.map((p) => view.cities.filter((c) => c.ownerId === p.id).length);
+  const sortedCities = [...cityCounts].sort((a, b) => a - b);
+  const medianCities =
+    sortedCities.length % 2 === 1 ? sortedCities[mid]! : (sortedCities[mid - 1]! + sortedCities[mid]!) / 2;
+
+  let bestSnowball: { id: number; threat: number } | null = null;
+  for (const p of living) {
+    if (p.id === view.self.id) continue;
+    const conquests = recentConquestsByPlayer?.get(p.id)?.length ?? 0;
+    const visCities = view.cities.filter((c) => c.ownerId === p.id).length;
+    const conquestSnowball = conquests >= 2 && p.score >= view.self.score * 1.05;
+    const citySnowball =
+      medianCities >= 2 &&
+      visCities >= Math.max(medianCities + 2, Math.ceil(medianCities * 1.6)) &&
+      p.score >= view.self.score * 1.15;
+    if (conquestSnowball || citySnowball) {
+      const threat = conquests * 25 + visCities * 8 + p.score * 0.1;
+      if (!bestSnowball || threat > bestSnowball.threat || (threat === bestSnowball.threat && p.id < bestSnowball.id)) {
+        bestSnowball = { id: p.id, threat };
+      }
+    }
+  }
+
+  return bestSnowball?.id ?? null;
 }
 
 /**
@@ -81,6 +113,7 @@ export function planSmartDiplomacy(
   memory?: DiploCooldownStore,
   runawayPlayerId?: number | null,
   traceOut?: DiplomacyTraceEntry[],
+  knownActiveWars?: ReadonlySet<string>,
 ): void {
   const selfScore = Math.max(1, view.self.score);
   const runawayId = runawayPlayerId !== undefined ? runawayPlayerId : detectRunawayLeader(view);
@@ -202,20 +235,30 @@ export function planSmartDiplomacy(
 
     if (proposesAlliance) {
       const coalitionActive = runawayId !== null && !senderIsRunaway;
-      const maxAllies = victoryGoal === "allied" ? 99 : coalitionActive && spaceshipLaunchedRival ? 2 : 1;
+      const maxAllies = victoryGoal === "allied" ? 99 : coalitionActive ? 2 : 1;
       const allianceCapReached = currentAllies.length >= maxAllies;
       const topTwoRivalBlock =
-        !spaceshipLaunchedRival && topTwoIds.has(view.self.id) && topTwoIds.has(treaty.fromPlayerId);
+        !spaceshipLaunchedRival &&
+        !coalitionActive &&
+        topTwoIds.has(view.self.id) &&
+        topTwoIds.has(treaty.fromPlayerId);
       const conquestRivalBlock =
         !coalitionActive && victoryGoal === "conquest" && nb !== undefined && nb.theirScore >= selfScore * 0.9;
       const sharedActiveWar = activeWarPartners.length > 0 && (coalitionActive || nb?.attitudeTier === "pleased");
+      const senderAtWarWithRunaway =
+        runawayId !== null &&
+        (knownActiveWars?.has(
+          `${Math.min(treaty.fromPlayerId, runawayId)}:${Math.max(treaty.fromPlayerId, runawayId)}`,
+        ) ??
+          false);
       const canAlly =
         !senderIsRunaway &&
         !allianceCapReached &&
         !topTwoRivalBlock &&
         !conquestRivalBlock &&
         ((attTier === "friendly" && (trust >= 55 || activeWarPartners.length > 0 || coalitionActive)) ||
-          (attTier === "pleased" && sharedActiveWar && trust >= 65));
+          (attTier === "pleased" && (coalitionActive || (sharedActiveWar && trust >= 65))) ||
+          (coalitionActive && attTier === "cautious" && senderAtWarWithRunaway));
       if (!canAlly) {
         draft.addRespondTreaty(treaty.id, false);
         traceOut?.push({
@@ -295,10 +338,11 @@ export function planSmartDiplomacy(
     const isRunaway = runawayId !== null && nb.playerId === runawayId;
     const coalitionPeer = runawayId !== null && !isRunaway;
 
-    // 2a. Mutual embassy with non-hostile neighbors
+    // 2a. Mutual embassy with non-hostile neighbors (skip targets we are actively mobilizing against)
     if (
       (rel.state === "peace" || rel.state === "alliance" || rel.state === "cease_fire") &&
       !rel.hasEmbassy &&
+      !mobilizingTargetIds.has(nb.playerId) &&
       nb.attitudeTier !== "furious" &&
       !isOnDiploCooldown(memory, nb.playerId, "embassy", view.turn)
     ) {
@@ -347,11 +391,15 @@ export function planSmartDiplomacy(
       continue;
     }
 
-    // 2d. Propose alliance (strictly gated: never Cautious; requires Friendly or Pleased + shared active war + high trust)
-    const maxAllies = victoryGoal === "allied" ? 99 : coalitionPeer && spaceshipLaunchedRival ? 2 : 1;
+    // 2d. Propose alliance (eased for anti-snowball coalitions so non-runaway civs unite to dogpile)
+    const maxAllies = victoryGoal === "allied" ? 99 : coalitionPeer ? 2 : 1;
     const allianceSlotOpen = currentAllies.length < maxAllies;
-    const topTwoRivalBlock = !spaceshipLaunchedRival && topTwoIds.has(view.self.id) && topTwoIds.has(nb.playerId);
+    const topTwoRivalBlock =
+      !spaceshipLaunchedRival && !coalitionPeer && topTwoIds.has(view.self.id) && topTwoIds.has(nb.playerId);
     const conquestRivalBlock = !coalitionPeer && victoryGoal === "conquest" && nb.theirScore >= selfScore * 0.85;
+    const nbAtWarWithRunaway =
+      runawayId !== null &&
+      (knownActiveWars?.has(`${Math.min(nb.playerId, runawayId)}:${Math.max(nb.playerId, runawayId)}`) ?? false);
     if (
       !isRunaway &&
       allianceSlotOpen &&
@@ -363,9 +411,9 @@ export function planSmartDiplomacy(
         (activeWarPartners.length >= 1 || coalitionPeer || trust >= 65) &&
         nb.theirScore >= selfScore * 0.75) ||
         (nb.attitudeTier === "pleased" &&
-          (activeWarPartners.length >= 1 || coalitionPeer) &&
-          trust >= 68 &&
-          nb.theirScore >= selfScore * 0.8))
+          (coalitionPeer || (activeWarPartners.length >= 1 && trust >= 68)) &&
+          nb.theirScore >= selfScore * (coalitionPeer ? 0.5 : 0.8)) ||
+        (coalitionPeer && nb.attitudeTier === "cautious" && nbAtWarWithRunaway))
     ) {
       draft.addProposeTreaty(nb.playerId, [{ kind: "alliance" }]);
       setDiploCooldown(memory, nb.playerId, "alliance", view.turn + 7);
@@ -409,14 +457,24 @@ export function planSmartDiplomacy(
       continue;
     }
 
-    // 2g. Declare war ONLY when our WarPlan is mobilized and the Assault Group is rallied and ready
+    // 2g. Declare war when our WarPlan is mobilized and the Assault Group is ready,
+    //     or immediately dogpile an overextended snowballer already fighting another civ.
+    const runawayAlreadyInWar =
+      isRunaway &&
+      neighbors.some(
+        (other) =>
+          other.playerId !== nb.playerId &&
+          (knownActiveWars?.has(`${Math.min(other.playerId, nb.playerId)}:${Math.max(other.playerId, nb.playerId)}`) ??
+            false),
+      );
     const canBreakFinalAlliance =
       rel.state === "alliance" && victoryGoal === "conquest" && view.turn >= 80 && !hasNonAlliedNeighbor;
     const friendlyBlock = nb.attitudeTier === "friendly" && agg < 85 && !canBreakFinalAlliance && !isRunaway;
+    const frontReadyOrDogpile = readyFronts.has(nb.playerId) || runawayAlreadyInWar;
     if (
       warPlan &&
       mobilizingTargetIds.has(nb.playerId) &&
-      readyFronts.has(nb.playerId) &&
+      frontReadyOrDogpile &&
       !gov.hasSenate &&
       !friendlyBlock &&
       rel.state !== "war" &&
@@ -428,7 +486,11 @@ export function planSmartDiplomacy(
       traceOut?.push({
         partnerId: nb.playerId,
         kind: "war",
-        summary: isRunaway ? "declare_war_runaway" : "declare_war_ready",
+        summary: runawayAlreadyInWar
+          ? "declare_war_coalition_dogpile"
+          : isRunaway
+            ? "declare_war_runaway"
+            : "declare_war_ready",
       });
     }
   }

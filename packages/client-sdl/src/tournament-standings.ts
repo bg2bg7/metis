@@ -21,11 +21,13 @@ interface StandingsHitBox {
 }
 
 const PANEL_X = 12;
-const PANEL_W = 266;
+const PANEL_W = 296;
 const HEADER_H = 28;
 const FOOTER_H = 30;
 const CARD_H = 54;
 const CARD_GAP = 4;
+const PILL_W = 34;
+const PILL_GAP = 4;
 
 function shortCivName(view: PlayerView, playerId: number): string {
   const p = view.players.find((x) => x.id === playerId);
@@ -186,41 +188,50 @@ export class TournamentStandingsRenderer {
           sdl.drawRect(px + 6, cy, PANEL_W - 12, CARD_H);
         }
 
-        // Line 1: Rank + Name | Score (+delta) | War/Ally pill
+        // Line 1: Rank + Name | Score (+delta) | War & Alliance pills (both shown simultaneously when present)
+        let pillRight = px + PANEL_W - 10;
+        if (allies > 0) {
+          const ax = pillRight - PILL_W;
+          sdl.setDrawColor(32, 66, 118, 255);
+          sdl.fillRect(ax, cy + 4, PILL_W, 16);
+          drawText(`A:${allies}`, ax + 1, cy + 4, 195, 228, 255, "small", {
+            maxWidth: PILL_W - 2,
+            align: "center",
+            centerHeight: 16,
+            shrinkToFit: true,
+          });
+          pillRight = ax - PILL_GAP;
+        }
+        if (wars > 0) {
+          const wx = pillRight - PILL_W;
+          sdl.setDrawColor(126, 34, 38, 255);
+          sdl.fillRect(wx, cy + 4, PILL_W, 16);
+          drawText(`W:${wars}`, wx + 1, cy + 4, 255, 195, 195, "small", {
+            maxWidth: PILL_W - 2,
+            align: "center",
+            centerHeight: 16,
+            shrinkToFit: true,
+          });
+          pillRight = wx - PILL_GAP;
+        }
+
+        const scoreW = 64;
+        const scoreX = pillRight - scoreW - 2;
+        const nameW = Math.max(80, scoreX - (px + 14) - 4);
         const nameLabel = p.alive
           ? `#${i + 1} ${shortCivName(view, p.playerId)}`
           : `${shortCivName(view, p.playerId)} (X)`;
         drawText(nameLabel, px + 14, cy + 4, p.alive ? 240 : 140, p.alive ? 245 : 145, p.alive ? 255 : 155, "small", {
-          maxWidth: 126,
+          maxWidth: nameW,
           shrinkToFit: true,
         });
 
         const scoreStr = d && d.score !== 0 ? `${p.score} (${d.score > 0 ? "+" : ""}${d.score})` : `${p.score}`;
-        drawText(scoreStr, px + 142, cy + 4, 248, 224, 138, "small", {
-          maxWidth: 66,
+        drawText(scoreStr, scoreX, cy + 4, 248, 224, 138, "small", {
+          maxWidth: scoreW,
           align: "right",
           shrinkToFit: true,
         });
-
-        if (wars > 0) {
-          sdl.setDrawColor(126, 34, 38, 255);
-          sdl.fillRect(px + PANEL_W - 50, cy + 4, 40, 16);
-          drawText(`W:${wars}`, px + PANEL_W - 49, cy + 4, 255, 195, 195, "small", {
-            maxWidth: 38,
-            align: "center",
-            centerHeight: 16,
-            shrinkToFit: true,
-          });
-        } else if (allies > 0) {
-          sdl.setDrawColor(32, 66, 118, 255);
-          sdl.fillRect(px + PANEL_W - 50, cy + 4, 40, 16);
-          drawText(`A:${allies}`, px + PANEL_W - 49, cy + 4, 195, 228, 255, "small", {
-            maxWidth: 38,
-            align: "center",
-            centerHeight: 16,
-            shrinkToFit: true,
-          });
-        }
 
         // Line 2: Cities, Pop, Power, Sci/t
         const line2 = p.alive
@@ -280,10 +291,10 @@ export class TournamentStandingsRenderer {
         sdl.fillRect(px + 6, cy, 4, CARD_H);
 
         drawText(`#${i + 1} ${shortCivName(view, p.id)}`, px + 14, cy + 5, 240, 245, 255, "small", {
-          maxWidth: 168,
+          maxWidth: PANEL_W - 98,
           shrinkToFit: true,
         });
-        drawText(`Scr ${p.score}`, px + 186, cy + 5, 248, 224, 138, "small", {
+        drawText(`Scr ${p.score}`, px + PANEL_W - 80, cy + 5, 248, 224, 138, "small", {
           maxWidth: 66,
           align: "right",
           shrinkToFit: true,

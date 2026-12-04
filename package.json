@@ -18,7 +18,8 @@
     "replay": "bun run packages/server/src/replay-cli.ts",
     "mapgen": "bun run packages/engine/src/mapgen-cli.ts",
     "client": "bun run packages/client-sdl/src/cli.ts",
-    "package": "bun run packages/client-sdl/scripts/build-release.ts"
+    "package": "bun run packages/client-sdl/scripts/build-release.ts",
+    "screenshots": "bun run packages/client-sdl/scripts/capture-docs-screenshots.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.9",

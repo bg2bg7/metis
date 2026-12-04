@@ -199,6 +199,7 @@ bun run sim --benchmark --seeds 11,22,33,44 --turns 60          # StrategicAgent
 bun run sim --benchmark-leaders --seeds 11,22,33,44 --turns 60  # leader personality benchmark
 bun run replay --file saves/demo.metis-replay.json     # check deterministic replay
 bun run package                                       # build both v0.9.3-beta archives into dist/release
+bun run screenshots                                   # regenerate docs/screenshots from the SDL3 client
 bun run lint && bun run typecheck && bun test
 ```
 

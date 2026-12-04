@@ -78,7 +78,7 @@ describe("Naval fleets and air wings", () => {
     const view = buildPlayerView(state, 1);
     const base = view.units.find((u) => u.ownerId === 1)!;
     const ships = [
-      makeUnit(base, 1, "transport", 0, 0),
+      makeUnit(base, 1, "trireme", 0, 0),
       makeUnit(base, 2, "carrier", 0, 0),
       makeUnit(base, 3, "submarine", 0, 0),
       makeUnit(base, 4, "battleship", 0, 0),
@@ -90,10 +90,10 @@ describe("Naval fleets and air wings", () => {
       fleet.missileSubs.map((u) => u.id),
       fleet.escorts.map((u) => u.id),
     ];
-    expect(buckets[0]).toEqual([1]);
+    expect(buckets[0]).toEqual([]);
     expect(buckets[1]).toEqual([2]);
     expect(buckets[2]).toEqual([3]);
-    expect(buckets[3]).toEqual([4]);
+    expect(buckets[3]).toEqual([1, 4]);
     expect(new Set(buckets.flat()).size).toBe(buckets.flat().length);
   });
 
@@ -245,11 +245,11 @@ describe("Naval fleets and air wings", () => {
 
     const carrier = makeUnit(base, 501, "carrier", water.col, water.row);
     const submarine = makeUnit(base, 502, "submarine", water.col, water.row);
-    const transport = makeUnit(base, 503, "transport", water.col, water.row, { cargoIds: [504] });
-    const cargo = makeUnit(base, 504, "legion", water.col, water.row, { transportId: 503 });
+    const frigate = makeUnit(base, 503, "frigate", water.col, water.row);
+    const embarkedLegion = makeUnit(base, 504, "legion", water.col, water.row);
     const augmented: PlayerView = {
       ...view,
-      units: [...view.units, carrier, submarine, transport, cargo],
+      units: [...view.units, carrier, submarine, frigate, embarkedLegion],
     };
     const plan: WarPlan = {
       fronts: [
@@ -285,8 +285,6 @@ describe("Naval fleets and air wings", () => {
     );
 
     const orders = draft.toTurnOrders().units;
-    const cargoOrder = orders.find((o) => o.unitId === 504);
-    expect(cargoOrder?.action?.kind).toBe("unload");
     for (const o of orders) {
       if (o.action?.kind === "load" || o.action?.kind === "unload") {
         expect(o.unitId).not.toBe(501);

@@ -460,11 +460,6 @@ export function chooseNavalProduction(
 ): ProductionTarget | null {
   if (!hasRemoteTargets || !isCoastalCity(view, city)) return null;
 
-  const transports = ownUnits.filter(
-    (u) =>
-      UNIT_TYPES[u.type].cargoCapacity > 0 &&
-      (UNIT_TYPES[u.type].unitClass === "sea" || UNIT_TYPES[u.type].unitClass === "trireme"),
-  );
   const escorts = ownUnits.filter(
     (u) =>
       (UNIT_TYPES[u.type].unitClass === "sea" || UNIT_TYPES[u.type].unitClass === "trireme") &&
@@ -472,13 +467,11 @@ export function chooseNavalProduction(
       UNIT_TYPES[u.type].cargoCapacity === 0,
   );
 
-  const bestTransport = pickBestUnlockedUnit(["transport", "galleon", "caravel", "trireme"], known);
-  if (bestTransport && transports.length < 2) {
-    return { kind: "unit", id: bestTransport };
-  }
-
-  const bestEscort = pickBestUnlockedUnit(["battleship", "cruiser", "destroyer", "ironclad", "frigate"], known);
-  if (bestEscort && transports.length >= 1 && escorts.length < transports.length) {
+  const bestEscort = pickBestUnlockedUnit(
+    ["battleship", "cruiser", "destroyer", "ironclad", "frigate", "trireme"],
+    known,
+  );
+  if (bestEscort && escorts.length < 2) {
     return { kind: "unit", id: bestEscort };
   }
 

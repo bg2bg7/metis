@@ -3,6 +3,7 @@ import { AgentClient, type ClientTransport, type PlayerAgent } from "@metis/prot
 import {
   BUILDINGS,
   type BuildingId,
+  canPlayerEmbark,
   type HexCoord,
   isLandClass,
   LEADERS,
@@ -47,7 +48,6 @@ import {
   computeDagTechValues,
   pickBestAvailableTech,
   pickBestGovernmentSwitch,
-  pickBestUnitForRole,
   type ValuationContext,
 } from "./valuation";
 import { assessNeighbors, updateWarPlan } from "./war-planner";
@@ -143,11 +143,7 @@ export class StrategicAgent implements PlayerAgent {
     // 3. Check whether viable expansion sites exist across the known map (shared per-turn city-site cache)
     const allCityCoords: HexCoord[] = view.cities.map((c) => ({ col: c.col, row: c.row }));
     const siteCache = createCitySiteTurnCache(allCityCoords);
-    const canSettleOverseas =
-      pickBestUnitForRole("transport", known, view.self.government, {
-        isCoastal: true,
-        nationId: view.self.nationId,
-      }) !== null;
+    const canSettleOverseas = canPlayerEmbark(known);
     const openSitesAvailable =
       ownCities.length > 0 &&
       hasOpenCitySiteDynamic(view, ownCities, allCityCoords, landmasses, canSettleOverseas, siteCache);

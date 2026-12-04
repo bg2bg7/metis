@@ -202,20 +202,10 @@ export const UNIT_LORE: Record<UnitTypeId, LoreEntry> = {
     tip: "Ultimate conventional air striker with high attack and evasion.",
   },
   trireme: {
-    tagline: "Three banks of oars hugging the sunlit ancient coast.",
+    tagline: "Three banks of oars and a bronze ram ruling the coastal shallows.",
     history:
-      "Sleek Mediterranean galleys carried settlers, diplomats, and bronze-tipped rams along coastal trade lanes.",
-    tip: "Early coastal transport; cannot enter Deep Ocean safely without the Lighthouse.",
-  },
-  caravel: {
-    tagline: "Lateen sails and sturdy hulls brave the open ocean.",
-    history: "Nimble Renaissance exploration vessels crossed uncharted seas, linking continents for the first time.",
-    tip: "Ocean-capable explorer and light transport unlocked by Navigation.",
-  },
-  galleon: {
-    tagline: "Deep holds carry whole expeditionary armies across the globe.",
-    history: "Multi-decked ocean transports moved troops, colonists, and treasure fleets across vast maritime empires.",
-    tip: "Mid-game ocean troop transport carrying up to 4 land units.",
+      "Sleek Mediterranean warships dominated ancient sea lanes by ramming and boarding enemy vessels along coastal trade routes.",
+    tip: "Early coastal warship (2/1/6) unlocked by Map Making; hunts unescorted embarked troops, but cannot enter Deep Ocean.",
   },
   frigate: {
     tagline: "Fast broadside warships policing the high seas.",
@@ -261,12 +251,6 @@ export const UNIT_LORE: Record<UnitTypeId, LoreEntry> = {
     history:
       "Aircraft carriers replaced battleships as the decisive capital ships of modern navies, launching wings hundreds of miles from shore.",
     tip: "Transports and refuels air units and missiles at sea.",
-  },
-  transport: {
-    tagline: "Modern troopships built to land entire invasion armies.",
-    history:
-      "Diesel-powered amphibious transports carried tanks, artillery, and divisions safely across contested oceans.",
-    tip: "High-capacity (8 cargo) modern naval transport; can also clean ocean pollution.",
   },
   cruise_missile: {
     tagline: "Terrain-hugging precision ordnance launched from land or sea.",

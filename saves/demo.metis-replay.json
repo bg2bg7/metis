@@ -1,8 +1,8 @@
 {
   "format": "metis-replay",
   "version": 6,
-  "rulesetHash": "d638c0b13f769652",
-  "createdAt": "2026-12-04T05:51:17.084Z",
+  "rulesetHash": "8428da2eec044285",
+  "createdAt": "2026-12-04T06:21:30.256Z",
   "config": {
     "seed": 42,
     "hexRadius": 14,

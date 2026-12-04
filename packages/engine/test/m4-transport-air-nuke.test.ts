@@ -67,37 +67,38 @@ function addUnit(
 }
 
 describe("Milestone 4 Naval Transport, Air/Fuel, Paradrop & Nuclear Strike", () => {
-  test("Trireme blocked on deep_ocean unless Lighthouse owned; cargo loads, moves with transport, unloads, and sinks with transport", () => {
+  test("Trireme blocked on deep_ocean; Carrier loads/moves/unloads air cargo; Marines perform amphibious assaults from water", () => {
     const state = makeFlatTestGame();
     const trireme = addUnit(state, 1, "trireme", 6, 4);
-    const warriors = addUnit(state, 1, "warriors", 5, 4);
+    const carrier = addUnit(state, 1, "carrier", 6, 4);
+    const fighter = addUnit(state, 1, "fighter", 5, 4);
 
     const deepIdx = hexToIndex({ col: 8, row: 4 }, state.topology);
     const oceanIdx = hexToIndex({ col: 7, row: 4 }, state.topology);
     expect(getStepMoveCost("trireme", state.tiles[oceanIdx]!, state.tiles[deepIdx]!)).toBe(Number.POSITIVE_INFINITY);
+    expect(trireme.type).toBe("trireme");
 
-    expect(execLoadUnit(state, 1, warriors.id, trireme.id, []).ok).toBe(true);
-    expect(warriors.transportId).toBe(trireme.id);
-    expect(trireme.cargoIds).toContain(warriors.id);
-    expect(warriors.col).toBe(6);
+    expect(execLoadUnit(state, 1, fighter.id, carrier.id, []).ok).toBe(true);
+    expect(fighter.transportId).toBe(carrier.id);
+    expect(carrier.cargoIds).toContain(fighter.id);
+    expect(fighter.col).toBe(6);
 
-    expect(execMoveUnit(state, 1, trireme.id, { col: 7, row: 4 }, []).ok).toBe(true);
-    expect(warriors.col).toBe(7);
+    expect(execMoveUnit(state, 1, carrier.id, { col: 7, row: 4 }, []).ok).toBe(true);
+    expect(fighter.col).toBe(7);
 
-    expect(execMoveUnit(state, 1, trireme.id, { col: 6, row: 4 }, []).ok).toBe(true);
-    warriors.movesLeft = SINGLE_MOVE;
-    expect(execUnloadUnit(state, 1, warriors.id, { col: 5, row: 4 }, []).ok).toBe(true);
-    expect(warriors.transportId).toBeNull();
-    expect(warriors.col).toBe(5);
+    expect(execMoveUnit(state, 1, carrier.id, { col: 6, row: 4 }, []).ok).toBe(true);
+    fighter.movesLeft = SINGLE_MOVE;
+    expect(execUnloadUnit(state, 1, fighter.id, { col: 5, row: 4 }, []).ok).toBe(true);
+    expect(fighter.transportId).toBeNull();
+    expect(fighter.col).toBe(5);
 
+    // Embarked Warriors on water cannot amphibious-attack land, while Marines can
     const enemy = addUnit(state, 2, "warriors", 5, 3);
-    warriors.movesLeft = SINGLE_MOVE;
-    expect(execLoadUnit(state, 1, warriors.id, trireme.id, []).ok).toBe(true);
-    warriors.movesLeft = SINGLE_MOVE;
-    expect(execAttackUnit(state, 1, warriors.id, { col: 5, row: 3 }, []).ok).toBe(false);
+    const embarkedWarriors = addUnit(state, 1, "warriors", 6, 4);
+    embarkedWarriors.movesLeft = SINGLE_MOVE;
+    expect(execAttackUnit(state, 1, embarkedWarriors.id, { col: 5, row: 3 }, []).ok).toBe(false);
 
-    const marines = addUnit(state, 1, "marines", 5, 4);
-    expect(execLoadUnit(state, 1, marines.id, trireme.id, []).ok).toBe(true);
+    const marines = addUnit(state, 1, "marines", 6, 4);
     marines.movesLeft = SINGLE_MOVE;
     expect(execAttackUnit(state, 1, marines.id, { col: 5, row: 3 }, []).ok).toBe(true);
     expect(enemy.id).toBeGreaterThan(0);

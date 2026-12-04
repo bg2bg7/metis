@@ -67,6 +67,11 @@ export function planCivilianAndAutomationUnits(
         }
       : undefined;
 
+    const pathOpts = {
+      ...(canStepZoc ? { canStep: canStepZoc } : {}),
+      knownTechs: view.self.knownTechs,
+    };
+
     const zocPath = findHexPath(
       { col: unit.col, row: unit.row },
       goal,
@@ -78,7 +83,7 @@ export function planCivilianAndAutomationUnits(
         return { terrain: t.terrain, extras: t.extras, blocked };
       },
       120,
-      canStepZoc ? { canStep: canStepZoc } : undefined,
+      pathOpts,
     );
     const path =
       zocPath ??
@@ -92,7 +97,7 @@ export function planCivilianAndAutomationUnits(
           return { terrain: t.terrain, extras: t.extras, blocked: idx !== goalIdx && enemySet.has(idx) };
         },
         120,
-        canStepZoc ? { canStep: canStepZoc } : undefined,
+        pathOpts,
       );
     if (!path || path.length === 0) return null;
     const sliced = slicePathByMoveBudget(view, unit, path, 0);
@@ -308,27 +313,6 @@ export function planCivilianAndAutomationUnits(
         siteCache,
       );
       if (best) {
-        if (best.isOverseas) {
-          const coastalCity = ownCities
-            .filter((c) =>
-              hexNeighbors(c, view.topology).some((n) => {
-                const nt = view.tiles[hexToIndex(n, view.topology)];
-                return nt?.terrain !== undefined && TERRAINS[nt.terrain].isWater;
-              }),
-            )
-            .sort((a, b) => hexDistance(here, a, view.topology) - hexDistance(here, b, view.topology))[0];
-          if (coastalCity && (coastalCity.col !== here.col || coastalCity.row !== here.row)) {
-            const coastPath = pathSafe(unit, { col: coastalCity.col, row: coastalCity.row });
-            if (coastPath && coastPath.length > 0) {
-              draft.setUnitOrder({ unitId: unit.id, path: coastPath });
-              orderedUnits.add(unit.id);
-              continue;
-            }
-          }
-          draft.setUnitOrder({ unitId: unit.id, action: { kind: "skip" } });
-          orderedUnits.add(unit.id);
-          continue;
-        }
         if (best.coord.col === here.col && best.coord.row === here.row) {
           plannedCitySites.push(here);
           draft.setUnitOrder({ unitId: unit.id, action: { kind: "found_city" } });

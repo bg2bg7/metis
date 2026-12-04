@@ -92,14 +92,20 @@ export function execMoveUnit(
     return { ok: false, reason: "Movement blocked by enemy Zone of Control" };
   }
 
+  const player = state.players.get(playerId);
   const cityAtDest = findCityAt(state, to);
   const hasFriendlyCity =
     cityAtDest !== null && (cityAtDest.ownerId === playerId || areAllied(state, playerId, cityAtDest.ownerId));
-  const cost = getStepMoveCost(unit.type, fromTile, {
-    terrain: toTile.terrain,
-    extras: toTile.extras,
-    hasFriendlyCity,
-  });
+  const cost = getStepMoveCost(
+    unit.type,
+    fromTile,
+    {
+      terrain: toTile.terrain,
+      extras: toTile.extras,
+      hasFriendlyCity,
+    },
+    player ? { knownTechs: player.knownTechs } : undefined,
+  );
   if (!Number.isFinite(cost)) {
     return { ok: false, reason: `Terrain ${toTile.terrain} is impassable for ${unit.type}` };
   }
@@ -138,16 +144,19 @@ export function execMoveUnit(
   }
 
   const from = { col: unit.col, row: unit.row };
+  const uDefMove = UNIT_TYPES[unit.type];
+  const landWaterTransition =
+    isLandClass(uDefMove.unitClass) && TERRAINS[fromTile.terrain].isWater !== TERRAINS[toTile.terrain].isWater;
   unit.col = to.col;
   unit.row = to.row;
-  unit.movesLeft = Math.max(0, unit.movesLeft - cost);
+  // Civ 5-style embarkation: stepping land <-> water ends the unit's movement for this turn
+  unit.movesLeft = landWaterTransition ? 0 : Math.max(0, unit.movesLeft - cost);
   unit.fortified = false;
   unit.workerTask = null;
   unit.actedThisTurn = true;
 
   syncTransportCargo(state, unit);
 
-  const uDefMove = UNIT_TYPES[unit.type];
   if (uDefMove.fuel > 0 && isAirRefuelPoint(state, unit)) {
     unit.fuelLeft = uDefMove.fuel;
   }
@@ -394,8 +403,7 @@ export function execWorkTile(
   const unit = getOwnedUnit(state, playerId, unitId);
   if (!player || !unit) return { ok: false, reason: "Unit not found" };
   const uDef = UNIT_TYPES[unit.type];
-  const isTransportOceanClean = unit.type === "transport" && task === "clean_pollution";
-  if (!uDef.canWorkTiles && !isTransportOceanClean) {
+  if (!uDef.canWorkTiles) {
     return { ok: false, reason: `${unit.type} cannot improve tiles` };
   }
   if (unit.movesLeft <= 0) return { ok: false, reason: "No movement points left" };

@@ -255,26 +255,26 @@ describe("Milestone 5 — Pollution, Global Warming & Nuclear Winter", () => {
     city.buildings.add("solar_plant");
     expect(computeCityPollution(state, city, p1, 30)).toBe(0);
 
-    // Transport can clean ocean pollution (civ2civ3 rule)
+    // Embarked Engineers can clean ocean pollution
     const oceanTile = state.tiles.find((t) => t.terrain === "ocean");
     if (oceanTile) {
       oceanTile.extras.add("pollution");
-      const transportId = state.nextUnitId++;
-      state.units.set(transportId, {
-        id: transportId,
-        type: "transport",
+      const engId = state.nextUnitId++;
+      state.units.set(engId, {
+        id: engId,
+        type: "engineers",
         ownerId: 1,
         col: oceanTile.col,
         row: oceanTile.row,
-        hp: UNIT_TYPES.transport.hitpoints,
-        movesLeft: UNIT_TYPES.transport.moveRate * SINGLE_MOVE,
+        hp: UNIT_TYPES.engineers.hitpoints,
+        movesLeft: UNIT_TYPES.engineers.moveRate * SINGLE_MOVE,
         veteranLevel: 0,
         fortified: false,
         actedThisTurn: false,
         homeCityId: null,
         workerTask: null,
       });
-      const res = execWorkTile(state, 1, transportId, "clean_pollution");
+      const res = execWorkTile(state, 1, engId, "clean_pollution");
       expect(res.ok).toBe(true);
     }
   });

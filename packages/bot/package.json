@@ -1,6 +1,6 @@
 {
   "name": "@metis/bot",
-  "version": "0.9.4-beta",
+  "version": "0.9.5-beta",
   "private": true,
   "license": "AGPL-3.0-or-later",
   "type": "module",

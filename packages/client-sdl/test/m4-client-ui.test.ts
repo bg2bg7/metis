@@ -28,7 +28,7 @@ describe("Milestone 4 SDL3 Client Assets, Extras, Rush-Buy & Spy Modal", () => {
     const atlas = new HexemplioAtlas(sdl, assetsRoot);
 
     try {
-      expect(ALL_UNIT_IDS.length).toBe(61);
+      expect(ALL_UNIT_IDS.length).toBe(58);
       for (const unitId of ALL_UNIT_IDS) {
         const tag = UNIT_TAG[unitId];
         const sp = atlas.getSprite(tag);

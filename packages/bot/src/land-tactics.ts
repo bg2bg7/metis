@@ -1,5 +1,14 @@
 import { type CityView, findHexPath, type PlayerView, type TileView, type UnitView } from "@metis/engine";
-import { type HexCoord, hexDistance, hexNeighbors, hexToIndex, isLandClass, TERRAINS, UNIT_TYPES } from "@metis/shared";
+import {
+  type HexCoord,
+  hexDistance,
+  hexNeighbors,
+  hexToIndex,
+  isLandClass,
+  isSeaClass,
+  TERRAINS,
+  UNIT_TYPES,
+} from "@metis/shared";
 import { slicePathByMoveBudget } from "./tactics";
 import type { CityRole } from "./valuation";
 import type { WarPlan } from "./war-planner";
@@ -46,6 +55,31 @@ export function pathLandToward(
         return !(zoc.has(fromIdx) && zoc.has(toIdx));
       }
     : undefined;
+  const pathOpts = {
+    ...(canStepZoc ? { canStep: canStepZoc } : {}),
+    knownTechs: view.self.knownTechs,
+  };
+  // Identify water tiles threatened by visible enemy warships (within 3 hexes) unless covered by a friendly warship.
+  // Safe lakes/straits with no nearby enemy warships remain completely open for fast embarkation.
+  const enemyWarships = enemyUnits.filter((e) => {
+    const ed = UNIT_TYPES[e.type];
+    return isSeaClass(ed.unitClass) && ed.attack > 0;
+  });
+  const friendlyWarships =
+    enemyWarships.length > 0
+      ? view.units.filter((u) => {
+          if (u.ownerId !== view.self.id) return false;
+          const ud = UNIT_TYPES[u.type];
+          return isSeaClass(ud.unitClass) && ud.attack > 0;
+        })
+      : [];
+  const isUnescortedWaterThreat = (t: TileView): boolean => {
+    if (enemyWarships.length === 0 || !t.terrain || !TERRAINS[t.terrain].isWater) return false;
+    const threatened = enemyWarships.some((ew) => hexDistance(t, ew, view.topology) <= 3);
+    if (!threatened) return false;
+    return !friendlyWarships.some((fw) => hexDistance(t, fw, view.topology) <= 1);
+  };
+
   let path: HexCoord[] | null = null;
 
   if (opts?.avoidEnemyZoc) {
@@ -57,11 +91,12 @@ export function pathLandToward(
       (idx) => {
         const t: TileView = view.tiles[idx]!;
         const blocked =
-          idx !== goalIdx && (enemySet.has(idx) || (zoc.has(idx) && !(friendlyCities?.has(idx) ?? false)));
+          idx !== goalIdx &&
+          (enemySet.has(idx) || (zoc.has(idx) && !(friendlyCities?.has(idx) ?? false)) || isUnescortedWaterThreat(t));
         return { terrain: t.terrain, extras: t.extras, blocked };
       },
       120,
-      canStepZoc ? { canStep: canStepZoc } : undefined,
+      pathOpts,
     );
   }
 
@@ -80,7 +115,7 @@ export function pathLandToward(
         };
       },
       120,
-      canStepZoc ? { canStep: canStepZoc } : undefined,
+      pathOpts,
     );
   }
   if (!path || path.length === 0) return null;

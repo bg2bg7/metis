@@ -1,4 +1,5 @@
 import {
+  canUnitEmbarkOnWater,
   type HexCoord,
   hexDistance,
   hexEquals,
@@ -11,6 +12,7 @@ import {
   type MapTopology,
   SINGLE_MOVE,
   TERRAINS,
+  type TechId,
   type TerrainId,
   type TileExtraId,
   UNIT_TYPES,
@@ -28,6 +30,8 @@ export interface PathTileInfo {
 export interface PathOptions {
   /** Optional edge-transition predicate (e.g., to disallow ZoC-to-ZoC steps). */
   readonly canStep?: (fromIdx: number, toIdx: number) => boolean;
+  /** Optional known techs of the moving unit's owner (enables Civ 5-style embarkation across water). */
+  readonly knownTechs?: ReadonlySet<TechId> | readonly TechId[];
 }
 
 function hasExtra(extras: ReadonlySet<TileExtraId> | readonly TileExtraId[] | undefined, extra: TileExtraId): boolean {
@@ -43,7 +47,7 @@ export function getStepMoveCost(
   unitType: UnitTypeId,
   fromTile: PathTileInfo,
   toTile: PathTileInfo,
-  _options?: PathOptions,
+  options?: PathOptions,
 ): number {
   if (toTile.blocked) return Number.POSITIVE_INFINITY;
   if (!toTile.terrain) {
@@ -64,9 +68,20 @@ export function getStepMoveCost(
     return SINGLE_MOVE;
   }
 
-  // Land classes cannot enter water tiles
+  // Land classes: Civ 5-style embarkation onto water when unlocked by tech
   if (isLandClass(uDef.unitClass)) {
-    if (tDef.isWater) return Number.POSITIVE_INFINITY;
+    const fromIsWater = fromTile.terrain ? TERRAINS[fromTile.terrain].isWater : false;
+    if (tDef.isWater) {
+      if (!canUnitEmbarkOnWater(unitType, tDef.isDeepWater, options?.knownTechs)) {
+        return Number.POSITIVE_INFINITY;
+      }
+      // Embarking land -> water costs extra A* weight (ends turn movement); sailing water -> water costs 1 move
+      return fromIsWater ? SINGLE_MOVE : SINGLE_MOVE * 2;
+    }
+    if (fromIsWater) {
+      // Disembarking water -> land ends turn movement
+      return SINGLE_MOVE * 2;
+    }
 
     // Metis balance: Maglev-to-maglev costs 1/9 move (1/3 fragment) — fast strategic rail without infinite WeGo teleportation
     if (hasExtra(fromTile.extras, "maglev") && hasExtra(toTile.extras, "maglev")) {

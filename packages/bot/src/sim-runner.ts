@@ -38,6 +38,7 @@ export interface HeadlessSimOptions {
   readonly turns: number;
   readonly botCount: number;
   readonly hexRadius?: number;
+  readonly hexWrap?: boolean;
   readonly mapGen?: Partial<MapGenParams>;
   /** Optional explicit per-seat Nation/Leader assignments (used by `--benchmark-leaders`). */
   readonly seatLeaders?: readonly { readonly nationId?: NationId; readonly leaderId?: LeaderId }[];
@@ -64,7 +65,10 @@ export async function runHeadlessSimulationWithReplay(options: HeadlessSimOption
         hexRadius: options.hexRadius ?? 14,
         turnMode: "wego",
         maxTurns: options.turns,
-        mapGen: options.mapGen,
+        mapGen:
+          options.hexWrap !== undefined
+            ? { ...options.mapGen, worldShape: options.hexWrap ? "hex_wrap" : "hex_ice_wall" }
+            : options.mapGen,
       },
       onGameOver(finalState) {
         let traces: Map<number, readonly TurnDecisionTrace[]> | undefined;
@@ -118,8 +122,9 @@ export async function runHeadlessSimulation(options: HeadlessSimOptions): Promis
 }
 
 export const DEFAULT_BENCHMARK_SCRIPTS: readonly MapScriptId[] = ["pangaea", "lakes"];
-export const DEFAULT_BENCHMARK_SIZE = MAP_SIZE_PRESETS.large;
-export const DEFAULT_BENCHMARK_CIVS = 6;
+export const DEFAULT_BENCHMARK_SIZE = MAP_SIZE_PRESETS.medium;
+export const DEFAULT_BENCHMARK_CIVS = 8;
+export const DEFAULT_BENCHMARK_HEX_WRAP = false;
 
 export interface LeaderBenchmarkRow {
   readonly leaderId: LeaderId;
@@ -217,6 +222,7 @@ export async function runLeaderBenchmark(options: {
         botCount: roster.length,
         seatLeaders,
         hexRadius,
+        hexWrap: DEFAULT_BENCHMARK_HEX_WRAP,
         mapGen: { ...options.mapGen, script },
       });
 

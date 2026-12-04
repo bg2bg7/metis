@@ -1,5 +1,6 @@
 import {
   FORTRESS_HEAL_PCT,
+  getEmbarkedMoveRate,
   getNextTechForGoal,
   getTechBulbCost,
   type HexCoord,
@@ -12,6 +13,7 @@ import {
   type SeededRng,
   SINGLE_MOVE,
   TERRAIN_TRANSFORMS,
+  TERRAINS,
   UNIT_TYPES,
 } from "@metis/shared";
 import {
@@ -923,7 +925,11 @@ function resolvePhase7WorldAdvancement(state: GameState, playerIds: readonly num
         unit.hp = Math.min(uDef.hitpoints, unit.hp + healAmount);
       }
 
-      const effectiveMove = getEffectiveMoveRate(state, player, unit.type);
+      const curTile = state.tiles[hexToIndex(unit, state.topology)]!;
+      const embarkedOnWater = isLandClass(uDef.unitClass) && TERRAINS[curTile.terrain].isWater;
+      const effectiveMove = embarkedOnWater
+        ? Math.max(2, getEmbarkedMoveRate(player.knownTechs))
+        : getEffectiveMoveRate(state, player, unit.type);
       unit.movesLeft = unit.workerTask ? 0 : effectiveMove * SINGLE_MOVE;
       unit.actedThisTurn = false;
       unit.paradroppedThisTurn = false;

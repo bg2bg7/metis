@@ -48,8 +48,6 @@ export type UnitTypeId =
   | "stealth_fighter"
   | "stealth_bomber"
   | "trireme"
-  | "caravel"
-  | "galleon"
   | "frigate"
   | "ironclad"
   | "destroyer"
@@ -58,7 +56,6 @@ export type UnitTypeId =
   | "battleship"
   | "submarine"
   | "carrier"
-  | "transport"
   | "cruise_missile"
   | "nuclear"
   | "diplomat"
@@ -172,8 +169,6 @@ export interface UnitTypeDef {
   readonly unbribable?: boolean;
 }
 
-const LAND_CARGO: readonly UnitClass[] = ["land", "land_small", "merchant"];
-const FULL_LAND_CARGO: readonly UnitClass[] = ["land", "land_small", "land_big", "merchant"];
 const CARRIER_CARGO: readonly UnitClass[] = ["air", "missile", "heli"];
 const SUB_CARGO: readonly UnitClass[] = ["missile"];
 const HELI_CARGO: readonly UnitClass[] = ["land", "land_small"];
@@ -1028,67 +1023,16 @@ export const UNIT_TYPES: Record<UnitTypeId, UnitTypeDef> = {
     name: "Trireme",
     unitClass: "trireme",
     techReq: "map_making",
-    obsoleteBy: "transport",
+    obsoleteBy: "frigate",
     buildCost: 20,
     popCost: 0,
-    attack: 0,
+    attack: 2,
     defense: 1,
     hitpoints: 10,
     firepower: 1,
     moveRate: 6,
     visionRadius: 2,
-    cargoCapacity: 2,
-    cargoClasses: LAND_CARGO,
-    fuel: 0,
-    canFoundCity: false,
-    canWorkTiles: false,
-    bombardRate: 0,
-    igTer: false,
-    noCityCapture: true,
-    shieldUpkeep: 1,
-    foodUpkeep: 0,
-  },
-  caravel: {
-    id: "caravel",
-    name: "Caravel",
-    unitClass: "sea",
-    techReq: "magnetism",
-    obsoleteBy: "galleon",
-    buildCost: 30,
-    popCost: 0,
-    attack: 0,
-    defense: 2,
-    hitpoints: 10,
-    firepower: 1,
-    moveRate: 6,
-    visionRadius: 2,
-    cargoCapacity: 3,
-    cargoClasses: LAND_CARGO,
-    fuel: 0,
-    canFoundCity: false,
-    canWorkTiles: false,
-    bombardRate: 0,
-    igTer: false,
-    noCityCapture: true,
-    shieldUpkeep: 1,
-    foodUpkeep: 0,
-  },
-  galleon: {
-    id: "galleon",
-    name: "Galleon",
-    unitClass: "sea",
-    techReq: "navigation",
-    obsoleteBy: "transport",
-    buildCost: 40,
-    popCost: 0,
-    attack: 0,
-    defense: 2,
-    hitpoints: 20,
-    firepower: 1,
-    moveRate: 8,
-    visionRadius: 2,
-    cargoCapacity: 4,
-    cargoClasses: FULL_LAND_CARGO,
+    cargoCapacity: 0,
     fuel: 0,
     canFoundCity: false,
     canWorkTiles: false,
@@ -1293,31 +1237,6 @@ export const UNIT_TYPES: Record<UnitTypeId, UnitTypeDef> = {
     visionRadius: 3,
     cargoCapacity: 8,
     cargoClasses: CARRIER_CARGO,
-    fuel: 0,
-    canFoundCity: false,
-    canWorkTiles: false,
-    bombardRate: 0,
-    igTer: false,
-    noCityCapture: true,
-    shieldUpkeep: 1,
-    foodUpkeep: 0,
-  },
-  transport: {
-    id: "transport",
-    name: "Transport",
-    unitClass: "sea",
-    techReq: "engineering",
-    obsoleteBy: null,
-    buildCost: 50,
-    popCost: 0,
-    attack: 0,
-    defense: 3,
-    hitpoints: 30,
-    firepower: 1,
-    moveRate: 10,
-    visionRadius: 3,
-    cargoCapacity: 8,
-    cargoClasses: FULL_LAND_CARGO,
     fuel: 0,
     canFoundCity: false,
     canWorkTiles: false,
@@ -1759,4 +1678,52 @@ export function getUnitUpgradeCost(fromId: UnitTypeId, toId: UnitTypeId, hasInve
   const diff = Math.max(0, toCost - fromCost);
   const base = diff * 2 + 40;
   return hasInvention ? Math.floor(base / 2) : base;
+}
+
+function hasKnownTech(knownTechs: ReadonlySet<TechId> | readonly TechId[] | undefined, tech: TechId): boolean {
+  if (!knownTechs) return false;
+  return knownTechs instanceof Set ? knownTechs.has(tech) : (knownTechs as readonly TechId[]).includes(tech);
+}
+
+/**
+ * Civ 5-style embarkation: `map_making` unlocks coastal/lake embarkation for land units.
+ */
+export function canPlayerEmbark(knownTechs: ReadonlySet<TechId> | readonly TechId[] | undefined): boolean {
+  return hasKnownTech(knownTechs, "map_making");
+}
+
+/**
+ * Civ 5-style deep-ocean embarkation: `navigation` or `magnetism` unlocks Deep Ocean crossings.
+ */
+export function canPlayerEmbarkDeepOcean(knownTechs: ReadonlySet<TechId> | readonly TechId[] | undefined): boolean {
+  return hasKnownTech(knownTechs, "navigation") || hasKnownTech(knownTechs, "magnetism");
+}
+
+/**
+ * Embarked movement rate (whole moves per turn) for land units starting a turn on water:
+ * - `steam_engine` or `combustion` => 8
+ * - `navigation` or `magnetism` => 6
+ * - `map_making` => 4
+ * - otherwise => 0 (cannot embark)
+ */
+export function getEmbarkedMoveRate(knownTechs: ReadonlySet<TechId> | readonly TechId[] | undefined): number {
+  if (hasKnownTech(knownTechs, "steam_engine") || hasKnownTech(knownTechs, "combustion")) return 8;
+  if (canPlayerEmbarkDeepOcean(knownTechs)) return 6;
+  if (canPlayerEmbark(knownTechs)) return 4;
+  return 0;
+}
+
+/**
+ * Returns true if `unitType` (a land unit, excluding wild animals) may embark onto a water tile
+ * with `isDeepWater` given `knownTechs`.
+ */
+export function canUnitEmbarkOnWater(
+  unitType: UnitTypeId,
+  isDeepWater: boolean,
+  knownTechs: ReadonlySet<TechId> | readonly TechId[] | undefined,
+): boolean {
+  const def = UNIT_TYPES[unitType];
+  if (!isLandClass(def.unitClass) || def.isAnimal) return false;
+  if (isDeepWater) return canPlayerEmbarkDeepOcean(knownTechs);
+  return canPlayerEmbark(knownTechs);
 }

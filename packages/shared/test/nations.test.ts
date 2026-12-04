@@ -56,12 +56,12 @@ describe("Milestone 11 — Nations, Production Traits & Leaders", () => {
     expect(getEffectiveBuildingBuildCost("pyramids", "rome")).toBe(Math.round(BUILDINGS.pyramids.buildCost * 0.85));
     // Unrelated items get 0% discount
     expect(getBuildingProductionDiscountPct("library", "rome")).toBe(0);
-    expect(getUnitProductionDiscountPct("galleon", "rome")).toBe(0);
+    expect(getUnitProductionDiscountPct("frigate", "rome")).toBe(0);
 
     // Greece = Philosophical + Seafaring
     expect(getBuildingProductionDiscountPct("library", "greece")).toBe(25);
     expect(getBuildingProductionDiscountPct("university", "greece")).toBe(25);
-    expect(getUnitProductionDiscountPct("galleon", "greece")).toBe(25);
+    expect(getUnitProductionDiscountPct("frigate", "greece")).toBe(25);
     expect(getBuildingProductionDiscountPct("harbor", "greece")).toBe(25);
     expect(getBuildingProductionDiscountPct("pyramids", "greece")).toBe(0);
 

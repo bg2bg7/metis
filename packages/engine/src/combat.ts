@@ -38,6 +38,10 @@ export function getDefensePower(
   const aDef = attacker ? UNIT_TYPES[attacker.type] : null;
   const tile = state.tiles[hexToIndex(defender, state.topology)]!;
   const tDef = TERRAINS[tile.terrain];
+  // Civ 5-style embarked land units on water are fragile (flat defense = 1, no terrain/fortify bonuses)
+  if (isLandClass(uDef.unitClass) && tDef.isWater) {
+    return 10;
+  }
 
   let power = uDef.defense * 10 * getVeteranMultiplier(defender.veteranLevel);
 
@@ -130,10 +134,16 @@ export function canUnitAttackTarget(
     return { ok: false, reason: "Ground/naval units cannot attack airborne aircraft" };
   }
 
-  // Embarked land unit attacking onto land requires Marines flag
-  if (attacker.transportId != null && isLandClass(aDef.unitClass)) {
+  // Embarked land units cannot attack sea targets, and attacking land from water requires Marines/amphibious flag
+  const attackerTile = state.tiles[hexToIndex(attacker, state.topology)]!;
+  const isEmbarkedLand =
+    isLandClass(aDef.unitClass) && (attacker.transportId != null || TERRAINS[attackerTile.terrain].isWater);
+  if (isEmbarkedLand) {
     const targetTile = state.tiles[hexToIndex(defender, state.topology)]!;
-    if (!TERRAINS[targetTile.terrain].isWater && !aDef.marines) {
+    if (TERRAINS[targetTile.terrain].isWater) {
+      return { ok: false, reason: "Embarked land units cannot attack at sea" };
+    }
+    if (!aDef.marines) {
       return { ok: false, reason: `${aDef.name} cannot perform amphibious assaults (requires Marines)` };
     }
   }

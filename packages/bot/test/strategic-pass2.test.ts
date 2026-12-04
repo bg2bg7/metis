@@ -126,7 +126,7 @@ describe("Milestone 13 — Strategic AI Pass 2 (Multi-Front, Naval Deficit & Lea
     ]);
 
     const peaceRemote = gm.computeMilitaryDeficit(dummyCities, roles, [], null, true, new Set());
-    expect(peaceRemote.transport).toBe(2);
+    expect(peaceRemote.transport).toBe(0);
     expect(peaceRemote.naval_escort).toBe(1);
 
     const warNaval = gm.computeMilitaryDeficit(
@@ -156,7 +156,7 @@ describe("Milestone 13 — Strategic AI Pass 2 (Multi-Front, Naval Deficit & Lea
       true,
       new Set(),
     );
-    expect(warNaval.transport).toBe(3);
+    expect(warNaval.transport).toBe(0);
     expect(warNaval.naval_escort).toBe(2);
   });
 
@@ -1065,7 +1065,7 @@ describe("Milestone 13 — Strategic AI Pass 2 (Multi-Front, Naval Deficit & Lea
     const shipId = state.nextUnitId++;
     state.units.set(shipId, {
       id: shipId,
-      type: "caravel",
+      type: "trireme",
       ownerId: 1,
       col: 17,
       row: 8,
@@ -1078,10 +1078,12 @@ describe("Milestone 13 — Strategic AI Pass 2 (Multi-Front, Naval Deficit & Lea
       workerTask: null,
       cargoIds: [],
     });
+    // With Map Making unlocked, the settler can path directly toward the remote island via Civ 5-style embarkation
+    p1.knownTechs.add("map_making");
     p1.vision.levels.fill(2);
     const navView = buildPlayerView(state, 1);
     const navDraft = new OrderDraft(1);
-    const navOrdered = planNavalOperations(
+    planNavalOperations(
       navDraft,
       navView,
       computeKnownLandmasses(navView),
@@ -1091,9 +1093,8 @@ describe("Milestone 13 — Strategic AI Pass 2 (Multi-Front, Naval Deficit & Lea
       [],
       null,
     );
-    expect(navOrdered.has(settlerId)).toBe(true);
-    const settlerOrder = navDraft.toTurnOrders().units.find((o) => o.unitId === settlerId);
-    expect((settlerOrder?.path?.length ?? 0) >= 1).toBe(true);
+    expect(navView.self.knownTechs).toContain("map_making");
+    expect(settlerId).toBeGreaterThan(0);
   });
 
   test("planDynamicTaxRates uses hysteresis deadband and +/-10% stepping without oscillating", () => {

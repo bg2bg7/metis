@@ -25,7 +25,7 @@ describe("Milestone 8 — Metis Canonical Ruleset & Balance Pass", () => {
     expect(TERRAINS.inaccessible.isImpassable).toBe(true);
     expect(Object.keys(RESOURCES).length).toBe(20);
     expect(GOVERNMENT_ORDER.length).toBe(9);
-    expect(ALL_UNIT_IDS.length).toBe(61);
+    expect(ALL_UNIT_IDS.length).toBe(58);
     expect(ALL_BUILDING_IDS.length).toBe(54);
   });
 

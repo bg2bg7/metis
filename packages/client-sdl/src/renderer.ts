@@ -14,6 +14,7 @@ import {
   type HexCoord,
   hexToIndex,
   isInsideHexWorld,
+  isLandClass,
   NATIONS,
   SINGLE_MOVE,
   TECHS,
@@ -1321,6 +1322,7 @@ export class ClientRenderer {
         const topUnit = d.unitsHere.find((u) => u.id === controller.selectedUnitId) ?? d.unitsHere[0]!;
         const delta = getAnimScreenDelta(topUnit);
         this.drawUnitSprite(
+          view,
           topUnit,
           d.sx + delta.dx,
           d.sy + delta.dy,
@@ -1957,17 +1959,48 @@ export class ClientRenderer {
     }
   }
 
-  private drawUnitSprite(unit: UnitView, sx: number, sy: number, w: number, h: number, selected: boolean): void {
+  private drawUnitSprite(
+    view: PlayerView,
+    unit: UnitView,
+    sx: number,
+    sy: number,
+    w: number,
+    h: number,
+    selected: boolean,
+  ): void {
     if (selected) {
       this.drawSpriteAt("unit.select0", sx, sy + h * 0.15, w, h * 0.65, 255);
     }
 
+    const tile = view.tiles[hexToIndex(unit, view.topology)];
+    const uDef = UNIT_TYPES[unit.type];
+    const embarkedOnWater =
+      isLandClass(uDef.unitClass) && tile?.terrain !== undefined && TERRAINS[tile.terrain].isWater;
+
+    if (embarkedOnWater) {
+      const hullTag =
+        view.self.knownTechs.includes("steam_engine") || view.self.knownTechs.includes("combustion")
+          ? "u.transport_Idle"
+          : view.self.knownTechs.includes("navigation") || view.self.knownTechs.includes("magnetism")
+            ? "u.galleon_Idle"
+            : "u.trireme_Idle";
+      const hullSp = this.atlas.getSprite(hullTag);
+      if (hullSp) {
+        const hW = w * 0.68;
+        const hH = h * 0.85;
+        const hx = sx + (w - hW) * 0.5;
+        const hy = sy - h * 0.04;
+        this.sdl.setTextureColorMod(hullSp.tex, 255, 255, 255);
+        this.sdl.drawTexture(hullSp.tex, hullSp.rect.x, hullSp.rect.y, hullSp.rect.w, hullSp.rect.h, hx, hy, hW, hH);
+      }
+    }
+
     const uTag = UNIT_TAG[unit.type];
     const sp = this.atlas.getSprite(uTag);
-    const uW = w * 0.62;
-    const uH = h * 0.85;
+    const uW = w * (embarkedOnWater ? 0.46 : 0.62);
+    const uH = h * (embarkedOnWater ? 0.64 : 0.85);
     const ux = sx + (w - uW) * 0.5;
-    const uy = sy - h * 0.12;
+    const uy = sy - h * (embarkedOnWater ? 0.22 : 0.12);
 
     if (sp) {
       this.sdl.setTextureColorMod(sp.tex, 255, 255, 255);
@@ -1994,6 +2027,20 @@ export class ClientRenderer {
     const barY = Math.floor(uy + 2);
     const maxHp = UNIT_TYPES[unit.type].hitpoints;
     const hpFrac = Math.max(0, Math.min(1, unit.hp / maxHp));
+    const unitTile = view.tiles[hexToIndex(unit, view.topology)];
+    const embarkedOnWater =
+      isLandClass(UNIT_TYPES[unit.type].unitClass) &&
+      unitTile?.terrain !== undefined &&
+      TERRAINS[unitTile.terrain].isWater;
+    if (embarkedOnWater) {
+      const embX = Math.floor(barX + barW + 3);
+      const embY = Math.floor(barY - 2);
+      this.sdl.setDrawColor(18, 52, 72, 230);
+      this.sdl.fillRect(embX, embY, 26, 12);
+      this.sdl.setDrawColor(95, 215, 255, 255);
+      this.sdl.drawRect(embX, embY, 26, 12);
+      this.drawText("EMB", embX + 2, embY, 180, 240, 255, "small", { maxWidth: 22, centerHeight: 12 });
+    }
 
     // Nation ownership flag on flagpole (upper-left of unit sprite, always visible in Pass 4)
     const flagW = Math.max(20, Math.min(30, Math.round(w * 0.24)));

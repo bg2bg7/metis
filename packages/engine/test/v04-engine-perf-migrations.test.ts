@@ -149,17 +149,17 @@ describe("v0.4-alpha — Engine Performance, Fairness, Migrations & Replays", ()
     execFoundCity(state, 1, settler.id, "Port", events);
     const city = [...state.cities.values()][0]!;
 
-    // Test unit_loaded ownerId metadata
+    // Test unit_loaded ownerId metadata (Carrier loading Fighter)
     const transportId = state.nextUnitId++;
     const warriorId = state.nextUnitId++;
     state.units.set(transportId, {
       id: transportId,
-      type: "trireme",
+      type: "carrier",
       ownerId: 1,
       col: city.col,
       row: city.row,
-      hp: 10,
-      movesLeft: 9,
+      hp: 40,
+      movesLeft: 30,
       veteranLevel: 0,
       fortified: false,
       actedThisTurn: false,
@@ -171,18 +171,18 @@ describe("v0.4-alpha — Engine Performance, Fairness, Migrations & Replays", ()
     });
     state.units.set(warriorId, {
       id: warriorId,
-      type: "warriors",
+      type: "fighter",
       ownerId: 1,
       col: city.col,
       row: city.row,
-      hp: 10,
-      movesLeft: 6,
+      hp: 20,
+      movesLeft: 30,
       veteranLevel: 0,
       fortified: false,
       actedThisTurn: false,
       homeCityId: city.id,
       workerTask: null,
-      fuelLeft: 0,
+      fuelLeft: 1,
       transportId: null,
       cargoIds: [],
     });

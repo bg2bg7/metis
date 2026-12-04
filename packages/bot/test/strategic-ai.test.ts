@@ -30,7 +30,8 @@ describe("Milestone 10 — Competent Ruleset-Driven StrategicAgent", () => {
     expect(classifyUnitRoles(UNIT_TYPES.catapult)).toContain("siege");
     expect(classifyUnitRoles(UNIT_TYPES.workers)).toContain("worker");
     expect(classifyUnitRoles(UNIT_TYPES.settlers)).toContain("settler");
-    expect(classifyUnitRoles(UNIT_TYPES.galleon)).toContain("transport");
+    expect(classifyUnitRoles(UNIT_TYPES.trireme)).toContain("naval_escort");
+    expect(classifyUnitRoles(UNIT_TYPES.carrier)).toContain("carrier");
     expect(classifyUnitRoles(UNIT_TYPES.caravan)).toContain("trade");
     expect(classifyUnitRoles(UNIT_TYPES.spy)).toContain("diplomat");
 

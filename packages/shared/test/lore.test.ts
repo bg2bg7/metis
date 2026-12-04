@@ -37,7 +37,7 @@ describe("Milestone 14 — Structured Lore & Civilopedia Index (@metis/shared)",
         rulesetKeys: Object.keys(BUILDINGS),
         loreRecord: BUILDING_LORE,
       },
-      { name: "Units", expectedCount: 61, rulesetKeys: Object.keys(UNIT_TYPES), loreRecord: UNIT_LORE },
+      { name: "Units", expectedCount: 58, rulesetKeys: Object.keys(UNIT_TYPES), loreRecord: UNIT_LORE },
       { name: "Nations", expectedCount: 20, rulesetKeys: Object.keys(NATIONS), loreRecord: NATION_LORE },
       { name: "Leaders", expectedCount: 40, rulesetKeys: Object.keys(LEADERS), loreRecord: LEADER_LORE },
       { name: "Traits", expectedCount: 8, rulesetKeys: Object.keys(TRAITS), loreRecord: TRAIT_LORE },
@@ -57,7 +57,7 @@ describe("Milestone 14 — Structured Lore & Civilopedia Index (@metis/shared)",
       }
       total += c.expectedCount;
     }
-    expect(total).toBe(293);
+    expect(total).toBe(290);
   });
 
   test("listCivilopediaItems and getLoreEntry cover all 8 categories", () => {
@@ -72,7 +72,7 @@ describe("Milestone 14 — Structured Lore & Civilopedia Index (@metis/shared)",
       }
       totalItems += items.length;
     }
-    expect(totalItems).toBe(293);
+    expect(totalItems).toBe(290);
     expect(getLoreEntry("techs", "nonexistent_tech")).toBeNull();
   });
 

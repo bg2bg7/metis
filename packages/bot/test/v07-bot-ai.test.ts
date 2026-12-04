@@ -215,7 +215,8 @@ describe("v0.7-alpha — Ruleset purity, tactical bugfixes & caching", () => {
     };
     const lateDef = computeMilitaryDeficit(ownCities, roles, [fakeCarrier], fakeWarPlan, true, techSet, "democracy");
     expect(lateDef.carrier).toBe(0); // Already have 1 carrier
-    expect(lateDef.transport).toBeGreaterThan(0); // Carrier did NOT count as a land transport!
+    expect(lateDef.transport).toBe(0); // Civ 5-style embarkation: no dedicated troop transports needed
+    expect(lateDef.naval_escort).toBeGreaterThan(0);
     expect(lateDef.air_fighter).toBeGreaterThan(0);
     expect(lateDef.air_bomber).toBeGreaterThan(0);
   });

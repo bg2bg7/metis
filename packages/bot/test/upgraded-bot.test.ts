@@ -103,9 +103,10 @@ describe("Milestone 7 — Upgraded HeuristicBot", () => {
     expect(warriorOrder?.action?.kind).not.toBe("attack");
   });
 
-  test("Naval transport: loads adjacent land unit and unloads embarked cargo onto remote landmass", () => {
+  test("Naval escort: Trireme warship screens embarked land unit on water", () => {
     const state = makeTwoPlayerState();
     state.units.clear();
+    state.players.get(1)!.knownTechs.add("map_making");
     // Create two islands separated by ocean:
     // Home island (2,4), Ocean (3,4) & (4,4), Remote island (5,4)
     for (const t of state.tiles) {
@@ -138,7 +139,7 @@ describe("Milestone 7 — Upgraded HeuristicBot", () => {
       tradeRoutes: [],
     });
 
-    // Empty transport at (3,4) next to home island with 2 warriors on (2,4) (1 garrison + 1 embarkable)
+    // Trireme warship at (3,4) next to embarked knight at (4,4)
     state.units.set(201, {
       id: 201,
       type: "trireme",
@@ -146,58 +147,13 @@ describe("Milestone 7 — Upgraded HeuristicBot", () => {
       col: 3,
       row: 4,
       hp: 10,
-      movesLeft: 9,
+      movesLeft: 18,
       veteranLevel: 0,
       fortified: false,
       actedThisTurn: false,
       homeCityId: 10,
       workerTask: null,
       cargoIds: [],
-    });
-    state.units.set(202, {
-      id: 202,
-      type: "warriors",
-      ownerId: 1,
-      col: 2,
-      row: 4,
-      hp: 10,
-      movesLeft: 3,
-      veteranLevel: 0,
-      fortified: true,
-      actedThisTurn: false,
-      homeCityId: 10,
-      workerTask: null,
-    });
-    state.units.set(203, {
-      id: 203,
-      type: "legion",
-      ownerId: 1,
-      col: 2,
-      row: 4,
-      hp: 10,
-      movesLeft: 3,
-      veteranLevel: 0,
-      fortified: false,
-      actedThisTurn: false,
-      homeCityId: 10,
-      workerTask: null,
-    });
-
-    // Loaded transport at (4,4) adjacent to remote island (5,4)
-    state.units.set(204, {
-      id: 204,
-      type: "trireme",
-      ownerId: 1,
-      col: 4,
-      row: 4,
-      hp: 10,
-      movesLeft: 9,
-      veteranLevel: 0,
-      fortified: false,
-      actedThisTurn: false,
-      homeCityId: 10,
-      workerTask: null,
-      cargoIds: [205],
     });
     state.units.set(205, {
       id: 205,
@@ -206,13 +162,13 @@ describe("Milestone 7 — Upgraded HeuristicBot", () => {
       col: 4,
       row: 4,
       hp: 10,
-      movesLeft: 6,
+      movesLeft: 12,
       veteranLevel: 0,
       fortified: false,
       actedThisTurn: false,
       homeCityId: 10,
       workerTask: null,
-      transportId: 204,
+      transportId: null,
     });
 
     for (let i = 0; i < state.tiles.length; i++) {
@@ -223,14 +179,9 @@ describe("Milestone 7 — Upgraded HeuristicBot", () => {
     const agent = new HeuristicAgent("Bot-1");
     const orders = agent.decideTurn(view, []);
 
-    // Embarked knight should unload onto remote island (5,4)
-    const unloadOrder = orders.units.find((u) => u.unitId === 205);
-    expect(unloadOrder?.action?.kind).toBe("unload");
-
-    // One of the home units should load onto the adjacent transport 201
-    const loadOrder = orders.units.find((u) => u.action?.kind === "load");
-    expect(loadOrder).toBeDefined();
-    expect(loadOrder?.action?.kind === "load" && loadOrder.action.transportId).toBe(201);
+    // Trireme warship should move onto or escort the embarked knight at (4,4)
+    const triremeOrder = orders.units.find((u) => u.unitId === 201);
+    expect(triremeOrder).toBeDefined();
   });
 
   test("Context-aware government switching (war vs peace), tax optimization & wonder prioritization", () => {

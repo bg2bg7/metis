@@ -3,7 +3,7 @@ import { describe, expect, it } from "bun:test";
 import { resolve } from "node:path";
 import { createMemoryTransportPair, flushMemoryTransports } from "@metis/protocol";
 import { GameRoom } from "@metis/server";
-import { hexNeighbors } from "@metis/shared";
+import { hexDistance, hexNeighbors, hexToIndex, TERRAINS } from "@metis/shared";
 import { HexemplioAtlas } from "../src/atlas";
 import { ClientController } from "../src/client-state";
 import { Camera } from "../src/hex-projection";
@@ -77,5 +77,61 @@ describe("WeGo SDL3 Planning Overlay & Turn Controls", () => {
       atlas.destroy();
       sdl.destroy();
     }
+  });
+
+  it("computes hoverOdds when hovering a non-adjacent enemy at the end of a GOTO path", async () => {
+    const room = new GameRoom({
+      minPlayers: 2,
+      config: { seed: 42, hexRadius: 8, turnMode: "wego", maxTurns: 20 },
+    });
+    const p1 = createMemoryTransportPair("p1");
+    const p2 = createMemoryTransportPair("p2");
+    room.attachConnection(p1.server);
+    room.attachConnection(p2.server);
+
+    const c1 = new ClientController("Human1", p1.client);
+    const c2 = new ClientController("Human2", p2.client);
+    c1.connect();
+    c2.connect();
+    await flushMemoryTransports();
+
+    const view = c1.view!;
+    const attacker = view.units.find((u) => u.ownerId === view.self.id && u.type === "phalanx")!;
+    // Find a reachable passable land tile at distance 2 from attacker
+    const ring1 = hexNeighbors(attacker, view.topology).filter((h) => {
+      const t = view.tiles[hexToIndex(h, view.topology)];
+      return t?.terrain !== undefined && !TERRAINS[t.terrain].isWater && !TERRAINS[t.terrain].isImpassable;
+    });
+    const dist2 = ring1
+      .flatMap((h) => hexNeighbors(h, view.topology))
+      .find((h) => {
+        if (hexDistance(attacker, h, view.topology) !== 2) return false;
+        const t = view.tiles[hexToIndex(h, view.topology)];
+        return t?.terrain !== undefined && !TERRAINS[t.terrain].isWater && !TERRAINS[t.terrain].isImpassable;
+      })!;
+    expect(dist2).toBeDefined();
+
+    // Inject a visible enemy unit at distance 2 in c1's view and hover it
+    c1.view = {
+      ...view,
+      units: [
+        ...view.units,
+        {
+          ...attacker,
+          id: 99999,
+          ownerId: 2,
+          type: "warriors",
+          col: dist2.col,
+          row: dist2.row,
+        },
+      ],
+    };
+    c1.selectedUnitId = attacker.id;
+    c1.setHoveredHex(dist2);
+
+    expect(c1.hoverPath.length).toBe(2);
+    expect(c1.hoverOdds).not.toBeNull();
+    expect(c1.hoverOdds!.defenderName).toBe("Warriors");
+    expect(c1.hoverOdds!.winPct).toBeGreaterThan(0);
   });
 });

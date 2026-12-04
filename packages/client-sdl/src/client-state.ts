@@ -1572,9 +1572,13 @@ export class ClientController {
         };
       },
       120,
+      { knownTechs: this.view.self.knownTechs },
     );
     if (path) {
       this.hoverPath = path;
+      if (enemyHere && uDef.attack > 0) {
+        this.hoverOdds = this.estimateClientCombatOdds(unit, enemyHere);
+      }
     }
   }
 
@@ -1588,9 +1592,13 @@ export class ClientController {
     // No tired-attack penalty in WeGo (all units with movesLeft > 0 attack at full strength)
 
     let def = dDef.defense * 10 * (VETERAN_MULTS[defender.veteranLevel] ?? 1);
-    if (tile.terrain) def *= 1 + TERRAINS[tile.terrain].defenseBonusPct / 100;
-    if (tile.extras?.includes("river")) def *= 1.25;
-    if (isLandClass(dDef.unitClass) && (defender.fortified || city !== null)) def *= 1.5;
+    if (isLandClass(dDef.unitClass) && tile.terrain && TERRAINS[tile.terrain].isWater) {
+      def = 10;
+    } else {
+      if (tile.terrain) def *= 1 + TERRAINS[tile.terrain].defenseBonusPct / 100;
+      if (tile.extras?.includes("river")) def *= 1.25;
+      if (isLandClass(dDef.unitClass) && (defender.fortified || city !== null)) def *= 1.5;
+    }
 
     const pHit = atk / Math.max(1, atk + def);
     const aSteps = Math.ceil(attacker.hp / Math.max(1, dDef.firepower));

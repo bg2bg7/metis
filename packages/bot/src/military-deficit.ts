@@ -160,12 +160,14 @@ export function computeMilitaryDeficit(
   const canBuildFighter = pickBestUnitForRole("air_fighter", knownTechs, government, { nationId }) !== null;
   const canBuildBomber = pickBestUnitForRole("air_bomber", knownTechs, government, { nationId }) !== null;
 
-  const desiredTransports = hasRemoteTargets
+  // Civ 5-style embarkation: land units embark directly once Map Making / Navigation is researched,
+  // so no dedicated troop transports are needed; warships escort embarked crossings & control seas.
+  const desiredTransports = 0;
+  const desiredEscorts = hasRemoteTargets
     ? requiresNaval
-      ? 3
-      : Math.min(2, Math.max(1, Math.floor(ownCities.length / 2)))
+      ? Math.max(2, Math.min(4, Math.floor(ownCities.length / 2)))
+      : 1
     : 0;
-  const desiredEscorts = hasRemoteTargets ? Math.max(curTransports, requiresNaval ? 2 : 1) : 0;
   const desiredCarriers = hasRemoteTargets && warPlan !== null && canBuildCarrier ? 1 : 0;
   const desiredAirFighters = warPlan !== null && canBuildFighter ? Math.max(1, Math.floor(ownCities.length / 4)) : 0;
   const desiredAirBombers = warPlan !== null && canBuildBomber ? Math.max(1, Math.floor(ownCities.length / 5)) : 0;

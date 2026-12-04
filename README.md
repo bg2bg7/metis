@@ -4,7 +4,7 @@ Metis is a playable, modernized take on **Freeciv 3.2's `civ2civ3` ruleset**, wr
 
 It is not a clone of any one game. It takes Civ 2/3's rules, Civ 4's diplomacy and leader personalities, and Civ 5's hexes and barbarian camps, and combines them with simultaneous turns (WeGo).
 
-> **Status:** active development (**v0.9.4-beta** on `master`; latest packaged release is **v0.9.4-beta** for Linux x64 and Windows x64 — see [Installing the v0.9.4-beta build](#installing-the-v094-beta-build)). The ruleset content is complete (see the table below), and milestones **v0.2-alpha** through **v0.8-alpha** plus **v0.9-beta Parts 1–4** (hex-only worlds, mapgen overhaul, 12-Wonder Small Wonder system, 20 Nations / 40 Leaders & AI overhaul) are included; see [ROADMAP.md](ROADMAP.md).
+> **Status:** active development (**v0.9.5-beta** on `master`; latest packaged release is **v0.9.5-beta** for Linux x64 and Windows x64 — see [Installing the v0.9.5-beta build](#installing-the-v095-beta-build)). The ruleset content is complete (see the table below), and milestones **v0.2-alpha** through **v0.8-alpha** plus **v0.9-beta Parts 1–4** (hex-only worlds, mapgen overhaul, 12-Wonder Small Wonder system, 20 Nations / 40 Leaders & AI overhaul) are included; see [ROADMAP.md](ROADMAP.md).
 
 ---
 
@@ -143,24 +143,24 @@ The AI is a priority of this project. Two bots share one interface (`PlayerAgent
 
 ---
 
-## Installing the v0.9.4-beta build
+## Installing the v0.9.5-beta build
 
 `bun run package` produces two self-contained folders and their archives:
 
 | Platform | Archive | Requirements |
 |---|---|---|
-| Linux x64 | `Metis-0.9.4-beta-linux-x64.tar.gz` | glibc ≥ 2.35 (Ubuntu 22.04+, Debian 12+), X11 or XWayland |
-| Windows x64 | `Metis-0.9.4-beta-win64.zip` | Windows 10/11 x64 |
+| Linux x64 | `Metis-0.9.5-beta-linux-x64.tar.gz` | glibc ≥ 2.35 (Ubuntu 22.04+, Debian 12+), X11 or XWayland |
+| Windows x64 | `Metis-0.9.5-beta-win64.zip` | Windows 10/11 x64 |
 
 ```bash
-tar -xzf Metis-0.9.4-beta-linux-x64.tar.gz
-cd Metis-0.9.4-beta-linux-x64
+tar -xzf Metis-0.9.5-beta-linux-x64.tar.gz
+cd Metis-0.9.5-beta-linux-x64
 ./metis
 ```
 
 ```powershell
-Expand-Archive Metis-0.9.4-beta-win64.zip -DestinationPath .
-cd Metis-0.9.4-beta-win64
+Expand-Archive Metis-0.9.5-beta-win64.zip -DestinationPath .
+cd Metis-0.9.5-beta-win64
 .\Metis.exe
 ```
 
@@ -169,7 +169,7 @@ The binaries are unsigned. On Windows, SmartScreen shows *"Windows protected you
 Each folder is complete on its own: the compiled binary, SDL3, the Hexemplio/Amplio2 sprites, the sound effects, and the DejaVu Sans font. `SHA256SUMS` sits next to the archives.
 
 ```bash
-./metis --version                  # Metis 0.9.4-beta
+./metis --version                  # Metis 0.9.5-beta
 ./metis --selftest                 # libraries, assets, font, renderer, and one real 2-bot turn
 ./metis --save-dir ~/games/metis   # where saves and replays are written
 ```
@@ -198,7 +198,7 @@ bun run sim --seed 42 --turns 50 --bots 4              # headless bot-only sim
 bun run sim --benchmark --seeds 11,22,33,44 --turns 60          # StrategicAgent vs HeuristicAgent A/B
 bun run sim --benchmark-leaders --seeds 11,22,33,44 --turns 60  # leader personality benchmark
 bun run replay --file saves/demo.metis-replay.json     # check deterministic replay
-bun run package                                       # build both v0.9.4-beta archives into dist/release
+bun run package                                       # build both v0.9.5-beta archives into dist/release
 bun run screenshots                                   # regenerate docs/screenshots from the SDL3 client
 bun run lint && bun run typecheck && bun test
 ```

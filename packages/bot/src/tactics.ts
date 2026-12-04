@@ -122,13 +122,20 @@ export function slicePathByMoveBudget(
   const steps: HexCoord[] = [];
   let prevCoord: HexCoord = { col: unit.col, row: unit.row };
 
+  const uDef = UNIT_TYPES[unit.type];
+  const pathOpts = { knownTechs: view.self.knownTechs };
   for (const next of path) {
     if (rem <= mustLeaveMoves) break;
     const fromTile = view.tiles[hexToIndex(prevCoord, view.topology)]!;
     const toTile = view.tiles[hexToIndex(next, view.topology)]!;
-    const cost = getStepMoveCost(unit.type, fromTile, toTile);
+    const cost = getStepMoveCost(unit.type, fromTile, toTile, pathOpts);
     if (!Number.isFinite(cost)) break;
-    const after = Math.max(0, rem - cost);
+    const landWaterTransition =
+      isLandClass(uDef.unitClass) &&
+      fromTile.terrain !== undefined &&
+      toTile.terrain !== undefined &&
+      TERRAINS[fromTile.terrain].isWater !== TERRAINS[toTile.terrain].isWater;
+    const after = landWaterTransition ? 0 : Math.max(0, rem - cost);
     if (mustLeaveMoves > 0 && after <= 0) break;
     steps.push(next);
     rem = after;
@@ -717,19 +724,27 @@ export function planNavalOperations(
     ordered.add(ship.id);
   }
 
-  // 3. Escorts: one-to-one assignments to loaded transports, then loaded carriers, else explore.
+  // 3. Escorts: screen embarked friendly land units on water, then loaded carriers, hunt enemy ships/embarked units, else explore.
   const escortPool = [...fleet.escorts, ...fleet.missileSubs].sort((a, b) => a.id - b.id);
   const assignedEscorts = new Set<number>();
+  const embarkedFriendlies = ownUnits
+    .filter((u) => {
+      if (u.transportId !== null || !isLandClass(UNIT_TYPES[u.type].unitClass)) return false;
+      const t = view.tiles[hexToIndex(u, view.topology)];
+      return t?.terrain !== undefined && TERRAINS[t.terrain].isWater;
+    })
+    .sort((a, b) => a.id - b.id);
   const loadedTransports = fleet.troopTransports.filter((t) => t.cargoIds.length > 0).sort((a, b) => a.id - b.id);
   const loadedCarriers = fleet.carriers.filter((c) => c.cargoIds.length > 0);
 
   const orderEscort = (ship: UnitView, escorted: UnitView): void => {
-    const adjEnemy = enemyUnits.find(
-      (e) =>
-        hexDistance(ship, e, view.topology) === 1 &&
-        isSeaClass(UNIT_TYPES[e.type].unitClass) &&
-        estimateViewCombatWinProb(view, ship, e) >= 0.5,
-    );
+    const adjEnemy = enemyUnits.find((e) => {
+      if (hexDistance(ship, e, view.topology) !== 1) return false;
+      const eTile = view.tiles[hexToIndex(e, view.topology)];
+      const onWater = eTile?.terrain !== undefined && TERRAINS[eTile.terrain].isWater;
+      const canHit = isSeaClass(UNIT_TYPES[e.type].unitClass) || (isLandClass(UNIT_TYPES[e.type].unitClass) && onWater);
+      return canHit && estimateViewCombatWinProb(view, ship, e) >= 0.5;
+    });
     if (adjEnemy) {
       draft.setUnitOrder({
         unitId: ship.id,
@@ -738,7 +753,7 @@ export function planNavalOperations(
       ordered.add(ship.id);
       return;
     }
-    if (hexDistance(ship, escorted, view.topology) > 1) {
+    if (hexDistance(ship, escorted, view.topology) > 0) {
       const path = pathSeaToward(view, ship, { col: escorted.col, row: escorted.row }, enemyUnits);
       if (path && path.length > 0) {
         draft.setUnitOrder({ unitId: ship.id, path });
@@ -750,15 +765,15 @@ export function planNavalOperations(
     ordered.add(ship.id);
   };
 
-  for (const transport of loadedTransports) {
+  for (const embarked of [...embarkedFriendlies, ...loadedTransports]) {
     const escort = escortPool
       .filter((e) => !assignedEscorts.has(e.id) && !ordered.has(e.id))
       .sort(
-        (a, b) => hexDistance(a, transport, view.topology) - hexDistance(b, transport, view.topology) || a.id - b.id,
+        (a, b) => hexDistance(a, embarked, view.topology) - hexDistance(b, embarked, view.topology) || a.id - b.id,
       )[0];
     if (!escort) continue;
     assignedEscorts.add(escort.id);
-    orderEscort(escort, transport);
+    orderEscort(escort, embarked);
   }
   for (const escort of escortPool) {
     if (assignedEscorts.has(escort.id) || ordered.has(escort.id)) continue;

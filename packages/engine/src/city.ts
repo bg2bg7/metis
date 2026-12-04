@@ -435,6 +435,10 @@ export function reconcileCityCitizens(state: GameState, city: CityState, ctx?: C
     }
     total--;
   }
+  // Every citizen must either work a tile or act as a specialist; unassigned citizens become entertainers
+  if (total < city.size) {
+    city.specialists.entertainer += city.size - total;
+  }
   if (ctx && prevWorked) {
     syncCityWorkedTilesInContext(ctx, city, prevWorked);
   }

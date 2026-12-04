@@ -180,7 +180,7 @@ function resolvePhase1Admin(
       if (co.workedTileIndices !== undefined) {
         recordReject(pid, execSetCityWorkers(state, pid, co.cityId, co.workedTileIndices));
       }
-      if (co.specialists !== undefined) {
+      if (co.specialists !== undefined && co.workedTileIndices !== null) {
         recordReject(pid, execSetCitySpecialists(state, pid, co.cityId, co.specialists));
       }
       if (co.cultureTargetTileIdx !== undefined) {

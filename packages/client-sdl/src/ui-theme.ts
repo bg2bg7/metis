@@ -379,3 +379,74 @@ export function drawPillBadge(
   });
   return w;
 }
+
+export interface VeteranChevronStyle {
+  readonly label: string;
+  readonly count: 1 | 2 | 3;
+  readonly fill: Rgb;
+  readonly border: Rgb;
+}
+
+/**
+ * Returns the rank label and metallic palette for a unit's `veteranLevel` (1..3), or null for level 0.
+ */
+export function getVeteranChevronStyle(veteranLevel: number): VeteranChevronStyle | null {
+  const lvl = Math.floor(veteranLevel);
+  if (lvl <= 0) return null;
+  if (lvl === 1) {
+    return { label: "Veteran", count: 1, fill: [222, 168, 86], border: [168, 122, 54] };
+  }
+  if (lvl === 2) {
+    return { label: "Hardened", count: 2, fill: [220, 230, 245], border: [148, 166, 192] };
+  }
+  return { label: "Elite", count: 3, fill: [255, 222, 92], border: [214, 174, 62] };
+}
+
+/**
+ * Draws crisp upward military veterancy chevrons (`^`, 1..3 stacked) inside a dark backing badge.
+ * `x` is the left edge of the badge; `y` is the top edge. Returns `{ w, h }` of the drawn badge
+ * (or `{ w: 0, h: 0 }` when `veteranLevel <= 0`).
+ */
+export function drawVeteranChevrons(
+  sdl: Sdl3Context,
+  x: number,
+  y: number,
+  veteranLevel: number,
+  compact = false,
+): { readonly w: number; readonly h: number } {
+  const style = getVeteranChevronStyle(veteranLevel);
+  if (!style) return { w: 0, h: 0 };
+
+  const halfW = compact ? 3 : 4;
+  const pitch = compact ? 3 : 4;
+  const stroke = 2;
+  const padX = 2;
+  const padY = 2;
+  const chevronH = halfW + stroke;
+  const innerW = halfW * 2 + 1;
+  const innerH = chevronH + (style.count - 1) * pitch;
+  const w = innerW + padX * 2;
+  const h = innerH + padY * 2;
+  const bx = Math.floor(x);
+  const by = Math.floor(y);
+
+  // Dark backing shield + metallic rank border
+  sdl.setDrawColor(12, 16, 24, 235);
+  sdl.fillRect(bx, by, w, h);
+  sdl.setDrawColor(style.border[0], style.border[1], style.border[2], 235);
+  sdl.drawRect(bx, by, w, h);
+
+  // Crisp upward chevrons stacked from top to bottom
+  const cx = bx + padX + halfW;
+  sdl.setDrawColor(style.fill[0], style.fill[1], style.fill[2], 255);
+  for (let c = 0; c < style.count; c++) {
+    const apexY = by + padY + c * pitch;
+    sdl.fillRect(cx, apexY, 1, stroke);
+    for (let dx = 1; dx <= halfW; dx++) {
+      sdl.fillRect(cx - dx, apexY + dx, 1, stroke);
+      sdl.fillRect(cx + dx, apexY + dx, 1, stroke);
+    }
+  }
+
+  return { w, h };
+}

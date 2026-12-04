@@ -86,7 +86,9 @@ import {
   type DrawTextOptions,
   drawPillBadge,
   drawTooltipBox,
+  drawVeteranChevrons,
   fitTextToWidth,
+  getVeteranChevronStyle,
   measureText,
   UI_THEME,
 } from "./ui-theme";
@@ -2068,8 +2070,9 @@ export class ClientRenderer {
       );
     }
     if (unit.veteranLevel > 0) {
-      const stars = "*".repeat(Math.min(3, unit.veteranLevel));
-      this.drawText(stars, barX + 2, barY - 14, 255, 224, 110, "small");
+      // Crisp veterancy chevrons directly beneath the unit's nation flag (never overlaps HP/status/stack pills)
+      const chevX = fx + Math.max(0, Math.floor((flagW - 13) / 2));
+      drawVeteranChevrons(this.sdl, chevX, flagY + flagH + 2, unit.veteranLevel, false);
     }
     const statusTag = getUnitStatusTag(unit, plan);
     if (statusTag) {
@@ -2461,15 +2464,22 @@ export class ClientRenderer {
       const autoBtnX = W - autoBtnW - 14;
       const autoBtnY = by + 8;
 
+      const vetStyle = getVeteranChevronStyle(selUnit.veteranLevel);
+      let infoX = 14;
+      if (vetStyle) {
+        const badge = drawVeteranChevrons(this.sdl, infoX, by + 11, selUnit.veteranLevel, true);
+        infoX += badge.w + 6;
+      }
+      const vetTag = vetStyle ? ` | ${vetStyle.label}` : "";
       this.drawText(
-        `${def.name} (#${selUnit.id}) | HP ${selUnit.hp}/${def.hitpoints} | A:${def.attack} D:${def.defense} | Moves: ${movesStr}${selUnit.fortified ? " | Fortified" : ""}${selUnit.workerTask ? ` | Task: ${selUnit.workerTask.kind} (${selUnit.workerTask.turnsRemaining}t)` : ""}`,
-        14,
+        `${def.name} (#${selUnit.id})${vetTag} | HP ${selUnit.hp}/${def.hitpoints} | A:${def.attack} D:${def.defense} | Moves: ${movesStr}${selUnit.fortified ? " | Fortified" : ""}${selUnit.workerTask ? ` | Task: ${selUnit.workerTask.kind} (${selUnit.workerTask.turnsRemaining}t)` : ""}`,
+        infoX,
         by + 10,
         245,
         245,
         250,
         "body",
-        { maxWidth: Math.max(120, autoBtnX - 24), shrinkToFit: true },
+        { maxWidth: Math.max(120, autoBtnX - infoX - 10), shrinkToFit: true },
       );
       this.drawText(
         "Orders: [R-Click] Move/Attack  [Tab/W] Next Idle  [.] Next  [,] Prev  [B] Found  [F] Fortify  [I] Irrig  [M] Mine  [R] Road  [A] Auto  [Bksp] Cancel order  [Space] Skip  [?] Keys",

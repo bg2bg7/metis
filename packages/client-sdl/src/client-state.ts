@@ -1203,12 +1203,36 @@ export class ClientController {
     const city = v.cities.find((c) => c.id === cityId && c.ownerId === v.self.id);
     if (!city?.ownDetails) return;
     const sp = { ...city.ownDetails.specialists };
+    const worked = [...city.ownDetails.workedTileIndices];
     const nextVal = sp[kind] + delta;
     if (nextVal < 0) return;
-    const nextTotal = sp.entertainer + sp.taxman + sp.scientist + delta;
-    if (nextTotal > city.size) return;
-    sp[kind] = nextVal;
-    this.draft.patchCityOrder(cityId, { specialists: sp });
+
+    if (delta > 0) {
+      const curSpecTotal = sp.entertainer + sp.taxman + sp.scientist;
+      if (curSpecTotal + delta > city.size) return;
+      sp[kind] = nextVal;
+      // Enforce worked + specialists === city.size by unworking tiles as needed
+      while (worked.length + (sp.entertainer + sp.taxman + sp.scientist) > city.size && worked.length > 0) {
+        worked.pop();
+      }
+    } else if (delta < 0) {
+      sp[kind] = nextVal;
+      // Reassign the freed citizen to an available workable tile; if none exist, keep them as an entertainer
+      const workedSet = new Set(worked);
+      while (worked.length + (sp.entertainer + sp.taxman + sp.scientist) < city.size) {
+        const freeTile = city.ownDetails.workableTileIndices.find((idx) => !workedSet.has(idx));
+        if (freeTile !== undefined) {
+          worked.push(freeTile);
+          workedSet.add(freeTile);
+        } else {
+          // No workable tile left — cannot leave a citizen unassigned
+          sp.entertainer += city.size - (worked.length + sp.entertainer + sp.taxman + sp.scientist);
+          break;
+        }
+      }
+    }
+
+    this.draft.patchCityOrder(cityId, { workedTileIndices: worked, specialists: sp });
     this.onDraftMutated();
   }
 
@@ -1976,10 +2000,13 @@ export class ClientController {
     if (!city?.ownDetails) return;
 
     const current = [...city.ownDetails.workedTileIndices];
+    const sp = { ...city.ownDetails.specialists };
     const existingPos = current.indexOf(tileIdx);
     if (existingPos !== -1) {
+      // Unworking a tile converts that citizen into an Entertainer so worked + specialists === city.size
       current.splice(existingPos, 1);
-      this.draft.patchCityOrder(cityId, { workedTileIndices: current });
+      sp.entertainer += 1;
+      this.draft.patchCityOrder(cityId, { workedTileIndices: current, specialists: sp });
       this.onDraftMutated();
       return;
     }
@@ -1989,11 +2016,21 @@ export class ClientController {
       return;
     }
 
-    if (current.length >= city.size) {
-      current.shift();
+    // Working a new tile pulls a citizen from specialists first (Ent -> Tax -> Sci), else shifts the oldest worked tile
+    const specTotal = sp.entertainer + sp.taxman + sp.scientist;
+    if (current.length + specTotal >= city.size) {
+      if (sp.entertainer > 0) {
+        sp.entertainer -= 1;
+      } else if (sp.taxman > 0) {
+        sp.taxman -= 1;
+      } else if (sp.scientist > 0) {
+        sp.scientist -= 1;
+      } else if (current.length > 0) {
+        current.shift();
+      }
     }
     current.push(tileIdx);
-    this.draft.patchCityOrder(cityId, { workedTileIndices: current });
+    this.draft.patchCityOrder(cityId, { workedTileIndices: current, specialists: sp });
     this.onDraftMutated();
   }
 

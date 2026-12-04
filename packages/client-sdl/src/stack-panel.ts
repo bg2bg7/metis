@@ -3,6 +3,7 @@ import { SINGLE_MOVE, UNIT_TYPES } from "@metis/shared";
 import type { DrawTextFn } from "./city-modal";
 import { getUnitStatusTag } from "./renderer";
 import type { Sdl3Context } from "./sdl3";
+import { drawVeteranChevrons } from "./ui-theme";
 
 export interface StackPanelHit {
   readonly kind: "select_unit";
@@ -112,9 +113,16 @@ export class StackPanelRenderer {
       sdl.setDrawColor(pc[0], pc[1], pc[2], 255);
       sdl.fillRect(x + 6, ry + 3, 4, ROW_H - 8);
 
+      let textX = x + 14;
+      if (u.veteranLevel > 0) {
+        const badgeH = 9 + (Math.min(3, u.veteranLevel) - 1) * 3;
+        const chevY = ry + Math.max(1, Math.floor((ROW_H - 2 - badgeH) / 2));
+        const badge = drawVeteranChevrons(sdl, textX, chevY, u.veteranLevel, true);
+        textX += badge.w + 4;
+      }
+
       const plan = unitPlans.get(u.id);
       const badges: string[] = [];
-      if (u.veteranLevel > 0) badges.push(`V${u.veteranLevel}`);
       const statusTag = getUnitStatusTag(u, plan);
       if (statusTag) badges.push(statusTag.label);
       if (u.cargoIds.length > 0) badges.push(`C:${u.cargoIds.length}`);
@@ -122,8 +130,8 @@ export class StackPanelRenderer {
       const moves = (u.movesLeft / SINGLE_MOVE).toFixed(1);
       const badgeStr = badges.length > 0 ? ` [${badges.join(",")}]` : "";
       const label = `${def.name} ${u.hp}/${def.hitpoints} M:${moves}${badgeStr}`;
-      drawText(label, x + 14, ry, isOwned ? 238 : 210, isOwned ? 242 : 175, isOwned ? 252 : 175, "small", {
-        maxWidth: w - 22,
+      drawText(label, textX, ry, isOwned ? 238 : 210, isOwned ? 242 : 175, isOwned ? 252 : 175, "small", {
+        maxWidth: Math.max(40, x + w - textX - 8),
         centerHeight: ROW_H - 2,
       });
 

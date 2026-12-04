@@ -189,5 +189,20 @@ export function execSetCitySpecialists(
   while (city.workedTileIndices.length + totalSpec > city.size && city.workedTileIndices.length > 0) {
     city.workedTileIndices.pop();
   }
+  // If worked + specialists < city.size, assign available workable tiles first, then entertainers
+  if (city.workedTileIndices.length + totalSpec < city.size) {
+    const workedSet = new Set(city.workedTileIndices);
+    for (const idx of getWorkableTileIndices(state, city)) {
+      if (city.workedTileIndices.length + totalSpec >= city.size) break;
+      if (!workedSet.has(idx)) {
+        city.workedTileIndices.push(idx);
+        workedSet.add(idx);
+      }
+    }
+    const stillMissing = city.size - (city.workedTileIndices.length + totalSpec);
+    if (stillMissing > 0) {
+      city.specialists.entertainer += stillMissing;
+    }
+  }
   return { ok: true };
 }

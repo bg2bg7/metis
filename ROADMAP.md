@@ -272,3 +272,45 @@ The binaries are **unsigned**. Windows SmartScreen shows *"Windows protected you
   - Tracked Small Wonder ownership in flat `u16` `smallWonderMask` bitmasks on `PlayerState` and `CityState` (mixed into `hashGameState()`), enforced `maxPerPlayer = 1` + duplicate-queue prevention across cities, destroyed non-Palace Small Wonders on city capture/revolt/trade (emitting `wonder_destroyed` and allowing rebuild), and wired all 12 mechanical effects across city yields, growth retention, corruption/waste distance, worker road/fort speed, combat/bombardment, espionage/counter-espionage, border/fort vision, and fog-safe `intelStance`.
   - Replaced hardcoded wonder switches in `StrategicAgent` (`valuation.ts`) with ruleset-driven Small Wonder ROI scoring and per-turn duplicate-queue prevention across cities (`strategic-agent.ts`).
   - Bumped `METIS_VERSION` to `0.9.3-beta` and save/replay formats to **v6** (`SAVE_FORMAT_VERSION = 6`, `REPLAY_FORMAT_VERSION = 6`), regenerated demo fixtures, and verified all gates (`--benchmark --gate`: **8/8 StrategicBot wins**, **1.36** score ratio, **45.0 ms/turn**; `--benchmark-leaders --gate`: **12.6%** score spread, **54.3 ms/turn**; 6-player 180-turn headless sim: **32 Small Wonders** built organically via ROI, 0 crashes).
+
+---
+
+## v0.9.3-beta Release — 2026-12-03
+
+Packaged release covering **v0.9-beta Parts 1–3** (hex-only worlds, mapgen overhaul, 12-Wonder Small Wonders) and everything before it, for **Linux x64 (X11) and Windows x64**, tagged `v0.9.3-beta`. `METIS_VERSION` is `0.9.3-beta` (`package.json` / `packages/client-sdl/src/version.ts`). Build both artifacts with `bun run package` (`packages/client-sdl/scripts/build-release.ts`); `.github/workflows/release.yml` builds and publishes them for any `v*` tag.
+
+| Platform | Archive | Requirements |
+|---|---|---|
+| Linux x64 | `Metis-0.9.3-beta-linux-x64.tar.gz` | glibc ≥ 2.35 (Ubuntu 22.04+, Debian 12+), X11 or XWayland |
+| Windows x64 | `Metis-0.9.3-beta-win64.zip` | Windows 10/11 x64 |
+
+`SHA256SUMS` sits beside the archives:
+
+```
+4e55bbe65e5b88560bcd0c5a62926ea7cd63d4e6d4376460c23c51ca04b21762  Metis-0.9.3-beta-linux-x64.tar.gz
+49c0d69fd9ffe7e2ab4008db36954192aaadae4afc892bc82f1485cc7d852b62  Metis-0.9.3-beta-win64.zip
+```
+
+Both staged binaries pass `--selftest` (`SELFTEST_OK version=0.9.3-beta … sheets=18/18 turn=2 hash=ba344981`, verified natively on Linux and under Wine for Windows). `--version` prints `Metis 0.9.3-beta`.
+
+```bash
+tar -xzf Metis-0.9.3-beta-linux-x64.tar.gz
+cd Metis-0.9.3-beta-linux-x64
+./metis --selftest
+./metis
+```
+
+```powershell
+Expand-Archive Metis-0.9.3-beta-win64.zip -DestinationPath .
+cd Metis-0.9.3-beta-win64
+.\Metis.exe --selftest
+.\Metis.exe
+```
+
+| What | Linux | Windows |
+|---|---|---|
+| Config (`client.json`, `setup.json`, `multiplayer.json`) | `$XDG_CONFIG_HOME/metis` or `~/.config/metis` | `%APPDATA%\Metis` |
+| Saves and replays | `$XDG_DATA_HOME/metis/saves` or `~/.local/share/metis/saves` | `%APPDATA%\Metis\saves` |
+| Crash log | `…/metis/logs/crash.log` | `%APPDATA%\Metis\logs\crash.log` |
+
+The binaries are **unsigned**. Windows SmartScreen shows *"Windows protected your PC"*: choose **More info → Run anyway**. macOS remains deferred; see [PORTING.md](PORTING.md).

@@ -67,8 +67,9 @@ jobs:
       - name: Package Linux x64 & Windows x64 releases
         id: pkg
         run: |
+          set -o pipefail
           OUT="$(bun run package 2>&1 | tee /dev/stderr)"
-          HASH="$(echo "$OUT" | grep -oE 'SELFTEST_OK[^\n]*hash=[0-9a-f]+' | head -n1 | sed -E 's/.*hash=([0-9a-f]+).*/\1/')"
+          HASH="$(printf '%s\n' "$OUT" | grep -E 'SELFTEST_OK.*hash=[0-9a-f]+' | head -n1 | sed -E 's/.*hash=([0-9a-f]+).*/\1/')"
           if [[ -z "$HASH" ]]; then
             echo "::error::Could not extract Linux SELFTEST_OK hash"
             exit 1

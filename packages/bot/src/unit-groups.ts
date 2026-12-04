@@ -13,7 +13,7 @@ import {
   UNIT_TYPES,
 } from "@metis/shared";
 import { findAirBase } from "./air-ops";
-import { orderAirWing, orderAssaultGroup } from "./assault-ops";
+import { orderAirWing, orderAssaultGroup, tryOrderUnitPillage } from "./assault-ops";
 import { computeUnitCombatPower, HIGH_LEVERAGE_UPGRADE_RATIO } from "./economy";
 import {
   buildEnemyZocSet,
@@ -127,6 +127,7 @@ export class UnitGroupManager {
     warPlan: WarPlan | null,
     explorerIds: ReadonlySet<number>,
     preOrderedUnits?: ReadonlySet<number>,
+    openSitesAvailable = true,
   ): Set<number> {
     const ordered = new Set<number>(preOrderedUnits);
     const knownTechs = new Set<TechId>(view.self.knownTechs);
@@ -296,9 +297,9 @@ export class UnitGroupManager {
     }
 
     // 5c. Settler Escort Pairing: reserve same-hex escorts for lockstep movement in civilians.ts,
-    //     and dispatch nearby available defenders to link up with unescorted Settlers.
+    //     and dispatch nearby available defenders to link up with unescorted Settlers (only when sites exist).
     const escortReservedIds = new Set<number>();
-    if (ownCities.length > 0) {
+    if (ownCities.length > 0 && openSitesAvailable) {
       const activeSettlers = ownUnits.filter((u) => UNIT_TYPES[u.type].canFoundCity && u.transportId === null);
       for (const settler of activeSettlers) {
         const sLm = landmasses[hexToIndex(settler, view.topology)] ?? 0;
@@ -546,6 +547,8 @@ export class UnitGroupManager {
       return !hasEscort;
     });
     const escortedSettlerIds = new Set<number>();
+    const warEnemyIds = new Set(view.diplomacy.filter((d) => d.state === "war").map((d) => d.playerId));
+    const claimedFieldPillageIdx = new Set<number>();
 
     const outposts = selectKeyTerrainOutposts(view, landmasses, ownCities, cityRoles, enemyCities, warPlan);
     this.lastFortressTargets = outposts
@@ -705,6 +708,32 @@ export class UnitGroupManager {
               continue;
             }
           }
+        }
+      }
+
+      // Cross-border raiding: surplus offensive units during active war raid visible enemy improvements for gold & disruption
+      if (
+        warEnemyIds.size > 0 &&
+        uDef.attack >= 2 &&
+        uDef.bombardRate === 0 &&
+        u.hp >= Math.ceil(uDef.hitpoints * 0.65)
+      ) {
+        const raidRange = uDef.moveRate >= 4 ? 7 : 4;
+        if (
+          tryOrderUnitPillage(
+            draft,
+            view,
+            u,
+            warEnemyIds,
+            enemyUnits,
+            enemyCities,
+            claimedFieldPillageIdx,
+            raidRange,
+            zocOpts,
+          )
+        ) {
+          ordered.add(u.id);
+          continue;
         }
       }
 

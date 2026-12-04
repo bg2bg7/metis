@@ -102,6 +102,9 @@ export function chooseCityGovernorFocus(
   }
 
   if (role === "fringe") {
+    if ((posture === "war" || posture === "mobilize") && city.size >= 6) {
+      return "production";
+    }
     if (city.size >= cap) {
       return view.self.netGoldPerTurn < 5 ? "gold" : "science";
     }
@@ -117,8 +120,11 @@ export function chooseCityGovernorFocus(
   }
   if (
     (posture === "war" || posture === "mobilize" || posture === "victory_push") &&
-    (city.size >= 11 || city.size >= cap)
+    (city.size >= 6 || city.size >= cap)
   ) {
+    return "production";
+  }
+  if (city.size >= 8 && details.production.kind === "unit") {
     return "production";
   }
   if (city.size >= cap) {

@@ -3,19 +3,27 @@ import {
   buildPlayerView,
   type CityView,
   createGameState,
+  execDeclareWar,
   execFoundCity,
+  execPillageTile,
+  type GameEvent,
   OrderDraft,
   type PlayerView,
+  recomputePlayerVision,
+  resolveTurn,
+  setDiplomaticRelation,
   type UnitView,
 } from "@metis/engine";
 import { GOVERNMENTS, hexDistance, hexNeighbors, hexToIndex, LEADERS, TERRAINS } from "@metis/shared";
+import { orderAssaultGroup } from "../src/assault-ops";
 import { planCivilianAndAutomationUnits } from "../src/civilians";
 import { detectRunawayLeader, planSmartDiplomacy } from "../src/diplomacy";
 import { planSurplusDefenderRecycling } from "../src/economy";
 import { findNearestHealCoord, getVeteranRetreatHpPct, pickCityScreenCoord } from "../src/land-tactics";
 import { computeCityMinGarrison, computeMilitaryDeficit } from "../src/military-deficit";
+import { chooseCityGovernorFocus } from "../src/production";
 import { computeKnownLandmasses } from "../src/tactics";
-import { UnitGroupManager } from "../src/unit-groups";
+import { type UnitGroup, UnitGroupManager } from "../src/unit-groups";
 import { pickBestGovernmentSwitch } from "../src/valuation";
 import { assessNeighbors, type NeighborAssessment } from "../src/war-planner";
 
@@ -421,5 +429,174 @@ describe("v0.9.4 AI Updates — Alliances, War Ratio, Escorts, MP, ZoC Screening
 
     // Within 20 turns of last revolution (turn 40 -> 50 = 10 turns), must NOT revolt again
     expect(pickBestGovernmentSwitch(view, known, ownCities, ownUnits, 0, LEADERS.pericles.personality, 40)).toBeNull();
+  });
+
+  test("execPillageTile and resolveSimultaneousTurn pillage enemy improvements at war and reject peaceful/own tiles", () => {
+    const state = makeBasicState(9409, 2);
+    const p1Settler = [...state.units.values()].find((u) => u.ownerId === 1 && u.type === "settlers")!;
+    const p2Settler = [...state.units.values()].find((u) => u.ownerId === 2 && u.type === "settlers")!;
+    execFoundCity(state, 1, p1Settler.id, "Rome", []);
+    execFoundCity(state, 2, p2Settler.id, "Carthage", []);
+
+    const p2City = [...state.cities.values()].find((c) => c.ownerId === 2)!;
+    const targetHex = hexNeighbors(p2City, state.topology).find(
+      (h) => !TERRAINS[state.tiles[hexToIndex(h, state.topology)]!.terrain].isWater,
+    )!;
+    const tile = state.tiles[hexToIndex(targetHex, state.topology)]!;
+    tile.ownerId = 2;
+    tile.extras.add("irrigation");
+    tile.extras.add("road");
+
+    const raider = [...state.units.values()].find((u) => u.ownerId === 1 && u.type === "phalanx")!;
+    raider.col = targetHex.col;
+    raider.row = targetHex.row;
+    raider.movesLeft = 4;
+
+    // At peace / no_contact: must reject
+    setDiplomaticRelation(state, 1, 2, "peace");
+    const peaceRes = execPillageTile(state, 1, raider.id, []);
+    expect(peaceRes.ok).toBe(false);
+
+    // Declare war: pillage removes highest-priority extra (irrigation before road), awards gold, and emits tile_pillaged
+    execDeclareWar(state, 1, 2, []);
+    const goldBefore = state.players.get(1)!.gold;
+    const events: GameEvent[] = [];
+    const warRes = execPillageTile(state, 1, raider.id, events);
+    expect(warRes.ok).toBe(true);
+    expect(tile.extras.has("irrigation")).toBe(false);
+    expect(tile.extras.has("road")).toBe(true);
+    expect(state.players.get(1)!.gold).toBe(goldBefore + 15);
+    expect(raider.movesLeft).toBe(3);
+    expect(events.some((e) => e.type === "tile_pillaged" && e.extra === "irrigation" && e.goldGained === 15)).toBe(
+      true,
+    );
+
+    // Resolve via simultaneous turn order to pillage the remaining road (+5 gold)
+    const d1 = new OrderDraft(state.turn);
+    d1.setUnitOrder({ unitId: raider.id, action: { kind: "pillage" } });
+    const d2 = new OrderDraft(state.turn);
+    const res = resolveTurn(
+      state,
+      new Map([
+        [1, d1.toTurnOrders()],
+        [2, d2.toTurnOrders()],
+      ]),
+    );
+    expect(tile.extras.has("road")).toBe(false);
+    expect(res.events.some((e) => e.type === "tile_pillaged" && e.extra === "road" && e.goldGained === 5)).toBe(true);
+  });
+
+  test("idle late-game Settler disbands in city when no valid city sites remain", () => {
+    const state = makeBasicState(9410, 2);
+    state.turn = 80;
+    const settlers = [...state.units.values()].filter((u) => u.ownerId === 1 && u.type === "settlers");
+    execFoundCity(state, 1, settlers[0]!.id, "Cap", []);
+    const city = [...state.cities.values()].find((c) => c.ownerId === 1)!;
+    // Place second settler inside the city and convert all other land tiles to ocean so zero sites exist
+    settlers[1]!.col = city.col;
+    settlers[1]!.row = city.row;
+    const cityIdx = hexToIndex(city, state.topology);
+    for (let i = 0; i < state.tiles.length; i++) {
+      if (i !== cityIdx) {
+        state.tiles[i]!.terrain = "ocean";
+      }
+    }
+
+    const view = buildPlayerView(state, 1);
+    const ownCities = view.cities.filter((c) => c.ownerId === 1);
+    const ownUnits = view.units.filter((u) => u.ownerId === 1);
+    const draft = new OrderDraft(view.turn);
+    const ordered = new Set<number>();
+    planCivilianAndAutomationUnits(draft, view, ownCities, ownUnits, [], ordered, new Set());
+
+    const settlerOrder = draft.toTurnOrders().units.find((o) => o.unitId === settlers[1]!.id);
+    expect(settlerOrder?.action?.kind).toBe("disband");
+  });
+
+  test("orderAssaultGroup pillages enemy-owned improved tiles during active war", () => {
+    const state = makeBasicState(9411, 2);
+    const p1Settler = [...state.units.values()].find((u) => u.ownerId === 1 && u.type === "settlers")!;
+    const p2Settler = [...state.units.values()].find((u) => u.ownerId === 2 && u.type === "settlers")!;
+    execFoundCity(state, 1, p1Settler.id, "Athens", []);
+    execFoundCity(state, 2, p2Settler.id, "Sparta", []);
+    setDiplomaticRelation(state, 1, 2, "war");
+
+    const p2City = [...state.cities.values()].find((c) => c.ownerId === 2)!;
+    const tileHex = hexNeighbors(p2City, state.topology).find(
+      (h) => !TERRAINS[state.tiles[hexToIndex(h, state.topology)]!.terrain].isWater,
+    )!;
+    const tile = state.tiles[hexToIndex(tileHex, state.topology)]!;
+    tile.ownerId = 2;
+    tile.extras.add("mine");
+
+    // Put a friendly raider on the enemy improved tile and a strong enemy defender inside Sparta
+    const raider = [...state.units.values()].find((u) => u.ownerId === 1 && u.type === "phalanx")!;
+    raider.type = "horsemen";
+    raider.col = tileHex.col;
+    raider.row = tileHex.row;
+    raider.movesLeft = 4;
+    const p2Units = [...state.units.values()].filter((u) => u.ownerId === 2);
+    const p2Def = p2Units.find((u) => u.type === "phalanx")!;
+    for (const u of p2Units) {
+      if (u.id !== p2Def.id) state.units.delete(u.id);
+    }
+    p2Def.type = "riflemen";
+    p2Def.hp = 20;
+    p2Def.col = p2City.col;
+    p2Def.row = p2City.row;
+    p2Def.fortified = true;
+    recomputePlayerVision(state, 1);
+
+    const view = buildPlayerView(state, 1);
+    const ownCities = view.cities.filter((c) => c.ownerId === 1);
+    const ownUnits = view.units.filter((u) => u.ownerId === 1);
+    const enemyUnits = view.units.filter((u) => u.ownerId === 2);
+    const enemyCities = view.cities.filter((c) => c.ownerId === 2);
+    const raiderView = ownUnits.find((u) => u.id === raider.id)!;
+
+    const group: UnitGroup = {
+      id: 1,
+      kind: "assault",
+      targetPlayerId: 2,
+      targetCityId: p2City.id,
+      targetAssaultSize: 4,
+      objective: { col: p2City.col, row: p2City.row },
+      rallyCoord: { col: tileHex.col, row: tileHex.row },
+      regroupCoord: { col: tileHex.col, row: tileHex.row },
+      memberIds: [raider.id],
+      state: "besieging",
+    };
+
+    const draft = new OrderDraft(view.turn);
+    const ordered = new Set<number>();
+    orderAssaultGroup(
+      draft,
+      view,
+      group,
+      [raiderView],
+      ownCities,
+      ownUnits,
+      enemyUnits,
+      enemyCities,
+      new Set(),
+      ordered,
+    );
+
+    const raiderOrder = draft.toTurnOrders().units.find((o) => o.unitId === raider.id);
+    expect(raiderOrder?.action?.kind).toBe("pillage");
+  });
+
+  test("chooseCityGovernorFocus switches size-6 core cities to production during war/mobilize", () => {
+    const state = makeBasicState(9412, 2);
+    const settler = [...state.units.values()].find((u) => u.ownerId === 1 && u.type === "settlers")!;
+    execFoundCity(state, 1, settler.id, "Forge", []);
+    const city = [...state.cities.values()].find((c) => c.ownerId === 1)!;
+    city.size = 6;
+    const view = buildPlayerView(state, 1);
+    const cityView = view.cities.find((c) => c.id === city.id)!;
+
+    expect(chooseCityGovernorFocus(view, cityView, "core", "war")).toBe("production");
+    expect(chooseCityGovernorFocus(view, cityView, "core", "mobilize")).toBe("production");
+    expect(chooseCityGovernorFocus(view, cityView, "fringe", "war")).toBe("production");
   });
 });

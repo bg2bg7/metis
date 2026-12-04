@@ -34,6 +34,7 @@ import {
   execLoadUnit,
   execMoveUnit,
   execParadropUnit,
+  execPillageTile,
   execProposeTreaty,
   execRespondTreaty,
   execSetCityCultureTarget,
@@ -631,7 +632,8 @@ function resolvePhase5TacticalActions(
         q.action.kind === "diplomat_action" ||
         q.action.kind === "establish_trade_route" ||
         q.action.kind === "establish_embassy" ||
-        q.action.kind === "set_home_city"
+        q.action.kind === "set_home_city" ||
+        q.action.kind === "pillage"
       );
     })
     .map(([unitId]) => unitId)
@@ -664,6 +666,9 @@ function resolvePhase5TacticalActions(
         break;
       case "set_home_city":
         recordReject(unit.ownerId, execSetHomeCity(state, unit.ownerId, unit.id, events));
+        break;
+      case "pillage":
+        recordReject(unit.ownerId, execPillageTile(state, unit.ownerId, unit.id, events));
         break;
       case "diplomat_action":
         recordReject(

@@ -1,5 +1,5 @@
-import type { CityView, OrderDraft, PlayerView, UnitView } from "@metis/engine";
-import { hexDistance, hexToIndex, isAirClass, UNIT_TYPES } from "@metis/shared";
+import { type CityView, type OrderDraft, PILLAGEABLE_EXTRAS, type PlayerView, type UnitView } from "@metis/engine";
+import { type HexCoord, hexDistance, hexToIndex, isAirClass, SINGLE_MOVE, TERRAINS, UNIT_TYPES } from "@metis/shared";
 import { findAirBase, selectAirMission } from "./air-ops";
 import {
   findMoveAndAttackApproach,
@@ -12,7 +12,100 @@ import {
 import { estimateViewCombatWinProb, selectViewBestDefender, shouldHoldForSiegeSupport } from "./tactics";
 import type { UnitGroup } from "./unit-groups";
 
-const ASSAULT_MIN_ATTACK_ODDS = 0.38;
+const ASSAULT_MIN_ATTACK_ODDS = 0.35;
+
+function getPillageTileValue(
+  view: PlayerView,
+  coord: HexCoord,
+  warEnemyIds: ReadonlySet<number>,
+  enemyCities: readonly CityView[],
+): number {
+  const tile = view.tiles[hexToIndex(coord, view.topology)];
+  if (!tile?.terrain || TERRAINS[tile.terrain].isWater || TERRAINS[tile.terrain].isImpassable) return 0;
+  if (tile.ownerId == null || !warEnemyIds.has(tile.ownerId)) return 0;
+  if (!tile.extras || tile.extras.length === 0) return 0;
+  if (enemyCities.some((c) => c.col === coord.col && c.row === coord.row)) return 0;
+  for (const extra of PILLAGEABLE_EXTRAS) {
+    if (tile.extras.includes(extra)) {
+      if (extra === "farmland") return 4;
+      if (extra === "mine" || extra === "irrigation" || extra === "fortress" || extra === "airbase") return 3;
+      if (extra === "railroad" || extra === "maglev") return 2;
+      return 1;
+    }
+  }
+  return 0;
+}
+
+export function findNearbyPillageTarget(
+  view: PlayerView,
+  unit: UnitView,
+  warEnemyIds: ReadonlySet<number>,
+  enemyUnits: readonly UnitView[],
+  enemyCities: readonly CityView[],
+  claimedPillageIdx: ReadonlySet<number>,
+  maxDist: number,
+): HexCoord | null {
+  if (warEnemyIds.size === 0) return null;
+  let best: HexCoord | null = null;
+  let bestScore = -Infinity;
+  for (let idx = 0; idx < view.tiles.length; idx++) {
+    const t = view.tiles[idx];
+    if (!t || t.ownerId == null || !warEnemyIds.has(t.ownerId)) continue;
+    if (!t.extras || t.extras.length === 0) continue;
+    if (claimedPillageIdx.has(idx)) continue;
+    const d = hexDistance(unit, t, view.topology);
+    if (d < 1 || d > maxDist) continue;
+    if (enemyUnits.some((e) => e.col === t.col && e.row === t.row)) continue;
+    const val = getPillageTileValue(view, t, warEnemyIds, enemyCities);
+    if (val <= 0) continue;
+    const score = val * 3 - d * 1.35;
+    if (score > bestScore) {
+      bestScore = score;
+      best = { col: t.col, row: t.row };
+    }
+  }
+  return best;
+}
+
+export function tryOrderUnitPillage(
+  draft: OrderDraft,
+  view: PlayerView,
+  unit: UnitView,
+  warEnemyIds: ReadonlySet<number>,
+  enemyUnits: readonly UnitView[],
+  enemyCities: readonly CityView[],
+  claimedPillageIdx: Set<number>,
+  maxDist: number,
+  zocOpts?: LandZocOptions,
+): boolean {
+  if (warEnemyIds.size === 0 || unit.movesLeft <= 0) return false;
+  const uDef = UNIT_TYPES[unit.type];
+  if (uDef.attack <= 0 || uDef.bombardRate > 0 || uDef.canFoundCity || uDef.canWorkTiles) return false;
+  if (getPillageTileValue(view, unit, warEnemyIds, enemyCities) > 0) {
+    draft.setUnitOrder({ unitId: unit.id, action: { kind: "pillage" } });
+    return true;
+  }
+  const target = findNearbyPillageTarget(view, unit, warEnemyIds, enemyUnits, enemyCities, claimedPillageIdx, maxDist);
+  if (!target) return false;
+  const path = pathLandToward(view, unit, target, enemyUnits, zocOpts);
+  if (!path || path.length === 0) return false;
+  const targetIdx = hexToIndex(target, view.topology);
+  claimedPillageIdx.add(targetIdx);
+  const lastStep = path[path.length - 1]!;
+  const landsOnTarget = lastStep.col === target.col && lastStep.row === target.row;
+  const targetTile = view.tiles[targetIdx];
+  const hasRoad = targetTile?.extras?.includes("road") || targetTile?.extras?.includes("railroad");
+  const canChainPillage =
+    landsOnTarget &&
+    ((path.length === 1 && (unit.movesLeft >= SINGLE_MOVE + 1 || (hasRoad && unit.movesLeft >= 2))) ||
+      (path.length === 2 && hasRoad && unit.movesLeft >= 3));
+  if (canChainPillage) {
+    draft.setUnitOrder({ unitId: unit.id, path, action: { kind: "pillage" } });
+  } else {
+    draft.setUnitOrder({ unitId: unit.id, path });
+  }
+  return true;
+}
 
 export function orderAssaultGroup(
   draft: OrderDraft,
@@ -29,7 +122,9 @@ export function orderAssaultGroup(
 ): void {
   const dest =
     group.state === "forming" ? group.rallyCoord : group.state === "regrouping" ? group.regroupCoord : group.objective;
+  const warEnemyIds = new Set(view.diplomacy.filter((d) => d.state === "war").map((d) => d.playerId));
   const claimedFlankIdx = new Set<number>();
+  const claimedPillageIdx = new Set<number>();
   // Lead assaults with healthier, higher-veterancy units first
   const orderedMembers = [...members].sort(
     (a, b) =>
@@ -62,7 +157,22 @@ export function orderAssaultGroup(
       }
     }
 
-    // Flanking-ZoC Maneuvers for fast mobile units (moveRate >= 4, non-siege)
+    // Fast mobile raiders (moveRate >= 4, non-siege): cross-border raiding during active war even while forming/regrouping
+    if (
+      uDef.moveRate >= 4 &&
+      uDef.bombardRate === 0 &&
+      uDef.attack > 0 &&
+      warEnemyIds.size > 0 &&
+      (group.state === "forming" || group.state === "regrouping") &&
+      unit.hp >= uDef.hitpoints * 0.65
+    ) {
+      if (tryOrderUnitPillage(draft, view, unit, warEnemyIds, enemyUnits, enemyCities, claimedPillageIdx, 7, zocOpts)) {
+        ordered.add(unit.id);
+        continue;
+      }
+    }
+
+    // Flanking-ZoC Maneuvers & Deep Raiding for fast mobile units (moveRate >= 4, non-siege)
     const isFlanker =
       uDef.moveRate >= 4 && uDef.bombardRate === 0 && group.state !== "forming" && group.state !== "regrouping";
     if (isFlanker) {
@@ -77,6 +187,10 @@ export function orderAssaultGroup(
           unitId: unit.id,
           action: { kind: "attack", target: { col: softTarget.col, row: softTarget.row } },
         });
+        ordered.add(unit.id);
+        continue;
+      }
+      if (tryOrderUnitPillage(draft, view, unit, warEnemyIds, enemyUnits, enemyCities, claimedPillageIdx, 5, zocOpts)) {
         ordered.add(unit.id);
         continue;
       }
@@ -166,6 +280,14 @@ export function orderAssaultGroup(
           ordered.add(unit.id);
           continue;
         }
+        // Cannot profitably attack adjacent defender: pillage underfoot or fan out up to 3 hexes to strip enemy tiles
+        if (
+          group.state !== "regrouping" &&
+          tryOrderUnitPillage(draft, view, unit, warEnemyIds, enemyUnits, enemyCities, claimedPillageIdx, 3, zocOpts)
+        ) {
+          ordered.add(unit.id);
+          continue;
+        }
       } else if (group.state !== "regrouping" && uDef.bombardRate === 0 && uDef.attack > 0) {
         const maxRange = Math.min(6, uDef.moveRate * 2 + 1);
         const candTileKeys = new Set<number>();
@@ -199,6 +321,12 @@ export function orderAssaultGroup(
           }
         }
         if (struck) continue;
+        // No profitable enemy in strike range: pillage enemy improvement underfoot if standing on one
+        if (getPillageTileValue(view, unit, warEnemyIds, enemyCities) > 0) {
+          draft.setUnitOrder({ unitId: unit.id, action: { kind: "pillage" } });
+          ordered.add(unit.id);
+          continue;
+        }
       }
     }
 
@@ -210,6 +338,14 @@ export function orderAssaultGroup(
         ordered.add(unit.id);
         continue;
       }
+    }
+
+    if (
+      group.state !== "forming" &&
+      tryOrderUnitPillage(draft, view, unit, warEnemyIds, enemyUnits, enemyCities, claimedPillageIdx, 4, zocOpts)
+    ) {
+      ordered.add(unit.id);
+      continue;
     }
 
     if (!unit.fortified) {

@@ -406,8 +406,8 @@ export function updateWarPlan(
 
   // Personality-scaled war thresholds (tighter for Conquest victory push)
   const conquestBonus = victoryGoal === "conquest" ? 0.1 : 0;
-  const keepRatio = Math.max(0.88, 0.98 - ((agg - 50) / 50) * 0.12 - conquestBonus * 0.5);
-  const startRatio = Math.max(0.92, 1.12 - ((agg - 50) / 50) * 0.22 - conquestBonus);
+  const keepRatio = Math.max(0.84, 0.94 - ((agg - 50) / 50) * 0.12 - conquestBonus * 0.5);
+  const startRatio = Math.max(0.86, 1.06 - ((agg - 50) / 50) * 0.22 - conquestBonus);
   const minTurn = Math.max(6, 10 - Math.round(((agg - 50) / 50) * 4));
   const minCities = agg >= 55 ? 2 : 3;
 

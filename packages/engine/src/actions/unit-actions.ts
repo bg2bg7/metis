@@ -20,6 +20,7 @@ import {
   TERRAINS,
   type TechId,
   TILE_EXTRAS,
+  type TileExtraId,
   UNIT_TYPES,
 } from "@metis/shared";
 import { recomputeBorders } from "../borders";
@@ -34,6 +35,7 @@ import {
 } from "../combat";
 import {
   areAllied,
+  areAtWar,
   canAttackPlayer,
   canEnterForeignTerritory,
   installTradeRoute,
@@ -548,6 +550,83 @@ export function execSetHomeCity(
   }
   unit.homeCityId = city.id;
   events.push({ type: "unit_home_changed", unitId, ownerId: playerId, cityId: city.id });
+  return { ok: true };
+}
+
+export const PILLAGEABLE_EXTRAS: readonly TileExtraId[] = [
+  "farmland",
+  "irrigation",
+  "mine",
+  "maglev",
+  "railroad",
+  "road",
+  "fortress",
+  "airbase",
+];
+
+export function getPillageGoldReward(extra: TileExtraId): number {
+  switch (extra) {
+    case "farmland":
+      return 20;
+    case "irrigation":
+    case "mine":
+    case "fortress":
+    case "airbase":
+      return 15;
+    case "railroad":
+    case "maglev":
+      return 10;
+    case "road":
+      return 5;
+    default:
+      return 5;
+  }
+}
+
+export function execPillageTile(
+  state: GameState,
+  playerId: number,
+  unitId: number,
+  events: GameEvent[],
+): ActionExecResult {
+  const unit = getOwnedUnit(state, playerId, unitId);
+  if (!unit) return { ok: false, reason: "Unit not found" };
+  if (unit.movesLeft <= 0) return { ok: false, reason: "No moves left" };
+  const uDef = UNIT_TYPES[unit.type];
+  if (!isLandClass(uDef.unitClass) || uDef.attack <= 0 || uDef.canFoundCity || uDef.canWorkTiles) {
+    return { ok: false, reason: "Unit cannot pillage" };
+  }
+  const tile = state.tiles[hexToIndex(unit, state.topology)]!;
+  if (TERRAINS[tile.terrain].isWater) return { ok: false, reason: "Cannot pillage water tile" };
+  if (findCityAt(state, unit)) return { ok: false, reason: "Cannot pillage a city tile" };
+  if (tile.ownerId === playerId) return { ok: false, reason: "Cannot pillage own tile" };
+  if (tile.ownerId !== null && !areAtWar(state, playerId, tile.ownerId)) {
+    return { ok: false, reason: "Must be at war to pillage foreign tile" };
+  }
+  let targetExtra: TileExtraId | null = null;
+  for (const extra of PILLAGEABLE_EXTRAS) {
+    if (tile.extras.has(extra)) {
+      targetExtra = extra;
+      break;
+    }
+  }
+  if (!targetExtra) return { ok: false, reason: "No pillageable improvement on tile" };
+  tile.extras.delete(targetExtra);
+  const goldGained = tile.ownerId !== null ? getPillageGoldReward(targetExtra) : 0;
+  if (goldGained > 0) {
+    const player = state.players.get(playerId);
+    if (player) player.gold += goldGained;
+  }
+  unit.movesLeft = Math.max(0, unit.movesLeft - 1);
+  unit.fortified = false;
+  unit.actedThisTurn = true;
+  events.push({
+    type: "tile_pillaged",
+    coord: { col: unit.col, row: unit.row },
+    extra: targetExtra,
+    pillagerId: unit.id,
+    goldGained,
+  });
   return { ok: true };
 }
 

@@ -196,6 +196,7 @@ function isUnitOrderAction(v: unknown): v is UnitOrderAction {
     case "auto_connect":
     case "disband":
     case "set_home_city":
+    case "pillage":
     case "skip":
       return true;
     case "found_city":

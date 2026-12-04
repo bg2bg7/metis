@@ -353,6 +353,7 @@ export class StrategicAgent implements PlayerAgent {
       warPlan,
       explorerIds,
       orderedUnits,
+      openSitesAvailable,
     );
     for (const id of milOrdered) orderedUnits.add(id);
 

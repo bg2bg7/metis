@@ -111,6 +111,7 @@ export type UnitOrderAction =
   | { readonly kind: "auto_connect" }
   | { readonly kind: "disband" }
   | { readonly kind: "set_home_city" }
+  | { readonly kind: "pillage" }
   | { readonly kind: "skip" };
 
 export type UnitAutoMode = "explore" | "worker" | "connect";
@@ -904,6 +905,7 @@ export type GameEvent =
       readonly coord: HexCoord;
       readonly extra: TileExtraId;
       readonly pillagerId: number;
+      readonly goldGained?: number;
     }
   | { readonly type: "barbarian_uprising"; readonly coord: HexCoord; readonly count: number; readonly isSea: boolean }
   | { readonly type: "barbarian_ransom"; readonly playerId: number; readonly gold: number; readonly coord: HexCoord }

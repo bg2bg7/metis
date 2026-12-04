@@ -359,7 +359,31 @@ export function planCivilianAndAutomationUnits(
           continue;
         }
       }
-      // Never auto_explore Settlers: hold in place (or return to nearest city if outside borders)
+      // No reachable valid city site: return to nearest city and disband to recycle shields & stop upkeep
+      if (ownCities.length > 0 && (ownCities.length >= 2 || view.turn >= 25)) {
+        const hereIdx = hexToIndex(here, view.topology);
+        if (ownCityIdxSet.has(hereIdx)) {
+          draft.setUnitOrder({ unitId: unit.id, action: { kind: "disband" } });
+          orderedUnits.add(unit.id);
+          continue;
+        }
+        const nearestCity = [...ownCities].sort(
+          (a, b) => hexDistance(here, a, view.topology) - hexDistance(here, b, view.topology),
+        )[0];
+        if (nearestCity) {
+          const homePath = pathSafe(unit, { col: nearestCity.col, row: nearestCity.row });
+          if (homePath && homePath.length > 0) {
+            draft.setUnitOrder({ unitId: unit.id, path: homePath });
+            orderedUnits.add(unit.id);
+            continue;
+          }
+        }
+        // Stranded with no reachable city or valid site: disband to stop upkeep drain
+        draft.setUnitOrder({ unitId: unit.id, action: { kind: "disband" } });
+        orderedUnits.add(unit.id);
+        continue;
+      }
+      // Early game (single city, map still mostly fogged): return inside borders or hold in place
       if (!inOwnTerritory && ownCities.length > 0) {
         const nearestCity = [...ownCities].sort(
           (a, b) => hexDistance(here, a, view.topology) - hexDistance(here, b, view.topology),

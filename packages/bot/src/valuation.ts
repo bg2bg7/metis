@@ -659,7 +659,8 @@ export function scoreBuildingForCity(
     const hasPowerPlant = details.buildings.some((b) => BUILDINGS[b].powerPlantTier !== undefined);
     if (def.powerPlantTier && hasPowerPlant) return 0;
     const netShieldGain = Math.max(2, sum.shieldOutput - sum.wasteShields) * (def.shieldBonusPct / 100);
-    value += netShieldGain * 9.5 * infraFactor;
+    const warShieldBoost = ctx.posture === "war" || ctx.posture === "mobilize" ? 1.15 : 1.0;
+    value += netShieldGain * 11.5 * infraFactor * warShieldBoost;
   }
 
   // 4. Science / Gold / Luxury multipliers (scaled by actual + projected city trade potential over building lifetime)

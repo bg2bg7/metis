@@ -209,6 +209,8 @@ export function formatOrderActionShort(action: UnitOrderAction): string {
       return "DIS";
     case "set_home_city":
       return "HOME";
+    case "pillage":
+      return "PLG";
     case "skip":
       return "SKIP";
   }

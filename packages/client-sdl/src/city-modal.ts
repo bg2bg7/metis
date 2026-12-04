@@ -532,7 +532,16 @@ export class CityModalRenderer {
         },
         view.self.government,
         isCenter,
-        { celebrating: details.celebrating, hasRailroad: view.self.knownTechs.includes("railroad") },
+        {
+          celebrating: details.celebrating,
+          hasRailroad: view.self.knownTechs.includes("railroad"),
+          hasSupermarket: details.buildings.includes("supermarket"),
+          hasHarbor: details.buildings.includes("harbor"),
+          hasOffshorePlatform: details.buildings.includes("offshore_platform"),
+          hasSuperHighways: details.buildings.includes("super_highways"),
+          hasColossus: details.buildings.includes("colossus"),
+          hasAppianWayHome: details.buildings.includes("appian_way"),
+        },
       );
 
       const cx = item.sx + tileW * 0.5;

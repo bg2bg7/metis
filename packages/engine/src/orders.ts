@@ -5,19 +5,25 @@ import {
   type GovernmentId,
   getEffectiveBuildingBuildCost,
   getEffectiveUnitBuildCost,
+  getFoodWastePct,
   getMissingPrereqChain,
   getNextTechForGoal,
   getRushBuyCost,
   getUnitUpgradeCost,
   getUpgradeTarget,
   type HexCoord,
+  hasSmallWonderBit,
   hexDistance,
+  hexToIndex,
+  SPECIALISTS,
   TECHS,
   type TechId,
   UNIT_TYPES,
 } from "@metis/shared";
+import { computeTileYield, type TileYieldOptions } from "./city";
 import {
   CITY_GOVERNOR_FOCUSES,
+  type CityEconomySummary,
   type CityGovernorFocus,
   type CitySpecialists,
   type CityView,
@@ -713,6 +719,254 @@ export function validateTurnOrders(view: PlayerView, orders: TurnOrders): readon
  * Computes a live, strictly fog-safe planning preview from `PlayerView` + `TurnOrders`.
  * Never reads or leaks hidden server state.
  */
+/**
+ * Fog-safe real-time recomputation of a city's economy summary from `PlayerView`
+ * when the player edits worked tiles, specialists, production, or tax/lux/sci rates during planning.
+ */
+function recomputePreviewCitySummary(
+  view: PlayerView,
+  city: CityView,
+  knownTechs: ReadonlySet<TechId>,
+  workedTileIndices: readonly number[],
+  specialists: Readonly<CitySpecialists>,
+  production: ProductionTarget,
+  rates: { readonly taxRate: number; readonly luxuryRate: number; readonly scienceRate: number },
+): CityEconomySummary {
+  const details = city.ownDetails!;
+  const baseSum = details.summary;
+  const gov = GOVERNMENTS[view.self.government];
+  const bldgSet = new Set(details.buildings);
+
+  const yieldOpts: TileYieldOptions = {
+    celebrating: details.celebrating,
+    hasRailroad: knownTechs.has("railroad"),
+    hasSupermarket: bldgSet.has("supermarket"),
+    hasHarbor: bldgSet.has("harbor"),
+    hasOffshorePlatform: bldgSet.has("offshore_platform"),
+    hasSuperHighways: bldgSet.has("super_highways"),
+    hasColossus: hasSmallWonderBit(details.smallWonderMask, "colossus"),
+    hasAppianWayHome: hasSmallWonderBit(details.smallWonderMask, "appian_way"),
+  };
+
+  const toTileYield = (tileIdx: number, isCenter: boolean) => {
+    const t = view.tiles[tileIdx];
+    if (!t?.terrain) return { food: 0, shields: 0, trade: 0 };
+    return computeTileYield(
+      {
+        col: t.col,
+        row: t.row,
+        terrain: t.terrain,
+        resource: t.resource ?? null,
+        extras: new Set(t.extras ?? []),
+        ownerId: t.ownerId ?? null,
+        fortressOwnerId: null,
+        continentId: 0,
+      },
+      view.self.government,
+      isCenter,
+      yieldOpts,
+    );
+  };
+
+  const centerIdx = hexToIndex(city, view.topology);
+  const centerY = toTileYield(centerIdx, true);
+  let food = centerY.food;
+  let shields = centerY.shields;
+  let trade = centerY.trade;
+
+  for (const idx of workedTileIndices) {
+    const y = toTileYield(idx, false);
+    food += y.food;
+    shields += y.shields;
+    trade += y.trade;
+  }
+
+  trade += baseSum.tradeRouteBonus;
+  if (hasSmallWonderBit(view.self.smallWonderMask, "marco_polo")) {
+    trade = Math.floor((trade * 125) / 100);
+  }
+
+  // Distance to nearest capital (Palace or Forbidden Palace)
+  let distToCap = 16;
+  for (const oc of view.cities) {
+    if (oc.ownerId !== view.self.id || !oc.ownDetails) continue;
+    if (
+      hasSmallWonderBit(oc.ownDetails.smallWonderMask, "palace") ||
+      hasSmallWonderBit(oc.ownDetails.smallWonderMask, "forbidden_palace")
+    ) {
+      const d = oc.id === city.id ? 0 : hexDistance(city, oc, view.topology);
+      if (d < distToCap) distToCap = d;
+    }
+  }
+
+  const hasCorp = knownTechs.has("the_corporation");
+  const hasTrade = knownTechs.has("trade");
+  let corruptionPct =
+    gov.baseCorruptionPct + distToCap * (hasCorp ? gov.corruptionDistPctAfterCorp : gov.corruptionDistPctBeforeCorp);
+  let wastePct = gov.baseWastePct + distToCap * (hasTrade ? gov.wasteDistPctAfterTrade : gov.wasteDistPctBeforeTrade);
+
+  let wasteRedPct = 0;
+  let corruptRedPct = 0;
+  let foodWasteRedPct = 0;
+  for (const bId of details.buildings) {
+    const bDef = BUILDINGS[bId];
+    if (bDef.wasteReductionPct > 0) wasteRedPct = Math.min(100, wasteRedPct + bDef.wasteReductionPct);
+    if (bDef.corruptionReductionPct > 0) corruptRedPct = Math.min(100, corruptRedPct + bDef.corruptionReductionPct);
+    foodWasteRedPct += bDef.foodWasteReductionPct;
+  }
+  if (wasteRedPct > 0) wastePct = Math.floor((wastePct * (100 - wasteRedPct)) / 100);
+  if (corruptRedPct > 0) corruptionPct = Math.floor((corruptionPct * (100 - corruptRedPct)) / 100);
+  corruptionPct = Math.max(0, Math.min(95, corruptionPct));
+  wastePct = Math.max(0, Math.min(95, wastePct));
+
+  const corruptionTrade = Math.floor((trade * corruptionPct) / 100);
+  const netTrade = Math.max(0, trade - corruptionTrade);
+
+  const foodWastePct = getFoodWastePct(distToCap, foodWasteRedPct, view.self.government === "anarchy");
+  const wasteFood = Math.floor((food * foodWastePct) / 100);
+
+  const wasteShields = Math.floor((shields * wastePct) / 100);
+  let netShields = Math.max(0, shields - wasteShields);
+  let shieldBonusPct = 0;
+  if (bldgSet.has("factory")) {
+    shieldBonusPct += 25;
+    if (bldgSet.has("mfg_plant")) shieldBonusPct += 25;
+    if (
+      bldgSet.has("power_plant") ||
+      bldgSet.has("hydro_plant") ||
+      bldgSet.has("nuclear_plant") ||
+      bldgSet.has("solar_plant")
+    ) {
+      shieldBonusPct += 25;
+    }
+  }
+  if (hasSmallWonderBit(details.smallWonderMask, "ironworks")) {
+    shieldBonusPct += 100;
+  }
+  if (
+    hasSmallWonderBit(details.smallWonderMask, "heroic_epic") &&
+    production.kind === "unit" &&
+    UNIT_TYPES[production.id].attack > 0
+  ) {
+    shieldBonusPct += 50;
+  }
+  if (shieldBonusPct > 0) {
+    netShields = Math.floor((netShields * (100 + shieldBonusPct)) / 100);
+  }
+
+  const foodSurplus = food - wasteFood - city.size * 2 - baseSum.unitFoodUpkeep;
+  const shieldSurplus = netShields - baseSum.unitShieldUpkeep;
+
+  let rawGold = 0;
+  let rawLuxury = 0;
+  let rawScience = 0;
+  if (view.self.government === "anarchy") {
+    rawLuxury = Math.floor(netTrade / 2);
+  } else {
+    rawGold = Math.round((netTrade * rates.taxRate) / 100);
+    rawLuxury = Math.round((netTrade * rates.luxuryRate) / 100);
+    rawScience = Math.max(0, netTrade - rawGold - rawLuxury);
+  }
+
+  rawLuxury += specialists.entertainer * SPECIALISTS.entertainer.luxuryBonus + gov.bonusLuxuryPerCity;
+  rawGold += specialists.taxman * SPECIALISTS.taxman.goldBonus;
+  rawScience += specialists.scientist * SPECIALISTS.scientist.scienceBonus;
+
+  let goldMult = 100;
+  let luxMult = 100;
+  let sciMult = 100 + gov.scienceBonusPct;
+  let buildingContent = 0;
+  const hasMysticism = knownTechs.has("mysticism");
+  const hasTheology = knownTechs.has("theology");
+
+  for (const bId of details.buildings) {
+    const bDef = BUILDINGS[bId];
+    const active = bDef.isSmallWonder || !bDef.obsoleteBy || !knownTechs.has(bDef.obsoleteBy);
+    if (active) {
+      goldMult += bDef.goldBonusPct;
+      luxMult += bDef.luxuryBonusPct;
+      sciMult += bDef.scienceBonusPct;
+    }
+    if (bId === "palace" && gov.palaceGoldBonusPct > 0) {
+      goldMult += gov.palaceGoldBonusPct;
+    }
+    let contentFromBldg = active ? bDef.contentCitizens : 0;
+    if (bId === "temple" && hasMysticism && !gov.cancelsMysticism) contentFromBldg += 1;
+    if (bId === "cathedral" && hasTheology) contentFromBldg += 1;
+    if (!(gov.happinessToGold && contentFromBldg > 0)) {
+      buildingContent += contentFromBldg;
+    }
+  }
+
+  const goldOutput = Math.floor((rawGold * Math.max(0, goldMult)) / 100) + baseSum.tithesGold;
+  const luxuryOutput = Math.floor((rawLuxury * Math.max(0, luxMult)) / 100);
+  const scienceOutput = view.self.government === "anarchy" ? 0 : Math.floor((rawScience * Math.max(0, sciMult)) / 100);
+
+  // Recompute happiness from updated specialists & luxuryOutput
+  const specCount = specialists.entertainer + specialists.taxman + specialists.scientist;
+  const workingCitizens = Math.max(0, city.size - specCount);
+  const baseContentCap = Math.max(0, 4 - baseSum.empireSizeUnhappy);
+  let content = Math.min(workingCitizens, baseContentCap);
+  let unhappy = Math.max(0, workingCitizens - content);
+  let happy = 0;
+
+  let luxSteps = Math.floor(luxuryOutput / 2);
+  const luxFromUnhappy = Math.min(unhappy, luxSteps);
+  unhappy -= luxFromUnhappy;
+  content += luxFromUnhappy;
+  luxSteps -= luxFromUnhappy;
+  const luxToHappy = Math.min(content, luxSteps);
+  content -= luxToHappy;
+  happy += luxToHappy;
+
+  const pacifiedByBldgs = Math.min(unhappy, buildingContent + gov.bonusContentCitizens);
+  unhappy -= pacifiedByBldgs;
+  content += pacifiedByBldgs;
+
+  const martialPacified = Math.min(unhappy, baseSum.martialLawPacified);
+  unhappy -= martialPacified;
+  content += martialPacified;
+
+  if (baseSum.warWearinessUnhappy > 0) {
+    let toMakeUnhappy = baseSum.warWearinessUnhappy;
+    const fromContent = Math.min(content, toMakeUnhappy);
+    content -= fromContent;
+    unhappy += fromContent;
+    toMakeUnhappy -= fromContent;
+    const fromHappy = Math.min(happy, toMakeUnhappy);
+    happy -= fromHappy;
+    unhappy += fromHappy;
+  }
+
+  const inDisorder = unhappy > happy;
+  const celebrating = !inDisorder && city.size >= 3 && unhappy === 0 && happy >= Math.ceil(city.size / 2);
+
+  return {
+    ...baseSum,
+    foodOutput: food,
+    foodSurplus,
+    wasteFood,
+    shieldOutput: shields,
+    wasteShields,
+    shieldSurplus,
+    tradeOutput: trade,
+    corruptionTrade,
+    netTrade,
+    goldOutput,
+    luxuryOutput,
+    scienceOutput,
+    happyCitizens: happy,
+    contentCitizens: content,
+    unhappyCitizens: unhappy,
+    celebrating,
+    inDisorder,
+  };
+}
+
+/**
+ * Computes a purely local, fog-safe preview of `orders` applied onto `view` without mutating
+ * any server state or leaking hidden information. Used by the SDL3 planning UI.
+ */
 export function previewTurnOrders(view: PlayerView, orders: TurnOrders): PlanningPreview {
   const issues = validateTurnOrders(view, orders);
   const knownTechs = new Set<TechId>(view.self.knownTechs);
@@ -722,33 +976,46 @@ export function previewTurnOrders(view: PlayerView, orders: TurnOrders): Plannin
   const cityOrderMap = new Map<number, CityOrder>();
   for (const co of orders.cities) cityOrderMap.set(co.cityId, co);
 
+  const effectiveRates = orders.empire?.taxRates
+    ? {
+        taxRate: orders.empire.taxRates.tax,
+        luxuryRate: orders.empire.taxRates.luxury,
+        scienceRate: orders.empire.taxRates.science,
+      }
+    : {
+        taxRate: view.self.taxRate,
+        luxuryRate: view.self.luxuryRate,
+        scienceRate: view.self.scienceRate,
+      };
+  const ratesChanged = orders.empire?.taxRates !== undefined;
+
   let plannedGoldSpent = 0;
 
-  // 1. Preview cities (production, queue, workers, specialists, rush-buy)
+  // 1. Preview cities (production, queue, workers, specialists, rush-buy, live yields)
   const previewCities: CityView[] = view.cities.map((c) => {
     if (c.ownerId !== view.self.id || !c.ownDetails) return c;
     const co = cityOrderMap.get(c.id);
-    if (!co) return c;
+    if (!co && !ratesChanged) return c;
 
-    const production = co.production ?? c.ownDetails.production;
-    const buildQueue = co.buildQueue !== undefined ? [...co.buildQueue] : c.ownDetails.buildQueue;
+    const production = co?.production ?? c.ownDetails.production;
+    const buildQueue = co?.buildQueue !== undefined ? [...co.buildQueue] : c.ownDetails.buildQueue;
     const workedTileIndices =
-      co.workedTileIndices !== undefined
+      co?.workedTileIndices !== undefined
         ? co.workedTileIndices === null
           ? c.ownDetails.workedTileIndices
           : [...co.workedTileIndices]
         : c.ownDetails.workedTileIndices;
     const manualWorkers =
-      co.workedTileIndices === null ||
-      (co.governorFocus !== undefined && co.workedTileIndices === undefined && co.specialists === undefined)
+      co?.workedTileIndices === null ||
+      (co?.governorFocus !== undefined && co.workedTileIndices === undefined && co.specialists === undefined)
         ? false
-        : co.workedTileIndices !== undefined || co.specialists !== undefined
+        : co?.workedTileIndices !== undefined || co?.specialists !== undefined
           ? true
           : c.ownDetails.manualWorkers;
-    const governorFocus = co.governorFocus ?? c.ownDetails.governorFocus;
-    const specialists = co.specialists ? { ...co.specialists } : c.ownDetails.specialists;
+    const governorFocus = co?.governorFocus ?? c.ownDetails.governorFocus;
+    const specialists = co?.specialists ? { ...co.specialists } : c.ownDetails.specialists;
     const cultureTargetTileIdx =
-      co.cultureTargetTileIdx !== undefined ? co.cultureTargetTileIdx : c.ownDetails.cultureTargetTileIdx;
+      co?.cultureTargetTileIdx !== undefined ? co.cultureTargetTileIdx : c.ownDetails.cultureTargetTileIdx;
 
     const prevCat =
       c.ownDetails.production.kind === "unit"
@@ -763,7 +1030,7 @@ export function previewTurnOrders(view: PlayerView, orders: TurnOrders): Plannin
     let shieldStock =
       prodChanged && prevCat !== nextCat ? Math.floor(c.ownDetails.shieldStock / 2) : c.ownDetails.shieldStock;
     let boughtThisTurn = c.ownDetails.boughtThisTurn;
-    if (co.buyProduction && !boughtThisTurn) {
+    if (co?.buyProduction && !boughtThisTurn) {
       if (!(production.kind === "building" && BUILDINGS[production.id].isCapitalization)) {
         const targetCost =
           production.kind === "unit"
@@ -781,6 +1048,12 @@ export function previewTurnOrders(view: PlayerView, orders: TurnOrders): Plannin
       }
     }
 
+    const yieldsDirty =
+      ratesChanged || co?.workedTileIndices !== undefined || co?.specialists !== undefined || prodChanged;
+    const summary = yieldsDirty
+      ? recomputePreviewCitySummary(view, c, knownTechs, workedTileIndices, specialists, production, effectiveRates)
+      : c.ownDetails.summary;
+
     return {
       ...c,
       ownDetails: {
@@ -794,6 +1067,9 @@ export function previewTurnOrders(view: PlayerView, orders: TurnOrders): Plannin
         specialists,
         shieldStock,
         boughtThisTurn,
+        celebrating: summary.celebrating,
+        inDisorder: summary.inDisorder,
+        summary,
       },
     };
   });

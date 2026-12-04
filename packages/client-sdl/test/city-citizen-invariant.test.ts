@@ -41,11 +41,15 @@ describe("City worked tiles + specialists === city.size invariant", () => {
     expect(totalCitizens(getCity())).toBe(4);
     expect(getCity().ownDetails!.workedTileIndices.length).toBe(4);
 
-    // 1. Adding a scientist unworks a tile so worked + specialists === 4
+    // 1. Adding a scientist unworks a tile so worked + specialists === 4 AND updates live science/food yields immediately
+    const foodBefore = getCity().ownDetails!.summary.foodOutput;
+    const sciBefore = getCity().ownDetails!.summary.scienceOutput;
     controller.adjustCitySpecialist(city.id, "scientist", 1);
     expect(getCity().ownDetails!.specialists.scientist).toBe(1);
     expect(getCity().ownDetails!.workedTileIndices.length).toBe(3);
     expect(totalCitizens(getCity())).toBe(4);
+    expect(getCity().ownDetails!.summary.scienceOutput).toBeGreaterThanOrEqual(sciBefore + 2);
+    expect(getCity().ownDetails!.summary.foodOutput).toBeLessThanOrEqual(foodBefore);
 
     // 2. Adding a taxman unworks another tile so worked + specialists === 4
     controller.adjustCitySpecialist(city.id, "taxman", 1);

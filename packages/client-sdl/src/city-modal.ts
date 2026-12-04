@@ -323,14 +323,16 @@ export class CityModalRenderer {
     const autoX = px + pw - autoW - 8;
     const autoY = py + 5;
 
-    const unassigned = Math.max(0, city.size - details.workedTileIndices.length);
+    const specTotal = details.specialists.entertainer + details.specialists.taxman + details.specialists.scientist;
+    const unassigned = Math.max(0, city.size - details.workedTileIndices.length - specTotal);
+    const hasManualUnassigned = details.manualWorkers && unassigned > 0;
     drawText(
-      `Citizens: ${details.workedTileIndices.length}/${city.size} working${unassigned > 0 ? ` (${unassigned} free)` : ""}  [${details.manualWorkers ? "Manual" : "Auto"}]`,
+      `Citizens: ${details.workedTileIndices.length}/${city.size} working${unassigned > 0 ? ` (${unassigned} unassigned)` : ""}  [${details.manualWorkers ? "Manual" : "Auto"}]`,
       px + 10,
       py + 5,
-      230,
-      235,
-      245,
+      hasManualUnassigned ? 255 : 230,
+      hasManualUnassigned ? 210 : 235,
+      hasManualUnassigned ? 110 : 245,
       "body",
       { maxWidth: Math.max(80, autoX - px - 16), centerHeight: 24, shrinkToFit: true },
     );

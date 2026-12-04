@@ -403,6 +403,12 @@ export class InputHandler {
                 else if (hit.id === "cycle_idle_unit") {
                   const u = controller.cycleIdleUnit(1);
                   if (u && view) camera.centerOn(u, view.topology);
+                } else if (hit.id === "open_unassigned_city") {
+                  const first = controller.getManualCitiesWithUnassignedCitizens()[0];
+                  if (first) {
+                    if (view) camera.centerOn(first, view.topology);
+                    controller.openCityModal(first.id);
+                  }
                 } else if (hit.id === "open_tech") controller.toggleTechModal();
                 else if (hit.id === "open_gov") controller.toggleGovModal();
                 else if (hit.id === "open_diplo") controller.toggleDiploModal();

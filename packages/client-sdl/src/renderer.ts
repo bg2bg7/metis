@@ -106,6 +106,7 @@ export interface HudButtonRect {
     | "undo_order"
     | "redo_order"
     | "cycle_idle_unit"
+    | "open_unassigned_city"
     | "open_tech"
     | "open_gov"
     | "open_diplo"
@@ -2677,6 +2678,26 @@ export class ClientRenderer {
       const pillW = Math.ceil(measureText(this.drawText, label, "small").w) + 16;
       drawPillBadge(this.sdl, 12, pillY, label, [92, 64, 18], UI_THEME.warningAmber, [255, 244, 214], this.drawText);
       this.hudButtons.push({ id: "open_tech", x: 12, y: pillY, w: pillW, h: 20 });
+      pillY -= 26;
+    }
+
+    const unassignedCities = controller.getManualCitiesWithUnassignedCitizens();
+    if (unassignedCities.length > 0) {
+      const first = unassignedCities[0]!;
+      const d = first.ownDetails!;
+      const free =
+        first.size -
+        d.workedTileIndices.length -
+        d.specialists.entertainer -
+        d.specialists.taxman -
+        d.specialists.scientist;
+      const label =
+        unassignedCities.length === 1
+          ? `Assign ${free} citizen${free === 1 ? "" : "s"} in ${first.name}`
+          : `Assign citizens in ${first.name} (+${unassignedCities.length - 1} more)`;
+      const pillW = Math.ceil(measureText(this.drawText, label, "small").w) + 16;
+      drawPillBadge(this.sdl, 12, pillY, label, [92, 64, 18], UI_THEME.warningAmber, [255, 244, 214], this.drawText);
+      this.hudButtons.push({ id: "open_unassigned_city", x: 12, y: pillY, w: pillW, h: 20 });
     }
   }
 

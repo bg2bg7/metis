@@ -907,6 +907,28 @@ export class ClientController {
     return getAvailableTechs(new Set(v.self.knownTechs)).length > 0;
   }
 
+  /** Returns owned manual-worker cities that currently have unassigned citizens. */
+  getManualCitiesWithUnassignedCitizens(): CityView[] {
+    const v = this.getPreviewView();
+    if (!v || v.gameOver || !v.self.alive) return [];
+    const result: CityView[] = [];
+    for (const c of v.cities) {
+      if (c.ownerId !== v.self.id || !c.ownDetails?.manualWorkers) continue;
+      const d = c.ownDetails;
+      const assigned =
+        d.workedTileIndices.length + d.specialists.entertainer + d.specialists.taxman + d.specialists.scientist;
+      if (assigned < c.size) {
+        result.push(c);
+      }
+    }
+    return result;
+  }
+
+  /** True when any manual city has unassigned citizens that must be placed before ending turn. */
+  needsManualCitizenAssignment(): boolean {
+    return this.getManualCitiesWithUnassignedCitizens().length > 0;
+  }
+
   clearSelection(): void {
     this.selectedUnitId = null;
     this.selectedCityId = null;
@@ -970,6 +992,12 @@ export class ClientController {
     const nextReady = !this.committed;
     if (nextReady && this.needsResearchSelection()) {
       this.statusMessage = "Research required — select a technology [F3] before committing the turn.";
+      return;
+    }
+    const unassignedCities = nextReady ? this.getManualCitiesWithUnassignedCitizens() : [];
+    if (unassignedCities.length > 0) {
+      const first = unassignedCities[0]!;
+      this.statusMessage = `Unassigned citizens in ${first.name} — assign all citizens before committing the turn.`;
       return;
     }
     this.committed = nextReady;
@@ -1211,25 +1239,13 @@ export class ClientController {
       const curSpecTotal = sp.entertainer + sp.taxman + sp.scientist;
       if (curSpecTotal + delta > city.size) return;
       sp[kind] = nextVal;
-      // Enforce worked + specialists === city.size by unworking tiles as needed
+      // Consume free unassigned citizens first; only unwork a tile if all citizens were already assigned
       while (worked.length + (sp.entertainer + sp.taxman + sp.scientist) > city.size && worked.length > 0) {
         worked.pop();
       }
     } else if (delta < 0) {
+      // Lowering a specialist frees that citizen as unassigned (manual assignment required before End Turn)
       sp[kind] = nextVal;
-      // Reassign the freed citizen to an available workable tile; if none exist, keep them as an entertainer
-      const workedSet = new Set(worked);
-      while (worked.length + (sp.entertainer + sp.taxman + sp.scientist) < city.size) {
-        const freeTile = city.ownDetails.workableTileIndices.find((idx) => !workedSet.has(idx));
-        if (freeTile !== undefined) {
-          worked.push(freeTile);
-          workedSet.add(freeTile);
-        } else {
-          // No workable tile left — cannot leave a citizen unassigned
-          sp.entertainer += city.size - (worked.length + sp.entertainer + sp.taxman + sp.scientist);
-          break;
-        }
-      }
     }
 
     this.draft.patchCityOrder(cityId, { workedTileIndices: worked, specialists: sp });
@@ -2011,9 +2027,8 @@ export class ClientController {
     const sp = { ...city.ownDetails.specialists };
     const existingPos = current.indexOf(tileIdx);
     if (existingPos !== -1) {
-      // Unworking a tile converts that citizen into an Entertainer so worked + specialists === city.size
+      // Unworking a tile frees that citizen as unassigned (no automatic entertainer conversion)
       current.splice(existingPos, 1);
-      sp.entertainer += 1;
       this.draft.patchCityOrder(cityId, { workedTileIndices: current, specialists: sp });
       this.onDraftMutated();
       return;

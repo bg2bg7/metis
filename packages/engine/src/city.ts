@@ -435,8 +435,8 @@ export function reconcileCityCitizens(state: GameState, city: CityState, ctx?: C
     }
     total--;
   }
-  // Every citizen must either work a tile or act as a specialist; unassigned citizens become entertainers
-  if (total < city.size) {
+  // Auto-governor cities assign any leftover citizens as entertainers; manual cities leave them unassigned
+  if (!city.manualWorkers && total < city.size) {
     city.specialists.entertainer += city.size - total;
   }
   if (ctx && prevWorked) {

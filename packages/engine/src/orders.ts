@@ -20,7 +20,7 @@ import {
   type TechId,
   UNIT_TYPES,
 } from "@metis/shared";
-import { computeTileYield, type TileYieldOptions } from "./city";
+import { computeTileYield, getGovernorWeights, type TileYieldOptions } from "./city";
 import {
   CITY_GOVERNOR_FOCUSES,
   type CityEconomySummary,
@@ -965,6 +965,234 @@ function recomputePreviewCitySummary(
 }
 
 /**
+ * Fog-safe mirror of `assignCityWorkers()` for real-time City UI planning preview.
+ * Computes the exact worked tiles, specialists, and economy summary the Auto-Governor
+ * will assign for `focus` under the planned rates and production.
+ */
+function simulateCityGovernorPreview(
+  view: PlayerView,
+  city: CityView,
+  knownTechs: ReadonlySet<TechId>,
+  focus: CityGovernorFocus,
+  production: ProductionTarget,
+  rates: { readonly taxRate: number; readonly luxuryRate: number; readonly scienceRate: number },
+): {
+  readonly workedTileIndices: number[];
+  readonly specialists: CitySpecialists;
+  readonly summary: CityEconomySummary;
+} {
+  const details = city.ownDetails!;
+  const bldgSet = new Set(details.buildings);
+  const maxSize = bldgSet.has("sewer_system") ? 99 : bldgSet.has("aqueduct") ? 12 : 8;
+  const weights = getGovernorWeights(focus, city.size, maxSize);
+  const yieldOpts: TileYieldOptions = {
+    celebrating: details.celebrating,
+    hasRailroad: knownTechs.has("railroad"),
+    hasSupermarket: bldgSet.has("supermarket"),
+    hasHarbor: bldgSet.has("harbor"),
+    hasOffshorePlatform: bldgSet.has("offshore_platform"),
+    hasSuperHighways: bldgSet.has("super_highways"),
+    hasColossus: hasSmallWonderBit(details.smallWonderMask, "colossus"),
+    hasAppianWayHome: hasSmallWonderBit(details.smallWonderMask, "appian_way"),
+  };
+
+  const scored = details.workableTileIndices.map((idx) => {
+    const t = view.tiles[idx];
+    const y = t?.terrain
+      ? computeTileYield(
+          {
+            col: t.col,
+            row: t.row,
+            terrain: t.terrain,
+            resource: t.resource ?? null,
+            extras: new Set(t.extras ?? []),
+            ownerId: t.ownerId ?? null,
+            fortressOwnerId: null,
+            continentId: 0,
+          },
+          view.self.government,
+          false,
+          yieldOpts,
+        )
+      : { food: 0, shields: 0, trade: 0 };
+    return {
+      idx,
+      yield: y,
+      score: y.food * weights.food + y.shields * weights.shields + y.trade * weights.trade,
+    };
+  });
+
+  scored.sort((a, b) => b.score - a.score || a.idx - b.idx);
+  const chosen = scored.slice(0, city.size);
+  const remaining = scored.slice(city.size);
+
+  let workedTileIndices = chosen.map((s) => s.idx);
+  const unassigned = Math.max(0, city.size - workedTileIndices.length);
+  const specialists: CitySpecialists = {
+    entertainer: focus === "science" || focus === "gold" ? 0 : unassigned,
+    taxman: focus === "gold" ? unassigned : 0,
+    scientist: focus === "science" ? unassigned : 0,
+  };
+
+  let cachedSummary: CityEconomySummary | null = null;
+  const getSummary = (): CityEconomySummary => {
+    if (!cachedSummary) {
+      cachedSummary = recomputePreviewCitySummary(
+        view,
+        city,
+        knownTechs,
+        workedTileIndices,
+        specialists,
+        production,
+        rates,
+      );
+    }
+    return cachedSummary;
+  };
+
+  // 1. No-starve guard
+  if (remaining.length > 0 && chosen.length > 0) {
+    let starveGuard = 0;
+    while (starveGuard++ < chosen.length) {
+      const summary = getSummary();
+      if (summary.foodSurplus >= 0) break;
+
+      let bestRemIdx = -1;
+      for (let i = 0; i < remaining.length; i++) {
+        const cand = remaining[i]!;
+        if (
+          bestRemIdx === -1 ||
+          cand.yield.food > remaining[bestRemIdx]!.yield.food ||
+          (cand.yield.food === remaining[bestRemIdx]!.yield.food && cand.score > remaining[bestRemIdx]!.score)
+        ) {
+          bestRemIdx = i;
+        }
+      }
+      if (bestRemIdx === -1) break;
+      const bestRem = remaining[bestRemIdx]!;
+
+      let worstChosenIdx = -1;
+      for (let i = 0; i < chosen.length; i++) {
+        const cur = chosen[i]!;
+        if (cur.yield.food >= bestRem.yield.food) continue;
+        if (
+          worstChosenIdx === -1 ||
+          cur.yield.food < chosen[worstChosenIdx]!.yield.food ||
+          (cur.yield.food === chosen[worstChosenIdx]!.yield.food && cur.score < chosen[worstChosenIdx]!.score)
+        ) {
+          worstChosenIdx = i;
+        }
+      }
+      if (worstChosenIdx === -1) break;
+
+      const swappedOut = chosen[worstChosenIdx]!;
+      chosen[worstChosenIdx] = bestRem;
+      remaining[bestRemIdx] = swappedOut;
+      chosen.sort((a, b) => b.score - a.score || a.idx - b.idx);
+      workedTileIndices = chosen.map((s) => s.idx);
+      cachedSummary = null;
+    }
+  }
+
+  // 2. Specialist optimization for science/gold focus or growth-capped cities
+  const preferSpec: "scientist" | "taxman" | null =
+    focus === "science"
+      ? "scientist"
+      : focus === "gold"
+        ? "taxman"
+        : city.size >= maxSize
+          ? rates.scienceRate >= rates.taxRate
+            ? "scientist"
+            : "taxman"
+          : null;
+
+  if (preferSpec && chosen.length > 0) {
+    const specOutput = preferSpec === "scientist" ? SPECIALISTS.scientist.scienceBonus : SPECIALISTS.taxman.goldBonus;
+    const specScore = specOutput * (focus === "science" || focus === "gold" ? 3.2 : 1.8);
+
+    let specGuard = 0;
+    while (specGuard++ < chosen.length && chosen.length > 0) {
+      const summary = getSummary();
+      const weakest = chosen[chosen.length - 1]!;
+      if (summary.foodSurplus - weakest.yield.food < 0) break;
+      if (weakest.score >= specScore) break;
+      chosen.pop();
+      workedTileIndices = chosen.map((s) => s.idx);
+      specialists[preferSpec] += 1;
+      cachedSummary = null;
+    }
+  }
+
+  // 3. Prevent Civil Disorder
+  let guard = 0;
+  while (guard++ < city.size) {
+    const summary = getSummary();
+    if (!summary.inDisorder) break;
+    if (specialists.scientist > 0) {
+      specialists.scientist -= 1;
+      specialists.entertainer += 1;
+      cachedSummary = null;
+    } else if (specialists.taxman > 0) {
+      specialists.taxman -= 1;
+      specialists.entertainer += 1;
+      cachedSummary = null;
+    } else if (chosen.length > 0) {
+      let pickIdx = chosen.length - 1;
+      for (let i = chosen.length - 1; i >= 0; i--) {
+        if (summary.foodSurplus - chosen[i]!.yield.food >= 0) {
+          pickIdx = i;
+          break;
+        }
+      }
+      chosen.splice(pickIdx, 1);
+      workedTileIndices = chosen.map((s) => s.idx);
+      specialists.entertainer += 1;
+      cachedSummary = null;
+    } else {
+      break;
+    }
+  }
+
+  // 4. Celebration solver under "celebrate" focus
+  if (focus === "celebrate" && city.size >= 3) {
+    const baseSummary = getSummary();
+    if (!baseSummary.celebrating && !baseSummary.inDisorder && workedTileIndices.length > 0) {
+      const savedWorked = [...workedTileIndices];
+      const savedSpec = { ...specialists };
+      let achieved = false;
+      for (let extra = 1; extra <= Math.min(2, savedWorked.length); extra++) {
+        workedTileIndices.pop();
+        specialists.entertainer += 1;
+        const testSummary = recomputePreviewCitySummary(
+          view,
+          city,
+          knownTechs,
+          workedTileIndices,
+          specialists,
+          production,
+          rates,
+        );
+        if (testSummary.foodSurplus < 0) break;
+        if (testSummary.celebrating) {
+          achieved = true;
+          cachedSummary = testSummary;
+          break;
+        }
+      }
+      if (!achieved) {
+        workedTileIndices = savedWorked;
+        specialists.entertainer = savedSpec.entertainer;
+        specialists.taxman = savedSpec.taxman;
+        specialists.scientist = savedSpec.scientist;
+        cachedSummary = baseSummary;
+      }
+    }
+  }
+
+  return { workedTileIndices, specialists, summary: getSummary() };
+}
+
+/**
  * Computes a purely local, fog-safe preview of `orders` applied onto `view` without mutating
  * any server state or leaking hidden information. Used by the SDL3 planning UI.
  */
@@ -1000,12 +1228,6 @@ export function previewTurnOrders(view: PlayerView, orders: TurnOrders): Plannin
 
     const production = co?.production ?? c.ownDetails.production;
     const buildQueue = co?.buildQueue !== undefined ? [...co.buildQueue] : c.ownDetails.buildQueue;
-    const workedTileIndices =
-      co?.workedTileIndices !== undefined
-        ? co.workedTileIndices === null
-          ? c.ownDetails.workedTileIndices
-          : [...co.workedTileIndices]
-        : c.ownDetails.workedTileIndices;
     const manualWorkers =
       co?.workedTileIndices === null ||
       (co?.governorFocus !== undefined && co.workedTileIndices === undefined && co.specialists === undefined)
@@ -1014,7 +1236,13 @@ export function previewTurnOrders(view: PlayerView, orders: TurnOrders): Plannin
           ? true
           : c.ownDetails.manualWorkers;
     const governorFocus = co?.governorFocus ?? c.ownDetails.governorFocus;
-    const specialists = co?.specialists ? { ...co.specialists } : c.ownDetails.specialists;
+    let workedTileIndices: readonly number[] =
+      co?.workedTileIndices !== undefined
+        ? co.workedTileIndices === null
+          ? c.ownDetails.workedTileIndices
+          : [...co.workedTileIndices]
+        : c.ownDetails.workedTileIndices;
+    let specialists: Readonly<CitySpecialists> = co?.specialists ? { ...co.specialists } : c.ownDetails.specialists;
     const cultureTargetTileIdx =
       co?.cultureTargetTileIdx !== undefined ? co.cultureTargetTileIdx : c.ownDetails.cultureTargetTileIdx;
 
@@ -1049,11 +1277,21 @@ export function previewTurnOrders(view: PlayerView, orders: TurnOrders): Plannin
       }
     }
 
-    const yieldsDirty =
-      ratesChanged || co?.workedTileIndices !== undefined || co?.specialists !== undefined || prodChanged;
-    const summary = yieldsDirty
-      ? recomputePreviewCitySummary(view, c, knownTechs, workedTileIndices, specialists, production, effectiveRates)
-      : c.ownDetails.summary;
+    const governorPreviewNeeded =
+      !manualWorkers && (co?.workedTileIndices === null || co?.governorFocus !== undefined || ratesChanged);
+    let summary: CityEconomySummary;
+    if (governorPreviewNeeded) {
+      const govSim = simulateCityGovernorPreview(view, c, knownTechs, governorFocus, production, effectiveRates);
+      workedTileIndices = govSim.workedTileIndices;
+      specialists = govSim.specialists;
+      summary = govSim.summary;
+    } else {
+      const yieldsDirty =
+        ratesChanged || co?.workedTileIndices !== undefined || co?.specialists !== undefined || prodChanged;
+      summary = yieldsDirty
+        ? recomputePreviewCitySummary(view, c, knownTechs, workedTileIndices, specialists, production, effectiveRates)
+        : c.ownDetails.summary;
+    }
 
     return {
       ...c,
